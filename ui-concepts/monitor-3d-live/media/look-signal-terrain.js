@@ -351,7 +351,10 @@
         // Ticks run along z: from the starting view x is nearly the line of sight.
         for (let L = 1; L <= LEVELS && STEP * R * L <= y + 1e-9; L++) staff.push([[x, STEP * R * L, z - 10], [x, STEP * R * L, z + 10]]);
         const word = chosen.cls === 'stack' ? (u === 1 ? ' USE FOLDED' : ' USES FOLDED') : chosen.cls === 'resource' ? (u === 1 ? ' TOUCH' : ' TOUCHES') : (u === 1 ? ' CALL' : ' CALLS');
-        texts.push({ text: u + word, at: [x, 0, z], color: palette.accent, alpha: .8, size: 9, align: 'center' });
+        // Read off at the top of the staff, beside the beacon's foot on the valley's side: at the staff's foot it fell on
+        // the node's own caption, and above the tip on its mark and the next ridge's captions.
+        const s = chosen.col >= 0 && chosen.col % 2 !== 0 ? -1 : 1;
+        texts.push({ text: u + word, at: [x, y, z - s * 18], color: palette.accent, alpha: .8, size: 9, align: s > 0 ? 'left' : 'right' });
       }
       // The words on the land: each ridge's workspace and its calls, the bands on each side, the pass, north.
       for (const r of shownRegions) {
@@ -359,7 +362,9 @@
         const a = r.agent, calls = Number.isFinite(a.calls) ? a.calls : 0, tail = ' · ' + calls + (calls === 1 ? ' CALL' : ' CALLS');
         let name = String((typeof a.space === 'string' && a.space.trim()) || (typeof a.root === 'string' && a.root.trim()) || '').toUpperCase();
         if (name.length + tail.length > 48) name = name.slice(0, 47 - tail.length) + '…';
-        texts.push({ text: name ? name + tail : tail.slice(3), at: [r.xs, 0, r.s * 640], color: NAME, alpha: .75, size: 10, align: r.s > 0 ? 'left' : 'right' });
+        // At the ridge's far end, running outward (north to the left of the screen, south to the right), clear of the
+        // resources' captions.
+        texts.push({ text: name ? name + tail : tail.slice(3), at: [r.xs, 0, r.s * 672], color: NAME, alpha: .75, size: 10, align: r.s > 0 ? 'right' : 'left' });
       }
       for (const s of [1, -1]) if (shownRegions.some(r => r.s === s)) {
         [['AGENTS', 160], ['TOOLS', 352], ['RESOURCES', 544]].forEach(([text, z]) => texts.push({ text, at: [-160, 0, s * z], color: NAME, alpha: .7, size: 9, align: 'center' }));
