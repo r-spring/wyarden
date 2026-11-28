@@ -11,14 +11,16 @@
  * Changed: the five classes take the nearest type's shape (agent a large globe, subagent the orchestrator's
  * small globe, tool the pyramid, MCP server the ring of "main" and "remote", resource the drums of tasks,
  * contexts and accounts), scaled to a slot and standing on it; colours are the picture's (lilac globes for
- * agents, peach for the rest) and never a state's; the rings and stars are centred on the floors and sized
- * from them, and they stand still: nothing orbits. Left out: the moving planets and their moons' rings, the
- * workspace star's rings (there is no star node), and separate corner radii for panels (16 px) and buttons
+ * agents, peach for the rest) and never a state's. The look carries a space, "Systems" (below): each session
+ * is a planet on its own orbit round a star of MCP servers, with its subagents, tools and resources on three
+ * rings of its own, tilted its own way. The rings, orbits and the star are scenery and stand still: nothing
+ * orbits by itself. Left out: the moving planets, and separate corner radii for panels (16 px) and buttons
  * (pills): one radius serves both. Kept since the contract's second round: the viewport's radial glow
  * (palette.ground), each node's label in its own colour (palette.captionNode), and the panels' small labels
  * in the page's Consolas under Georgia headings (page.labelFont).
  *
- * A look is palette, meshes, lettering and a still backdrop. It has no say in where a node stands.
+ * A look is palette, meshes, lettering and a still backdrop, and this one carries a space: its own rule for
+ * where a node stands, what is drawn between the nodes and how a call's line runs. See LOOKS.md, "Spaces".
  */
 (function (root) {
   'use strict';
@@ -108,8 +110,23 @@
       }
       throw new Error('Orbital Mechanics look: no mesh for "' + key + '"');
     },
-    /** Tilted orbit rings round the middle of the floors and a sparse star field, as in the source; still. */
+    /**
+     * Still decoration. In the space's scene (anchors star and rim): the source's star field round the star, and
+     * "OUTER BELT" on the outermost orbit. On the floors (no anchors: the backdrop test, or a refused space): tilted
+     * orbit rings round the middle of the floors and the same star field, as in the source.
+     */
     backdrop(scene) {
+      const an = scene.anchors || {};
+      if (Array.isArray(an.star) && Array.isArray(an.rim)) {
+        const s = an.star, R = Math.hypot(an.rim[0] - s[0], an.rim[1] - s[1], an.rim[2] - s[2]) || 380, dim = [], bright = [];
+        for (let i = 0; i < 180; i++) {
+          const a = i * 2.399963, r = (1.05 + (i % 7) * .09) * R, y = s[1] - 450 + (i * 47) % 900;
+          (i % 5 === 0 ? bright : dim).push([s[0] + Math.cos(a) * r, y, s[2] + Math.sin(a) * r]);
+        }
+        const items = [{ dots: dim, color: '#8a82b5', alpha: .35, size: 1 }, { dots: bright, color: '#8a82b5', alpha: .7, size: 1.4 }];
+        if (Array.isArray(an.belt)) items.push({ text: 'OUTER BELT', at: an.belt.slice(), color: '#887aa7', alpha: .7, size: 8, align: 'center' });
+        return items;
+      }
       const { min, max } = scene.bounds;
       const c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
       const R = Math.max(380, Math.hypot(max[0] - min[0], max[2] - min[2]) / 2 + 120), k = R / 390;   // the source's outer belt is 390
@@ -129,6 +146,160 @@
       items.push({ dots: dim, color: '#8a82b5', alpha: .35, size: 1 }, { dots: bright, color: '#8a82b5', alpha: .7, size: 1.4 });
       items.push({ text: 'OUTER BELT', at: [c[0], c[1] - 30 * k, c[2] - 390 * k], color: '#887aa7', alpha: .7, size: 8, align: 'center' });
       return items;
+    }
+  };
+
+  /* ---------- the space: Systems ----------
+   * A solar system. The MCP servers ring a drawn star at the world origin (the corona). Each session is a planet:
+   * its agent's globe on its own orbit, column 0 innermost and each later column 120 farther out, a golden angle on
+   * from the one before. Round each planet three rings of its own, in a plane tilted its own way: subagents inner,
+   * tools middle, resources outer, each ring's "+N" pile its last place. A place comes from the node's address
+   * (column, floor, slot) and from Separate alone ("Wide rings": the rings 1.6 times wider), so nothing moves when
+   * work arrives: a new thing appears at its slot's place, and a planet keeps its orbit until Tidy renumbers it.
+   * A tool call spirals out in the system's plane; an MCP call rises and falls onto its server's port; a clash lobs
+   * high between two systems. The camera starts on the star; the owner's selection re-aims from the same eye.
+   */
+  const K = E.spaceKit, TAU = Math.PI * 2;
+  const GA = 2.399963, OA = 500, OB = 120, TILT = [.24, .42, .32], PSI0 = .6, PSI1 = 2, Y0 = 40;
+  const R1 = 70, R2 = 120, R3 = 175, RHO = 110, YAW0 = 1.2, PITCH0 = .7, WIDE = 1.6;   // 1.6 is L.SPREAD
+  const RIGHT = [Math.cos(YAW0), 0, -Math.sin(YAW0)], TOWARD = [-Math.sin(YAW0), 0, -Math.cos(YAW0)];
+  const TF = Math.atan2(TOWARD[2], TOWARD[0]);                     // the corona's front: the place nearest the starting eye
+  const K9 = [0, 1, -1, 2, -2, 3, -3, 4, -4], K8 = [0, -1, 1, -2, 2, -3, 3, 4], INNER = [0, 1, 2, 3, 5, 6, 7, 8];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const crossV = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unitV = a => { const d = Math.hypot(a[0], a[1], a[2]); return [a[0] / d, a[1] / d, a[2] / d]; };
+  const add = (p, d, by) => [p[0] + d[0] * by, p[1] + d[1] * by, p[2] + d[2] * by];
+  const wrap = a => { a = ((a + Math.PI) % TAU + TAU) % TAU - Math.PI; return a === -Math.PI ? Math.PI : a; };
+  /* Each column's system, worked once when the file loads: a table of constants, not something kept between asks. */
+  const SYS = [];
+  for (let c = 0; c < 12; c++) {
+    const th = c * GA, D = OA + OB * c, y = Y0 * Math.sin(1.5 * th), al = TILT[c % 3], ps = PSI0 + PSI1 * c;
+    const n = [Math.sin(al) * Math.cos(ps), Math.cos(al), Math.sin(al) * Math.sin(ps)];
+    const u = unitV([1 - n[0] * n[0], -n[0] * n[1], -n[0] * n[2]]), v = crossV(n, u);
+    SYS.push(Object.freeze({ c, D, y, P: [D * Math.cos(th), y, D * Math.sin(th)], n, u, v, back: [-v[0], -v[1], -v[2]],
+      phiR: Math.atan2(dot(RIGHT, v), dot(RIGHT, u)), phiF: Math.atan2(dot(TOWARD, v), dot(TOWARD, u)) }));
+  }
+  /** The point of ring radius r at angle phi in system s, h along its up. */
+  const onRing = (s, r, phi, h) => [0, 1, 2].map(i => s.P[i] + r * (Math.cos(phi) * s.u[i] + Math.sin(phi) * s.v[i]) + (h || 0) * s.n[i]);
+  /** A point M in system s's polar form: radius, angle and height. */
+  const polar = (s, M) => { const d = [M[0] - s.P[0], M[1] - s.P[1], M[2] - s.P[2]], x = dot(d, s.u), y = dot(d, s.v); return { r: Math.hypot(x, y), phi: Math.atan2(y, x), h: dot(d, s.n) }; };
+  /** A tool call or a touch: a transfer spiral in the system's plane, 16 segments. From the planet it leaves prograde, a quarter turn. */
+  const spiral = (s, a, b) => {
+    const B = polar(s, b.middle), A = a.node.cls === 'agent' ? { r: 0, h: 0, phi: B.phi - Math.PI / 2 } : polar(s, a.middle);
+    const turn = a.node.cls === 'agent' ? Math.PI / 2 : wrap(B.phi - A.phi), out = [];
+    for (let i = 0; i <= 16; i++) { const t = i / 16; out.push(onRing(s, A.r + (B.r - A.r) * t, A.phi + turn * t, A.h + (B.h - A.h) * t)); }
+    return out;
+  };
+  /** An MCP call: round the star at its own distance, up, and falling steeply onto the server. 24 segments. */
+  const fall = (Ma, Mb) => {
+    const Ra = Math.hypot(Ma[0], Ma[2]), Rb = Math.hypot(Mb[0], Mb[2]), Ta = Math.atan2(Ma[2], Ma[0]), dT = wrap(Math.atan2(Mb[2], Mb[0]) - Ta), out = [];
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24, R = Ra + (Rb - Ra) * t * t, T = Ta + dT * t;
+      out.push([R * Math.cos(T), Ma[1] + (Mb[1] - Ma[1]) * t + 880 * t * (1 - t), R * Math.sin(T)]);
+    }
+    return out;
+  };
+  /** A clash: a high lob between two systems, 20 segments. */
+  const lob = (Ma, Mb) => {
+    const lift = .35 * Math.hypot(Ma[0] - Mb[0], Ma[1] - Mb[1], Ma[2] - Mb[2]) + 80, C = [(Ma[0] + Mb[0]) / 2, (Ma[1] + Mb[1]) / 2 + lift, (Ma[2] + Mb[2]) / 2], out = [];
+    for (let i = 0; i <= 20; i++) { const t = i / 20; out.push([0, 1, 2].map(k => (1 - t) * (1 - t) * Ma[k] + 2 * (1 - t) * t * C[k] + t * t * Mb[k])); }
+    return out;
+  };
+  const cut48 = text => (text.length > 48 ? text.slice(0, 47) + '…' : text);
+
+  look.space = {
+    id: 'systems',
+    words: {
+      isolate: { label: 'One system', title: 'The selected session’s system alone, with the star and every MCP server' },
+      separate: { label: 'Wide rings', title: 'Every system’s rings 1.6 times wider; the planets, orbits and star stay' },
+      help: 'Arrow keys move the selection: Left and Right along one class across the sessions, Up and Down through a ' +
+        'session’s classes. Page Up and Page Down step through everything, Home and End jump to the ends, Escape ' +
+        'clears the selection and turns back to the star, Enter shows the selected session’s system alone, Ctrl+Enter ' +
+        'opens the selected file or address. Selecting turns the view onto it from where you stand. A drag orbits, ' +
+        'Shift-drag pans, Shift and an arrow turn, the wheel, plus and minus zoom, F frames everything, R resets the view. ' +
+        'The list beside the scene holds the same items as text.'
+    },
+    // The view starts on the star; a drag orbits what it looks at, a little below the plane too; the owner's own
+    // selection re-aims from the same eye at the node (and, cleared, at the star), which the drag then orbits.
+    camera: { start: { yaw: YAW0, pitch: PITCH0 }, turn: 'free', tilt: [-.3, 1.5], drag: 'turn', altDrag: 'pan', wheel: 'zoom', zoom: [160, 14000], select: 'aim' },
+
+    layout(input) {
+      const { model, selected, isolated, separated, heightOf } = input, q = separated ? WIDE : 1;
+      const G = E.groups(model), places = new Map();
+      // Every column that holds a standing node (a column left with only a stale "+N" pile too), and what is framed.
+      const held = G.sessions.map(g => g.col).filter(c => SYS[c]);
+      const framed = isolated == null ? held : held.includes(isolated) ? [isolated] : [];
+      const put = (n, at, s) => places.set(n.id, s ? { at, up: s.n, forward: s.back } : { at });
+      for (const n of G.servers) {
+        const T = TF + (K9[n.slot] !== undefined ? K9[n.slot] : n.slot) * TAU / 9;
+        put(n, [RHO * Math.cos(T), -heightOf(n.id) / 2, RHO * Math.sin(T)], null);
+      }
+      for (const g of G.sessions) {
+        const s = SYS[g.col];
+        if (!s || !framed.includes(g.col)) continue;
+        for (const n of g.all) {
+          const k9 = K9[n.slot] !== undefined ? K9[n.slot] : n.slot;
+          if (n.cls === 'agent') put(n, add(s.P, s.n, -heightOf(n.id) / 2), s);
+          else if (n.floor === 'agent') put(n, onRing(s, R1 * q, s.phiR + Math.PI / 8 + K8[Math.max(0, INNER.indexOf(n.slot))] * Math.PI / 4), s);
+          else if (n.floor === 'tool') put(n, onRing(s, R2 * q, s.phiR + k9 * TAU / 9), s);
+          else put(n, onRing(s, R3 * q, s.phiR + Math.PI + k9 * TAU / 9), s);
+        }
+      }
+
+      // Scenery: the star, its rays, the corona's path and its name; each shown system's three rings, spin axis and orbit
+      // path; each system's workspace name; the ring titles on the selected node's system. One item for each style.
+      const shown = framed.map(c => SYS[c]), up3 = [[0, 0, 1], [1, 0, 0], [0, 1, 0]];
+      const rays = [];
+      for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; rays.push([[42 * Math.cos(a), 0, 42 * Math.sin(a)], [60 * Math.cos(a), 0, 60 * Math.sin(a)]]); }
+      const scenery = [
+        { lines: up3.map(up => K.circle([0, 0, 0], 34, 12, up)), color: '#caadff', alpha: .5, width: .8 },
+        { lines: rays, color: '#caadff', alpha: .35, width: .8 },
+        { lines: [K.circle([0, 0, 0], RHO, 36)], color: '#d1a782', alpha: .16, width: .8 }
+      ];
+      if (shown.length) scenery.push(
+        { lines: shown.map(s => K.circle(s.P, R1 * q, 20, s.n)), color: '#caadff', alpha: .2, width: .8 },
+        { lines: shown.map(s => K.circle(s.P, R2 * q, 28, s.n)), color: '#bf9ffc', alpha: .28, width: .8 },
+        { lines: shown.map(s => K.circle(s.P, R3 * q, 32, s.n)), color: '#d3a274', alpha: .2, width: .8 },
+        { lines: shown.map(s => [add(s.P, s.n, -60), add(s.P, s.n, 60)]), color: '#a99ad0', alpha: .15, width: .8 },
+        { lines: shown.map(s => K.circle([0, s.y, 0], s.D, 24 + 2 * s.c)), color: '#638fa6', alpha: .2, width: .8 });
+      scenery.push({ text: 'MCP SERVERS', at: [0, 62, 0], color: '#887aa7', alpha: .7, size: 8, align: 'center' });
+      for (const g of G.sessions) {
+        const s = SYS[g.col];
+        if (!s || !framed.includes(g.col) || !g.agent || !g.space) continue;
+        const at = add(onRing(s, R3 * q + 40, s.phiF), s.n, -10);
+        scenery.push({ text: cut48(look.caption(g.space)), at, color: look.palette.caption, alpha: .85, size: 9, align: 'center' });
+      }
+      const sel = selected ? model.visibleId(selected) : '', chosen = sel && places.has(sel) ? model.nodes.get(sel) : null;
+      if (chosen && chosen.col >= 0 && SYS[chosen.col]) {
+        const s = SYS[chosen.col];
+        [['SUBAGENTS', R1], ['TOOLS', R2], ['RESOURCES', R3]].forEach(([name, r]) =>
+          scenery.push({ text: name, at: add(onRing(s, r * q, s.phiF + Math.PI), s.n, 8), color: '#887aa7', alpha: .7, size: 7, align: 'center' }));
+      }
+
+      // What is framed: the corona and every shown system's outer ring edge, above and below its plane, fitted point by
+      // point (the box of a disc of tilted systems has its corners in empty air). The view looks at the star, or at the
+      // planet under "One system".
+      const fit = [];
+      for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; for (const h of [-45, 45]) fit.push([138 * Math.cos(a), h, 138 * Math.sin(a)]); }
+      for (const s of shown) for (let k = 0; k < 8; k++) for (const h of [-45, 60]) fit.push(onRing(s, R3 * q + 31, k * Math.PI / 4, h));
+
+      // For the backdrop: the star, how far its field reaches, and where the outermost orbit in use says "OUTER BELT".
+      // From the columns in use, not only those shown, so "One system" moves no star.
+      const last = held.length ? SYS[held[held.length - 1]] : null, anchors = { star: [0, 0, 0], rim: [last ? Math.max(380, last.D + R3 * q + 120) : 380, 0, 0] };
+      if (last) anchors.belt = [last.D * Math.cos(TF + Math.PI), 14, last.D * Math.sin(TF + Math.PI)];
+
+      return {
+        places, scenery, fit, box: K.box(fit, 0), anchors, center: [0, 0, 0],
+        view: { target: isolated != null && SYS[isolated] ? SYS[isolated].P.slice() : [0, 0, 0] },
+        route(item, a, b) {
+          const Ma = a.middle, Mb = b.middle;
+          if (item.kind === 'clash') return lob(Ma, Mb);
+          if (item.kind === 'mcp') return fall(Ma, b.port || Mb);
+          if (item.kind === 'touch' && a.node.col < 0) return fall(Mb, Ma).reverse();
+          if ((item.kind === 'tool' || item.kind === 'touch') && a.node.col >= 0 && a.node.col === b.node.col && SYS[a.node.col]) return spiral(SYS[a.node.col], a, b);
+          return null;
+        }
+      };
     }
   };
 
