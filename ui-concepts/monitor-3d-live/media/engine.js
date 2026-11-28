@@ -7,8 +7,10 @@
  * changes, and never otherwise. Layout, picking, captions, state marks and the look contract are new.
  *
  * A look (look-*.js) supplies palette, meshes and caption style, and may add an outline colour, a
- * caption size and a still backdrop behind the floors (LOOKS.md lists everything). It is never asked
- * where anything goes, so switching looks cannot move a node; and it is never told a state or a time.
+ * caption size and a still backdrop (LOOKS.md lists everything). A look may also carry a space
+ * (LOOKS.md, "Spaces"): its own rule for where each node stands and what is drawn between the nodes.
+ * A look without one is drawn on the floors of layout.js by `draw`, and is never asked where anything
+ * goes; a look with one is drawn by `drawSpace`. No look is ever told a state or a time.
  */
 (function (root) {
   'use strict';
@@ -21,6 +23,12 @@
   const MIN_HIT = 8;           // px: a node smaller than this can still be clicked
   const MAX_GROWTH = .8;       // the most a resource grows: 1.8 times, which still fits its slot
   const CAMERA = { yaw: -0.42, pitch: 0.36, distance: 1800, target: [375, 250, 0] };
+  /* A look's space (below, "a look's space"): the most its scenery may hold, the box of a space with nothing in it,
+     the name of the space a look without one has, and the longest words a space may put on the page. */
+  const SCENERY = Object.freeze({ segments: 3000, corners: 1600, dots: 600, texts: 40, labels: 48, items: 40 });
+  const EMPTY_BOX = Object.freeze({ min: Object.freeze([-300, -60, -300]), max: Object.freeze([300, 160, 300]) });
+  const FLOORS = Object.freeze({ id: 'floors', camera: Object.freeze({ start: Object.freeze({ yaw: CAMERA.yaw, pitch: CAMERA.pitch }) }) });
+  const WORDS = Object.freeze({ label: 18, title: 90, help: 600 });
   const PHI = (1 + Math.sqrt(5)) / 2;
   /* What each provider's agent is called in the scene. An agent and its subagents take their provider's colour
      (the look's palette.provider); the name says the same in words, so the colour is never the only sign. */
@@ -247,6 +255,365 @@
     return { ops, count, over };
   }
 
+  /* ---------- a look's space: where each node stands, and what is drawn between the nodes ----------
+   * look.space = { id, layout(input), words, camera } (LOOKS.md, "Spaces", lists every member). A look without one
+   * is drawn on the floors by `draw`, untouched. A look with one is asked through `askSpace`, and only there: when
+   * the model, the look, the selection, Isolate or Separate changes, never for a frame, a turn of the camera or a
+   * pointer. The answer is checked whole and kept as a build (world points in doubles); each frame only projects it.
+   * A space that throws or says nonsense is refused as a whole: the look is then drawn on the floors, and
+   * view.spaceInfo.error says why. A space is given no clock, and may not use Math.random.
+   */
+  const SPACE_ID = /^[a-z][a-z0-9-]{0,31}$/;
+  const isVec = p => isPoint(p) && Math.abs(p[0]) <= 100000 && Math.abs(p[1]) <= 100000 && Math.abs(p[2]) <= 100000;
+  const told = e => String(e && e.message || e);
+  /** What is wrong with a look's space as it is written, or '' when it can be asked. */
+  function spaceProblem(look) {
+    const sp = look && look.space;
+    if (!sp || typeof sp !== 'object') return 'space must be an object';
+    if (typeof sp.id !== 'string' || !SPACE_ID.test(sp.id) || sp.id === FLOORS.id) return 'space.id must be a short name in lower case, and not "floors"';
+    if (typeof sp.layout !== 'function') return 'space.layout must be a function';
+    if (sp.camera !== undefined) {
+      if (!sp.camera || typeof sp.camera !== 'object') return 'space.camera must be an object';
+      const start = sp.camera.start;
+      if (start !== undefined && !(start && Number.isFinite(start.yaw) && Number.isFinite(start.pitch) && Math.abs(start.pitch) <= Math.PI / 2)) return 'space.camera.start must be { yaw, pitch }, the pitch from -PI/2 to PI/2';
+    }
+    return '';
+  }
+  /** A look's space when it can be asked, else null. */
+  const spaceOf = look => (look && look.space !== undefined && !spaceProblem(look) ? look.space : null);
+  /** The id of the space a look is drawn in: its own, or 'floors'. Two looks with one id share a space. */
+  const spaceId = look => { const sp = spaceOf(look); return sp ? sp.id : FLOORS.id; };
+
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const normal = v => { const d = Math.hypot(v[0], v[1], v[2]); return d > 0 ? [v[0] / d, v[1] / d, v[2] / d] : null; };
+  /**
+   * The three directions of a node that stands along `up`: its mesh's +y runs along `up`, its +z along `forward` made
+   * square to `up` (world +Z when none is given, or where the given one runs along `up`; cross([1, 0, 0], up) where
+   * +Z does too), and its +x along cross(up, forward). Always a turn, never a mirror: up +Y and forward +Z change nothing.
+   */
+  function basis(up, forward) {
+    const U = normal(up || [0, 1, 0]) || [0, 1, 0];
+    const square = v => { const d = v[0] * U[0] + v[1] * U[1] + v[2] * U[2]; return [v[0] - d * U[0], v[1] - d * U[1], v[2] - d * U[2]]; };
+    const enough = v => Math.hypot(v[0], v[1], v[2]) >= .1;
+    let F = isPoint(forward) ? square(forward) : [0, 0, 0];
+    if (!enough(F)) F = square([0, 0, 1]);
+    if (!enough(F)) F = cross([1, 0, 0], U);
+    F = normal(F);
+    return { right: cross(U, F), up: U, forward: F };
+  }
+  /** The screen's own directions in the world, from the camera alone: right, up, and into the screen (as `project` turns a point). */
+  function faceBasis(camera) {
+    const cy = Math.cos(camera.yaw), sy = Math.sin(camera.yaw), cp = Math.cos(camera.pitch), sp = Math.sin(camera.pitch);
+    return { r: [cy, 0, -sy], u: [sy * sp, cp, cy * sp], f: [sy * cp, -sp, cy * cp] };
+  }
+  /* A node's mesh key and its size: the same two expressions as View.visual, for a height asked without a view. */
+  const meshKeyOf = n => (n.cls === 'stack' ? 'stack' : n.cls === 'resource' ? 'resource.' + n.kind : n.cls);
+  const sizeOf = n => (n.cls === 'resource' ? 1 + Math.min(MAX_GROWTH, Math.log2(1 + n.touches) * .16) : 1);
+
+  /**
+   * A space's scenery as flat arrays of doubles, cut to SCENERY's limits. Five kinds of item:
+   *   { lines: [[p, p, ...], ...], color, alpha, width, dash }    polylines, ONE path and one stroke
+   *   { fill: [[p, p, p, ...], ...], color, alpha }               closed polygons of 3 to 24 corners, ONE path and one fill; alpha at most .35
+   *   { dots: [p, ...], color, alpha, size }                      discs of `size` px, ONE path
+   *   { text: 'short', at: p, color, alpha, size, align }         one line, drawn where it falls
+   *   { label: 'name', at: p, end: p, kind: 'name' | 'title', color }   placed as the floors' titles are: left out where it meets another
+   * `items` counts the paths (lines, fill, dots). What is over a limit is not drawn and is counted in `over`; so is
+   * whatever is not an item, and each point that is not three finite numbers (`over.bad`).
+   */
+  function compileScenery(items, pal, caption) {
+    const ops = [], labels = [], count = { segments: 0, corners: 0, dots: 0, texts: 0, labels: 0, items: 0 }, over = {};
+    const more = (key, n) => { if (n > 0) over[key] = (over[key] || 0) + n; };
+    const room = () => { if (count.items < SCENERY.items) return true; more('items', 1); return false; };
+    if (items !== undefined && !Array.isArray(items)) more('bad', 1);
+    for (const item of Array.isArray(items) ? items : []) {
+      if (!item || typeof item !== 'object') { more('bad', 1); continue; }
+      const color = typeof item.color === 'string' && item.color ? item.color : pal.line;
+      if (Array.isArray(item.lines)) {
+        if (!room()) continue;
+        const xyz = [], runs = [];
+        for (const line of item.lines) {
+          const all = Array.isArray(line) ? line : [], points = all.filter(isVec);
+          more('bad', all.length - points.length);
+          if (points.length < 2) continue;
+          const take = Math.min(points.length - 1, SCENERY.segments - count.segments);
+          more('segments', points.length - 1 - take);
+          if (take < 1) continue;
+          for (let i = 0; i <= take; i++) xyz.push(points[i][0], points[i][1], points[i][2]);
+          runs.push(take + 1); count.segments += take;
+        }
+        if (!runs.length) continue;
+        count.items++;
+        ops.push({ kind: 'lines', color, alpha: unit(item.alpha, .5), width: Number.isFinite(item.width) ? Math.max(.25, Math.min(6, item.width)) : 1,
+          dash: Array.isArray(item.dash) && item.dash.every(Number.isFinite) ? item.dash.slice(0, 6) : NO_DASH, xyz: new Float64Array(xyz), runs });
+      } else if (Array.isArray(item.fill)) {
+        if (!room()) continue;
+        const xyz = [], runs = [];
+        for (const poly of item.fill) {
+          if (!Array.isArray(poly) || poly.length < 3 || poly.length > 24 || !poly.every(isVec)) { more('bad', 1); continue; }
+          if (count.corners + poly.length > SCENERY.corners) { more('corners', poly.length); continue; }
+          for (const p of poly) xyz.push(p[0], p[1], p[2]);
+          runs.push(poly.length); count.corners += poly.length;
+        }
+        if (!runs.length) continue;
+        count.items++;
+        ops.push({ kind: 'fill', color, alpha: Math.min(.35, unit(item.alpha, .08)), xyz: new Float64Array(xyz), runs });
+      } else if (Array.isArray(item.dots)) {
+        if (!room()) continue;
+        const points = item.dots.filter(isVec), take = Math.min(points.length, SCENERY.dots - count.dots), xyz = [];
+        more('bad', item.dots.length - points.length); more('dots', points.length - take);
+        if (take < 1) continue;
+        for (let i = 0; i < take; i++) xyz.push(points[i][0], points[i][1], points[i][2]);
+        count.dots += take; count.items++;
+        ops.push({ kind: 'dots', color, alpha: unit(item.alpha, .7), size: Number.isFinite(item.size) ? Math.max(.4, Math.min(6, item.size)) : 1.2, xyz: new Float64Array(xyz) });
+      } else if (typeof item.text === 'string' && item.text && isVec(item.at)) {
+        if (count.texts >= SCENERY.texts) { more('texts', 1); continue; }
+        count.texts++;
+        ops.push({ kind: 'text', color, alpha: unit(item.alpha, .7), text: item.text.slice(0, 48), at: item.at.slice(), size: Number.isFinite(item.size) ? Math.max(6, Math.min(48, item.size)) : 10,
+          align: item.align === 'center' || item.align === 'right' ? item.align : 'left' });
+      } else if (typeof item.label === 'string' && item.label && isVec(item.at)) {
+        if (count.labels >= SCENERY.labels) { more('labels', 1); continue; }
+        if (item.end !== undefined && !isVec(item.end)) { more('bad', 1); continue; }
+        count.labels++;
+        const name = item.kind !== 'title';
+        // A name passes through the look's caption here, when the space is asked: a frame runs nothing of the look's.
+        labels.push({ kind: name ? 'name' : 'title', text: String(name && caption ? caption(item.label) : item.label), at: item.at.slice(), end: item.end ? item.end.slice() : null,
+          color: name ? pal.caption : typeof item.color === 'string' && item.color ? item.color : pal.muted });
+      } else more('bad', 1);
+    }
+    return { ops, labels, count, over };
+  }
+
+  /** Helpers for a space's layout. All pure: points in, points out. */
+  const spaceKit = {
+    /** The box round `points`, `pad` wider on every side. */
+    box(points, pad) {
+      const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity], by = pad || 0;
+      for (const p of points) for (let i = 0; i < 3; i++) { if (p[i] < min[i]) min[i] = p[i]; if (p[i] > max[i]) max[i] = p[i]; }
+      return { min: min.map(v => v - by), max: max.map(v => v + by) };
+    },
+    /** A closed ring round `center`, square to `up` (world +Y when absent). One polyline of segments + 1 points. */
+    circle(center, radius, segments, up) {
+      const n = Math.max(3, Math.min(96, Math.round(segments || 48))), B = basis(up || [0, 1, 0]), out = [];
+      for (let i = 0; i <= n; i++) {
+        const a = (i % n) / n * TAU, x = Math.cos(a) * radius, z = Math.sin(a) * radius;
+        out.push([0, 1, 2].map(j => center[j] + x * B.right[j] + z * B.forward[j]));
+      }
+      return out;
+    },
+    /** An arch from a to b, lifted along `up` (world +Y when absent): its control point is the middle, `lift` along up. steps + 1 points. */
+    archAlong(a, b, lift, up, steps) {
+      const U = normal(up || [0, 1, 0]) || [0, 1, 0], n = Math.max(2, Math.min(63, Math.round(steps || 14))), out = [];
+      const mid = [0, 1, 2].map(i => (a[i] + b[i]) / 2 + (lift || 0) * U[i]);
+      for (let s = 0; s <= n; s++) { const t = s / n; out.push([0, 1, 2].map(i => (1 - t) * (1 - t) * a[i] + 2 * (1 - t) * t * mid[i] + t * t * b[i])); }
+      return out;
+    },
+    /** A right-angled route from a to b: along each axis in turn, in `order` ('xz': x, then z, then what is left). Corners that fall on one spot are left out. */
+    elbow(a, b, order) {
+      const axes = [], out = [a.slice()], at = a.slice();
+      for (const ch of String(order || 'xz') + 'xyz') { const i = 'xyz'.indexOf(ch); if (i >= 0 && !axes.includes(i)) axes.push(i); }
+      for (const i of axes) { if (at[i] === b[i]) continue; at[i] = b[i]; out.push(at.slice()); }
+      if (out.length < 2) out.push(b.slice());
+      return out;
+    }
+  };
+
+  /**
+   * The standing nodes by session, in column order, each session's by class in the model's own order; and the dock's.
+   * A stack is matched to its session by its column (it has no owner), so a column whose session has gone can still
+   * hold one: its group has key ''. Every standing node is in exactly one group's `all`, or in `servers`.
+   */
+  function groups(model) {
+    const by = new Map(), servers = [];
+    for (const n of model.nodes.values()) {
+      if (n.folded) continue;
+      if (n.col === L.DOCK) { servers.push(n); continue; }
+      let g = by.get(n.col);
+      if (!g) {
+        const key = model.columns[n.col] || '', s = key ? model.sessions.get(key) : null, a = s ? model.nodes.get(s.agentId) : null;
+        g = { col: n.col, key, kind: s ? s.kind : '', ws: a && typeof a.ws === 'string' ? a.ws : '', space: a && typeof a.space === 'string' ? a.space.trim() : '',
+          agent: null, subagents: [], tools: [], resources: [], stacks: [], all: [] };
+        by.set(n.col, g);
+      }
+      g.all.push(n);
+      if (n.cls === 'agent') g.agent = n; else if (n.cls === 'subagent') g.subagents.push(n); else if (n.cls === 'tool') g.tools.push(n);
+      else if (n.cls === 'resource') g.resources.push(n); else if (n.cls === 'stack') g.stacks.push(n);
+    }
+    return { sessions: [...by.values()].sort((a, b) => a.col - b.col), servers };
+  }
+
+  /**
+   * Ask a look's space where everything stands, check the whole answer, and build what a frame projects.
+   * `input` = { selected, isolated, separated }. Returns { S, error }: S is the build, or null with the reason in
+   * `error` ('<space id>: <reason>') when the space cannot be asked, throws, or says nonsense. This is the only place
+   * a space is called, and it reads no clock: the view times it from outside.
+   */
+  function askSpace(look, model, input, view) {
+    const sp = look && look.space, name = sp && typeof sp === 'object' && typeof sp.id === 'string' && sp.id ? sp.id : 'space';
+    const refuse = why => ({ S: null, error: name + ': ' + why });
+    const problem = spaceProblem(look);
+    if (problem) return refuse(problem);
+    input = input || {};
+    const pal = look.palette, own = new Map();
+    const meshOf = key => {
+      if (view) return view.meshFor(key);
+      let mesh = own.get(key);
+      if (!mesh) { mesh = look.mesh(key); mesh.height = Math.max(...mesh.vertices.map(v => v[1])); own.set(key, mesh); }
+      return mesh;
+    };
+    const selected = typeof input.selected === 'string' ? input.selected : '', isolated = Number.isInteger(input.isolated) ? input.isolated : null, separated = input.separated === true;
+    let out;
+    try {
+      out = sp.layout(Object.freeze({ model, selected, isolated, separated, palette: pal,
+        heightOf(id) { const n = model.nodes.get(id); return n ? meshOf(meshKeyOf(n)).height * sizeOf(n) : 0; } }));
+    } catch (e) { return refuse('layout throws: ' + told(e)); }
+    try { return { S: buildSpace(sp, out, look, model, { selected, isolated, separated }, view, meshOf), error: '' }; }
+    catch (e) { return refuse(e && e.refused ? e.refused : 'its answer cannot be drawn: ' + told(e)); }
+  }
+  /** The checks and the build of askSpace. Throws { refused: why } for an answer that is not as LOOKS.md says. */
+  function buildSpace(sp, out, look, model, input, view, meshOf) {
+    const no = why => { throw { refused: why }; };
+    const pal = look.palette, isolated = input.isolated;
+    if (!out || typeof out !== 'object') no('layout did not return an object');
+    if (!(out.places instanceof Map)) no('places is not a Map');
+    if (out.route != null && typeof out.route !== 'function') no('route is not a function');
+    // What a node looks like is the view's to say; without a view (a test, a tool) the same three methods are borrowed.
+    const eye = view || { look, model, providerOf: View.prototype.providerOf, colorOf: View.prototype.colorOf, visual: View.prototype.visual };
+    const nodes = new Map(), low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+    const grow = p => { for (let i = 0; i < 3; i++) { if (p[i] < low[i]) low[i] = p[i]; if (p[i] > high[i]) high[i] = p[i]; } };
+    let missing = 0, first = '', faces = false;
+    for (const n of model.nodes.values()) {
+      if (n.folded) continue;
+      const place = out.places.get(n.id);
+      if (place === undefined) {
+        if (isolated === null || n.col === isolated || n.col === L.DOCK) { missing++; if (!first) first = n.id; }
+        continue;
+      }
+      if (!place || typeof place !== 'object') no('the place of ' + n.id + ' is not an object');
+      if (!isVec(place.at)) no('the place of ' + n.id + ': at is not three finite numbers within 100000');
+      const face = place.face === undefined || place.face === false ? false : place.face;
+      if (face !== false && face !== true && face !== 'lie') no('the place of ' + n.id + ': face must be true or "lie"');
+      if (face && (place.up !== undefined || place.forward !== undefined)) no('the place of ' + n.id + ': face excludes up and forward');
+      if (place.up !== undefined && (!isPoint(place.up) || !normal(place.up))) no('the place of ' + n.id + ': up is not three finite numbers, or is zero');
+      if (place.forward !== undefined && !isPoint(place.forward)) no('the place of ' + n.id + ': forward is not three finite numbers');
+      if (place.side !== undefined && place.side !== -1 && place.side !== 0 && place.side !== 1) no('the place of ' + n.id + ': side must be -1, 0 or 1');
+      const v = eye.visual(n), mesh = meshOf(v.mesh), k = v.size, at = place.at.slice(), H = mesh.height;
+      // side: where the caption tries first. The default is the floors' own (an agent below, any other by its slot's third).
+      const rec = { n, v, mesh, k, at, basis: null, face, side: place.side !== undefined ? place.side : n.cls === 'agent' ? 0 : n.slot % 3 - 1, verts: null, mid: null, top: null, ports: null };
+      if (face) {
+        // A mark that faces the viewer has its corners only in a frame: here it has its middle, and a box that holds it however it is turned.
+        faces = true; rec.mid = at; rec.top = [at[0], at[1] + H * k / 2, at[2]];
+        const reach = H * k / 2 + 31 * k;
+        grow([at[0] - reach, at[1] - reach, at[2] - reach]); grow([at[0] + reach, at[1] + reach, at[2] + reach]);
+      } else if (place.up === undefined && place.forward === undefined) {
+        // No way up is said: the floors' own arithmetic, number for number (draw, step 2).
+        rec.verts = mesh.vertices.map(q => [at[0] + q[0] * k, at[1] + q[1] * k, at[2] + q[2] * k]);
+        rec.mid = [at[0], at[1] + H * k / 2, at[2]]; rec.top = [at[0], at[1] + H * k, at[2]];
+        if (n.cls === 'mcp') {
+          rec.ports = [];
+          for (let i = 0; i < M.PORT_CAP; i++) {
+            const a = -Math.PI / 2 + i / M.PORT_CAP * TAU, y = at[1] + H / 2;
+            rec.ports.push([[at[0] + Math.cos(a) * 19, y, at[2] + Math.sin(a) * 19], [at[0] + Math.cos(a) * 28, y, at[2] + Math.sin(a) * 28]]);
+          }
+        }
+      } else {
+        const B = rec.basis = basis(place.up, place.forward), R = B.right, U = B.up, F = B.forward;
+        rec.verts = mesh.vertices.map(q => [at[0] + k * (q[0] * R[0] + q[1] * U[0] + q[2] * F[0]), at[1] + k * (q[0] * R[1] + q[1] * U[1] + q[2] * F[1]), at[2] + k * (q[0] * R[2] + q[1] * U[2] + q[2] * F[2])]);
+        rec.mid = [at[0] + U[0] * H * k / 2, at[1] + U[1] * H * k / 2, at[2] + U[2] * H * k / 2];
+        rec.top = [at[0] + U[0] * H * k, at[1] + U[1] * H * k, at[2] + U[2] * H * k];
+        if (n.cls === 'mcp') {
+          rec.ports = [];
+          const c = [at[0] + U[0] * H / 2, at[1] + U[1] * H / 2, at[2] + U[2] * H / 2];
+          for (let i = 0; i < M.PORT_CAP; i++) {
+            const a = -Math.PI / 2 + i / M.PORT_CAP * TAU, x = Math.cos(a), z = Math.sin(a);
+            rec.ports.push([19, 28].map(r => [c[0] + r * (x * R[0] + z * F[0]), c[1] + r * (x * R[1] + z * F[1]), c[2] + r * (x * R[2] + z * F[2])]));
+          }
+        }
+      }
+      if (rec.verts) for (const p of rec.verts) grow(p);
+      nodes.set(n.id, rec);
+    }
+    if (missing) no(first + ' has no place' + (missing > 1 ? ', nor have ' + (missing - 1) + ' more' : ''));
+
+    const isBox = b => b && typeof b === 'object' && isVec(b.min) && isVec(b.max) && b.min.every((v, i) => v <= b.max[i]);
+    if (out.box !== undefined && !isBox(out.box)) no('box must be { min, max }, finite, min at most max on each axis');
+    const box = out.box !== undefined ? { min: out.box.min.slice(), max: out.box.max.slice() } : nodes.size ? { min: low, max: high } : { min: EMPTY_BOX.min.slice(), max: EMPTY_BOX.max.slice() };
+    if (out.fit !== undefined && !(Array.isArray(out.fit) && out.fit.length >= 1 && out.fit.length <= 512 && out.fit.every(isVec))) no('fit must be 1 to 512 finite points');
+    if (out.center !== undefined && !isVec(out.center)) no('center is not three finite numbers');
+    for (const key of ['near', 'lit']) if (out[key] !== undefined && !(Array.isArray(out[key]) && out[key].every(id => typeof id === 'string'))) no(key + ' is not a list of ids');
+    const anchors = {};
+    if (out.anchors !== undefined) {
+      const keys = out.anchors && typeof out.anchors === 'object' && !Array.isArray(out.anchors) ? Object.keys(out.anchors) : null;
+      if (!keys || keys.length > 16 || !keys.every(key => isVec(out.anchors[key]))) no('anchors must be an object of at most 16 finite points');
+      for (const key of keys) anchors[key] = out.anchors[key].slice();
+    }
+    // The camera's line and its set pose are step 2's to act on; they are checked here, so a space can carry them now.
+    let axis, pose;
+    if (out.axis !== undefined) {
+      const a = out.axis, dir = a && isPoint(a.dir) ? normal(a.dir) : null;
+      if (!a || typeof a !== 'object' || !isVec(a.origin) || !dir || !Number.isFinite(a.min) || !Number.isFinite(a.max) || a.min > a.max || !(Number.isFinite(a.step) && a.step > 0)
+        || (a.stops !== undefined && !(Array.isArray(a.stops) && a.stops.every(s => Number.isFinite(s) && s >= a.min && s <= a.max)))) no('axis must be { origin, dir, min, max, step, stops }');
+      axis = Object.assign({}, a, { origin: a.origin.slice(), dir, stops: a.stops ? a.stops.slice().sort((x, y) => x - y) : undefined });
+    }
+    if (out.view !== undefined) {
+      const p = out.view;
+      if (!p || typeof p !== 'object' || (p.target !== undefined && !isVec(p.target)) || (p.distance !== undefined && !(Number.isFinite(p.distance) && p.distance >= 0))
+        || (p.yaw !== undefined && !Number.isFinite(p.yaw)) || (p.pitch !== undefined && !Number.isFinite(p.pitch))) no('view must be { target, distance, yaw, pitch }');
+      pose = Object.assign({}, p, p.target ? { target: p.target.slice() } : {});
+    }
+
+    const scenery = compileScenery(out.scenery, pal, text => look.caption(text));
+    const scene = { bounds: box, anchors }, chosen = model.nodes.get(input.selected), col = chosen && chosen.col !== L.DOCK ? chosen.col : null;
+    // Read first: what the space says, else the floors' own rule: the placed nodes of the selected node's column, unless that is the dock.
+    const near = new Set(out.near !== undefined ? out.near : col === null ? [] : [...nodes.values()].filter(rec => rec.n.col === col).map(rec => rec.n.id));
+    const start = sp.camera && sp.camera.start ? { yaw: sp.camera.start.yaw, pitch: sp.camera.start.pitch } : { yaw: CAMERA.yaw, pitch: CAMERA.pitch };
+    const S = {
+      id: sp.id, nodes, faces, box, fit: out.fit ? out.fit.map(p => p.slice()) : null,
+      ops: scenery.ops, labels: scenery.labels, count: scenery.count, over: scenery.over,
+      anchors, scene, sceneJSON: JSON.stringify(scene),
+      near, lit: new Set((out.lit || []).slice(0, 200)),
+      center: out.center ? out.center.slice() : [0, 1, 2].map(i => (box.min[i] + box.max[i]) / 2),
+      axis, view: pose, words: sp.words && typeof sp.words === 'object' ? sp.words : {}, camera: { start }, routeErrors: 0
+    };
+
+    /* A call's line and a clash's arc. The space is asked once for each, when it is first drawn, and its answer is kept with the build. */
+    const memo = new Map(), U0 = [0, 1, 0];
+    const tipOf = (rec, item) => {
+      if (item.kind !== 'mcp' || rec.n.cls !== 'mcp' || !rec.ports) return null;
+      const index = [...rec.n.ports.keys()].indexOf(item.port);
+      return index < 0 || index >= M.PORT_CAP ? null : rec.ports[index][1];
+    };
+    const endOf = (rec, port) => ({ id: rec.n.id, node: rec.n, at: rec.at.slice(), up: (rec.basis ? rec.basis.up : U0).slice(), middle: rec.mid.slice(), top: rec.top.slice(), port: port ? port.slice() : null });
+    /** The space's own route for `item` between two placed nodes as { points, weight }, or null when the default line is to be drawn. */
+    S.routeFor = (item, a, b) => {
+      if (typeof out.route !== 'function') return null;
+      const key = (item.kind === 'clash' ? 'c|' : 'l|') + item.id;
+      if (memo.has(key)) return memo.get(key);
+      let got = null;
+      try {
+        const r = out.route(item, endOf(a, null), endOf(b, tipOf(b, item)));
+        if (r != null) {
+          const points = Array.isArray(r) ? r : r && r.points;
+          if (Array.isArray(points) && points.length >= 2 && points.length <= 64 && points.every(isVec)) got = { points: points.map(p => p.slice()), weight: Number.isFinite(r.weight) ? Math.max(1, Math.min(3, r.weight)) : 1 };
+          else S.routeErrors++;
+        }
+      } catch (e) { S.routeErrors++; }
+      memo.set(key, got);
+      return got;
+    };
+    /** The polyline drawn for `item` (a model link, or { kind: 'clash', id, a, b }): the space's, else the default's points; null when an end is not placed. */
+    S.routeOf = item => {
+      const clash = item.kind === 'clash', a = nodes.get(model.visibleId(clash ? item.a : item.from)), b = nodes.get(model.visibleId(clash ? item.b : item.to));
+      if (!a || !b || a === b) return null;
+      const own = S.routeFor(item, a, b);
+      if (own) return own.points;
+      const to = clash ? b.mid : tipOf(b, item) || b.mid, lift = clash ? 58 : item.kind === 'mcp' ? 46 : 0, points = [];
+      if (!lift) return [a.mid.slice(), to.slice()];
+      for (let i = 0; i <= 14; i++) points.push(arch(a.mid, to, i / 14, lift));
+      return points;
+    };
+    return S;
+  }
+
   /* ---------- a look's ground: the scene's background as one still gradient ----------
    * palette.ground is optional. Without it the scene's background is the flat palette.bg, drawn exactly as before.
    *   { shape: 'round', at: [x, y], stops: [[offset, colour], ...] }                 an ellipse round `at`, out to the farthest corner
@@ -450,6 +817,11 @@
       this.model = options.model; this.look = options.look;
       this.onSelect = options.onSelect; this.onHover = options.onHover; this.onFrame = options.onFrame; this.onKey = options.onKey;
       this.camera = { yaw: CAMERA.yaw, pitch: CAMERA.pitch, distance: CAMERA.distance, target: CAMERA.target.slice() };
+      // A look with a space starts at its space's turn and tilt. What it was asked last, and how that went, is in spaceInfo.
+      const space = spaceOf(options.look);
+      if (space && space.camera && space.camera.start) { this.camera.yaw = space.camera.start.yaw; this.camera.pitch = space.camera.start.pitch; }
+      this.spaceKept = null; this.spaceBackdropKept = null; this.drawnLinks = []; this.drawnArcs = [];
+      this.spaceInfo = { id: spaceId(options.look), asked: 0, ms: 0, places: 0, error: '', over: {}, routeErrors: 0 };
       this.width = 1; this.height = 1; this.ratio = 1;
       this.selected = ''; this.hover = ''; this.spread = 1; this.motion = false; this.isolated = null; this.savedCamera = null;
       this.keepClear = [];        // boxes, in canvas px, that no caption may cover (the page's overlays)
@@ -461,8 +833,34 @@
     }
 
     /* ----- what the page may ask for ----- */
-    setModel(model) { this.model = model; this.afterglow = []; this.pulses.clear(); this.seenLinks.clear(); this.isolated = null; this.redraw.request('data'); }
-    setLook(look) { this.look = look; this.meshes.clear(); this.backdropKept = null; this.redraw.request('input'); }
+    setModel(model) { this.model = model; this.afterglow = []; this.pulses.clear(); this.seenLinks.clear(); this.isolated = null; this.spaceKept = null; this.redraw.request('data'); }
+    /** Returns whether the look's space is another one than before. Then Isolate is released and Separate is off: the page
+        goes to the new space's starting view. Between two looks of one space (NEXUS and Glasshouse) nothing else changes. */
+    setLook(look) {
+      const changed = spaceId(look) !== spaceId(this.look);
+      this.look = look; this.meshes.clear(); this.backdropKept = null; this.spaceKept = null; this.spaceBackdropKept = null;
+      if (changed) { this.release(); this.spread = 1; }
+      this.spaceInfo = Object.assign({}, this.spaceInfo, { id: spaceId(look), error: '' });
+      this.redraw.request('input');
+      return changed;
+    }
+    /**
+     * The look's space as it was last asked and built, or null for a look without one and for a space that was refused
+     * (both are drawn on the floors). It is asked again only when the model (its object or its rev), the look, the
+     * selection, Isolate or Separate differ from the last time: the key is compared here, each time it is read, because
+     * the page writes some of those fields itself. The one clock read is the view's own, round the ask and outside it.
+     */
+    spaced() {
+      const look = this.look;
+      if (look.space === undefined) return null;
+      const kept = this.spaceKept, model = this.model, separated = this.spread !== 1;
+      if (kept && kept.model === model && kept.rev === model.rev && kept.look === look && kept.selected === this.selected && kept.isolated === this.isolated && kept.separated === separated) return kept.S;
+      const t0 = this.redraw.now(), r = askSpace(look, model, { selected: this.selected, isolated: this.isolated, separated }, this), t1 = this.redraw.now();
+      this.spaceKept = { model, rev: model.rev, look, selected: this.selected, isolated: this.isolated, separated, S: r.S };
+      // id: the space this look is drawn in now, so 'floors' after a refusal; `error` then names the space and says why.
+      this.spaceInfo = { id: r.S ? r.S.id : FLOORS.id, asked: this.spaceInfo.asked + 1, ms: t1 - t0, places: r.S ? r.S.nodes.size : 0, error: r.error, over: r.S ? r.S.over : {}, routeErrors: 0 };
+      return r.S;
+    }
     setSelected(id) { if (id === this.selected) return; this.selected = id || ''; this.redraw.request('input'); }
     setSpread(spread) { this.spread = spread; this.redraw.request('input'); }
     setMotion(on) { this.motion = !!on; this.pulses.clear(); this.redraw.request('input'); }
@@ -484,6 +882,7 @@
     }
     /** Fit the floors of the given columns (default: the columns in use) and the dock into the canvas. */
     frame(cols, withDock) {
+      if (this.look.space !== undefined) { const S = this.spaced(); if (S) return this.fitSpace(S); }      // a space says its own box
       const b = L.bounds(cols || this.model.columnsInUse(), this.spread, withDock), c = this.camera, pad = Math.min(46, this.width * .06);
       c.target = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
       const corners = [];
@@ -497,7 +896,26 @@
       c.distance = hi;
       this.redraw.request('input');
     }
-    resetCamera(cols) { this.camera.yaw = CAMERA.yaw; this.camera.pitch = CAMERA.pitch; this.frame(cols); }
+    resetCamera(cols) {
+      if (this.look.space !== undefined) { const S = this.spaced(); if (S) { this.camera.yaw = S.camera.start.yaw; this.camera.pitch = S.camera.start.pitch; return this.fitSpace(S); } }
+      this.camera.yaw = CAMERA.yaw; this.camera.pitch = CAMERA.pitch; this.frame(cols);
+    }
+    /** Fit a space's box into the canvas at the camera's turn and tilt: the floors' own search (frame), on the box's
+        corners, or on the points the space gives to be fitted (layout.fit: a round or tilted arrangement fills the canvas). */
+    fitSpace(S) {
+      const b = S.box, c = this.camera, pad = Math.min(46, this.width * .06);
+      c.target = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
+      let corners = S.fit;
+      if (!corners) { corners = []; for (const x of [b.min[0], b.max[0]]) for (const y of [b.min[1], b.max[1]]) for (const z of [b.min[2], b.max[2]]) corners.push([x, y, z]); }
+      let lo = 260, hi = 14000;
+      for (let i = 0; i < 26; i++) {
+        const mid = (lo + hi) / 2;
+        const fits = corners.every(p => { const q = project(p, { yaw: c.yaw, pitch: c.pitch, distance: mid, target: c.target }, this.width, this.height); return q && q.x >= pad && q.x <= this.width - pad && q.y >= pad && q.y <= this.height - pad; });
+        if (fits) hi = mid; else lo = mid;
+      }
+      c.distance = hi;
+      this.redraw.request('input');
+    }
     /** Show one session's column and the dock alone, framed on the column; `release` goes back to the camera as it was. */
     isolate(col) {
       if (this.isolated == null) this.savedCamera = { yaw: this.camera.yaw, pitch: this.camera.pitch, distance: this.camera.distance, target: this.camera.target.slice() };
@@ -566,6 +984,7 @@
 
     /* ----- one frame ----- */
     draw(reasons) {
+      if (this.look.space !== undefined) { const S = this.spaced(); if (S) return this.drawSpace(reasons, S); }      // a look with a space: drawSpace, below
       const started = this.redraw.now(), ctx = this.ctx, w = this.width, h = this.height, model = this.model, look = this.look, pal = look.palette, spread = this.spread;
       const P = point => project(point, this.camera, w, h);
       const seg = (a, b) => { if (a && b) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } };
@@ -896,6 +1315,362 @@
       ctx.globalAlpha = 1; ctx.setLineDash(NO_DASH);
     }
 
+    /* ----- one frame of a look that has a space -----
+     * The twin of `draw`: the same steps in the same order, with the same names. It differs only where a mark
+     * "space: n" stands, so the two can be read side by side. `S` is the kept build (askSpace): a frame asks the
+     * look nothing and only projects.
+     */
+    drawSpace(reasons, S) {
+      const started = this.redraw.now(), ctx = this.ctx, w = this.width, h = this.height, model = this.model, look = this.look, pal = look.palette;
+      const P = point => project(point, this.camera, w, h);                                  /* space: 1 (step 2 gives it the camera's words) */
+      const seg = (a, b) => { if (a && b) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } };
+      const stroke = (color, alpha, width, dash) => { ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || NO_DASH); ctx.stroke(); };
+
+      ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+      this.groundError = paintGround(ctx, pal, w, h);      // the flat palette.bg, or the look's ground (a still gradient)
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+
+      /* 1. No floors: the look's still backdrop, then the space's scenery, then its labels.            space: 2 */
+      const placed = this.keepClear.map(b => Object.assign({}, b));
+      this.drawSpaceBackdrop(S);
+      this.drawOps(S.ops);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      const k = captionScale(look), px = size => size * k + 'px ';      // a look may raise the captions' size; everything of a caption grows with it
+      const fit = (text, room) => {
+        if (ctx.measureText(text).width <= room) return text;
+        let cut = text;
+        while (cut.length > 3 && ctx.measureText(cut + '…').width > room) cut = cut.slice(0, -1);
+        return cut + '…';
+      };
+      this.tileLabels = [];
+      this.drawLabels(S, placed, k, px, fit, P);
+
+      /* 2. Where every placed node is on screen: its world corners were worked out when the space was asked.   space: 3 */
+      const vis = new Map(), fb = S.faces ? faceBasis(this.camera) : null;
+      let offscreen = 0;
+      for (const n of model.nodes.values()) {
+        const rec = S.nodes.get(n.id);
+        if (!rec) continue;
+        const mesh = rec.mesh, at = rec.at, size = rec.k;
+        let pts;
+        if (rec.face === 'lie') pts = mesh.vertices.map(q => P([at[0] + size * (q[0] * fb.r[0] - q[1] * fb.f[0] + q[2] * fb.u[0]), at[1] + size * (q[0] * fb.r[1] - q[1] * fb.f[1] + q[2] * fb.u[1]), at[2] + size * (q[0] * fb.r[2] - q[1] * fb.f[2] + q[2] * fb.u[2])]));
+        else if (rec.face) { const half = mesh.height / 2; pts = mesh.vertices.map(q => P([at[0] + size * (q[0] * fb.r[0] + (q[1] - half) * fb.u[0] + q[2] * fb.f[0]), at[1] + size * (q[0] * fb.r[1] + (q[1] - half) * fb.u[1] + q[2] * fb.f[1]), at[2] + size * (q[0] * fb.r[2] + (q[1] - half) * fb.u[2] + q[2] * fb.f[2])])); }
+        else pts = rec.verts.map(P);
+        const c = P(rec.mid);
+        if (!c || pts.some(q => !q)) continue;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const q of pts) { if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x; if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y; }
+        if (c.x < 0 || c.x > w || c.y < 0 || c.y > h) offscreen++;
+        vis.set(n.id, { n, v: rec.v, mesh, base: at, k: size, rec, pts, c, hull: hull(pts), minX, maxX, minY, maxY });
+      }
+      const middle = item => item.rec.mid;                                                    /* space: 4 */
+      const portAt = (item, name) => {                                                        /* space: 5 */
+        const index = [...item.n.ports.keys()].indexOf(name);
+        if (index < 0 || index >= M.PORT_CAP) return null;
+        if (item.rec.ports) return item.rec.ports[index];
+        if (!item.rec.face) return null;
+        // A mark that faces the viewer has its ports round it on the screen, port 0 at the bottom.
+        const a = -Math.PI / 2 + index / M.PORT_CAP * TAU, x = Math.cos(a), y = Math.sin(a), at = item.rec.at;
+        return [19, 28].map(r => [at[0] + r * (x * fb.r[0] + y * fb.u[0]), at[1] + r * (x * fb.r[1] + y * fb.u[1]), at[2] + r * (x * fb.r[2] + y * fb.u[2])]);
+      };
+
+      /* 3. Calls: a link exists only while its call is open. Clash arcs join two agents' copies of a file both wrote. */
+      const busy = new Set(), now = started;
+      for (const link of model.takeClosed()) this.afterglow.push({ link, until: now + GLOW_MS });
+      this.afterglow = this.afterglow.filter(g => g.until > now);
+      let links = 0;
+      this.drawnLinks = []; this.drawnArcs = [];
+      const drawLink = (link, faded) => {
+        const a = vis.get(model.visibleId(link.from)), b = vis.get(model.visibleId(link.to));
+        if (!a || !b || a === b) return;
+        const color = pal.cls[link.kind === 'touch' ? 'resource' : link.kind];
+        const dash = faded ? [2, 6] : link.kind === 'touch' ? (link.op === 'read' ? [5, 4] : link.op === 'search' ? [1, 4] : link.op === 'unknown' ? [7, 3, 1, 3] : NO_DASH) : NO_DASH;
+        const width = faded ? 1 : link.kind === 'touch' ? 1.5 : 1.9, pulse = faded ? undefined : this.pulses.get(link.id), moving = pulse !== undefined && now - pulse < GLOW_MS;
+        const route = S.routeFor(link, a.rec, b.rec);                                         /* space: 6 */
+        let mid = null, end, before, dot = null;
+        if (!route) {
+          // The default: today's line, from the ends' middles; an MCP call arches to its port's tip.
+          const from = middle(a);
+          let to = middle(b);
+          if (link.kind === 'mcp' && b.n.cls === 'mcp') { const port = portAt(b, link.port); if (port) to = port[1]; }
+          const curved = link.kind === 'mcp', steps = curved ? 14 : 1, lift = curved ? 46 : 0;
+          ctx.beginPath();
+          let prev = P(from);
+          for (let i = 1; i <= steps; i++) { const next = P(curved ? arch(from, to, i / steps, lift) : to); seg(prev, next); if (i === Math.ceil(steps / 2)) mid = prev && next ? { x: (prev.x + next.x) / 2, y: (prev.y + next.y) / 2 } : null; prev = next; }
+          stroke(color, faded ? .55 : .95, width, dash);
+          end = P(to); before = P(curved ? arch(from, to, 1 - 1 / steps, lift) : from);
+          if (moving) dot = P(curved ? arch(from, to, (now - pulse) / GLOW_MS, lift) : from.map((value, i) => value + (to[i] - value) * (now - pulse) / GLOW_MS));
+        } else {
+          // The space's route: one path along its points. The marks stand at its middle; the pulse travels its length.
+          const points = route.points, count = points.length, on = points.map(P), half = Math.ceil((count - 1) / 2);
+          ctx.beginPath();
+          for (let i = 1; i < count; i++) seg(on[i - 1], on[i]);
+          if (on[half - 1] && on[half]) mid = { x: (on[half - 1].x + on[half].x) / 2, y: (on[half - 1].y + on[half].y) / 2 };
+          stroke(color, faded ? .55 : .95, width * route.weight, dash);
+          end = on[count - 1]; before = on[count - 2];
+          if (moving) {
+            const far = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+            let whole = 0;
+            for (let i = 1; i < count; i++) whole += far(points[i - 1], points[i]);
+            let left = whole * (now - pulse) / GLOW_MS, at = points[count - 1];
+            for (let i = 1; i < count; i++) {
+              const step = far(points[i - 1], points[i]);
+              if (left <= step) { const t = step > 0 ? left / step : 0; at = points[i - 1].map((value, j) => value + (points[i][j] - value) * t); break; }
+              left -= step;
+            }
+            dot = P(at);
+          }
+        }
+        if (!faded && link.kind === 'touch' && link.op === 'write' && end && before) {          // a write points at what it wrote
+          const ang = Math.atan2(end.y - before.y, end.x - before.x), back = Math.min(14, Math.hypot(end.x - before.x, end.y - before.y) * .4);
+          const tip = { x: end.x - Math.cos(ang) * back, y: end.y - Math.sin(ang) * back };
+          ctx.setLineDash(NO_DASH); ctx.fillStyle = color; ctx.globalAlpha = 1; ctx.beginPath();
+          ctx.moveTo(tip.x, tip.y); ctx.lineTo(tip.x - Math.cos(ang - .5) * 7, tip.y - Math.sin(ang - .5) * 7); ctx.lineTo(tip.x - Math.cos(ang + .5) * 7, tip.y - Math.sin(ang + .5) * 7); ctx.closePath(); ctx.fill();
+        }
+        if (mid && faded && link.ok === false) drawBadge(ctx, 'cross', mid.x, mid.y, 4, pal.state.failed, pal.bg);
+        if (mid && !faded && link.unclear) drawBadge(ctx, 'diamond', mid.x, mid.y, 4, pal.state.unclear, pal.bg);
+        if (!faded) {
+          links++; busy.add(a.n.id); busy.add(b.n.id); this.drawnLinks.push(link.id);
+          if (dot) { ctx.globalAlpha = 1; ctx.fillStyle = color; ctx.beginPath(); ctx.arc(dot.x, dot.y, 3, 0, TAU); ctx.fill(); }
+        }
+      };
+      for (const [key, arc] of model.arcs) {
+        const a = vis.get(model.visibleId(arc.a)), b = vis.get(model.visibleId(arc.b));
+        if (!a || !b || a === b) continue;
+        const id = arc.id !== undefined ? arc.id : key, route = S.routeFor({ kind: 'clash', id, a: arc.a, b: arc.b }, a.rec, b.rec);   /* space: 7 */
+        ctx.beginPath();
+        let mid = null;
+        if (!route) {
+          let prev = P(middle(a));
+          for (let i = 1; i <= 14; i++) { const next = P(arch(middle(a), middle(b), i / 14, 58)); seg(prev, next); if (i === 7) mid = next; prev = next; }
+          stroke(pal.clash, .8, 1.2, [6, 4]);
+        } else {
+          const on = route.points.map(P);
+          for (let i = 1; i < on.length; i++) seg(on[i - 1], on[i]);
+          mid = on[Math.floor((on.length - 1) / 2)];
+          stroke(pal.clash, .8, 1.2 * route.weight, [6, 4]);
+        }
+        this.drawnArcs.push(id);
+        if (mid) {
+          ctx.setLineDash(NO_DASH); ctx.globalAlpha = 1; ctx.fillStyle = pal.bg; ctx.strokeStyle = pal.clash; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.arc(mid.x, mid.y, 5.5, 0, TAU); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = pal.clash; ctx.font = 'bold 9px ' + look.font; ctx.textAlign = 'center'; ctx.fillText('!', mid.x, mid.y + 3.2);
+        }
+      }
+      if (this.motion) {
+        for (const link of model.links.values()) if (!this.seenLinks.has(link.id)) { this.seenLinks.add(link.id); this.pulses.set(link.id, now); }
+        for (const id of this.seenLinks) if (!model.links.has(id)) { this.seenLinks.delete(id); this.pulses.delete(id); }
+      }
+      for (const g of this.afterglow) drawLink(g.link, true);
+      for (const link of model.links.values()) drawLink(link, false);
+
+      /* 4. Nodes, far to near. The mesh and its colour come from the class; the state adds a mark beside it. */
+      const order = [...vis.values()].sort((a, b) => b.c.depth - a.c.depth);
+      this.hit = [];
+      for (const item of order) {
+        const n = item.n, v = item.v, chosen = n.id === this.selected, hovered = n.id === this.hover, lit = S.lit.has(n.id);   /* space: 8 */
+        ctx.setLineDash(NO_DASH);
+        trace(ctx, filled(item.mesh, item.pts, item.hull));
+        ctx.globalAlpha = pal.solid; ctx.fillStyle = pal.bg; ctx.fill();
+        ctx.globalAlpha = Math.min(1, pal.fill * (chosen || hovered || lit ? 2 : 1)); ctx.fillStyle = v.color; ctx.fill();
+        if (chosen || hovered) { if (item.mesh.faces) trace(ctx, [item.hull]); stroke(pal.ink, chosen ? 1 : .6, chosen ? 2.6 : 1.4, chosen ? NO_DASH : [3, 3]); }
+        ctx.beginPath();
+        for (const [a, b] of item.mesh.lines) seg(item.pts[a], item.pts[b]);
+        // The edges: the class's colour, or the look's one outline colour (palette.outline) over a fill in the class's colour.
+        const dash = v.outline === 'dashed' ? [4, 4] : NO_DASH, edge = pal.outline || v.color;
+        if (look.glow) stroke(v.color, .16, look.lineWidth * 3.4, dash);
+        stroke(edge, 1, look.lineWidth * (chosen || lit ? 1.5 : 1), dash);
+        if (n.cls === 'mcp') {                              // the server's tools are ports on its rim
+          for (const [name, port] of n.ports) {
+            const at = portAt(item, name);
+            if (!at) break;
+            const a = P(at[0]), b = P(at[1]);
+            if (!a || !b) continue;
+            ctx.beginPath(); seg(a, b); stroke(edge, 1, look.lineWidth);
+            ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(2, 3.2 * b.scale + 1.2), 0, TAU);
+            ctx.globalAlpha = 1; ctx.fillStyle = port.open ? v.color : pal.bg; ctx.fill(); stroke(edge, 1, look.lineWidth);
+          }
+        }
+        if (n.cls === 'resource' && item.c.scale > .22) {   // read: a hollow ring on the left; write: a solid square on the right
+          const y = item.maxY + 4.5, r = 2.6;
+          ctx.setLineDash(NO_DASH); ctx.globalAlpha = 1; ctx.lineWidth = 1.2; ctx.strokeStyle = v.color; ctx.fillStyle = v.color;
+          if (n.reads) { ctx.beginPath(); ctx.arc(item.c.x - 5, y, r, 0, TAU); ctx.stroke(); }
+          if (n.writes) ctx.fillRect(item.c.x + 5 - r, y - r, r * 2, r * 2);
+        }
+        if (v.badge) {
+          // The mark stands clear of the shape, up and to the right. On the shape's corner its backdrop hid half of a small node.
+          const s = badgeSize(item.c.scale), out = (s + 2.5) * BADGE_OUT;
+          drawBadge(ctx, v.badge, item.maxX + out, item.minY - out, s, pal.state[n.status], pal.bg);
+        }
+        this.hit.push({ id: n.id, hull: item.hull, x: item.c.x, y: item.c.y, depth: item.c.depth, base: item.base });
+      }
+
+      /* 5. Captions by level of detail. They are placed in priority order, and one that would cover
+            another (or one of the page's overlays) is left out: pointing at the shape shows it. */
+      const reference = Math.min(w, h) * 1.28 / this.camera.distance, cap = reference < .45 ? 18 : reference < 1 ? 34 : 64, wanted = [];   /* space: 11 (step 2) */
+      for (const item of vis.values()) {
+        const n = item.n, s = item.c.scale, rank = M.STATES[n.status].rank;
+        let priority = -1;
+        if (n.id === this.selected) priority = 0;
+        else if (n.id === this.hover) priority = 1;
+        else if (n.cls === 'agent') priority = 2 + rank / 10;
+        else if (n.cls === 'stack') { if (s >= .2) priority = 3; }
+        else if (n.status === 'needs' || n.status === 'failed') { if (s >= .3) priority = 4; }
+        else if (busy.has(n.id)) { if (s >= .3) priority = 5; }
+        else if (n.cls === 'mcp') { if (s >= .3) priority = 6; }
+        else if (S.near.has(n.id)) { if (s >= .3) priority = 6.5; }                            /* space: 9 */
+        else if (s >= .62) priority = 7 + rank / 10;
+        if (priority >= 0) wanted.push({ item, priority });
+      }
+      wanted.sort((a, b) => a.priority - b.priority || a.item.c.depth - b.item.c.depth || (a.item.n.id < b.item.n.id ? -1 : 1));
+      this.labels = [];
+      let resting = 0, skipped = 0;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      for (const { item, priority } of wanted) {
+        const n = item.n, focus = priority < 2, s = item.c.scale;
+        if (!focus && resting >= cap) { skipped++; continue; }
+        // Each line: its text, its font and its colour. The first names the node; the last gives its state.
+        const lines = [{ text: this.captionOf(n, focus), font: (focus ? 'bold ' : '') + px(focus ? 11 : 10) + look.font, color: focus ? pal.ink : captionColor(pal, item.v.color) }];
+        // The title of an agent's tab, under its name, only while the pointer is on the agent. It is shown as written.
+        const title = n.id === this.hover ? this.titleOf(n) : '';
+        if (title) lines.push({ text: title, font: px(10) + look.font, color: pal.ink, title: true });
+        if (n.cls !== 'stack' && (focus || (n.cls === 'agent' ? s >= .34 : s >= 1))) lines.push({ text: look.caption(this.detailOf(n)), font: px(9) + look.font, color: pal.muted });
+        const widths = lines.map(line => { ctx.font = line.font; return ctx.measureText(line.text).width; });
+        const bw = Math.max(...widths) + 8, bh = lines.length * 12 * k + 3, marks = n.cls === 'resource' ? 9 : 3;
+        // Four places to try. The space says which side a node's caption tries first (its place's `side`).
+        const at = (x, y) => ({ x, y, w: bw, h: bh, id: n.id });
+        // A state mark takes room up and to the right of its shape (see where it is drawn): a caption there starts beyond it.
+        const mark = item.v.badge ? (badgeSize(s) + 2.5) * (1 + BADGE_OUT) : 0;
+        const below = at(item.c.x - bw / 2, item.maxY + marks), above = at(item.c.x - bw / 2, item.minY - bh - (mark ? mark + 2 : 4));
+        const right = at(item.maxX + (mark ? mark + 3 : 5), item.c.y - bh / 2), left = at(item.minX - bw - 5, item.c.y - bh / 2);
+        const third = item.rec.side + 1, tries = third === 0 ? [left, below, above, right] : third === 2 ? [right, below, above, left] : [below, above, right, left];   /* space: 10 */
+        const blocked = b => b.x < 0 || b.x + b.w > w || b.y < 0 || b.y + b.h > h || placed.some(other => overlap(other, b));
+        let box = tries.find(b => !blocked(b));
+        if (!box) {
+          if (!focus || placed.some(other => other.id && overlap(other, below))) { skipped++; continue; }
+          box = below;                                     // the selected or pointed-at node is always named
+        }
+        box.lines = lines.map(line => line.text); box.title = title;
+        placed.push(box); this.labels.push(box);
+        if (!focus) resting++;
+        // A caption is see-through: no plate behind it, so it never hides the shapes it lies over. A thin outline
+        // in the background's colour, around the letters only, keeps it readable where a line runs through it.
+        if (pal.captionBack > 0) { ctx.globalAlpha = pal.captionBack; ctx.fillStyle = pal.bg; ctx.fillRect(box.x, box.y, box.w, box.h); }
+        lines.forEach((line, i) => {
+          const x = box.x + bw / 2, y = box.y + (11 + i * 12) * k;
+          ctx.font = line.font;
+          if (pal.captionHalo > 0) { ctx.globalAlpha = pal.captionHalo; ctx.strokeStyle = pal.bg; ctx.lineWidth = 3; ctx.setLineDash(NO_DASH); ctx.strokeText(line.text, x, y); }
+          ctx.globalAlpha = 1; ctx.fillStyle = line.color; ctx.fillText(line.text, x, y);
+        });
+      }
+      ctx.globalAlpha = 1; ctx.setLineDash(NO_DASH);
+
+      /* 6. What is left to do after this frame: one more frame when an ended call's trace runs out,
+            and frames in a row only while a pulse is travelling (motion is off unless the owner turns it on). */
+      this.armGlow();
+      if (this.motion) {
+        let moving = false;
+        for (const [id, at] of this.pulses) { if (now - at < GLOW_MS) moving = true; else this.pulses.delete(id); }
+        if (moving) this.redraw.request('motion');
+      }
+      this.spaceInfo.routeErrors = S.routeErrors;          // a route is asked when its line is first drawn, so its mistakes are known here
+      this.stats = { frames: this.redraw.frames, ms: this.redraw.now() - started, nodes: vis.size, links, labels: this.labels.length, skipped, offscreen };
+      if (this.onFrame) this.onFrame(this.stats, reasons || new Set());
+    }
+
+    /**
+     * A spaced look's still backdrop, behind its scenery. It is told the space's box and its named points,
+     * scene = { bounds, anchors }, and is asked again only when those change: a selection, a turn or new data that
+     * leave them as they were ask nothing. It is cut to the backdrop's own limits (BACKDROP).
+     */
+    drawSpaceBackdrop(S) {
+      const look = this.look;
+      if (typeof look.backdrop !== 'function') { this.spaceBackdropKept = null; this.backdropInfo = null; return; }
+      let kept = this.spaceBackdropKept;
+      if (!kept || kept.look !== look || kept.key !== S.sceneJSON) {
+        let items = [], error = '';
+        try { items = look.backdrop(JSON.parse(S.sceneJSON)); } catch (e) { error = String(e && e.message || e); }      // a look's mistake must not stop the scene
+        kept = this.spaceBackdropKept = Object.assign(compileBackdrop(items, look.palette), { look, key: S.sceneJSON });
+        this.backdropInfo = Object.assign({}, kept.count, { over: kept.over, error });
+      }
+      this.drawOps(kept.ops);
+    }
+
+    /** Project and draw compiled items (a backdrop's, or a space's scenery): one path for each, whatever it holds.
+        The same arithmetic as drawBackdrop, with one more kind: a `fill` of polygons, each traced only when every corner is in front. */
+    drawOps(ops) {
+      const look = this.look, ctx = this.ctx, c = this.camera, w = this.width, h = this.height, hw = w / 2, hh = h / 2, lens = Math.min(w, h) * 1.28;
+      const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch), tx = c.target[0], ty = c.target[1], tz = c.target[2], far = c.distance;
+      const corner = new Float64Array(48);
+      for (const op of ops) {
+        if (op.kind === 'text') {
+          const q = project(op.at, c, w, h);
+          if (!q) continue;
+          ctx.globalAlpha = op.alpha; ctx.fillStyle = op.color; ctx.font = op.size + 'px ' + look.font; ctx.textAlign = op.align; ctx.textBaseline = 'alphabetic';
+          ctx.fillText(op.text, q.x, q.y);
+          continue;
+        }
+        const xyz = op.xyz;
+        ctx.beginPath();
+        if (op.kind === 'lines') {
+          let at = 0;
+          for (const points of op.runs) {
+            let pen = false;
+            for (let i = 0; i < points; i++, at += 3) {
+              const x = xyz[at] - tx, y = xyz[at + 1] - ty, z = xyz[at + 2] - tz, rx = x * cy - z * sy, rz = x * sy + z * cy, depth = -y * sp + rz * cp + far;
+              if (depth < 20) { pen = false; continue; }
+              const scale = lens / depth, sx = hw + rx * scale, sy2 = hh - (y * cp + rz * sp) * scale;
+              if (pen) ctx.lineTo(sx, sy2); else { ctx.moveTo(sx, sy2); pen = true; }
+            }
+          }
+          ctx.globalAlpha = op.alpha; ctx.strokeStyle = op.color; ctx.lineWidth = op.width; ctx.setLineDash(op.dash); ctx.stroke();
+        } else if (op.kind === 'fill') {
+          let at = 0;
+          for (const points of op.runs) {
+            let whole = true;
+            for (let i = 0; i < points; i++, at += 3) {
+              const x = xyz[at] - tx, y = xyz[at + 1] - ty, z = xyz[at + 2] - tz, rx = x * cy - z * sy, rz = x * sy + z * cy, depth = -y * sp + rz * cp + far;
+              if (depth < 20) { whole = false; continue; }
+              const scale = lens / depth;
+              corner[i * 2] = hw + rx * scale; corner[i * 2 + 1] = hh - (y * cp + rz * sp) * scale;
+            }
+            if (!whole) continue;
+            ctx.moveTo(corner[0], corner[1]);
+            for (let i = 1; i < points; i++) ctx.lineTo(corner[i * 2], corner[i * 2 + 1]);
+            ctx.closePath();
+          }
+          ctx.globalAlpha = op.alpha; ctx.fillStyle = op.color; ctx.fill();
+        } else {
+          for (let at = 0; at < xyz.length; at += 3) {
+            const x = xyz[at] - tx, y = xyz[at + 1] - ty, z = xyz[at + 2] - tz, rx = x * cy - z * sy, rz = x * sy + z * cy, depth = -y * sp + rz * cp + far;
+            if (depth < 20) continue;
+            const scale = lens / depth, sx = hw + rx * scale, sy2 = hh - (y * cp + rz * sp) * scale;
+            ctx.moveTo(sx + op.size, sy2); ctx.arc(sx, sy2, op.size, 0, TAU);
+          }
+          ctx.globalAlpha = op.alpha; ctx.fillStyle = op.color; ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1; ctx.setLineDash(NO_DASH);
+    }
+
+    /** A space's labels, by the floors' title rules: left-aligned under its point, left out where it meets one of the
+        page's overlays or an earlier label, and standing in `placed` before any caption. A name is listed in tileLabels. */
+    drawLabels(S, placed, k, px, fit, P) {
+      const ctx = this.ctx, look = this.look;
+      for (const t of S.labels) {
+        const at = P(t.at), name = t.kind === 'name';
+        if (!at) continue;
+        ctx.font = px(name ? 10 : 9) + look.font;
+        let text = t.text;
+        if (t.end) { const end = P(t.end); text = fit(text, end ? Math.max(24, Math.abs(end.x - at.x) - 8) : 0); }
+        const box = { x: at.x - 2, y: at.y + 4, w: ctx.measureText(text).width + 4, h: 12 * k };
+        if (placed.some(b => overlap(b, box))) continue;
+        ctx.globalAlpha = name ? 1 : .85; ctx.fillStyle = t.color; ctx.fillText(text, box.x + 2, box.y + 9.5 * k);
+        placed.push(box);
+        if (name) this.tileLabels.push({ text, x: box.x, y: box.y, w: box.w, h: box.h });
+      }
+    }
+
     /* ----- picking: the node whose outline holds the pointer; ties go to the nearest centre, then the nearest in depth ----- */
     pick(x, y) {
       let best = null;
@@ -957,6 +1732,7 @@
   }
 
   const api = { View, Redraw, project, arch, hull, inHull, overlap, shapes, strokes, seeded, BACKDROP, backdropScene, compileBackdrop, drawBadge, drawIcon,
+    SCENERY, EMPTY_BOX, FLOORS, WORDS, spaceOf, spaceId, askSpace, compileScenery, basis, faceBasis, groups, spaceKit,
     GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, luminance, contrast, captionColor, ICON, iconCamera, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, PROVIDERS, TITLE_SHOWN };
   if (inNode) module.exports = api; else root.MonitorEngine = api;
 })(typeof window === 'undefined' ? globalThis : window);

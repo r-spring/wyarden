@@ -677,7 +677,20 @@
     press('[data-look]', b => b.dataset.look === state.look);
     switcher.show(state.look);
     state.lookSignature = K.signature(look);
-    view.setLook(look); buildLegend(); renderInspector();
+    const changed = view.setLook(look); buildLegend(); renderInspector();
+    if (changed) newSpace();
+  }
+  /** The look that was just applied arranges the scene otherwise than the one before (its space is another, LOOKS.md):
+      the view has released Isolate and switched Separate off, and the camera goes to the new space's starting view.
+      Not at start and not on a theme refresh (the look is the same one), nor between two looks of one space. */
+  function newSpace() {
+    setSpread(false);
+    $('isolate').setAttribute('aria-pressed', 'false');
+    const n = model.nodes.get(state.selected);
+    $('isolate').disabled = !(n && n.col !== L.DOCK);
+    // What was saved belongs to the space that was left: the first snapshot must not put its camera back.
+    saved.camera = null; saved.savedCamera = null; saved.isolated = null;
+    frameAll(true);
   }
   /** The owner chose a look: a button of the list, or "previous" or "next". From then on the editor's theme no longer picks one. */
   function chooseLook(id) {

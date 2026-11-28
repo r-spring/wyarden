@@ -2,9 +2,12 @@
  *
  * Y is the class (one fixed floor each), X and Z are ownership (one column per session, in order
  * of first appearance), and inside a column each floor has nine fixed slots. A position is a pure
- * function of (column, floor, slot): it never depends on how many nodes there are, on the clock,
- * on a name or on the look. That is what keeps an existing node still when another arrives or
- * leaves.
+ * function of (column, floor, slot): it never depends on how many nodes there are, on the clock
+ * or on a name. That is what keeps an existing node still when another arrives or leaves.
+ *
+ * This is the floors' arithmetic: where things go in a look that carries no space of its own (NEXUS,
+ * Glasshouse). A look with a space (LOOKS.md, "Spaces") places a node by its own rule, from the same
+ * address: the model gives out (column, floor, slot) by this file whatever the look.
  */
 (function (root) {
   'use strict';

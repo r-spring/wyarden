@@ -6,7 +6,8 @@
  * look's source. A look that is not built yet is a stub: `stub(id)` gives the NEXUS look under that
  * id, marked `stub: true`, so the page loads and the switcher says "not built".
  *
- * Nothing here draws the scene (engine.js does) and nothing here says where a thing stands (layout.js).
+ * Nothing here draws the scene (engine.js does) and nothing here says where a thing stands: a look's own
+ * space does (look.space, LOOKS.md "Spaces"), and layout.js for a look that has none.
  */
 (function (root) {
   'use strict';
