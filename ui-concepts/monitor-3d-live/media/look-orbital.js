@@ -267,7 +267,8 @@
         const s = SYS[g.col];
         if (!s || !framed.includes(g.col) || !g.agent || !g.space) continue;
         const at = add(onRing(s, R3 * q + 40, s.phiF), s.n, -10);
-        scenery.push({ text: cut48(look.caption(g.space)), at, color: look.palette.caption, alpha: .85, size: 9, align: 'center' });
+        // A name label: the captions keep clear of it, and it passes through the look's caption (capitals).
+        scenery.push({ label: cut48(g.space), kind: 'name', at });
       }
       const sel = selected ? model.visibleId(selected) : '', chosen = sel && places.has(sel) ? model.nodes.get(sel) : null;
       if (chosen && chosen.col >= 0 && SYS[chosen.col]) {
