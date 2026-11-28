@@ -2,7 +2,7 @@
 
 A live 3D view of Claude Code, Codex, Grok Build and Antigravity activity in your open workspaces.
 
-- **What it shows.** Each live session has one column. The view shows subagents, tool calls, files, folders, addresses and MCP servers when the provider reports them. A call is a line from its start to its end.
+- **What it shows.** Each live session has one column in NEXUS and Glasshouse, and a place of its own in every other look (see **Looks**). The view shows subagents, tool calls, files, folders, addresses and MCP servers when the provider reports them. A call is a line from its start to its end.
 - **How to read it:** an agent is an icosahedron and a subagent a dodecahedron, both in their provider's colour: Claude orange, Codex blue, Antigravity purple, Grok green. The tile an agent stands on carries the name of its workspace. Point at an agent to see the title of its tab under its name. Select a Claude Code, Codex, Grok Build or Antigravity agent to read the thinking its session has done, under **Thinking** below the inspector (Claude Code since 0.1.7; the other three since 0.2.1). Captions have no background, so they hide nothing.
 - **Which sessions.** A provider session belongs to an open workspace that contains its working directory. Wyarden reads Claude Code session files and can discover loaded Codex threads through an available local Codex app server. Grok Build and Antigravity appear when their hooks report activity. Sessions launched in external terminals can also appear.
 - **A workspace is a window.** One chip for each open editor window, named as the window is titled. A window that holds several folders (a workspace file) is still one chip.
@@ -45,12 +45,13 @@ Use the look switcher, view buttons and keyboard controls in the monitor. The li
 
 ## Looks
 
-The monitor has 18 looks (since 0.2.0). A look sets colours, shapes, lettering and a still backdrop. Since 0.3.0 a look may also carry a space of its own: where things stand, how a call is drawn, how the view moves, and what the two view buttons do. NEXUS and Glasshouse keep the floors and columns; a look with no space yet is drawn on them too. A state is never a colour: it is a mark beside the shape and a word in its caption.
+The monitor has 18 looks (since 0.2.0). A look sets colours, shapes, lettering and a still backdrop. Since 0.3.0, 16 of the 18 also carry a space of their own: where things stand, how a call is drawn, how the view moves, and what the two view buttons are called and do. Switching to one of them takes the view to its start. NEXUS and Glasshouse have no space: they keep the floors and columns, and switching between those two moves nothing. A state is never a colour: it is a mark beside the shape and a word in its caption.
 
 - **To switch:** the bar at the top says **Look**, then three buttons. The look's name opens the list of all 18, in four groups; click one, or use the arrow keys and Enter. Escape closes the list. **‹** and **›** step to the previous and the next look.
 - **Until you choose,** the editor's theme picks: `nexus` in a dark theme, `glasshouse` in a light one. Once you choose, the tab keeps your look, also after a reload.
 - **In a browser, with nothing installed:** `node ui-concepts/monitor-3d-live/tools/preview.js` from the repository's top folder serves the same page on invented data at a loopback address and prints it. Add `?look=<id>` to open on one look, for example `?look=synapse`. Ctrl+C stops it.
-- **More:** [LOOKS.md](LOOKS.md) is how to write a look; [docs/looks/README.md](../../docs/looks/README.md) is the list, with a picture of each.
+- **More:** [LOOKS.md](LOOKS.md) is how to write a look; [docs/looks/README.md](../../docs/looks/README.md) is the list, with a picture of each, and says what each of the 16 spaces does (
+ode ui-concepts/monitor-3d-live/tools/spaces-table.js prints their camera words from the look files).
 
 ## What it does on your machine
 
@@ -104,7 +105,7 @@ To remove everything: run **Remove Collectors**, uninstall the extension, and de
 | `media/` | The page, views, looks and scene model. |
 | `test/` | `node --test "test/*.test.js"` runs everything; the page tests need Edge or Chrome and skip without one. |
 | `tools/pack.js` | Makes the VSIX with Node's own zlib. |
-| `tools/preview.js`, `shoot-looks.js`, `shoot-sheet.js` | The browser preview; a look's picture; the contact sheet of all 18 (`docs/looks/img/contact-sheet.png`). None of `tools/` ships. |
+| `tools/preview.js`, `shoot-looks.js`, `shoot-sheet.js`, `spaces-table.js` | The browser preview; a look's picture; the contact sheet of all 18 (`docs/looks/img/contact-sheet.png`); the table of the 16 spaces' camera words. None of `tools/` ships. |
 
 ## Borrowed code
 

@@ -1,8 +1,8 @@
 # How to write a look
 
-**What a look is:** one file, `media/look-<id>.js`, that puts one object on `MonitorLooks`. It says how the scene and the page are drawn, and it may say where each thing stands: a space of its own (see "Spaces"). A look without a space stands on the floors, as NEXUS does. A look is never told a state or a time, and it adds no control.
+**What a look is:** one file, `media/look-<id>.js`, that puts one object on `MonitorLooks`. It says how the scene and the page are drawn, and it may say where each thing stands: a space of its own (see "Spaces"). A look without a space stands on the floors, as NEXUS and Glasshouse do; since 0.3.0 every other look carries a space, and the looks test fails one that does not. A look is never told a state or a time, and it adds no control.
 **What you change:** your own `media/look-<id>.js`, and your picture `docs/looks/img/<id>.png`. Nothing else: the list, the switcher, the script tags and the tests already know your id.
-**Done when:** `node --test ui-concepts/monitor-3d-live/test/looks.test.js` no longer counts your look as "to do" and fails nothing, and your picture is committed.
+**Done when:** `node --test ui-concepts/monitor-3d-live/test/looks.test.js` no longer counts your look as "to do" and fails nothing (a look other than NEXUS and Glasshouse fails without a space of its own), and your picture is committed.
 
 ## The file
 
