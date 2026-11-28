@@ -153,13 +153,18 @@
   };
 
   /* ---------- the space: Board ----------
-   * World y is up, the viewer stands at -z looking along +z. Lane r's column starts at X0 = r * LP. Session column c's
-   * track is Z0 = -CT * (c + 1): column 0 at the back beside the rail, later columns nearer the viewer. Inside a card the
-   * blocks k = 0 (agent floor), 1 (tools), 2 (resources) lie side by side in x; a slot's row 0 is nearest the viewer. */
+   * World y is up, the viewer stands at -z looking along +z. Lane r's line is at x = r * LP - 16, and a card in lane r
+   * has its left edge at X0 = r * LP: lanes are steps, not containers, so a card's body runs on over the lanes to its
+   * right. Two cards never meet, because each session has a track of its own in depth: Z0 = Z1 + CT * c for column c,
+   * column 0 nearest the viewer, later columns farther back. The MCP servers stand on a rail along the near edge, in front
+   * of column 0, so a session that arrives moves neither the rail nor another card; the lane headings stand along the far
+   * edge. Inside a card the blocks k = 0 (agent floor), 1 (tools), 2 (resources) lie side by side in x; a slot's row 0
+   * is nearest the viewer. A lane a full card wide would make the table about 4,400 units wide, and every node too small
+   * at the start for the engine's captions. */
   const M = typeof module !== 'undefined' && module.exports ? require('./model.js') : root.MonitorModel;
   const K = E.spaceKit;
-  const SP = 64, B = 192, TD = 256, CT = 300, ZRAIL = 120, XMIN = -120, DOCK = -1;
-  const dims = separated => { const G = separated ? 64 : 16, GL = separated ? 160 : 64, TW = 640 + 2 * G; return { G, GL, TW, LP: TW + GL }; };
+  const SP = 64, B = 192, TD = 256, CT = 340, ZRAIL = 0, Z1 = 120, XMIN = -80, DOCK = -1;
+  const dims = separated => { const G = separated ? 64 : 16, TW = 640 + 2 * G, LP = separated ? 360 : 260; return { G, TW, LP, WIDTH: 5 * LP + TW }; };
   const BLOCK = { agent: 0, tool: 1, resource: 2 };
   const LANES = Object.keys(M.STATES).filter(k => M.STATES[k].rank <= 5).sort((a, b) => M.STATES[a].rank - M.STATES[b].rank);
   const agentOf = (model, col) => { const key = model.columns[col]; return key != null ? model.nodes.get('a:' + key) || null : null; };
@@ -175,13 +180,14 @@
     [x0 + c, 0, z1], [x0, 0, z1 - c], [x0, 0, z0 + c]];
   const closed = poly => poly.concat([poly[0]]);
   const titleOf = a => { if (!a) return ''; for (const k of ['space', 'title', 'root']) if (typeof a[k] === 'string' && a[k].trim()) return a[k].trim(); return ''; };
+  const mod4 = c => ((c % 4) + 4) % 4;
 
   look.space = {
     id: 'board',
     walk: 'swap',                       // the sessions lie one behind another: Up and Down walk across the cards
     words: {
-      isolate: { label: 'One tray', title: "The selected session's card alone at the front, with the MCP servers behind it" },
-      separate: { label: 'Wide lanes', title: "Wider gaps between the six state columns and between a card's three blocks" },
+      isolate: { label: 'One tray', title: "The selected session's card alone, with the MCP servers in front of it" },
+      separate: { label: 'Wide lanes', title: "Wider steps between the six state columns, and wider gaps between a card's three blocks" },
       help: "Arrows move the selection: Up and Down walk one kind of thing across the cards, Left and Right go along a card " +
         "from its agent to the MCP servers, tools and resources. Page Up and Page Down step through everything, Home and End " +
         "jump to the ends, Escape clears the selection, Enter shows the selected session's card alone. Drag to pan, " +
@@ -201,11 +207,10 @@
       const { model, selected, isolated, separated } = input, d = dims(separated), iso = isolated != null;
       const pal = input.palette || look.palette;
       const shown = n => !iso || n.col === isolated || n.col === DOCK;
-      const trayOf = col => (iso ? { X0: 0, Z0: -CT } : { X0: laneOf(model, col) * d.LP, Z0: -CT * (col + 1) });
-      const railZ = iso ? 60 : ZRAIL;
-      const serverX = q => (iso ? d.TW / 2 + 80 * (q - 4) : (6 * d.LP - d.GL) * (q + 0.5) / 9);
-      const rideZ = col => (iso ? 20 : ZRAIL - 48 - 4 * (((col % 4) + 4) % 4));
-      const gutterX = (X0, col) => X0 - d.GL / 2 + 6 - 4 * (((col % 4) + 4) % 4);
+      const trayOf = col => (iso ? { X0: 0, Z0: Z1 } : { X0: laneOf(model, col) * d.LP, Z0: Z1 + CT * col });
+      const serverX = q => (iso ? d.TW / 2 + 80 * (q - 4) : d.WIDTH * (q + 0.5) / 9);
+      const rideZ = col => ZRAIL + 48 + 4 * mod4(col);
+      const gutterX = (X0, col) => X0 - 28 - 4 * mod4(col);
       const spot = (X0, Z0, k, slot) => [X0 + 64 + k * (B + d.G) + SP * (slot % 3), 0, Z0 + 64 + SP * Math.floor(slot / 3)];
 
       // Places: walk the nodes, so a leftover pile in a freed column is placed too.
@@ -213,7 +218,7 @@
       let top = -1;
       for (const n of model.nodes.values()) {
         if (n.folded || !shown(n)) continue;
-        if (n.col === DOCK) { places.set(n.id, { at: [serverX(n.slot), 0, railZ] }); continue; }
+        if (n.col === DOCK) { places.set(n.id, { at: [serverX(n.slot), 0, ZRAIL] }); continue; }
         const k = BLOCK[n.floor];
         if (k === undefined || !(n.col >= 0)) continue;
         const { X0, Z0 } = trayOf(n.col);
@@ -221,24 +226,30 @@
         trays.add(n.col); if (n.col > top) top = n.col;
       }
       if (iso && isolated >= 0) trays.add(isolated);
-      const nT = Math.max(4, top + 1), XMAX = 6 * d.LP - d.GL + 48;
-      const box = iso ? { min: [-60, 0, -CT - 100], max: [d.TW + 60, 80, 120] }
-        : { min: [XMIN, 0, -CT * nT - 60], max: [XMAX, 80, ZRAIL + 120] };
+      const nT = Math.max(4, top + 1), XMAX = d.WIDTH + 48, HZ = Z1 + CT * nT + 60;
+      const box = iso ? { min: [-60, 0, ZRAIL - 100], max: [d.TW + 60, 80, Z1 + TD + 120] }
+        : { min: [XMIN, 0, ZRAIL - 100], max: [XMAX, 80, HZ + 40] };
 
       // Scenery, in drawing order.
       const scenery = [], cols = [...trays].sort((a, b) => a - b);
       const frame = [], tracks = [], fills = [], edges = [], rules = [], dots = [], byKind = new Map(), labels = [];
+      const RZ0 = Z1 + TD + 24, RZ1 = RZ0 + 40;                         // Isolate's lane ruler, behind the card
       if (!iso) {
-        const z0 = box.min[2], z1 = box.max[2];
+        const z0 = box.min[2], z1 = box.max[2], cards = cols.map(trayOf);
         frame.push(closed([[XMIN, 0, z0], [XMAX, 0, z0], [XMAX, 0, z1], [XMIN, 0, z1]]));
-        for (let r = 1; r <= 5; r++) frame.push([[r * d.LP - d.GL / 2, 0, z0], [r * d.LP - d.GL / 2, 0, ZRAIL - 40]]);
+        // The lane lines, broken where a card lies over them (a card is a step that runs on over the lanes to its right).
+        for (let r = 1; r <= 5; r++) {
+          const x = r * d.LP - 16, cuts = cards.filter(c => x >= c.X0 - 4 && x <= c.X0 + d.TW + 4).map(c => [c.Z0 - 4, c.Z0 + TD + 4]).sort((a, b) => a[0] - b[0]);
+          let from = ZRAIL + 40;
+          for (const [a, b] of cuts) { if (a > from) frame.push([[x, 0, from], [x, 0, a]]); from = Math.max(from, b); }
+          if (z1 > from) frame.push([[x, 0, from], [x, 0, z1]]);
+        }
         for (const z of [ZRAIL - 36, ZRAIL + 36]) frame.push([[XMIN, 0, z], [XMAX, 0, z]]);
-        for (let q = 0; q <= 8; q++) frame.push([[serverX(q), 0, ZRAIL - 36], [serverX(q), 0, ZRAIL - 30]]);
+        for (let q = 0; q <= 8; q++) frame.push([[serverX(q), 0, ZRAIL + 36], [serverX(q), 0, ZRAIL + 42]]);
       } else {
-        const Z0 = -CT;
-        for (const z of [24, 96]) frame.push([[-40, 0, z], [d.TW + 40, 0, z]]);
-        for (const z of [Z0 - 64, Z0 - 24]) frame.push([[0, 0, z], [d.TW, 0, z]]);
-        for (let r = 0; r <= 6; r++) frame.push([[r * d.TW / 6, 0, Z0 - 64], [r * d.TW / 6, 0, Z0 - 24]]);
+        for (const z of [ZRAIL - 36, ZRAIL + 36]) frame.push([[-40, 0, z], [d.TW + 40, 0, z]]);
+        for (const z of [RZ0, RZ1]) frame.push([[0, 0, z], [d.TW, 0, z]]);
+        for (let r = 0; r <= 6; r++) frame.push([[r * d.TW / 6, 0, RZ0], [r * d.TW / 6, 0, RZ1]]);
       }
       const trackOf = (X0, Z0) => [[[XMIN, 0, Z0 + 128], [X0 - 8, 0, Z0 + 128]], [[X0 + d.TW + 8, 0, Z0 + 128], [XMAX, 0, Z0 + 128]]];
       for (const col of cols) {
@@ -252,10 +263,7 @@
         rules.push([[X0 + 12, 0, Z0 + 24], [X0 + 12, 0, Z0 + TD - 24]]);
         for (let k = 0; k < 3; k++) for (let s = 0; s < 9; s++) dots.push(spot(X0, Z0, k, s));
         const name = titleOf(agent);
-        if (name) {
-          const z = iso ? Z0 - 70 : Z0 - 22;
-          labels.push({ label: name, at: [X0 + 10, 0, z], end: [X0 + d.TW - 10, 0, z], kind: 'name' });
-        }
+        if (name) labels.push({ label: name, at: [X0 + 10, 0, Z0 - 6], end: [X0 + d.TW - 10, 0, Z0 - 6], kind: 'name' });
       }
       const push = item => { if ((item.lines || item.fill || item.dots).length) scenery.push(item); };
       push({ lines: frame, color: pal.line, alpha: pal.floorLine, width: 1 });
@@ -282,8 +290,8 @@
         }
       }
       if (iso && isolated >= 0) {
-        const r = laneOf(model, isolated), Z0 = -CT;
-        push({ lines: [closed([[r * d.TW / 6, 0, Z0 - 64], [(r + 1) * d.TW / 6, 0, Z0 - 64], [(r + 1) * d.TW / 6, 0, Z0 - 24], [r * d.TW / 6, 0, Z0 - 24]])], color: pal.ink, alpha: 1, width: 1.5 });
+        const r = laneOf(model, isolated), xa = r * d.TW / 6, xb = (r + 1) * d.TW / 6;
+        push({ lines: [closed([[xa, 0, RZ0], [xb, 0, RZ0], [xb, 0, RZ1], [xa, 0, RZ1]])], color: pal.ink, alpha: 1, width: 1.5 });
       }
 
       // Words: the lane headings with their counts (or the ruler's words), the rail's title, the cards' titles. Headings
@@ -292,19 +300,19 @@
       if (!iso) {
         const count = [0, 0, 0, 0, 0, 0];
         model.columns.forEach((key, col) => { if (key != null && agentOf(model, col)) count[laneOf(model, col)]++; });
-        LANES.forEach((s, r) => scenery.push({ label: cap(M.STATES[s].name) + '  ' + count[r], at: [r * d.LP + 16, 0, ZRAIL + 70],
-          end: [(r + 1) * d.LP - d.GL, 0, ZRAIL + 70], kind: 'title', color: pal.caption }));
-        scenery.push({ label: 'MCP servers', at: [5 * d.LP + 330, 0, ZRAIL - 40], kind: 'title', color: pal.caption });
+        LANES.forEach((s, r) => scenery.push({ label: cap(M.STATES[s].name) + ' ' + count[r], at: [r ? r * d.LP : XMIN + 8, 0, HZ],
+          end: [r < 5 ? (r + 1) * d.LP - 16 : XMAX, 0, HZ], kind: 'title', color: pal.caption }));
+        scenery.push({ label: 'MCP servers', at: [XMIN + 16, 0, ZRAIL - 46], kind: 'title', color: pal.caption });
       } else {
-        scenery.push({ text: 'MCP servers', at: [d.TW / 2, 0, 102], color: pal.caption, alpha: .85, size: 10, align: 'center' });
-        LANES.forEach((s, r) => scenery.push({ text: cap(M.STATES[s].name), at: [r * d.TW / 6 + d.TW / 12, 0, -CT - 40], color: pal.muted, alpha: 1, size: 9, align: 'center' }));
+        LANES.forEach((s, r) => scenery.push({ text: cap(M.STATES[s].name), at: [r * d.TW / 6 + d.TW / 12, 0, (RZ0 + RZ1) / 2], color: pal.muted, alpha: 1, size: 9, align: 'center' }));
+        scenery.push({ label: 'MCP servers', at: [-40, 0, ZRAIL - 46], kind: 'title', color: pal.caption });
       }
       scenery.push(...labels);
 
       // The owner's selection pans the view to the selected card's middle, or to the server on the rail.
       let focus;
       if (sel && places.has(sel.id)) {
-        if (sel.col === DOCK) focus = { target: [serverX(sel.slot), 40, railZ] };
+        if (sel.col === DOCK) focus = { target: [serverX(sel.slot), 40, ZRAIL] };
         else { const { X0, Z0 } = trayOf(sel.col); focus = { target: [X0 + d.TW / 2, 40, Z0 + 128] }; }
       }
 
@@ -312,8 +320,9 @@
         places, box, scenery, focus,
         // Shift+Left and Shift+Right move the view one lane column.
         axis: { origin: [0, 40, 0], dir: [1, 0, 0], min: box.min[0], max: box.max[0], step: d.LP },
-        // A call runs at y 4 under the meshes, at right angles: tool calls by the card's front gutter, touches by its back
-        // gutter, MCP calls by a lane gutter and along the rail to the port. A clash is an arch lifted by its length.
+        // A call runs at y 4 under the meshes, at right angles: a tool call by the card's front gutter, a touch by its back
+        // gutter, an MCP call out of the card's front, down the gutter left of the card and along the rail to the port.
+        // A clash is an arch lifted by its length.
         route(item, a, b) {
           const pa = places.get(a.id), pb = places.get(b.id);
           if (!pa || !pb) return null;
@@ -332,11 +341,11 @@
           }
           if (item.kind === 'touch' && ca === DOCK && cb >= 0) {
             const { X0, Z0 } = trayOf(cb), g = gutterX(X0, cb), rz = rideZ(cb);
-            return [a.middle, [xa, 4, rz], [g, 4, rz], [g, 4, Z0 + 232], [xb + 32, 4, Z0 + 232], [xb + 32, 4, zb], b.middle];
+            return [a.middle, [xa, 4, rz], [g, 4, rz], [g, 4, Z0 + 12], [xb + 32, 4, Z0 + 12], [xb + 32, 4, zb], b.middle];
           }
           if (item.kind === 'mcp' && ca >= 0 && cb === DOCK) {
             const { X0, Z0 } = trayOf(ca), g = gutterX(X0, ca), rz = rideZ(ca), P = b.port || b.middle;
-            return [a.middle, [xa - 32, 4, za], [xa - 32, 4, Z0 + 232], [g, 4, Z0 + 232], [g, 4, rz], [P[0], 4, rz], [P[0], 24, P[2]], P];
+            return [a.middle, [xa - 32, 4, za], [xa - 32, 4, Z0 + 12], [g, 4, Z0 + 12], [g, 4, rz], [P[0], 4, rz], [P[0], 24, P[2]], P];
           }
           return null;
         }
