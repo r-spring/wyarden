@@ -31,6 +31,9 @@ const SHOOT = require('../tools/shoot-looks.js');
 
 /* The allowance for stubs. The acceptance run deletes it (sets it to false): from then on a look that is not built fails the suite. */
 const STUBS_ALLOWED = true;
+/* The allowance for looks that have no space of their own yet (run 28578f). While it is true such a look is reported as
+   "to do"; the run sets it to false at its end, and from then on a look without a space fails the suite. */
+const SPACES_PENDING = true;
 
 const IDS = ['nexus', 'glasshouse', 'nexus-mockup', 'glasshouse-mockup', 'lattice', 'circuit-city', 'orbital', 'glasshouse-original', 'synapse',
   'event-horizon', 'signal-terrain', 'editor-theme', 'battle-neon', 'paper', 'paper-dark', 'skyline', 'control-room', 'signal-house'];
@@ -87,6 +90,44 @@ function sceneIn(look, model = FIXED.model()) {
   view.frame();
   frame();
   return { view, drawn, frame, model };
+}
+/* A look's space (LOOKS.md, "Spaces"): the models it is asked on, and how its answer is compared. */
+const BIG = () => S.scene({ agents: 12, ms: 900000 }).model;                       // 12 sessions, about 265 standing nodes
+const standingOf = m => [...m.nodes.values()].filter(n => !n.folded);
+/** The five inputs a space is asked with: none, a selection, Separate, Isolate, Isolate with Separate. */
+const inputsFor = m => {
+  const agent = standingOf(m).find(n => n.cls === 'agent'), base = { selected: '', isolated: null, separated: false };
+  if (!agent) return [base];                                                       // the empty model
+  return [{}, { selected: agent.id }, { separated: true }, { isolated: agent.col }, { isolated: agent.col, separated: true }]
+    .map(i => Object.assign({}, base, i));
+};
+/** A space's answer as text: every place, the box, the scenery, the backdrop's scene, near, lit, the camera's fields
+    and every route, so two answers can be compared. */
+function answerOf(B, m) {
+  const items = [...m.links.values(), ...[...m.arcs.values()].map(a => ({ kind: 'clash', id: a.id, a: a.a, b: a.b }))];
+  return JSON.stringify([[...B.nodes].map(([id, r]) => [id, r.at, r.verts || null, r.side, r.face]), B.box, B.fit, B.sceneJSON,
+    B.ops.map(o => [o.kind, o.color, o.alpha, Array.from(o.xyz || [])]), B.labels, [...B.near].sort(), [...B.lit].sort(),
+    B.center, B.axis || null, B.view || null, items.map(item => B.routeOf(item))]);
+}
+/** A place is pure: asked with the clock, Math.random and the model's draining reads forbidden, twice with another model
+    asked in between, a space gives the same answer and leaves the model as it found it. */
+function askPure(look, m, input) {
+  const other = FIXED.model(), real = { now: Date.now, perf: performance.now, random: Math.random, changes: m.takeChanges, closed: m.takeClosed };
+  const before = [m.serialize(), m.rev, m.changed.size, m.structure, m.closed.length], answers = [];
+  try {
+    Date.now = performance.now = () => { throw new Error('a space may not read the clock'); };
+    Math.random = () => { throw new Error('a space may not use Math.random'); };
+    m.takeChanges = m.takeClosed = () => { throw new Error('a space may not drain the model'); };
+    for (const model of [m, other, m]) {
+      const asked = E.askSpace(look, model, input);
+      assert.equal(asked.error, '', look.id + ' ' + JSON.stringify(input) + ': ' + asked.error);
+      if (model === m) answers.push(answerOf(asked.S, m));
+    }
+  } finally {
+    Date.now = real.now; performance.now = real.perf; Math.random = real.random; m.takeChanges = real.changes; m.takeClosed = real.closed;
+  }
+  assert.equal(answers[1], answers[0], look.id + ' ' + JSON.stringify(input) + ': asked twice, it says the same');
+  assert.deepEqual([m.serialize(), m.rev, m.changed.size, m.structure, m.closed.length], before, look.id + ': the model is untouched');
 }
 const isColor = value => typeof value === 'string' && value.trim().length > 2;
 const between = (value, low, high) => typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
@@ -153,6 +194,15 @@ for (const id of STUBS) {
     assert.equal(look.palette, LOOKS.nexus.palette, 'a stub is drawn like NEXUS');
     assert.equal(look.mesh, LOOKS.nexus.mesh);
     if (!STUBS_ALLOWED) assert.fail(id + ' is a stub: it must be built');
+  });
+}
+
+/* A look whose space is missing passes every test below, because the floors show every node. So each of the 16 looks
+   that are to have a space of their own is listed here, and is reported as "to do" until it has one. */
+for (const id of IDS.filter(id => id !== 'nexus' && id !== 'glasshouse')) {
+  const missing = E.spaceId(LOOKS[id]) === 'floors';
+  test('look ' + id + ': it has a space of its own', { todo: SPACES_PENDING && missing ? 'no space yet: drawn on the floors' : false }, () => {
+    assert.notEqual(E.spaceId(LOOKS[id]), 'floors', id + ' has no space of its own (look.space, LOOKS.md "Spaces")');
   });
 }
 
@@ -259,7 +309,7 @@ for (const id of BUILT) {
     }
   });
 
-  test('look ' + id + ': a state is a mark and a word, never a colour or a shape; and nothing stands elsewhere than in NEXUS', () => {
+  test('look ' + id + ': a state is a mark and a word, never a colour or a shape; and it shows every node, open call and clash that NEXUS shows', () => {
     const look = LOOKS[id], { view, drawn, model, frame } = sceneIn(look), base = sceneIn(LOOKS.nexus);
     assert.ok(view.stats.nodes > 20 && view.labels.length > 4, 'the scene is drawn: ' + view.stats.nodes + ' nodes, ' + view.labels.length + ' captions');
     // Same class (and for an agent the same provider), any state: the same mesh and the same colour.
@@ -274,10 +324,45 @@ for (const id of BUILT) {
       assert.equal(v.badge, M.STATES[n.status].shape, 'the mark is the state\'s');
     }
     assert.ok([...seen.values()].some(s => s.states.size >= 3), 'a class was seen in three states');
-    // Where a node stands does not depend on the look: its base point on screen is the same as in NEXUS.
-    const at = new Map(base.view.hit.map(h => [h.id, h.base.join(' ')]));
-    assert.equal(view.hit.length, base.view.hit.length);
-    for (const h of view.hit) assert.equal(h.base.join(' '), at.get(h.id), id + ': ' + h.id + ' stands elsewhere');
+    // Where a node stands is the look's own (its space), or the floors'. Whatever the arrangement, the look shows what
+    // NEXUS shows: every node, every open call and every clash. A look with a space is really drawn through it, its
+    // space is pure, and its words fit the page.
+    for (const m of [FIXED.model(), BIG(), M.create()]) {          // M.create(): what a page draws before its first snapshot
+      const here = sceneIn(look, m), there = sceneIn(LOOKS.nexus, m), info = here.view.spaceInfo, sp = E.spaceOf(look);
+      assert.deepEqual([info.error, info.over, info.routeErrors], ['', {}, 0], id + ': its space was refused, over its limits or its route failed');
+      assert.equal(info.id, E.spaceId(look), id + ': it was drawn in the space it declares, not on the floors as a fall-back');
+      const shown = new Set(there.view.hit.map(h => h.id));
+      assert.deepEqual(here.view.hit.map(h => h.id).sort(), [...shown].sort(), id + ': the nodes NEXUS shows');
+      assert.equal(here.view.stats.links, there.view.stats.links, id + ': the open calls NEXUS shows');
+      if (!sp) continue;
+      const both = (x, y) => { const a = m.visibleId(x), b = m.visibleId(y); return shown.has(a) && shown.has(b) && a !== b; };
+      assert.deepEqual(here.view.drawnLinks.slice().sort(), [...m.links.values()].filter(l => both(l.from, l.to)).map(l => l.id).sort(), id + ': the same open calls');
+      assert.deepEqual(here.view.drawnArcs.slice().sort(), [...m.arcs.values()].filter(a => both(a.a, a.b)).map(a => a.id).sort(), id + ': the same clashes');
+      for (const input of inputsFor(m)) askPure(look, m, input);
+      const w = sp.words || {};
+      for (const key of ['isolate', 'separate']) if (w[key] !== undefined) {
+        assert.ok(typeof w[key].label === 'string' && w[key].label.length >= 1 && w[key].label.length <= E.WORDS.label, id + ': words.' + key + '.label');
+        assert.ok(w[key].title === undefined || (typeof w[key].title === 'string' && w[key].title.length <= E.WORDS.title), id + ': words.' + key + '.title');
+      }
+      if (w.help !== undefined) assert.ok(typeof w.help === 'string' && w.help.length >= 1 && w.help.length <= E.WORDS.help, id + ': words.help');
+    }
+    // Once, on NEXUS: a space that throws or says nonsense is refused, the floors stand in, and the mistake is written down.
+    if (id === 'nexus') {
+      const bases = new Map(base.view.hit.map(h => [h.id, h.base.join(' ')]));
+      const every = (i, place) => new Map([...i.model.nodes.values()].map((n, j) => [n.id, place(j)]));
+      for (const [why, layout] of [
+        ['throws', () => { throw new Error('planted'); }], ['not an object', () => 7], ['not a Map', () => ({ places: {} })],
+        ['a node with no place', () => ({ places: new Map() })], ['a NaN place', i => ({ places: every(i, () => ({ at: [NaN, 0, 0] })) })],
+        ['a zero up', i => ({ places: every(i, j => ({ at: [j * 100, 0, 0], up: [0, 0, 0] })) })],
+        ['a NaN box', i => ({ places: every(i, j => ({ at: [j * 100, 0, 0] })), box: { min: [0, 0, 0], max: [NaN, 1, 1] } })],
+        ['lit not a list', i => ({ places: every(i, j => ({ at: [j * 100, 0, 0] })), lit: 'a:x' })]]) {
+        const broken = Object.assign({}, LOOKS.nexus, { id: 'broken', space: { id: 'broken', layout } }), { view: fallen } = sceneIn(broken);
+        assert.match(fallen.spaceInfo.error, /^broken: /, why);
+        assert.equal(fallen.spaceInfo.id, 'floors', why + ': it says it is drawn on the floors');
+        assert.equal(fallen.stats.nodes, base.view.stats.nodes, why + ': the scene is drawn');
+        for (const h of fallen.hit) assert.equal(h.base.join(' '), bases.get(h.id), why + ': on the floors');
+      }
+    }
     assert.ok(drawn.strokes.length > 50);
     // The state's name is a word in the caption of the selected node.
     view.setSelected(FIXED.SELECTED); frame();
@@ -348,6 +433,57 @@ for (const id of BUILT) {
     if (pal.captionNode === true) assert.ok(own > 0, id + ' asks for captions in the nodes\' colours, and none of its colours reaches ' + E.CAPTION_FLOOR + ' to 1 on its ground: leave captionNode out');
   });
 }
+
+/* Every built look, with a space of its own or on the floors: what is shown can be seen, and no two things stand on one spot. */
+for (const id of BUILT) test('look ' + id + ': in its starting view every standing node is in front of the camera and on screen, also just after it was switched to; turning asks nothing', () => {
+  const look = LOOKS[id];
+  for (const m of [FIXED.model(), BIG()]) {
+    const cols = m.columnsInUse(), built = sceneIn(look, m), switched = sceneIn(LOOKS.nexus, m);
+    // As the owner leaves NEXUS: isolated, separated, turned. Then the change of look as the page makes it (applyLook, newSpace).
+    switched.view.isolate(cols[1]); switched.view.setSpread(L.SPREAD); switched.view.orbit(1, .4); switched.frame();
+    const changed = switched.view.setLook(look);
+    assert.equal(changed, E.spaceId(look) !== 'floors', id + ': a change of space is told');
+    if (changed) {
+      assert.deepEqual([switched.view.isolated, switched.view.spread], [null, 1], id + ': Isolate released and Separate off');
+      switched.view.resetCamera(cols.length ? cols : [0]);                             // newSpace() -> frameAll(true)
+    }
+    switched.frame();
+    for (const [how, s] of changed ? [['chosen', built], ['switched to', switched]] : [['chosen', built]]) {
+      const v = s.view;
+      // stats.nodes counts a node only when its middle and every corner pass the near cut; project() gives an object
+      // for NaN, so the numbers are checked too.
+      assert.equal(v.stats.nodes, standingOf(m).length, id + ' ' + how + ': every standing node is drawn');
+      assert.equal(v.stats.offscreen, 0, id + ' ' + how + ': every node on screen');
+      assert.ok(v.hit.every(h => [h.x, h.y, h.depth].every(Number.isFinite)), id + ' ' + how + ': a node is drawn at no number');
+    }
+    if (E.spaceOf(look)) {                                                              // a space is asked only on a change
+      const v = built.view, asked = v.spaceInfo.asked, agent = standingOf(m).find(n => n.cls === 'agent');
+      v.orbit(.3, .1); built.frame(); v.zoom(.9); built.frame(); v.pan(30, 10); built.frame(); v.dataChanged(); built.frame();
+      assert.equal(v.spaceInfo.asked, asked, id + ': turning, zooming, panning or a frame with the same data asked the space');
+      v.setSelected(agent.id); built.frame();
+      assert.equal(v.spaceInfo.asked, asked + 1, id + ': a selection asks once');
+    }
+  }
+});
+
+for (const id of BUILT) test('look ' + id + ': no two nodes stand on one spot, also separated and isolated; Isolate shows its session and the servers', () => {
+  for (const m of [FIXED.model(), BIG()]) {
+    const col = m.columnsInUse()[1];
+    for (const [name, set] of [['as chosen', () => {}], ['separated', v => v.setSpread(L.SPREAD)], ['isolated', v => v.isolate(col)],
+      ['isolated and separated', v => { v.setSpread(L.SPREAD); v.isolate(col); }]]) {
+      const s = sceneIn(LOOKS[id], m); set(s.view); s.frame();
+      const hit = s.view.hit;
+      for (let i = 0; i < hit.length; i++) for (let j = i + 1; j < hit.length; j++) {
+        const a = hit[i], b = hit[j];
+        assert.ok(Math.hypot(a.base[0] - b.base[0], a.base[1] - b.base[1], a.base[2] - b.base[2]) >= 8, id + ' ' + name + ': ' + a.id + ' and ' + b.id + ' stand on one spot');
+      }
+      if (name.startsWith('isolated')) {
+        const ids = new Set(hit.map(h => h.id));
+        for (const n of standingOf(m)) if (n.col === col || n.col === L.DOCK) assert.ok(ids.has(n.id), id + ' ' + name + ': ' + n.id + ' is not shown');
+      }
+    }
+  }
+});
 
 /** Whether a filled rectangle, under the translate and scale it was drawn with, covers a scene of w x h. */
 function covers(rect, w, h) {
