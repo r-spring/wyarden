@@ -113,7 +113,7 @@
         'Shift-drag pans, the wheel or plus and minus zoom, F frames everything, R goes back to the start.'
     },
     camera: {
-      start: { yaw: -0.70, pitch: 0.50 },
+      start: { yaw: -0.45, pitch: 0.40 },
       turn: [-1.45, -0.12], tilt: [0.12, 1.25],          // round the front of the hall, never behind the cases
       drag: 'turn', altDrag: 'pan', wheel: 'zoom', zoom: [260, 14000],
       select: 'none'                                     // selecting outlines the cases; the view stays
