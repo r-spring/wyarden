@@ -109,6 +109,23 @@ test('a port held by a foreign HTTP server that answers 200 with junk gives bloc
   await c.stop(); await d.stop();
 });
 
+test('a line that breaks between the 200 and the hello is tried again, then gives blocked: never stuck connecting', async t => {
+  const s = await setup(t);
+  let attaches = 0;
+  const reset = http.createServer((req, res) => {
+    attaches++; req.resume();
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson' }); res.flushHeaders();
+    setTimeout(() => req.socket.destroy(), 20);
+  });
+  await new Promise(r => reset.listen(s.hub.port, '127.0.0.1', r));
+  t.after(() => new Promise(r => { reset.closeAllConnections && reset.closeAllConnections(); reset.close(r); }));
+  const c = s.make('A', [ONE]);
+  c.start();
+  await until(() => c.state === 'blocked', 3000, 'blocked after the retries');
+  assert.ok(attaches >= 3, 'it attached again after each broken line: ' + attaches);
+  await c.stop();
+});
+
 test('the control token is never sent: a stranger on the port records every header and body and never sees it', async t => {
   const s = await setup(t);
   const seen = [];
