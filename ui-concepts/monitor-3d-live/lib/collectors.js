@@ -98,8 +98,8 @@ async function status(provider, hub, bridge) {
 
 function plan(provider, dirs, hub, bridge, mode) {
   if (provider === 'claude') return mode === 'add' ? install.plan(dirs, hub) : install.planRemoval(dirs);
-  // Codex removal finds its entries without a command; Antigravity's group is matched by its exact command.
-  if (dirs.length && providers[provider].command && (mode === 'add' || provider !== 'codex') &&
+  // Codex and Antigravity removal find their entries without a command (an earlier bridge command is theirs).
+  if (dirs.length && providers[provider].command && (mode === 'add' || !['codex', 'antigravity'].includes(provider)) &&
       !bridge.commandFor(provider, providers[provider].events[0])) {
     return dirs.map(dir => ({ file: providers[provider].fileIn(dir), error: 'The collector needs Node.js on the editor’s PATH and Windows PowerShell on Windows.' }));
   }

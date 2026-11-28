@@ -210,13 +210,15 @@
     surface(node) {
       if (!node.folded) return;
       const cell = this.cell(node.col, node.floor);
-      let slot = L.slotsFor(node.cls).find(s => cell.slots[s] == null);
+      let slot = L.slotsFor(node.cls).find(s => cell.slots[s] == null), victim = null;
       if (slot === undefined) {
-        const victim = this.oldestIdle(cell, node.cls, this.now - STALE_MS);
+        victim = this.oldestIdle(cell, node.cls, this.now - STALE_MS);
         if (!victim) return;
-        slot = victim.slot; this.fold(victim);
+        slot = victim.slot;
       }
+      // Out of the stack before the victim folds: trimStack would otherwise forget this node (open is 0 here).
       cell.folded.splice(cell.folded.indexOf(node.id), 1);
+      if (victim) this.fold(victim);
       node.folded = false; node.slot = slot; cell.slots[slot] = node.id;
       this.syncStack(cell); this.structure = true; this.changed.add(node.id);
     }
