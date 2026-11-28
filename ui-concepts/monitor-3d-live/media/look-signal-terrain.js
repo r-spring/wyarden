@@ -205,7 +205,7 @@
         'the scene holds the same items as text.'
     },
     camera: {
-      start: { yaw: 1.40, pitch: 0.45 },       // behind and above the pass, looking east down the valley; north is to the left
+      start: { yaw: 1.40, pitch: 0.85 },       // behind and above the pass, looking east down the valley; north is to the left
       turn: [0.5, 2.3], tilt: [0.2, 0.9],      // across the valley from either shoulder; never from overhead, never level
       drag: 'ground', altDrag: 'turn',         // a drag walks the land; Shift-drag and the right button turn and tilt
       wheel: 'zoom', zoom: [300, 9000],

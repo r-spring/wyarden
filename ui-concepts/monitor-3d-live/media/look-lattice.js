@@ -181,7 +181,7 @@
         'next to the scene holds the same items as text.'
     },
     camera: {
-      start: { yaw: Math.PI / 6, pitch: .53 },     // 30°, so the first four slices stand round the front; the original's tilt
+      start: { yaw: Math.PI / 6, pitch: .80 },     // 30°, so the first four slices stand round the front; steeper than the original's .53, so the agents near the hub part
       turn: 'free', tilt: 'locked',                // a turntable: all the way round, and never tilted
       drag: 'turn', altDrag: 'turn',               // every drag turns; there is no pan
       wheel: 'lean',                               // zooming in carries the view out over the near edge (layout.lean)

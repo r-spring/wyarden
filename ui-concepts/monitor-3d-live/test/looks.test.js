@@ -33,7 +33,7 @@ const SHOOT = require('../tools/shoot-looks.js');
 const STUBS_ALLOWED = true;
 /* The allowance for looks that have no space of their own yet (run 28578f). While it is true such a look is reported as
    "to do"; the run sets it to false at its end, and from then on a look without a space fails the suite. */
-const SPACES_PENDING = true;
+const SPACES_PENDING = false;
 
 const IDS = ['nexus', 'glasshouse', 'nexus-mockup', 'glasshouse-mockup', 'lattice', 'circuit-city', 'orbital', 'glasshouse-original', 'synapse',
   'event-horizon', 'signal-terrain', 'editor-theme', 'battle-neon', 'paper', 'paper-dark', 'skyline', 'control-room', 'signal-house'];

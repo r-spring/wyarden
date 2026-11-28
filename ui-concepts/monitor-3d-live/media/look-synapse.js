@@ -175,7 +175,7 @@
     // along the gap (layout.axis) and tilts, Shift- or right-drag turns round the cells, the wheel zooms, and
     // selecting lights a path and never moves the view.
     camera: {
-      start: { yaw: -0.86, pitch: 0.10 },
+      start: { yaw: -0.45, pitch: 0.10 },
       turn: 'free', tilt: [-1.0, 1.0], drag: 'slide', altDrag: 'turn', wheel: 'zoom', zoom: [260, 14000], select: 'none'
     },
 
