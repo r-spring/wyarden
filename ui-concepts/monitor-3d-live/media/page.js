@@ -86,7 +86,7 @@
    * where the page itself last framed it, a NEW column is framed in: a session that starts must not start off screen.
    * A column that leaves changes nothing, so what stays on screen stays where it was. */
   let framed = { key: '', cols: [] };
-  function cameraKey() { const c = view.camera; return [c.yaw, c.pitch, c.distance, c.target[0], c.target[1], c.target[2]].map(v => v.toFixed(2)).join(' '); }
+  function cameraKey() { const c = view.camera; return [c.yaw, c.pitch, c.distance, c.target[0], c.target[1], c.target[2]].concat(c.lens === undefined ? [] : [c.lens]).map(v => v.toFixed(2)).join(' '); }
   /** Frame the columns in use; an empty scene is framed as if its first column stood, so the first session lands in view. */
   function frameAll(reset) {
     const cols = model.columnsInUse(), wanted = cols.length ? cols : [0];
@@ -118,6 +118,9 @@
     state.selected = n ? id : '';
     state.owner = n ? (n.owner || '') : '';
     view.setSelected(state.selected);
+    // The owner's own selection (in the scene, by keys, in the list) may move the view, as the look's space says
+    // (LOOKS.md, `select`). One that comes from data never does: data never moves the camera.
+    if (state.selected !== before && (from === 'scene' || from === 'keys' || from === 'twin')) view.focus(state.selected);
     renderInspector();
     markTwin(from !== 'twin');
     $('isolate').disabled = view.isolated == null && !(n && n.col !== L.DOCK);
@@ -151,7 +154,10 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && e.shiftKey) return false;        // Shift and an arrow turn the camera
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) {
-      select(N.move(model, state.selected, e.key, state.memo), 'keys');
+      // A space whose sessions lie one above another exchanges the two pairs (walk: 'swap'): Up and Down then walk
+      // across the sessions, Left and Right through one session's classes. nav.js walks by address, as ever.
+      const space = E.spaceOf(view.look), swap = space && space.walk === 'swap' && view.spaceInfo.id === space.id;
+      select(N.move(model, state.selected, swap && WALK_SWAP[e.key] || e.key, state.memo), 'keys');
       return true;
     }
     if (e.key === 'Escape') { if (view.isolated != null) setIsolated(false); else select('', 'keys'); return true; }
@@ -667,6 +673,20 @@
 
   /* ---------- the view buttons: how the scene is shown, never the information ---------- */
 
+  /* The words of the two view buttons and of the scene's help. A look's space may give its own (LOOKS.md, `words`);
+     the floors' are the page's own markup, read here once, so they cannot drift from a second copy. */
+  const WALK_SWAP = { ArrowUp: 'ArrowLeft', ArrowDown: 'ArrowRight', ArrowLeft: 'ArrowUp', ArrowRight: 'ArrowDown' };
+  const FLOORS_WORDS = { isolate: $('isolate').textContent, separate: $('spread').textContent, help: $('scene-help').textContent };
+  function applyWords(words) {
+    const said = (value, most) => typeof value === 'string' && value.length >= 1 && value.length <= most;
+    for (const [key, id] of [['isolate', 'isolate'], ['separate', 'spread']]) {
+      const word = words && words[key], button = $(id);
+      button.textContent = word && said(word.label, E.WORDS.label) ? word.label : FLOORS_WORDS[key];
+      if (word && said(word.label, E.WORDS.label) && said(word.title, E.WORDS.title)) button.title = word.title; else button.removeAttribute('title');
+    }
+    $('scene-help').textContent = words && said(words.help, E.WORDS.help) ? words.help : FLOORS_WORDS.help;
+    keepClear();        // a longer name makes the overlay wider, and no ResizeObserver sees that
+  }
   function press(selector, test) { for (const b of document.querySelectorAll(selector)) b.setAttribute('aria-pressed', String(test(b))); }
   function applyLook() {
     const look = K.refresh(LOOKS[state.look], document), pal = look.palette, root = document.documentElement.style;      // refresh: look.fromPage, when it has one
@@ -678,6 +698,9 @@
     switcher.show(state.look);
     state.lookSignature = K.signature(look);
     const changed = view.setLook(look); buildLegend(); renderInspector();
+    // The space's own words, when the look is drawn through its space; a look without one, or one whose space was refused, has the floors'.
+    const space = E.spaceOf(look);
+    applyWords(space && view.spaced() !== null ? space.words : null);
     if (changed) newSpace();
   }
   /** The look that was just applied arranges the scene otherwise than the one before (its space is another, LOOKS.md):
@@ -747,7 +770,7 @@
     const out = { look: '', lookChosen: false, camera: null, savedCamera: null, isolated: null, spread: false, motion: false, list: false, selected: '', scope: null, follow: false };
     if (!s || typeof s !== 'object' || s.v !== 1) return out;
     const camera = c => (c && Number.isFinite(c.yaw) && Number.isFinite(c.pitch) && Number.isFinite(c.distance) && Array.isArray(c.target) && c.target.length === 3 && c.target.every(Number.isFinite)
-      ? { yaw: c.yaw, pitch: c.pitch, distance: c.distance, target: c.target.slice() } : null);
+      ? Object.assign({ yaw: c.yaw, pitch: c.pitch, distance: c.distance, target: c.target.slice() }, Number.isFinite(c.lens) && c.lens > 0 ? { lens: c.lens } : {}) : null);
     if (isLook(s.look)) { out.look = s.look; out.lookChosen = s.lookChosen === true; }
     out.camera = camera(s.camera); out.savedCamera = camera(s.savedCamera);
     out.isolated = Number.isInteger(s.isolated) ? s.isolated : null;
@@ -760,10 +783,12 @@
   let lastSaved = '';
   function save() {
     const c = view.camera, b = view.savedCamera;
+    // The camera's fields, by hand: its four, and a lens only where a space gave it one (an optional field of v 1).
+    const kept = cam => Object.assign({ yaw: cam.yaw, pitch: cam.pitch, distance: cam.distance, target: cam.target.slice() }, cam.lens === undefined ? {} : { lens: cam.lens });
     const s = {
       v: 1, look: state.look, lookChosen: state.lookChosen,
-      camera: { yaw: c.yaw, pitch: c.pitch, distance: c.distance, target: c.target.slice() },
-      savedCamera: b ? { yaw: b.yaw, pitch: b.pitch, distance: b.distance, target: b.target.slice() } : null,
+      camera: kept(c),
+      savedCamera: b ? kept(b) : null,
       isolated: view.isolated, spread: view.spread !== 1, motion: view.motion, list: document.body.classList.contains('show-list'),
       selected: state.selected, scope: state.snapshots ? state.scope : saved.scope,
       follow: view.isolated == null && cameraKey() === framed.key        // the camera still stands where the page framed it
