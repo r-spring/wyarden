@@ -298,7 +298,7 @@
         }
       }
       for (let i = 0; i < (iso ? 1 : bays.length); i++) spots.push(q(i));
-      waiting.forEach((_, i) => ranks.push({ text: String(i + 1), at: [q(i)[0], 0, q(i)[2] - 40], color: C.ink, alpha: 1, size: 10, align: 'center' }));
+      waiting.forEach((_, i) => ranks.push({ text: String(i + 1), at: [q(i)[0] - 32, 0, q(i)[2]], color: C.ink, alpha: 1, size: 10, align: 'center' }));
       const porch = [[[-105, 0, -G], [-105, 0, -110 - G], [Math.max(east, q(spots.length - 1)[0] + 45), 0, -110 - G], [Math.max(east, q(spots.length - 1)[0] + 45), 0, -G]],
         [[-105, 0, zB + G + 115], [X1, 0, zB + G + 115]]];
       const mat = [rect(DOOR_X - 25, -G - 20, DOOR_X + 25, -G)];
@@ -322,8 +322,8 @@
         scenery.push({ label: n.space.trim(), kind: 'name', at: [bx(c) - 110, 0, zf(0) + 22], end: [bx(c) + 110, 0, zf(0) + 22] });
       }
 
-      const anchors = { title: [-105, 0, -185 - G], porch: [-115, 0, -55 - G], hall: [-115, 0, zf(0) + 125],
-        workshop: [-115, 0, zf(1) + 125], library: [-115, 0, zf(2) + 125], yard: [-115, 0, zS] };
+      const anchors = { title: [-105, 0, -185 - G], porch: [-135, 0, -55 - G], hall: [-135, 0, zf(0) + 125],
+        workshop: [-135, 0, zf(1) + 125], library: [-135, 0, zf(2) + 125], yard: [-135, 0, zS] };
 
       // The owner's selection steps the view into its room, three bays wide. Distances are the engine's own fit
       // (a bisection in the zoom range, 46 px in from each edge), worked out for the scene's canvas at 1280 x 720,
