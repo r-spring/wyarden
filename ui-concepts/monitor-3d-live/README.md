@@ -50,8 +50,7 @@ The monitor has 18 looks (since 0.2.0). A look sets colours, shapes, lettering a
 - **To switch:** the bar at the top says **Look**, then three buttons. The look's name opens the list of all 18, in four groups; click one, or use the arrow keys and Enter. Escape closes the list. **‹** and **›** step to the previous and the next look.
 - **Until you choose,** the editor's theme picks: `nexus` in a dark theme, `glasshouse` in a light one. Once you choose, the tab keeps your look, also after a reload.
 - **In a browser, with nothing installed:** `node ui-concepts/monitor-3d-live/tools/preview.js` from the repository's top folder serves the same page on invented data at a loopback address and prints it. Add `?look=<id>` to open on one look, for example `?look=synapse`. Ctrl+C stops it.
-- **More:** [LOOKS.md](LOOKS.md) is how to write a look; [docs/looks/README.md](../../docs/looks/README.md) is the list, with a picture of each, and says what each of the 16 spaces does (
-ode ui-concepts/monitor-3d-live/tools/spaces-table.js prints their camera words from the look files).
+- **More:** [LOOKS.md](LOOKS.md) is how to write a look; [docs/looks/README.md](../../docs/looks/README.md) is the list, with a picture of each, and says what each of the 16 spaces does (`node ui-concepts/monitor-3d-live/tools/spaces-table.js` prints their camera words from the look files).
 
 ## What it does on your machine
 
