@@ -204,7 +204,7 @@
         scenery.push({ lines, color: neon, alpha: .16, width: 6 },             // the glow: a wider, fainter line under it
                      { lines, color: neon, alpha: .95, width: 2.4 });
       }
-      scenery.push({ lines: [K.circle(O, PIT, 48)], color: pal.cls.mcp, alpha: .45, width: 1 });
+      scenery.push({ lines: [K.circle(O, PIT, 48)], color: NEON.claude, alpha: .45, width: 1 });   // no state's colour
       const marks = new Map(), rankLines = [];
       for (const c of camps.values()) {
         if (!shown(c.s.col)) continue;
@@ -218,7 +218,7 @@
         }
       }
       for (const [p, lines] of marks) scenery.push({ lines, color: pal.provider[KINDS[p]], alpha: .35, width: 1 });
-      if (rankLines.length) scenery.push({ lines: rankLines, color: pal.floor.agent, alpha: .18, width: .8 });
+      if (rankLines.length) scenery.push({ lines: rankLines, color: NEON.codex, alpha: .18, width: .8 });   // no state's colour
       if (isolated == null) for (let p = 0; p < N; p++)
         if (!used[p]) scenery.push({ dots: [on(p, O, R, 0)], color: pal.provider[KINDS[p]], alpha: .5, size: 3 });
       const middle = id => { const a = places.get(id).at; return [a[0], a[1] + heightOf(id) / 2, a[2]]; };
