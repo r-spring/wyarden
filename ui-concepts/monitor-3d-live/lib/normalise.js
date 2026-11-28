@@ -166,8 +166,11 @@ function createNormaliser(options) {
     const key = 'claude:' + session;
     const s = sessionFor(key);
 
+    /* The router refuses a record whose cwd is longer than MAX_PATH or not its own clean text (a POSIX
+       folder name can end in a space), and a remembered cwd would refuse every later record too. */
     const cwdGiven = target(own(payload, 'cwd'));
-    if (cwdGiven && isAbsolute(cwdGiven) && cwdGiven !== s.cwd) { s.cwd = cwdGiven; s.root = safeRoot(cwdGiven); }
+    if (cwdGiven && cwdGiven.length <= contract.MAX_PATH && isAbsolute(cwdGiven) &&
+        cwdGiven === contract.cleanText(cwdGiven, contract.MAX_PATH) && cwdGiven !== s.cwd) { s.cwd = cwdGiven; s.root = safeRoot(cwdGiven); }
     const ws = s.root && typeof s.root.ws === 'string' ? s.root.ws : '';
 
     // Only safe ids are remembered, so a turn carried to a later event is as safe as the first.
