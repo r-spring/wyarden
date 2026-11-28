@@ -349,8 +349,7 @@ function startHub(options = {}) {
       readBody(req, CONTROL_BODY, buffer => {
         const body = buffer && parse(buffer);
         if (!body || typeof body !== 'object' || !body.window || typeof body.window !== 'object') { json(res, 400, {}); return; }
-        // A closing hub drops the line: a 404 would read as "another program holds the port" and the window would wait 10 s.
-        if (closing) { req.socket.destroy(); return; }
+        if (closing) { notFound(res); return; }
         const win = body.window;
         const scope = body.scope === undefined ? null : body.scope;
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
