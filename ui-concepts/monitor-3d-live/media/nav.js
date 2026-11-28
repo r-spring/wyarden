@@ -22,7 +22,8 @@
   const M = inNode ? require('./model.js') : root.MonitorModel;
   const E = inNode ? require('./engine.js') : root.MonitorEngine;      // for the providers' names, which the scene's captions use
 
-  const clock = t => new Date(t).toISOString().slice(11, 19) + ' UTC';     // a clock time never needs a redraw as time passes
+  // A clock time never needs a redraw as time passes. The model takes any finite t; one outside the Date range must not throw.
+  const clock = t => (Number.isFinite(t) && Math.abs(t) <= 8.64e15 ? new Date(t).toISOString().slice(11, 19) + ' UTC' : 'unknown time');
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
   const stateOf = n => M.STATES[n.status] || M.STATES.rest;
   const kindName = n => (n.cls === 'resource' ? { file: 'files in a folder', url: 'URLs on a host', context: 'context' }[n.kind] : '');
