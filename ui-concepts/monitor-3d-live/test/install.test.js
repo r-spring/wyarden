@@ -887,6 +887,51 @@ test('native approval binds the provider plan to its original profile and exact 
   });
 });
 
+test('a Codex entry from an earlier Node or monitor folder is ours: set-up replaces it, removal needs no Node', () => {
+  withRoot(root => {
+    const dir = folder(root), file = path.join(dir, 'hooks.json');
+    const { planConfig } = require('../lib/providers/codex.js');
+    const windows = (_p, event) => 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -NonInteractive -EncodedCommand ' +
+      Buffer.from("& 'C:\\old\\node.exe' 'C:\\Users\\a b\\.wyarden-monitor\\collector-v1.js' codex " + event, 'utf16le').toString('base64');
+    const posix = (_p, event) => "'/new/node' '/home/a/.wyarden-monitor/collector-v1.js' codex " + event;
+    const [first] = planConfig(HUB, { dirs: [dir], mode: 'add', commandFor: windows });
+    fs.writeFileSync(file, first.after);
+    const [again] = planConfig(HUB, { dirs: [dir], mode: 'add', commandFor: posix });
+    assert.deepEqual([again.error, again.state, again.replaced], [null, 'stale', first.added]);
+    const [gone] = planConfig(HUB, { dirs: [dir], mode: 'remove', commandFor: () => null });
+    assert.deepEqual([gone.error, gone.removed], [null, first.added]);
+    // A marked group with a command that is not the bridge is still not ours.
+    fs.writeFileSync(file, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'other', statusMessage: 'Wyarden 3D Monitor' }] }] } }));
+    assert.match(planConfig(HUB, { dirs: [dir], mode: 'remove', commandFor: posix })[0].error, /could not be safely edited/);
+  });
+});
+
+test('an Antigravity group from an earlier Node or monitor folder is ours: set-up replaces it, removal needs no Node', () => {
+  withRoot(root => {
+    const dir = folder(root), file = path.join(dir, 'hooks.json');
+    const { planConfig } = require('../lib/providers/antigravity.js').createAdapter();
+    const collectors = require('../lib/collectors.js');
+    const windows = (_p, event) => 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -NonInteractive -EncodedCommand ' +
+      Buffer.from("& 'C:\\old\\node.exe' 'C:\\Users\\a b\\.wyarden-monitor\\collector-v1.js' antigravity " + event, 'utf16le').toString('base64');
+    const posix = (_p, event) => "'/new/node' '/home/a/.wyarden-monitor/collector-v1.js' antigravity " + event;
+    const user = '{\n  "user-hook": {"Stop": [{"command": "echo hi"}]}\n}\n';
+    fs.writeFileSync(file, user);
+    const [first] = planConfig(HUB, { dirs: [dir], mode: 'add', commandFor: windows });
+    fs.writeFileSync(file, first.after);
+    const [again] = planConfig(HUB, { dirs: [dir], mode: 'add', commandFor: posix });
+    assert.deepEqual([again.error, again.state, again.replaced, again.added], [null, 'stale', first.added, 0]);
+    assert.equal(JSON.parse(again.after)['wyarden-monitor-antigravity'].Stop[0].command, posix(0, 'Stop'));
+    // No Node on PATH: the collectors plan still removes the group and leaves the user's hooks byte for byte.
+    const [gone] = collectors.plan('antigravity', [dir], HUB, { commandFor: () => null }, 'remove');
+    assert.deepEqual([gone.error, gone.removed, gone.after], [null, first.added, user]);
+    // A group whose command is not the bridge is still not ours.
+    fs.writeFileSync(file, JSON.stringify({ 'wyarden-monitor-antigravity': { Stop: [{ type: 'command', command: 'other', timeout: 5 }] } }));
+    for (const [mode, commandFor] of [['remove', () => null], ['add', posix]]) {
+      assert.match(planConfig(HUB, { dirs: [dir], mode, commandFor })[0].error, /does not own/);
+    }
+  });
+});
+
 test('apply refuses when a missing file appeared, or an existing one went, after the plan', () => {
   withRoot(root => {
     const d = folder(root);

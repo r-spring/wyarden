@@ -222,7 +222,12 @@ function keptPath(info, cwd, file) {
   const f = flavour(info.root);
   const abs = isAbsolute(file) ? file : f.join(cwd || info.root, file);
   const rel = isFsRoot(info.root) ? null : relativeIn(info.root, abs) ?? relativeIn(info.real, abs);
-  if (rel !== null) return cleanText(rel, LIMITS.path);
+  if (rel !== null) {
+    const kept = cleanText(rel, LIMITS.path);
+    // A POSIX file name may hold "\" or start "C:", and a cut can end on "..": the provider router
+    // refuses such a path, and the whole record with it, so that file is kept by its base name.
+    if (!isAbsolute(kept) && !kept.includes('\\') && !kept.split('/').includes('..')) return kept;
+  }
   return { outside: true, name: cleanName(flavour(abs).basename(abs)) || '?' };
 }
 

@@ -163,7 +163,12 @@ function createHubClient(options = {}) {
       if (helloTimer) { clearTimeout(helloTimer); helloTimer = null; }
       if (req === r) req = null;
       if (stopped) return;
-      if (!gotHello) return;          // the paths before the hello decide for themselves
+      // Before the hello, a line that broke is tried again, a few times, as a refused connection is; one too long is no hub.
+      // Without this a reset between the headers and the hello left the window "connecting" for good.
+      if (!gotHello) {
+        if (why === 'too long' || ++failures >= 3) { failures = 0; blocked(why); } else soon();
+        return;
+      }
       log('info', 'the hub connection ended: ' + why);
       setState('connecting');
       soon();
@@ -212,7 +217,12 @@ function createHubClient(options = {}) {
             continue;
           }
           if (!message || typeof message !== 'object' || typeof message.type !== 'string') continue;
-          if (message.type === 'bye') { r.destroy(); lost('bye'); return; }
+          if (message.type === 'bye') {
+            r.destroy(); lost('bye');
+            // A hub with no room for this window says so: asking again at once would only be refused again, several times a second.
+            if (message.why === 'too-many-windows') later(attach, timings.blockedMs);
+            return;
+          }
           emit(message);
         }
       });

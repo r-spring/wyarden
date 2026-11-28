@@ -135,6 +135,27 @@ test('drop: the freed column goes to the next new session', () => {
   assert.equal(model.sessions.get('claude:fresh-0001').col, col);
 });
 
+test('drop: a stack whose oldest items are no longer remembered leaves with its session, and the next one starts clean', () => {
+  const model = M.create(), base = { v: 1, agent: 'claude', session: 'many-0001', ws: 'w1', grade: 'exact', src: 'hook:PostToolUse' };
+  model.apply({ ...base, t: 1000, ev: 'session.start' });
+  for (let i = 0; i < 8 + M.STACK_CAP + 5; i++) model.apply({ ...base, t: 2000 + i, ev: 'resource.touch', kind: 'file', op: 'read', path: 'folder-' + i + '/a.txt' });
+  assert.equal(model.cells.get('0|resource').dropped, 5);
+  model.drop('claude:many-0001');
+  assert.equal(model.nodes.has('k:0:resource'), false, 'no "+N" stack stays in the empty column');
+  model.apply({ ...base, session: 'next-0001', t: 9000, ev: 'session.start' });
+  assert.equal(model.nodes.has('k:0:resource'), false, 'the next session does not inherit it');
+});
+
+test('a folder past the remembered files counts each file once, however often it is touched', () => {
+  const model = M.create(), base = { v: 1, agent: 'claude', session: 'big-0001', ws: 'w1', grade: 'exact', src: 'hook:PostToolUse' };
+  model.apply({ ...base, t: 1000, ev: 'session.start' });
+  for (let i = 0; i < M.MEMBER_CAP + 2; i++) model.apply({ ...base, t: 2000 + i, ev: 'resource.touch', kind: 'file', op: 'read', path: 'src/f' + i + '.js' });
+  for (let i = 0; i < 10; i++) model.apply({ ...base, t: 3000 + i, ev: 'resource.touch', kind: 'file', op: 'read', path: 'src/f' + (M.MEMBER_CAP + 1) + '.js' });
+  const res = model.nodes.get('r:claude:big-0001:file:src/');
+  assert.equal(res.label, 'src/ (' + (M.MEMBER_CAP + 2) + ' files)');
+  assert.equal(M.load(model.serialize()).nodes.get(res.id).more, 2, 'the count survives a snapshot');
+});
+
 test('an agent is named after its folder, and knows whether a collector reports for it', () => {
   const model = M.create();
   const base = { v: 1, agent: 'claude', session: 'abcdef123456', ws: 'w1' };

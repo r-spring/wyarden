@@ -163,13 +163,36 @@ function configDirs({ home, env = process.env } = {}) {
   return [path.join(home || (process.platform === 'win32' ? env.USERPROFILE : env.HOME) || os.homedir(), '.gemini', 'config')];
 }
 
+const handlersFor = (event, command) => {
+  const handler = { type: 'command', command, timeout: 5 };
+  return TOOL_EVENTS.has(event) ? [{ matcher: '*', hooks: [handler] }] : [handler];
+};
+
 function desiredGroup(commandFor) {
   return Object.fromEntries(EVENTS.map(event => {
     const command = commandFor(provider, event);
     if (typeof command !== 'string' || !command.trim() || /[\r\n\0]/.test(command)) throw new TypeError('invalid Antigravity hook command');
-    const handler = { type: 'command', command, timeout: 5 };
-    return [event, TOOL_EVENTS.has(event) ? [{ matcher: '*', hooks: [handler] }] : [handler]];
+    return [event, handlersFor(event, command)];
   }));
+}
+
+/**
+ * A command an earlier set-up wrote for this event, with another Node or monitor folder (a Node
+ * upgrade, nvm, a new home). Both launchers of collectors.bridgeFor end their script the same way.
+ */
+function bridgeCommand(command, event) {
+  if (typeof command !== 'string') return false;
+  const encoded = /^\S+\\powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/]+={0,2})$/i.exec(command);
+  const script = encoded ? Buffer.from(encoded[1], 'base64').toString('utf16le') : command;
+  return script.endsWith("collector-v1.js' " + provider + ' ' + event);
+}
+
+// 'current' when the handlers are the wanted ones, 'earlier' for an earlier bridge command, else not ours.
+function ownership(event, handlers, wanted) {
+  if (wanted && Object.hasOwn(wanted, event) && isDeepStrictEqual(handlers, wanted[event])) return 'current';
+  if (!EVENTS.includes(event) || !Array.isArray(handlers)) return '';
+  const command = (TOOL_EVENTS.has(event) ? handlers[0]?.hooks?.[0] : handlers[0])?.command;
+  return bridgeCommand(command, event) && isDeepStrictEqual(handlers, handlersFor(event, command)) ? 'earlier' : '';
 }
 
 // The parsed file is valid JSON. Find top-level delimiters to preserve every unrelated value byte for byte.
@@ -200,7 +223,8 @@ function configChange(dir, mode, wanted) {
   } catch (error) {
     if (error.code !== 'ENOENT' || c.exists) return refuse('Could not read Antigravity hooks (' + (error.code || 'error') + ').');
   }
-  if (!wanted) return refuse('A stable Wyarden command is required to identify Antigravity hooks.');
+  // Removal identifies an earlier bridge command without a current one (no Node on PATH).
+  if (!wanted && mode !== 'remove') return refuse('A stable Wyarden command is required to identify Antigravity hooks.');
   const text = c.exists ? c.before : '{}\n';
   let json;
   try { json = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return refuse('Antigravity hooks are not valid JSON.'); }
@@ -215,11 +239,15 @@ function configChange(dir, mode, wanted) {
   if (positions.length > 1) return refuse('The Wyarden Antigravity hook group is ambiguous.');
   const at = positions[0];
   const group = at === undefined ? null : json[GROUP];
-  let count = 0;
+  let count = 0, earlier = 0;
   if (at !== undefined) {
     const collision = 'The reserved Antigravity hook group contains a command or setting Wyarden does not own.';
-    if (!isObject(group) || !Object.entries(group).every(([event, handlers]) =>
-      event === 'enabled' ? typeof handlers === 'boolean' : Object.hasOwn(wanted, event) && isDeepStrictEqual(handlers, wanted[event]))) return refuse(collision);
+    if (!isObject(group)) return refuse(collision);
+    for (const [event, handlers] of Object.entries(group)) {
+      const owner = event === 'enabled' ? typeof handlers === 'boolean' && 'current' : ownership(event, handlers, wanted);
+      if (!owner) return refuse(collision);
+      if (owner === 'earlier') earlier++;
+    }
     const member = text.slice(edges[at] + 1, edges[at + 1]);
     const compact = member.replace(/"(?:[^"\\]|\\.)*"|\s+/g, token => token.startsWith('"')
       ? JSON.stringify(JSON.parse(token)) : '');
@@ -227,7 +255,7 @@ function configChange(dir, mode, wanted) {
     if (compact !== JSON.stringify({ [GROUP]: group }).slice(1, -1)) return refuse(collision);
     count = Object.keys(group).filter(event => event !== 'enabled').length;
     if (!count) return refuse('The reserved Antigravity hook group contains no Wyarden commands.');
-    c.state = group.enabled === false ? 'stale' : count === EVENTS.length ? 'installed' : 'partly';
+    c.state = group.enabled === false || earlier ? 'stale' : count === EVENTS.length ? 'installed' : 'partly';
   }
 
   if (mode === 'remove') {
@@ -252,6 +280,7 @@ function configChange(dir, mode, wanted) {
     if (Buffer.byteLength(c.after) > MAX_BYTES) return refuse('The planned Antigravity hooks exceed the configuration size limit.');
     c.added = EVENTS.length - count;
     if (group?.enabled === false) c.replaced = count;
+    else if (earlier) c.replaced = earlier;
   }
   c.changed = true;
   return c;
@@ -259,7 +288,9 @@ function configChange(dir, mode, wanted) {
 
 function planConfig(_hub, { dirs = configDirs(), mode = 'add', commandFor } = {}) {
   if (mode !== 'add' && mode !== 'remove') throw new TypeError('invalid Antigravity configuration mode');
-  const wanted = typeof commandFor === 'function' ? desiredGroup(commandFor) : null;
+  // Without Node the bridge has no current command; removal still finds an earlier one.
+  const absent = mode === 'remove' && (typeof commandFor !== 'function' || !commandFor(provider, EVENTS[0]));
+  const wanted = typeof commandFor === 'function' && !absent ? desiredGroup(commandFor) : null;
   return Array.from(dirs, dir => configChange(dir, mode, wanted));
 }
 
