@@ -513,3 +513,17 @@ test('with the real rootInfo, a folder holding .git is the root', () => {
     assert.equal(out.events[1].path, 'pkg/x.js');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a file name the router would refuse, and a cwd that is not its own clean text, do not drop the record', () => {
+  const n = fresh();
+  const read = { hook_event_name: 'PreToolUse', session_id: SID, cwd: '/home/example/proj', tool_name: 'Read',
+    tool_input: { file_path: '/home/example/proj/a\\b.txt' }, tool_use_id: call(1) };
+  const out = n.feed(read, { t: 1, route: 'claude' });
+  assert.ok(out, 'the record is kept');
+  assert.deepEqual(out.events[1].path, { outside: true, name: 'a\\b.txt' });
+  const other = '22222222-2222-4333-8444-555555555555';
+  const prompt = n.feed({ hook_event_name: 'UserPromptSubmit', session_id: other, cwd: '/home/example/My Project ', prompt: 'x' }, { t: 2, route: 'claude' });
+  assert.ok(prompt, 'the record is kept');
+  assert.equal(prompt.cwd, null);
+  assert.ok(n.feed({ hook_event_name: 'Stop', session_id: other }, { t: 3, route: 'claude' }), 'a later record is kept');
+});
