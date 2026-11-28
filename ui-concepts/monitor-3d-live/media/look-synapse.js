@@ -160,7 +160,7 @@
 
   look.space = {
     id: 'nerve',
-    // The words on the page. Step 2 of the run writes them there; until then the page keeps its own.
+    // The words on the page: the two view buttons' names and titles, and the scene's help.
     words: {
       isolate: { label: 'One cell', title: 'The selected session\'s cell alone, turned toward you, with the MCP servers in the gap' },
       separate: { label: 'Long branches', title: 'Every branch grows longer, so the beads on it stand farther apart' },
@@ -171,9 +171,9 @@
         'turns round the cells, Shift with Left or Right slides, plus and minus zoom, F frames everything, R goes ' +
         'back to the start. The list next to the scene holds the same items as text.'
     },
-    // The camera's words. `start` acts now: at that turn no two beads of a cell fall on one point of the screen.
-    // The others are step 2's to act on: a drag slides along the gap and tilts, Shift- or right-drag turns round the
-    // cells, the wheel zooms, and selecting lights a path and never moves the view.
+    // The camera's words. At the starting turn no two beads of a cell fall on one point of the screen. A drag slides
+    // along the gap (layout.axis) and tilts, Shift- or right-drag turns round the cells, the wheel zooms, and
+    // selecting lights a path and never moves the view.
     camera: {
       start: { yaw: -0.86, pitch: 0.10 },
       turn: 'free', tilt: [-1.0, 1.0], drag: 'slide', altDrag: 'turn', wheel: 'zoom', zoom: [260, 14000], select: 'none'
@@ -338,7 +338,7 @@
           const mid = [0, 1, 2].map(k => (Ma[k] + Mb[k]) / 2), out = [0, 1, 2].map(k => mid[k] - cell.B[k]), far = Math.hypot(out[0], out[1], out[2]);
           return curve(Ma, Mb, far > 0 ? along(mid, out, 40 / far) : mid);
         },
-        // Step 2's: the line a drag slides the view along (the gap), and the turn "One cell" is seen at.
+        // The line a drag slides the view along (the gap), and the turn "One cell" is seen at.
         axis: { origin: [0, 0, 0], dir: [1, 0, 0], min: xL, max: xR, step: PX },
         view: one ? { yaw: -1.1, pitch: 0.10 } : undefined
       };
