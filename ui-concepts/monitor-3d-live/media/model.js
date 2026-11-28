@@ -47,6 +47,7 @@
   const HISTORY = 50;          // calls remembered for each session
   const UNOBSERVED_CAP = 200;  // Codex calls kept for late reconciliation, even after their history entry ages out
   const MEMBER_CAP = 40;       // files remembered inside one folder group
+  const MORE_CAP = 1000;       // names past MEMBER_CAP kept only so a file is counted once
   const PORT_CAP = 8;          // ports drawn on one MCP server
   const PORT_MAX = 32;         // ports remembered on one MCP server
   const STACK_CAP = 200;       // folded items remembered in one stack; older ones become a bare count
@@ -282,6 +283,8 @@
       for (const id of [...s.nodes]) { const n = this.nodes.get(id); if (n) this.removeNode(n); }
       for (const server of this.nodes.values()) if (server.cls === 'mcp') server.usedBy.delete(s.key);
       for (const [path, who] of this.writers) { who.delete(s.key); if (!who.size) this.writers.delete(path); }
+      // The count of items no longer remembered was the session's too: without this its "+N" stack stays in the empty column.
+      for (const floor of L.floorsOf(s.col)) { const cell = this.cells.get(s.col + '|' + floor); if (cell && cell.dropped) { cell.dropped = 0; this.syncStack(cell); } }
       this.sessions.delete(s.key); this.columns[s.col] = null; this.structure = true;
     }
     agentOf(s) { return this.nodes.get(s.agentId); }
@@ -324,8 +327,11 @@
       n[field]++; n.touches++;
       if (g.member) {
         let member = n.members.get(g.member);
-        if (!member && n.members.size >= MEMBER_CAP) n.more++;
-        else {
+        if (!member && n.members.size >= MEMBER_CAP) {
+          // Count a file past the cap once, not once per touch; past MORE_CAP names a touch is counted as a file.
+          const seen = n.moreSeen instanceof Set ? n.moreSeen : (n.moreSeen = new Set());
+          if (!seen.has(g.member)) { n.more++; if (seen.size < MORE_CAP) seen.add(g.member); }
+        } else {
           if (!member) { member = { reads: 0, writes: 0, searches: 0, unknowns: 0, last: 0 }; n.members.set(g.member, member); }
           member[field]++; member.last = e.t;
         }
@@ -422,7 +428,8 @@
         const entry = s.history.find(c => c.call === e.call && c.t === late.closedAt && c.ok === null);
         if (entry) Object.assign(entry, result);
       } else {
-        const what = target.cls === 'mcp' ? target.server + ' / ' + e.tool : target.tool;
+        // The target is gone when it was born folded into a full stack and forgotten at once (trimStack).
+        const what = !target ? (kind === 'mcp' ? e.server + ' / ' : '') + (e.tool || 'unknown tool') : target.cls === 'mcp' ? target.server + ' / ' + e.tool : target.tool;
         if (e.ok === null) {
           s.unobserved ||= new Map();
           s.unobserved.set(e.call, { turn: call.turn, target: call.target, port: call.port, closedAt: e.t });
