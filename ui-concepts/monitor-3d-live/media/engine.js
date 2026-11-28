@@ -46,6 +46,17 @@
     const scale = Math.min(width, height) * 1.28 / depth;
     return { x: width / 2 + rx * scale, y: height / 2 - ry * scale, depth, scale };
   }
+  /** `project` for a look with a space: the same turn, with the camera's lens (a factor on 1.28, 1 when it has none)
+      and, when `flat`, no perspective: every point at the scale of the target, and none cut for being near. */
+  function projectSpace(point, camera, width, height, flat) {
+    const x = point[0] - camera.target[0], y = point[1] - camera.target[1], z = point[2] - camera.target[2];
+    const cy = Math.cos(camera.yaw), sy = Math.sin(camera.yaw), cp = Math.cos(camera.pitch), sp = Math.sin(camera.pitch);
+    const rx = x * cy - z * sy, rz = x * sy + z * cy;
+    const ry = y * cp + rz * sp, depth = -y * sp + rz * cp + camera.distance;
+    if (!flat && depth < 20) return null;
+    const scale = Math.min(width, height) * 1.28 * (camera.lens || 1) / (flat ? Math.max(1, camera.distance) : depth);
+    return { x: width / 2 + rx * scale, y: height / 2 - ry * scale, depth, scale };
+  }
   function arch(a, b, t, lift) {
     const mid = [(a[0] + b[0]) / 2, Math.max(a[1], b[1]) + lift, (a[2] + b[2]) / 2];
     return [0, 1, 2].map(i => (1 - t) * (1 - t) * a[i] + 2 * (1 - t) * t * mid[i] + t * t * b[i]);
@@ -283,6 +294,30 @@
   const spaceOf = look => (look && look.space !== undefined && !spaceProblem(look) ? look.space : null);
   /** The id of the space a look is drawn in: its own, or 'floors'. Two looks with one id share a space. */
   const spaceId = look => { const sp = spaceOf(look); return sp ? sp.id : FLOORS.id; };
+
+  /* ---------- the camera's words: how a space's view moves ----------
+   * space.camera is plain data (LOOKS.md, "The camera's words"). `wordsOf` gives every word over its default, and a
+   * word that is not as written takes its default: a space that says nothing has the floors' camera. The words are
+   * read when the owner moves the view; reading them asks the space nothing.
+   */
+  const DRAGS = ['turn', 'roll', 'look', 'pan', 'ground', 'slide', 'none'];
+  const WHEELS = ['zoom', 'fly', 'scroll', 'step', 'lean', 'widen'];
+  const SELECTS = ['none', 'pivot', 'face', 'behind', 'aim', 'focus'];
+  const isRange = (r, low) => Array.isArray(r) && r.length === 2 && Number.isFinite(r[0]) && Number.isFinite(r[1]) && r[0] >= low && r[0] <= r[1];
+  const within = (value, range) => Math.max(range[0], Math.min(range[1], value));
+  function wordsOf(space) {
+    const c = space && space.camera && typeof space.camera === 'object' ? space.camera : {}, s = c.start, flat = c.flat === true;
+    const one = (word, list) => (list.includes(word) ? word : list[0]);
+    return {
+      start: s && Number.isFinite(s.yaw) && Number.isFinite(s.pitch) && Math.abs(s.pitch) <= Math.PI / 2 ? { yaw: s.yaw, pitch: s.pitch } : { yaw: CAMERA.yaw, pitch: CAMERA.pitch },
+      turn: c.turn === 'locked' || c.turn === 'quarter' ? c.turn : isRange(c.turn, -Infinity) ? c.turn.slice() : 'free',
+      tilt: c.tilt === 'locked' || c.tilt === 'free' ? c.tilt : isRange(c.tilt, -Infinity) ? c.tilt.slice() : [-.1, 1.5],
+      drag: one(c.drag, DRAGS), altDrag: DRAGS.includes(c.altDrag) ? c.altDrag : 'pan', wheel: one(c.wheel, WHEELS),
+      zoom: isRange(c.zoom, flat ? 1 : 0) ? c.zoom.slice() : [260, 14000],      // a view with no perspective has no eye to stand at its target
+      lens: isRange(c.lens, .001) ? c.lens.slice() : [.25, 4],
+      flat, select: one(c.select, SELECTS)
+    };
+  }
 
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const normal = v => { const d = Math.hypot(v[0], v[1], v[2]); return d > 0 ? [v[0] / d, v[1] / d, v[2] / d] : null; };
@@ -546,33 +581,40 @@
       if (!keys || keys.length > 16 || !keys.every(key => isVec(out.anchors[key]))) no('anchors must be an object of at most 16 finite points');
       for (const key of keys) anchors[key] = out.anchors[key].slice();
     }
-    // The camera's line and its set pose are step 2's to act on; they are checked here, so a space can carry them now.
-    let axis, pose;
+    // What the camera's words act on: the line the view moves along, the pose the fit takes, the pose the owner's
+    // selection takes, and how far the wheel leans in. All are checked here, when the space is asked.
+    let axis;
     if (out.axis !== undefined) {
       const a = out.axis, dir = a && isPoint(a.dir) ? normal(a.dir) : null;
       if (!a || typeof a !== 'object' || !isVec(a.origin) || !dir || !Number.isFinite(a.min) || !Number.isFinite(a.max) || a.min > a.max || !(Number.isFinite(a.step) && a.step > 0)
-        || (a.stops !== undefined && !(Array.isArray(a.stops) && a.stops.every(s => Number.isFinite(s) && s >= a.min && s <= a.max)))) no('axis must be { origin, dir, min, max, step, stops }');
-      axis = Object.assign({}, a, { origin: a.origin.slice(), dir, stops: a.stops ? a.stops.slice().sort((x, y) => x - y) : undefined });
+        || (a.stops !== undefined && !(Array.isArray(a.stops) && a.stops.every(s => Number.isFinite(s) && s >= a.min && s <= a.max)))
+        || (a.distance !== undefined && !(Number.isFinite(a.distance) && a.distance >= 0))) no('axis must be { origin, dir, min, max, step, stops, distance }');
+      axis = { origin: a.origin.slice(), dir, min: a.min, max: a.max, step: a.step, stops: a.stops ? a.stops.slice().sort((x, y) => x - y) : undefined, distance: a.distance };
     }
-    if (out.view !== undefined) {
-      const p = out.view;
+    const poseOf = key => {
+      const p = out[key];
+      if (p === undefined) return undefined;
       if (!p || typeof p !== 'object' || (p.target !== undefined && !isVec(p.target)) || (p.distance !== undefined && !(Number.isFinite(p.distance) && p.distance >= 0))
-        || (p.yaw !== undefined && !Number.isFinite(p.yaw)) || (p.pitch !== undefined && !Number.isFinite(p.pitch))) no('view must be { target, distance, yaw, pitch }');
-      pose = Object.assign({}, p, p.target ? { target: p.target.slice() } : {});
-    }
+        || (p.yaw !== undefined && !Number.isFinite(p.yaw)) || (p.pitch !== undefined && !Number.isFinite(p.pitch))) no(key + ' must be { target, distance, yaw, pitch }');
+      const pose = {};
+      for (const field of ['yaw', 'pitch', 'distance']) if (p[field] !== undefined) pose[field] = p[field];
+      if (p.target !== undefined) pose.target = p.target.slice();
+      return pose;
+    };
+    const pose = poseOf('view'), focus = poseOf('focus');
+    if (out.lean !== undefined && !(Number.isFinite(out.lean) && out.lean >= 0)) no('lean must be a distance, 0 or more');
 
     const scenery = compileScenery(out.scenery, pal, text => look.caption(text));
     const scene = { bounds: box, anchors }, chosen = model.nodes.get(input.selected), col = chosen && chosen.col !== L.DOCK ? chosen.col : null;
     // Read first: what the space says, else the floors' own rule: the placed nodes of the selected node's column, unless that is the dock.
     const near = new Set(out.near !== undefined ? out.near : col === null ? [] : [...nodes.values()].filter(rec => rec.n.col === col).map(rec => rec.n.id));
-    const start = sp.camera && sp.camera.start ? { yaw: sp.camera.start.yaw, pitch: sp.camera.start.pitch } : { yaw: CAMERA.yaw, pitch: CAMERA.pitch };
     const S = {
       id: sp.id, nodes, faces, box, fit: out.fit ? out.fit.map(p => p.slice()) : null,
       ops: scenery.ops, labels: scenery.labels, count: scenery.count, over: scenery.over,
       anchors, scene, sceneJSON: JSON.stringify(scene),
       near, lit: new Set((out.lit || []).slice(0, 200)),
       center: out.center ? out.center.slice() : [0, 1, 2].map(i => (box.min[i] + box.max[i]) / 2),
-      axis, view: pose, words: sp.words && typeof sp.words === 'object' ? sp.words : {}, camera: { start }, routeErrors: 0
+      axis, view: pose, focus, lean: out.lean || 0, words: sp.words && typeof sp.words === 'object' ? sp.words : {}, camera: wordsOf(sp), routeErrors: 0
     };
 
     /* A call's line and a clash's arc. The space is asked once for each, when it is first drawn, and its answer is kept with the build. */
@@ -820,6 +862,11 @@
       // A look with a space starts at its space's turn and tilt. What it was asked last, and how that went, is in spaceInfo.
       const space = spaceOf(options.look);
       if (space && space.camera && space.camera.start) { this.camera.yaw = space.camera.start.yaw; this.camera.pitch = space.camera.start.pitch; }
+      // Only a space whose wheel widens the field of view gives its camera a lens: every other camera keeps its four fields.
+      if (space) { const W = wordsOf(space); if (W.wheel === 'widen') this.camera.lens = within(1, W.lens); }
+      // What the camera's words count between two inputs (a quarter turn, a storey), and the distance the last fit set
+      // (the wheel word 'lean' measures from it). None of them is saved, and none is counted in time.
+      this.rest = { turn: 0, step: 0 }; this.fitDistance = null; this.savedFit = null;
       this.spaceKept = null; this.spaceBackdropKept = null; this.drawnLinks = []; this.drawnArcs = [];
       this.spaceInfo = { id: spaceId(options.look), asked: 0, ms: 0, places: 0, error: '', over: {}, routeErrors: 0 };
       this.width = 1; this.height = 1; this.ratio = 1;
@@ -839,7 +886,7 @@
     setLook(look) {
       const changed = spaceId(look) !== spaceId(this.look);
       this.look = look; this.meshes.clear(); this.backdropKept = null; this.spaceKept = null; this.spaceBackdropKept = null;
-      if (changed) { this.release(); this.spread = 1; }
+      if (changed) { this.release(); this.spread = 1; delete this.camera.lens; this.rest = { turn: 0, step: 0 }; this.fitDistance = null; }
       this.spaceInfo = Object.assign({}, this.spaceInfo, { id: spaceId(look), error: '' });
       this.redraw.request('input');
       return changed;
@@ -873,9 +920,16 @@
     resize() { const r = this.canvas.getBoundingClientRect(); this.setSize(r.width, r.height, Math.min(root.devicePixelRatio || 1, 2)); }
 
     /* ----- camera: moved by the owner only, never by data ----- */
-    orbit(yaw, pitch) { this.camera.yaw += yaw; this.camera.pitch = Math.max(-.1, Math.min(1.5, this.camera.pitch + pitch)); this.redraw.request('input'); }
-    zoom(factor) { this.camera.distance = Math.max(260, Math.min(14000, this.camera.distance * factor)); this.redraw.request('input'); }
+    orbit(yaw, pitch) {
+      const W = this.activeWords(); if (W) return this.orbitBy(W, yaw, pitch);      // a space says how far its view turns
+      this.camera.yaw += yaw; this.camera.pitch = Math.max(-.1, Math.min(1.5, this.camera.pitch + pitch)); this.redraw.request('input');
+    }
+    zoom(factor) {
+      const W = this.activeWords(); if (W) return this.zoomBy(W, factor);           // and how near it comes
+      this.camera.distance = Math.max(260, Math.min(14000, this.camera.distance * factor)); this.redraw.request('input');
+    }
     pan(dx, dy) {
+      const W = this.activeWords(); if (W) return this.panBy(W, dx, dy);            // and its lens
       const k = this.camera.distance / (Math.min(this.width, this.height) * 1.28), c = this.camera;
       c.target[0] -= dx * k * Math.cos(c.yaw); c.target[2] += dx * k * Math.sin(c.yaw); c.target[1] += dy * k;
       this.redraw.request('input');
@@ -897,34 +951,274 @@
       this.redraw.request('input');
     }
     resetCamera(cols) {
-      if (this.look.space !== undefined) { const S = this.spaced(); if (S) { this.camera.yaw = S.camera.start.yaw; this.camera.pitch = S.camera.start.pitch; return this.fitSpace(S); } }
+      if (this.look.space !== undefined) {
+        const S = this.spaced();
+        if (S) {
+          const W = S.camera;
+          this.camera.yaw = W.start.yaw; this.camera.pitch = W.start.pitch;
+          if (W.wheel === 'widen') this.camera.lens = within(1, W.lens);
+          this.rest = { turn: 0, step: 0 };
+          return this.fitSpace(S);
+        }
+      }
       this.camera.yaw = CAMERA.yaw; this.camera.pitch = CAMERA.pitch; this.frame(cols);
     }
-    /** Fit a space's box into the canvas at the camera's turn and tilt: the floors' own search (frame), on the box's
-        corners, or on the points the space gives to be fitted (layout.fit: a round or tilted arrangement fills the canvas). */
+    /**
+     * Fit a space's box into the canvas: the floors' own search (frame), on the box's corners, or on the points the
+     * space gives to be fitted (layout.fit: a round or tilted arrangement fills the canvas). The space's set pose
+     * (layout.view) is taken first: its turn, its tilt and what it looks at; a distance it gives is set and not
+     * searched. The search runs in the space's zoom range; a space whose wheel widens the view is fitted by its lens.
+     */
     fitSpace(S) {
-      const b = S.box, c = this.camera, pad = Math.min(46, this.width * .06);
-      c.target = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
+      const W = S.camera, b = S.box, c = this.camera, v = S.view || {}, w = this.width, h = this.height, pad = Math.min(46, w * .06);
+      if (v.yaw !== undefined) c.yaw = v.yaw;
+      if (v.pitch !== undefined) c.pitch = v.pitch;
+      c.target = v.target ? v.target.slice() : W.wheel === 'lean' ? S.center.slice() : [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
       let corners = S.fit;
       if (!corners) { corners = []; for (const x of [b.min[0], b.max[0]]) for (const y of [b.min[1], b.max[1]]) for (const z of [b.min[2], b.max[2]]) corners.push([x, y, z]); }
-      let lo = 260, hi = 14000;
-      for (let i = 0; i < 26; i++) {
-        const mid = (lo + hi) / 2;
-        const fits = corners.every(p => { const q = project(p, { yaw: c.yaw, pitch: c.pitch, distance: mid, target: c.target }, this.width, this.height); return q && q.x >= pad && q.x <= this.width - pad && q.y >= pad && q.y <= this.height - pad; });
-        if (fits) hi = mid; else lo = mid;
+      const trial = Object.assign({}, c);
+      const fits = () => corners.every(p => { const q = projectSpace(p, trial, w, h, W.flat); return q && q.x >= pad && q.x <= w - pad && q.y >= pad && q.y <= h - pad; });
+      if (W.wheel === 'widen') {
+        // The eye stays where it is: the lens is searched instead. A larger lens is a narrower field, so the largest that fits.
+        c.distance = trial.distance = within(v.distance !== undefined ? v.distance : c.distance, W.zoom);
+        let lo = W.lens[0], hi = W.lens[1];
+        for (let i = 0; i < 26; i++) { trial.lens = (lo + hi) / 2; if (fits()) lo = trial.lens; else hi = trial.lens; }
+        c.lens = lo;
+      } else if (v.distance !== undefined) c.distance = within(v.distance, W.zoom);
+      else {
+        let lo = W.zoom[0], hi = W.zoom[1];
+        for (let i = 0; i < 26; i++) { trial.distance = (lo + hi) / 2; if (fits()) hi = trial.distance; else lo = trial.distance; }
+        c.distance = hi;
       }
-      c.distance = hi;
+      this.fitDistance = c.distance;
       this.redraw.request('input');
     }
     /** Show one session's column and the dock alone, framed on the column; `release` goes back to the camera as it was. */
     isolate(col) {
-      if (this.isolated == null) this.savedCamera = { yaw: this.camera.yaw, pitch: this.camera.pitch, distance: this.camera.distance, target: this.camera.target.slice() };
+      if (this.isolated == null) {
+        this.savedCamera = { yaw: this.camera.yaw, pitch: this.camera.pitch, distance: this.camera.distance, target: this.camera.target.slice() };
+        if (this.camera.lens !== undefined) this.savedCamera.lens = this.camera.lens;
+        this.savedFit = this.fitDistance;
+      }
       this.isolated = col; this.frame([col], false);
     }
     release() {
       if (this.isolated == null) return false;
-      this.isolated = null; this.camera = this.savedCamera; this.savedCamera = null; this.redraw.request('input');
+      this.isolated = null; this.camera = this.savedCamera; this.savedCamera = null; this.fitDistance = this.savedFit; this.redraw.request('input');
       return true;
+    }
+
+    /* ----- the camera's words: a space says how its view moves (LOOKS.md, "The camera's words") -----
+     * Every move here is the owner's: a drag, the wheel, a key, or a selection the owner made. Each is one frame.
+     * None asks the space: they read the words and the build as it was last kept.
+     */
+    /** The words in force: null for a look without a space, and for a space that was refused (both have the floors' camera). */
+    activeWords() {
+      const look = this.look;
+      if (look.space === undefined) return null;
+      const kept = this.spaceKept;
+      if (kept && kept.look === look) return kept.S ? kept.S.camera : null;
+      const space = spaceOf(look);
+      return space ? wordsOf(space) : null;
+    }
+    /** The build as it was last kept (its axis, its centre), or null. */
+    builtNow() { const kept = this.spaceKept; return kept && kept.look === this.look ? kept.S : null; }
+    /** Turn and tilt by so much, inside the words' limits. */
+    turnBy(W, yaw, pitch) {
+      const c = this.camera;
+      // A free tilt can stand the view on its head: a sideways turn then goes the other way, so the picture follows the hand.
+      if (W.tilt === 'free' && Math.cos(c.pitch) < 0) yaw = -yaw;
+      if (pitch && W.tilt !== 'locked') c.pitch = W.tilt === 'free' ? c.pitch + pitch : within(c.pitch + pitch, W.tilt);
+      if (!yaw || W.turn === 'locked') return;
+      if (W.turn === 'quarter') {
+        // Counted in the input's distance, never in time: each half radian of turning asked for is one quarter turn.
+        this.rest.turn += yaw;
+        const n = Math.trunc(this.rest.turn / .5 + (this.rest.turn < 0 ? -1e-9 : 1e-9));
+        if (n) { c.yaw += n * Math.PI / 2; this.rest.turn -= n * .5; }
+      } else c.yaw = W.turn === 'free' ? c.yaw + yaw : within(c.yaw + yaw, W.turn);
+    }
+    orbitBy(W, yaw, pitch) { this.turnBy(W, yaw, pitch); this.leanIn(this.builtNow()); this.redraw.request('input'); }
+    zoomBy(W, factor) {
+      const c = this.camera;
+      if (W.wheel === 'widen') c.lens = within((c.lens || 1) / factor, W.lens);      // nearer is a larger lens: a narrower field
+      else c.distance = within(c.distance * factor, W.zoom);
+      this.leanIn(this.builtNow()); this.redraw.request('input');
+    }
+    panBy(W, dx, dy) {
+      const c = this.camera, k = c.distance / (Math.min(this.width, this.height) * 1.28 * (c.lens || 1));
+      c.target[0] -= dx * k * Math.cos(c.yaw); c.target[2] += dx * k * Math.sin(c.yaw); c.target[1] += dy * k;
+      this.redraw.request('input');
+    }
+    /** Wheel word 'lean': the nearer the view is than the last fit, the farther its target stands from the centre toward the viewer. */
+    leanIn(S) {
+      if (!S || S.camera.wheel !== 'lean' || this.fitDistance == null) return;
+      const c = this.camera, near = S.camera.zoom[0], fit = this.fitDistance;
+      const by = fit > near ? Math.max(0, Math.min(1, (fit - c.distance) / (fit - near))) * S.lean : 0;
+      c.target = [S.center[0] - Math.sin(c.yaw) * by, S.center[1], S.center[2] - Math.cos(c.yaw) * by];
+    }
+    /** Move the target `by` along the space's axis, its distance along the axis kept inside the axis's ends. */
+    alongAxis(S, by) {
+      const ax = S && S.axis;
+      if (!ax) return false;
+      const t = this.camera.target, o = ax.origin, d = ax.dir;
+      const s = (t[0] - o[0]) * d[0] + (t[1] - o[1]) * d[1] + (t[2] - o[2]) * d[2], to = within(s + by, [ax.min, ax.max]);
+      for (let i = 0; i < 3; i++) t[i] += (to - s) * d[i];
+      return true;
+    }
+    /** How the axis reads on the screen now: across it or upright, and how many screen units one unit of it is (signed, never below a quarter). */
+    axisReads(ax) {
+      const c = this.camera, cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch), d = ax.dir;
+      const x = d[0] * cy - d[2] * sy, y = d[0] * sy * sp + d[1] * cp + d[2] * cy * sp, size = v => (v < 0 ? -1 : 1) * Math.max(.25, Math.abs(v));
+      if (Math.abs(x) < 1e-6 && Math.abs(y) < 1e-6) return { upright: false, by: 1 };      // seen end-on: sideways counts
+      return Math.abs(x) >= Math.abs(y) ? { upright: false, by: size(x) } : { upright: true, by: size(y) };
+    }
+    /** One move of a drag word by (dx, dy) pixels. */
+    moveBy(W, word, dx, dy) {
+      const c = this.camera, S = this.builtNow(), lens = Math.min(this.width, this.height) * 1.28 * (c.lens || 1), k = c.distance / lens;
+      if (word === 'pan') return this.panBy(W, dx, dy);
+      if (word === 'turn') this.turnBy(W, dx * .006, dy * .005);
+      else if (word === 'roll') this.turnBy(W, dx * .006, 0);
+      else if (word === 'look') this.turnBy(W, -dx / lens, -dy / lens);      // the eye stays; what is under the pointer stays under it, at every lens
+      else if (word === 'ground') {
+        // The land follows the hand, and the target keeps its height.
+        const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), deep = dy * k / Math.max(.25, Math.sin(c.pitch));
+        c.target[0] += -dx * k * cy + deep * sy; c.target[2] += dx * k * sy + deep * cy;
+      } else if (word === 'slide' && S && S.axis) {
+        // The part of the drag along the axis slides; where the axis lies across the screen, the up-and-down part tilts.
+        const reads = this.axisReads(S.axis);
+        if (reads.upright) this.alongAxis(S, dy * k / reads.by);
+        else { this.alongAxis(S, -dx * k / reads.by); this.turnBy(W, 0, dy * .005); }
+      } else return;
+      this.leanIn(S); this.redraw.request('input');
+    }
+    /** A drag of (dx, dy) pixels: the plain one, or the other one (Shift, or the right button). */
+    dragBy(dx, dy, alt) {
+      const W = this.activeWords();
+      if (!W) { if (alt) this.pan(dx, dy); else this.orbit(dx * .006, dy * .005); return; }
+      this.moveBy(W, alt ? W.altDrag : W.drag, dx, dy);
+    }
+    /** Wheel word 'scroll': the view moves `px` pixels up the screen; over the ground where the drag is over the ground. */
+    scrollBy(W, px) {
+      const c = this.camera, k = c.distance / (Math.min(this.width, this.height) * 1.28 * (c.lens || 1));
+      const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
+      if (W.drag === 'ground') { const deep = px * k / Math.max(.25, sp); c.target[0] += deep * sy; c.target[2] += deep * cy; }
+      else { c.target[0] += px * k * sy * sp; c.target[1] += px * k * cp; c.target[2] += px * k * cy * sp; }
+    }
+    /** Wheel word 'step': `n` stops along the axis (a storey at a time), or `n` of its steps when it names no stops. */
+    stepBy(S, n) {
+      const ax = S.axis, c = this.camera, o = ax.origin, d = ax.dir, way = n < 0 ? -1 : 1;
+      for (let i = 0; i < Math.abs(n); i++) {
+        if (!ax.stops || !ax.stops.length) { this.alongAxis(S, way * ax.step); continue; }
+        const s = (c.target[0] - o[0]) * d[0] + (c.target[1] - o[1]) * d[1] + (c.target[2] - o[2]) * d[2];
+        const next = way > 0 ? ax.stops.find(v => v > s + 1e-6) : ax.stops.slice().reverse().find(v => v < s - 1e-6);
+        if (next === undefined) {
+          if (way > 0 && ax.distance !== undefined) this.fitSpace(S);      // past the highest stop: the whole space again, as F shows it
+          break;
+        }
+        this.alongAxis(S, next - s);
+        if (ax.distance !== undefined) c.distance = within(ax.distance, S.camera.zoom);
+      }
+    }
+    /**
+     * The wheel, by today's zoom factor (below 1 is nearer); `amount` is its logarithm when the caller has it exact.
+     * Ctrl+wheel and the pinch do not come here: they always zoom (bind).
+     */
+    wheelBy(factor, amount) {
+      const W = this.activeWords(), S = this.builtNow();
+      if (!W || W.wheel === 'zoom' || W.wheel === 'lean' || W.wheel === 'widen' || ((W.wheel === 'fly' || W.wheel === 'step') && !(S && S.axis))) return this.zoom(factor);
+      const a = amount === undefined ? Math.log(factor) : amount;
+      if (W.wheel === 'fly') this.alongAxis(S, -(a / .2) * S.axis.step);       // one notch is one step; the eye moves with the target
+      else if (W.wheel === 'scroll') this.scrollBy(W, -(a / .2) * 60);         // one notch moves the page 60 px
+      else {
+        // 'step': counted in the wheel's own distance, never in time. Each notch's worth is one stop.
+        this.rest.step += a;
+        const n = Math.trunc(this.rest.step / .2 + (this.rest.step < 0 ? -1e-9 : 1e-9));
+        if (!n) return;
+        this.rest.step -= n * .2;
+        this.stepBy(S, -n);
+      }
+      this.redraw.request('input');
+    }
+    /** A camera key: Shift with an arrow, or + = -. With no words, today's keys to the digit. */
+    keyStep(key) {
+      const W = this.activeWords();
+      if (!W) {
+        if (key === 'ArrowLeft') this.orbit(-.1, 0); else if (key === 'ArrowRight') this.orbit(.1, 0); else if (key === 'ArrowUp') this.orbit(0, .08); else if (key === 'ArrowDown') this.orbit(0, -.08);
+        else if (key === '+' || key === '=') this.zoom(.88); else if (key === '-') this.zoom(1.14);
+        return;
+      }
+      const S = this.builtNow(), c = this.camera;
+      if (key === '+' || key === '=' || key === '-') {
+        // The wheel's word, one notch a press: nearer, in, up for + and =.
+        const way = key === '-' ? -1 : 1, lined = S && S.axis;
+        if (W.wheel === 'fly' && lined) this.alongAxis(S, way * S.axis.step);
+        else if (W.wheel === 'step' && lined) this.stepBy(S, way);
+        else if (W.wheel === 'scroll') this.scrollBy(W, way * 60);
+        else return this.zoom(way > 0 ? .88 : 1.14);
+        this.redraw.request('input');
+        return;
+      }
+      const side = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0, up = key === 'ArrowUp' ? 1 : key === 'ArrowDown' ? -1 : 0, word = W.drag;
+      if (!side && !up) return;
+      if (side && W.turn === 'quarter') { c.yaw += side * Math.PI / 2; this.leanIn(S); this.redraw.request('input'); return; }
+      if (word === 'turn') return this.orbitBy(W, side * .1, up * .08);
+      if (word === 'roll') { if (side) this.orbitBy(W, side * .1, 0); return; }
+      if (word === 'look') {
+        // The head turns the way the arrow points, 60 px sideways and 40 px up or down, at the lens in force.
+        const lens = Math.min(this.width, this.height) * 1.28 * (c.lens || 1);
+        this.turnBy(W, side * 60 / lens, -up * 40 / lens); this.redraw.request('input');
+        return;
+      }
+      if (word !== 'pan' && word !== 'ground' && word !== 'slide') return;
+      // The view moves the way the arrow points: one step of the space's axis where the axis runs that way, else 40 px.
+      const reads = S && S.axis ? this.axisReads(S.axis) : null;
+      if (reads && (reads.upright ? up : side)) { this.alongAxis(S, (reads.upright ? up : side) * (reads.by < 0 ? -1 : 1) * S.axis.step); this.redraw.request('input'); }
+      else if (word === 'slide') { if (up && reads && !reads.upright) this.orbitBy(W, 0, up * .08); }
+      else this.moveBy(W, word, -side * 40, up * 40);
+    }
+    /**
+     * The owner selected `id` (or nothing, ''): the view does what the space's `select` word says, in one frame. The
+     * page calls this after setSelected, and only for a selection the owner made (in the scene, by keys, in the
+     * list): never for one that comes from data. A look without a space, and the word 'none', move nothing.
+     */
+    focus(id) {
+      if (this.look.space === undefined) return;
+      const S = this.spaced();
+      if (!S || S.camera.select === 'none') return;
+      const W = S.camera, c = this.camera, word = W.select, rec = id ? S.nodes.get(id) : null, mid = rec ? rec.mid : null, center = S.center;
+      // A turn and a tilt as the words allow them: a locked one stays, a range holds.
+      const aim = (yaw, pitch) => {
+        if (W.turn !== 'locked') c.yaw = Array.isArray(W.turn) ? within(yaw, W.turn) : yaw;
+        if (W.tilt !== 'locked') c.pitch = Array.isArray(W.tilt) ? within(pitch, W.tilt) : pitch;
+      };
+      if (word === 'pivot') c.target = (mid || center).slice();                 // the view turns round it; the eye moves with it
+      else if (word === 'face') {
+        // The scene turns so that the node is on the viewer's side of the centre.
+        const d = mid && normal([mid[0] - center[0], mid[1] - center[1], mid[2] - center[2]]);
+        if (!d) return;
+        aim(Math.atan2(-d[0], -d[2]), Math.asin(d[1])); c.target = center.slice();
+      } else if (word === 'behind') {
+        // For an agent: the eye stands behind it, looking past it at the centre.
+        if (!rec || rec.n.cls !== 'agent') return;
+        const x = mid[0] - center[0], z = mid[2] - center[2], far = Math.hypot(x, z);
+        if (!(far > 0)) return;
+        aim(Math.atan2(-x, -z), .3); c.target = center.slice(); c.distance = within(far + 260, W.zoom);
+      } else if (word === 'aim') {
+        // The eye stays: the view turns to the node (or to the centre), which becomes what it looks at.
+        const to = mid || center, cp = Math.cos(c.pitch);
+        const eye = [c.target[0] - c.distance * cp * Math.sin(c.yaw), c.target[1] + c.distance * Math.sin(c.pitch), c.target[2] - c.distance * cp * Math.cos(c.yaw)];
+        const v = [to[0] - eye[0], to[1] - eye[1], to[2] - eye[2]], far = Math.hypot(v[0], v[1], v[2]);
+        if (!(far > 1e-6)) return;
+        aim(Math.atan2(v[0], v[2]), Math.asin(-v[1] / far)); c.target = to.slice(); c.distance = within(far, W.zoom);
+      } else {
+        // 'focus': the pose the space worked out for this selection (layout.focus). The fields it gives; the others stay.
+        const p = S.focus;
+        if (!p) return;
+        aim(p.yaw !== undefined ? p.yaw : c.yaw, p.pitch !== undefined ? p.pitch : c.pitch);
+        if (p.target) c.target = p.target.slice();
+        if (p.distance !== undefined) c.distance = within(p.distance, W.zoom);
+      }
+      this.leanIn(S); this.redraw.request('input');
     }
 
     /* ----- what a node looks like: class decides mesh and colour, state decides only the mark ----- */
@@ -1322,7 +1616,7 @@
      */
     drawSpace(reasons, S) {
       const started = this.redraw.now(), ctx = this.ctx, w = this.width, h = this.height, model = this.model, look = this.look, pal = look.palette;
-      const P = point => project(point, this.camera, w, h);                                  /* space: 1 (step 2 gives it the camera's words) */
+      const flat = S.camera.flat, P = point => projectSpace(point, this.camera, w, h, flat);   /* space: 1 (the camera's lens; no perspective when the space says so) */
       const seg = (a, b) => { if (a && b) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } };
       const stroke = (color, alpha, width, dash) => { ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || NO_DASH); ctx.stroke(); };
 
@@ -1333,7 +1627,7 @@
       /* 1. No floors: the look's still backdrop, then the space's scenery, then its labels.            space: 2 */
       const placed = this.keepClear.map(b => Object.assign({}, b));
       this.drawSpaceBackdrop(S);
-      this.drawOps(S.ops);
+      this.drawOps(S.ops, flat);
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       const k = captionScale(look), px = size => size * k + 'px ';      // a look may raise the captions' size; everything of a caption grows with it
       const fit = (text, room) => {
@@ -1507,7 +1801,9 @@
 
       /* 5. Captions by level of detail. They are placed in priority order, and one that would cover
             another (or one of the page's overlays) is left out: pointing at the shape shows it. */
-      const reference = Math.min(w, h) * 1.28 / this.camera.distance, cap = reference < .45 ? 18 : reference < 1 ? 34 : 64, wanted = [];   /* space: 11 (step 2) */
+      // The scale at what the view looks at. An eye that stands at its target (distance 0) reads the scale at the space's centre.   space: 11
+      const far = flat || this.camera.distance >= 1 ? this.camera.distance : (P(S.center) || { depth: 1 }).depth;
+      const reference = Math.min(w, h) * 1.28 * (this.camera.lens || 1) / Math.max(1, far), cap = reference < .45 ? 18 : reference < 1 ? 34 : 64, wanted = [];
       for (const item of vis.values()) {
         const n = item.n, s = item.c.scale, rank = M.STATES[n.status].rank;
         let priority = -1;
@@ -1593,18 +1889,20 @@
         kept = this.spaceBackdropKept = Object.assign(compileBackdrop(items, look.palette), { look, key: S.sceneJSON });
         this.backdropInfo = Object.assign({}, kept.count, { over: kept.over, error });
       }
-      this.drawOps(kept.ops);
+      this.drawOps(kept.ops, S.camera.flat);
     }
 
     /** Project and draw compiled items (a backdrop's, or a space's scenery): one path for each, whatever it holds.
-        The same arithmetic as drawBackdrop, with one more kind: a `fill` of polygons, each traced only when every corner is in front. */
-    drawOps(ops) {
-      const look = this.look, ctx = this.ctx, c = this.camera, w = this.width, h = this.height, hw = w / 2, hh = h / 2, lens = Math.min(w, h) * 1.28;
+        The same arithmetic as drawBackdrop and projectSpace (the camera's lens; `flat`: one scale and no near cut), with one
+        more kind: a `fill` of polygons, each traced only when every corner is in front. */
+    drawOps(ops, flat) {
+      const look = this.look, ctx = this.ctx, c = this.camera, w = this.width, h = this.height, hw = w / 2, hh = h / 2, lens = Math.min(w, h) * 1.28 * (c.lens || 1);
+      const cut = flat ? -Infinity : 20, still = lens / Math.max(1, c.distance);
       const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch), tx = c.target[0], ty = c.target[1], tz = c.target[2], far = c.distance;
       const corner = new Float64Array(48);
       for (const op of ops) {
         if (op.kind === 'text') {
-          const q = project(op.at, c, w, h);
+          const q = projectSpace(op.at, c, w, h, flat);
           if (!q) continue;
           ctx.globalAlpha = op.alpha; ctx.fillStyle = op.color; ctx.font = op.size + 'px ' + look.font; ctx.textAlign = op.align; ctx.textBaseline = 'alphabetic';
           ctx.fillText(op.text, q.x, q.y);
@@ -1618,8 +1916,8 @@
             let pen = false;
             for (let i = 0; i < points; i++, at += 3) {
               const x = xyz[at] - tx, y = xyz[at + 1] - ty, z = xyz[at + 2] - tz, rx = x * cy - z * sy, rz = x * sy + z * cy, depth = -y * sp + rz * cp + far;
-              if (depth < 20) { pen = false; continue; }
-              const scale = lens / depth, sx = hw + rx * scale, sy2 = hh - (y * cp + rz * sp) * scale;
+              if (depth < cut) { pen = false; continue; }
+              const scale = flat ? still : lens / depth, sx = hw + rx * scale, sy2 = hh - (y * cp + rz * sp) * scale;
               if (pen) ctx.lineTo(sx, sy2); else { ctx.moveTo(sx, sy2); pen = true; }
             }
           }
@@ -1630,8 +1928,8 @@
             let whole = true;
             for (let i = 0; i < points; i++, at += 3) {
               const x = xyz[at] - tx, y = xyz[at + 1] - ty, z = xyz[at + 2] - tz, rx = x * cy - z * sy, rz = x * sy + z * cy, depth = -y * sp + rz * cp + far;
-              if (depth < 20) { whole = false; continue; }
-              const scale = lens / depth;
+              if (depth < cut) { whole = false; continue; }
+              const scale = flat ? still : lens / depth;
               corner[i * 2] = hw + rx * scale; corner[i * 2 + 1] = hh - (y * cp + rz * sp) * scale;
             }
             if (!whole) continue;
@@ -1643,8 +1941,8 @@
         } else {
           for (let at = 0; at < xyz.length; at += 3) {
             const x = xyz[at] - tx, y = xyz[at + 1] - ty, z = xyz[at + 2] - tz, rx = x * cy - z * sy, rz = x * sy + z * cy, depth = -y * sp + rz * cp + far;
-            if (depth < 20) continue;
-            const scale = lens / depth, sx = hw + rx * scale, sy2 = hh - (y * cp + rz * sp) * scale;
+            if (depth < cut) continue;
+            const scale = flat ? still : lens / depth, sx = hw + rx * scale, sy2 = hh - (y * cp + rz * sp) * scale;
             ctx.moveTo(sx + op.size, sy2); ctx.arc(sx, sy2, op.size, 0, TAU);
           }
           ctx.globalAlpha = op.alpha; ctx.fillStyle = op.color; ctx.fill();
@@ -1696,14 +1994,14 @@
         if (pointers.has(e.pointerId)) pointers.set(e.pointerId, [e.clientX, e.clientY]);
         if (pointers.size === 2) {
           const p = [...pointers.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]);
-          if (pinch && d > 0) this.zoom(pinch / d);
+          if (pinch && d > 0) this.zoom(pinch / d);      // the pinch always zooms, whatever the wheel's word
           pinch = d; if (drag) drag.total = 99;
           return;
         }
         if (drag && pointers.size) {
           const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
           drag.total += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
-          if (drag.total >= 4) { canvas.classList.add('dragging'); if (drag.pan) this.pan(dx, dy); else this.orbit(dx * .006, dy * .005); }
+          if (drag.total >= 4) { canvas.classList.add('dragging'); this.dragBy(dx, dy, drag.pan); }
           return;
         }
         const at = local(e), id = this.pick(at[0], at[1]) || '';
@@ -1718,12 +2016,17 @@
       canvas.addEventListener('pointerup', release);
       canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); drag = null; pinch = null; canvas.classList.remove('dragging'); });
       canvas.addEventListener('pointerleave', () => { if (this.hover) { this.hover = ''; canvas.classList.remove('pointing'); this.redraw.request('input'); if (this.onHover) this.onHover(''); } });
-      canvas.addEventListener('wheel', e => { e.preventDefault(); this.zoom(Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * .002)); }, { passive: false });
+      canvas.addEventListener('wheel', e => {
+        e.preventDefault();
+        // The wheel does what the space's wheel word says; with Ctrl (and so a trackpad's pinch) it always zooms.
+        const amount = Math.max(-100, Math.min(100, e.deltaY)) * .002;
+        if (e.ctrlKey) this.zoom(Math.exp(amount)); else this.wheelBy(Math.exp(amount), amount);
+      }, { passive: false });
       canvas.addEventListener('keydown', e => {
         if (this.onKey && this.onKey(e)) { e.preventDefault(); return; }
         const keys = {
-          ArrowLeft: () => this.orbit(-.1, 0), ArrowRight: () => this.orbit(.1, 0), ArrowUp: () => this.orbit(0, .08), ArrowDown: () => this.orbit(0, -.08),
-          '+': () => this.zoom(.88), '=': () => this.zoom(.88), '-': () => this.zoom(1.14), f: () => this.frame(this.isolated == null ? undefined : [this.isolated]), r: () => this.resetCamera()
+          ArrowLeft: () => this.keyStep('ArrowLeft'), ArrowRight: () => this.keyStep('ArrowRight'), ArrowUp: () => this.keyStep('ArrowUp'), ArrowDown: () => this.keyStep('ArrowDown'),
+          '+': () => this.keyStep('+'), '=': () => this.keyStep('='), '-': () => this.keyStep('-'), f: () => this.frame(this.isolated == null ? undefined : [this.isolated]), r: () => this.resetCamera()
         };
         const key = e.shiftKey || !e.key.startsWith('Arrow') ? e.key : '';
         if (keys[key] && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); keys[key](); }
@@ -1732,7 +2035,7 @@
   }
 
   const api = { View, Redraw, project, arch, hull, inHull, overlap, shapes, strokes, seeded, BACKDROP, backdropScene, compileBackdrop, drawBadge, drawIcon,
-    SCENERY, EMPTY_BOX, FLOORS, WORDS, spaceOf, spaceId, askSpace, compileScenery, basis, faceBasis, groups, spaceKit,
+    SCENERY, EMPTY_BOX, FLOORS, WORDS, spaceOf, spaceId, askSpace, compileScenery, basis, faceBasis, groups, spaceKit, projectSpace, wordsOf,
     GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, luminance, contrast, captionColor, ICON, iconCamera, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, PROVIDERS, TITLE_SHOWN };
   if (inNode) module.exports = api; else root.MonitorEngine = api;
 })(typeof window === 'undefined' ? globalThis : window);
