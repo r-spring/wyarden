@@ -43,7 +43,8 @@ function executable(name, env = process.env) {
 }
 
 const shWord = value => "'" + value.replaceAll("'", "'\\''") + "'";
-const psWord = value => "'" + value.replaceAll("'", "''") + "'";
+// PowerShell also ends a single-quoted string at a typographic quote (’ ‘ ‚ ‛); each is doubled like '.
+const psWord = value => "'" + value.replace(/['‘’‚‛]/g, '$&$&') + "'";
 
 function bridgeFor(home) {
   const file = path.resolve(home, 'collector-v1.js');
@@ -87,7 +88,8 @@ async function status(provider, hub, bridge) {
   if (Array.isArray(rows)) {
     const count = state => rows.filter(row => row.state === state).length;
     const installed = count('installed');
-    const state = ['awaiting-approval', 'approval-unknown', 'inactive', 'partly'].find(s => count(s)) ||
+    const state = ['awaiting-approval', 'approval-unknown', 'inactive'].find(s => count(s)) ||
+      (count('partly') || count('stale') ? 'partly' : '') ||
       (installed ? (installed === rows.length ? 'installed' : 'partly') : count('unreadable') ? 'unreadable' : 'missing');
     return result(state, installed);
   }
@@ -96,7 +98,9 @@ async function status(provider, hub, bridge) {
 
 function plan(provider, dirs, hub, bridge, mode) {
   if (provider === 'claude') return mode === 'add' ? install.plan(dirs, hub) : install.planRemoval(dirs);
-  if (dirs.length && providers[provider].command && !bridge.commandFor(provider, providers[provider].events[0])) {
+  // Codex removal finds its entries without a command; Antigravity's group is matched by its exact command.
+  if (dirs.length && providers[provider].command && (mode === 'add' || provider !== 'codex') &&
+      !bridge.commandFor(provider, providers[provider].events[0])) {
     return dirs.map(dir => ({ file: providers[provider].fileIn(dir), error: 'The collector needs Node.js on the editor’s PATH and Windows PowerShell on Windows.' }));
   }
   return install.planProvider(provider, hub, dirs, { mode, commandFor: bridge.commandFor });

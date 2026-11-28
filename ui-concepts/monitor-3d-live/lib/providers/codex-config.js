@@ -15,6 +15,16 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
 const marked = hook => hook?.type === 'command' && hook.statusMessage === MARKER;
 const nativeEvent = ev => ev[0].toLowerCase() + ev.slice(1);
 const sameFile = (one, two) => process.platform === 'win32' ? one.toLowerCase() === two.toLowerCase() : one === two;
+/**
+ * A command an earlier set-up wrote for this event, with another Node or monitor folder (a Node
+ * upgrade, nvm, a new home). Both launchers of collectors.bridgeFor end their script the same way.
+ */
+function bridgeCommand(command, event) {
+  if (typeof command !== 'string') return false;
+  const encoded = /^\S+\\powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/]+={0,2})$/i.exec(command);
+  const script = encoded ? Buffer.from(encoded[1], 'base64').toString('utf16le') : command;
+  return script.endsWith("collector-v1.js' codex " + event);
+}
 
 function configDirs({ home = os.homedir(), env = process.env } = {}) {
   const dir = env.CODEX_HOME || path.join(home, '.codex');
@@ -43,6 +53,7 @@ function readConfig(dir, commandFor) {
         (Object.hasOwn(doc, 'hooks') && !isObject(doc.hooks))) throw new Error('invalid hooks document');
     const hooks = doc.hooks || {};
     const own = new Map();
+    let stale = false;
     for (const event of EVENTS) {
       const groups = hooks[event] || [];
       if ((Object.hasOwn(hooks, event) && !Array.isArray(hooks[event])) ||
@@ -53,17 +64,20 @@ function readConfig(dir, commandFor) {
         if (group.hooks.length !== 1) throw new Error('mixed Wyarden hook group');
         if (commandFor) {
           const hook = group.hooks[0], command = commandFor('codex', event);
-          if (!command || hook.command !== command || (Object.hasOwn(hook, 'commandWindows') && hook.commandWindows !== command) ||
-              Object.keys(group).some(key => key !== 'hooks') ||
+          const current = !!command && hook.command === command && (!Object.hasOwn(hook, 'commandWindows') || hook.commandWindows === command);
+          const earlier = !current && bridgeCommand(hook.command, event) &&
+            (!Object.hasOwn(hook, 'commandWindows') || bridgeCommand(hook.commandWindows, event));
+          if ((!current && !earlier) || Object.keys(group).some(key => key !== 'hooks') ||
               Object.keys(hook).some(key => !['type', 'command', 'commandWindows', 'timeout', 'statusMessage'].includes(key))) {
             throw new Error('the reserved Wyarden marker is in an unrelated group');
           }
+          if (earlier) stale = true;
         }
         indices.push(index);
       });
       if (indices.length) own.set(event, indices);
     }
-    c.state = own.size === EVENTS.length ? 'installed' : own.size ? 'partly' : 'missing';
+    c.state = stale ? 'stale' : own.size === EVENTS.length ? 'installed' : own.size ? 'partly' : 'missing';
     return { c, doc, hooks, own };
   } catch (error) {
     if (error.code === 'ENOENT' && !c.exists) return { c, doc: {}, hooks: {}, own: new Map() };
@@ -128,7 +142,7 @@ async function status(dirs, _hub, { executable, commandFor, inspectHooks = inspe
   return Promise.all(dirs.map(async dir => {
     const { c, hooks, own } = readConfig(dir, commandFor);
     const result = { dir, file: c.file, state: c.state, error: c.error, approval: 'unavailable' };
-    if (!own?.size) return result;
+    if (!own?.size || c.state === 'stale') return result;
     let data;
     try { data = await inspectHooks(dir, { executable }); } catch { /* status stays unknown when Codex is unavailable */ }
     if (!data) return { ...result, state: 'approval-unknown' };
