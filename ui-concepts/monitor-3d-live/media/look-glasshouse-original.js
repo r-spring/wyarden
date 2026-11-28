@@ -25,7 +25,12 @@
  * chips (an agent is a three-step chip, not a solid or a tower with a mast), lift shafts, the salmon floor,
  * monospaced captions and a serif title.
  *
- * A look is palette, meshes and caption style. It has no say in where a node stands. See LOOKS.md.
+ * The look has a space of its own (LOOKS.md, "Spaces"): One tower. A storey is a session, counted from the bottom by
+ * arrival; across a storey the resources' wing (left), the lift lobby with the agent and its subagents, and the tools'
+ * wing (right). The MCP servers stand in the plant room underneath. A call runs under its storey's ceiling, an MCP call
+ * down a lift shaft. A drag walks round the tower and the wheel rides the lift a storey at a time. The slabs, shafts,
+ * cars, ticks and signs are the space's scenery; the backdrop keeps the still frame: the corner mullions, the plumb
+ * line and the building's name. When a session is removed, the storeys above it come down one.
  */
 (function (root) {
   'use strict';
@@ -78,45 +83,27 @@
       labelSpacing: '.8px', labelCase: 'uppercase', radius: '3px'
     },
     /**
-     * The section: one glass slab under each floor, wider than the columns, with its fine grid, a fainter slab just
-     * below it and a measuring tab at its back left corner; four lift shafts with their cars standing still; a plumb
-     * line at the facade with a tick at each floor, and the building's name above it (lines 84-105).
+     * The tower's still frame (lines 84-105): the four corner mullions of the curtain wall, the plumb line at the east
+     * facade and the building's name above the roof. From `scene.anchors` (the tower's foot, roof and front corner)
+     * when the space gives them, else from `scene.bounds` alone. Each upright is cut into eight, so the near cut drops
+     * a piece and not the whole edge.
      */
     backdrop(scene) {
-      const { min, max } = scene.bounds, m = 70;
-      const x0 = min[0] - m, x1 = max[0] + m, z0 = min[2] - m, z1 = max[2] + m;
-      const ys = ['resource', 'tool', 'mcp', 'agent'].map(f => scene.floors[f]);
-      const low = Math.min(...ys), high = Math.max(...ys);
-      const rect = y => [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], [x0, y, z0]];
-      const items = [];
-      for (const floor of ['resource', 'tool', 'mcp', 'agent']) {
-        const y = scene.floors[floor];
-        items.push({ lines: [rect(y), [[x0 - 20, y, z0], [x0 - 10, y, z0]], [[x0 - 15, y - 5, z0], [x0 - 15, y + 5, z0]]], color: FLOOR[floor], alpha: .42, width: 1.1 });
-      }
-      items.push({ lines: ys.map(y => rect(y - 3)), color: SHAFT, alpha: .14, width: .6 });
-      const grid = [];
-      for (const y of ys) {
-        for (let x = x0 + 65; x < x1 - 20; x += 90) grid.push([[x, y, z0], [x, y, z1]]);
-        for (let z = z0 + 55; z < z1 - 20; z += 90) grid.push([[x0, y, z], [x1, y, z]]);
-      }
-      items.push({ lines: grid, color: FLOOR.tool, alpha: .1, width: .6 });
-      // Four lift shafts, inset from the slab's corners as in the original (290 of 335, 190 of 235).
-      const shafts = [[x0 + 45, z0 + 45], [x1 - 45, z0 + 45], [x0 + 45, z1 - 45], [x1 - 45, z1 - 45]];
-      items.push({ lines: shafts.map(([x, z]) => [[x, low - 3, z], [x, high + 14, z]]), color: SHAFT, alpha: .22, width: .7 });
-      items.push({ lines: shafts.map(([x, z]) => [[x + 5, low - 3, z + 5], [x + 5, high + 14, z + 5]]), color: SHAFT, alpha: .1, width: .6 });
-      // Each car parked at its own height, between two floors: still, and never on a floor where a node stands.
-      const cars = shafts.map(([x, z], i) => {
-        const y = low + (high - low) * [.18, .52, .68, .36][i];
-        return [[x - 8, y, z - 8], [x + 8, y, z - 8], [x + 8, y, z + 8], [x - 8, y, z + 8], [x - 8, y, z - 8]];
-      });
-      items.push({ lines: cars, color: CAR, alpha: .52, width: 1 });
-      const px = x1 + 30, pz = (z0 + z1) / 2;
-      items.push({ lines: [[[px, low, pz], [px, high, pz]]], color: PLUMB, alpha: .24, width: .8 });
-      items.push({ lines: ys.map(y => [[px - 8, y, pz], [px + 8, y, pz]]), color: SIGN, alpha: .6, width: 1 });
-      // The building's name, above the back left of the roof slab (the original set it over the facade, which the
-      // monitor's wider building pushes out of the picture).
-      items.push({ text: 'THE GLASSHOUSE', at: [x0 - 10, high + 30, z1], color: SIGN, alpha: .7, size: 11, align: 'right' });
-      return items;
+      const { min, max } = scene.bounds, A = scene.anchors || {};
+      const ok = p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+      const foot = ok(A.foot) ? A.foot : [(min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2];
+      const corner = ok(A.corner) ? A.corner : [max[0], foot[1], max[2]];
+      const cx = Math.abs(corner[0] - foot[0]), cz = Math.abs(corner[2] - foot[2]);
+      const low = foot[1], high = ok(A.roof) ? A.roof[1] : max[1];
+      const upright = (x, z) => { const out = []; for (let i = 0; i < 8; i++) out.push([[x, low + (high - low) * i / 8, z], [x, low + (high - low) * (i + 1) / 8, z]]); return out; };
+      const mullions = [];
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) mullions.push(...upright(foot[0] + sx * cx, foot[2] + sz * cz));
+      return [
+        { lines: mullions, color: look.palette.line, alpha: look.palette.post, width: 1 },
+        { lines: upright(foot[0] + cx + 30, foot[2]), color: PLUMB, alpha: .24, width: .8 },
+        // The building's name, above the back left of the roof (the original set it over the facade).
+        { text: 'THE GLASSHOUSE', at: [foot[0] - cx - 10, high + 30, foot[2] + cz], color: SIGN, alpha: .7, size: 11, align: 'right' }
+      ];
     },
     /** The original's chips (lines 112-118), set down on the floor: a three-step chip, a two-step chip, a flat box, a slab with a ring, plates. */
     mesh(key) {
@@ -131,6 +118,205 @@
         case 'stack': return S.merge(S.box(29, 1.5, 22), S.box(29, 1.5, 22, 5), S.box(29, 1.5, 22, 10));
       }
       throw new Error('Glasshouse original look: no mesh for "' + key + '"');
+    }
+  };
+
+  /* ---------- the space: One tower ----------
+   * World units, +y up, +z away from the starting camera. A storey is a session: its y is (rank + 1) * G * s, where
+   * rank is the session's place in arrival order (model.sessions) among the sessions present, and s is 1.6 under
+   * Separate. A column whose session has gone but which still holds a pile stands above every present storey. The
+   * plant room is at y 0 and never rises. Across a storey: resources x <= -186 (left), the lobby |x| <= 62, tools
+   * x >= 186 (right); three rows at z -62, 0, 62. The MCP servers stand in two rows of four in the plant room.
+   * Slide out (Isolate) brings the storey forward by OUT and down to the first storey's height, beside the plant room.
+   */
+  const G = 120, BAY = 62, OUT = 360, SX = 124, CALL = 34, TOUCH = 26, PLANT_RUN = 30, FACADE = -380, X0 = -360, X1 = 360, Z0 = -100, Z1 = 100;
+  const PLANT = [[-62, -62], [62, -62], [-62, 62], [62, 62], [-186, -62], [186, -62], [-186, 62], [186, 62], [0, 0]];
+  const WINGS = [['resource', X0, -155], ['agent', -155, 155], ['tool', 155, X1]];
+  const rect = (x0, x1, y, z0, z1) => [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], [x0, y, z0]];
+  /** Where a session's node stands across its storey, from its floor and slot (each wing mirrored about the lobby). */
+  function across(n) {
+    const slot = Math.max(0, Math.min(8, n.slot | 0)), b = slot % 3, r = Math.floor(slot / 3);
+    if (n.floor === 'agent') return slot === 4 ? [0, 0] : slot === 8 ? [BAY, BAY] : [BAY * (b - 1), BAY * (r - 1)];
+    const x = slot === 8 ? 5 * BAY : BAY * (3 + b), z = slot === 8 ? BAY : BAY * (r - 1);
+    return n.floor === 'resource' ? [-x, z] : [x, z];
+  }
+
+  look.space = {
+    id: 'tower',
+    words: {
+      isolate: { label: 'Slide out', title: 'Slide the selected session’s storey out of the tower' },
+      separate: { label: 'Taller storeys', title: 'Raise the gap between storeys' },
+      help: 'Arrow keys move the selection: Up and Down from storey to storey, Left and Right through a session’s ' +
+        'agent, MCP servers, tools and resources. Page Up and Page Down step through everything, Home and End jump to ' +
+        'the ends, Escape clears the selection, Enter slides the selected storey out, Ctrl+Enter opens the selected ' +
+        'file or address. Drag to walk round the tower; Shift-drag rides the lift by hand. The wheel or plus and minus ' +
+        'ride the lift a storey at a time; Ctrl+wheel or a pinch zooms. F frames everything, R goes back to the start. ' +
+        'The list beside the scene holds the same items as text.'
+    },
+    camera: {
+      start: { yaw: -0.50, pitch: 0.30 },          // a three-quarter view from the south-east: the tools' face and the front
+      turn: 'free', tilt: [0.08, 1.10],            // below 0.08 the slabs collapse into lines; above 1.10 the storeys stack up
+      drag: 'turn',                                // walks round the tower
+      altDrag: 'slide',                            // rides the lift by hand, along layout.axis (upright on screen)
+      wheel: 'step',                               // rides the lift from stop to stop; Ctrl+wheel and the pinch zoom
+      select: 'focus'                              // the owner's selection takes the lift to its storey
+    },
+    walk: 'swap',                                  // the sessions lie one above another
+
+    layout(input) {
+      const { model, selected, isolated, separated, palette } = input, one = isolated != null, s = separated ? 1.6 : 1;
+
+      // The storeys: present sessions by arrival, then any column that still holds a pile without its session.
+      const rank = new Map();
+      for (const [key, ses] of model.sessions) if (ses && model.columns[ses.col] === key && !rank.has(ses.col)) rank.set(ses.col, rank.size);
+      const leftover = new Set();
+      for (const n of model.nodes.values()) if (!n.folded && n.col >= 0 && !rank.has(n.col)) leftover.add(n.col);
+      for (const c of [...leftover].sort((a, b) => a - b)) rank.set(c, rank.size);
+      const storeyY = c => (rank.get(c) + 1) * G * s, storeys = [...rank.keys()].sort((a, b) => rank.get(a) - rank.get(b));
+      const H = Math.max(1, rank.size) * G * s;
+      const lift = one && rank.has(isolated) ? [0, G * s - storeyY(isolated), -OUT] : [0, 0, 0];     // the slid storey's move
+      const shownCol = c => !one || c === isolated;
+
+      // Places.
+      const places = new Map();
+      for (const n of model.nodes.values()) {
+        if (n.folded) continue;
+        if (n.col < 0) { const p = PLANT[Math.max(0, Math.min(8, n.slot | 0))]; places.set(n.id, { at: [p[0], 0, p[1]] }); continue; }
+        if (!shownCol(n.col)) continue;
+        const [x, z] = across(n);
+        places.set(n.id, { at: [x + lift[0], storeyY(n.col) + lift[1], z + lift[2]] });
+      }
+
+      // Scenery. A level is a slab drawn in full: every shown storey (the slid one moved) and the plant room.
+      const levels = [{ col: -1, y: 0, dz: 0 }];
+      for (const c of storeys) if (shownCol(c)) levels.push({ col: c, y: storeyY(c) + lift[1], dz: lift[2] });
+      const wing = { resource: [], agent: [], tool: [] }, under = [], grid = [], doors = [], unlit = [], lit = [], ticks = [];
+      for (const L of levels) {
+        const { y, dz } = L, z0 = Z0 + dz, z1 = Z1 + dz;
+        if (L.col < 0) continue;
+        for (const [w, x0, x1] of WINGS) wing[w].push(rect(x0, x1, y, z0, z1));
+        wing.resource.push([[X0 - 20, y, z0], [X0 - 10, y, z0]], [[X0 - 15, y - 5, z0], [X0 - 15, y + 5, z0]]);
+      }
+      for (const L of levels) {
+        const { y, dz } = L, z0 = Z0 + dz, z1 = Z1 + dz;
+        under.push(rect(X0, X1, y - 3, z0, z1));
+        for (const x of [-295, -205, -115, -25, 65, 155, 245, 335]) grid.push([[x, y, z0], [x, y, z1]]);
+        for (const z of [-45, 45]) grid.push([[X0, y, z + dz], [X1, y, z + dz]]);
+        for (const sx of [-SX, SX]) doors.push(rect(sx - 10, sx + 10, y, dz - 10, dz + 10));
+      }
+      // Open MCP calls: which shaft each runs down (by its server's side), the storey it comes from, and so where the
+      // two cars stand (at the highest calling storey, else in the plant room) and which call buttons are lit.
+      const shaftOf = id => { const p = places.get(model.visibleId(id)); return p && p.at[0] < 0 ? 0 : 1; };
+      const car = [0, 0], calling = new Set();
+      for (const link of model.links.values()) {
+        if (!link || link.kind !== 'mcp') continue;
+        const ses = model.sessions.get(link.session);
+        if (!ses || !rank.has(ses.col) || !shownCol(ses.col)) continue;
+        const k = shaftOf(link.to), y = storeyY(ses.col) + lift[1];
+        if (y > car[k]) car[k] = y;
+        calling.add(ses.col + '|' + k);
+      }
+      for (const L of levels) for (const k of [0, 1]) (L.col >= 0 && calling.has(L.col + '|' + k) ? lit : unlit).push([k ? 108 : -108, L.y + 10, L.dz - 10]);
+      // Two shafts in the lobby, each doubled, cut per level so the near cut drops a piece, not the whole shaft.
+      const shaft = [], shaft2 = [], towerLevels = [0, ...storeys.map(storeyY)];
+      const cuts = [-3, ...towerLevels, H + 14];
+      for (const sx of [-SX, SX]) for (let i = 0; i + 1 < cuts.length; i++) {
+        shaft.push([[sx, cuts[i], 0], [sx, cuts[i + 1], 0]]);
+        shaft2.push([[sx + 5, cuts[i], 5], [sx + 5, cuts[i + 1], 5]]);
+      }
+      if (one) for (const sx of [-SX, SX]) shaft.push([[sx, G * s + 14, -OUT], [sx, -3, -OUT]], [[sx, -3, -OUT], [sx, -3, Z0]]);
+      for (const y of towerLevels) ticks.push([[X1 + 22, y, 0], [X1 + 38, y, 0]]);
+      const cars = [];
+      for (const k of [0, 1]) {
+        const sx = k ? SX : -SX, y = car[k], dz = one && y > 0 ? -OUT : 0;
+        cars.push(rect(sx - 8, sx + 8, y, dz - 8, dz + 8), rect(sx - 8, sx + 8, y + 12, dz - 8, dz + 8));
+        for (const [ax, az] of [[-8, -8], [8, -8], [8, 8], [-8, 8]]) cars.push([[sx + ax, y, dz + az], [sx + ax, y + 12, dz + az]]);
+      }
+
+      // What selecting lights: the selected node's storey, or for a server every storey that called it and the plant room.
+      const chosen = selected ? model.nodes.get(model.visibleId(selected)) || model.nodes.get(selected) : null;
+      const light = { resource: [], agent: [], tool: [] }, lightUsed = { resource: [], agent: [], tool: [] }, plantLit = [];
+      const lightStorey = (c, into) => {
+        if (!rank.has(c) || !shownCol(c)) return;
+        const y = storeyY(c) + lift[1], dz = lift[2];
+        for (const [w, x0, x1] of WINGS) into[w].push(rect(x0, x1, y, Z0 + dz, Z1 + dz));
+      };
+      if (chosen && !chosen.folded && places.has(chosen.id)) {
+        if (chosen.col >= 0) lightStorey(chosen.col, light);
+        else {
+          plantLit.push(rect(X0, X1, 0, Z0, Z1));
+          if (chosen.usedBy && typeof chosen.usedBy.forEach === 'function') chosen.usedBy.forEach(key => { const ses = model.sessions.get(key); if (ses) lightStorey(ses.col, lightUsed); });
+        }
+      }
+      // Under Slide out: the storeys not shown stay as a faint ghost tower; the one slid out is marked OUT.
+      const ghost = [], vacated = [];
+      if (one) for (const c of storeys) (c === isolated ? vacated : ghost).push(rect(X0, X1, storeyY(c), Z0, Z1));
+
+      const scenery = [
+        { lines: [rect(X0, X1, 0, Z0, Z1), [[X0 - 20, 0, Z0], [X0 - 10, 0, Z0]], [[X0 - 15, -5, Z0], [X0 - 15, 5, Z0]]], color: FLOOR.mcp, alpha: .42, width: 1.1 },
+        { lines: wing.resource, color: FLOOR.resource, alpha: .42, width: 1.1 },
+        { lines: wing.agent, color: FLOOR.agent, alpha: .42, width: 1.1 },
+        { lines: wing.tool, color: FLOOR.tool, alpha: .42, width: 1.1 },
+        { lines: under.concat(vacated), color: SHAFT, alpha: .14, width: .6 },
+        { lines: ghost, color: SHAFT, alpha: .06, width: .6 },
+        { lines: grid, color: FLOOR.tool, alpha: .1, width: .6 },
+        { lines: doors, color: SHAFT, alpha: .4, width: .6 },
+        { lines: shaft, color: SHAFT, alpha: .22, width: .7 },
+        { lines: shaft2, color: SHAFT, alpha: .1, width: .6 },
+        { lines: ticks, color: SIGN, alpha: .6, width: 1 },
+        { lines: cars, color: CAR, alpha: .52, width: 1 },
+        { lines: light.resource, color: FLOOR.resource, alpha: .8, width: 1.6 },
+        { lines: light.agent, color: FLOOR.agent, alpha: .8, width: 1.6 },
+        { lines: light.tool, color: FLOOR.tool, alpha: .8, width: 1.6 },
+        { lines: lightUsed.resource, color: FLOOR.resource, alpha: .6, width: 1.6 },
+        { lines: lightUsed.agent, color: FLOOR.agent, alpha: .6, width: 1.6 },
+        { lines: lightUsed.tool, color: FLOOR.tool, alpha: .6, width: 1.6 },
+        { lines: plantLit, color: FLOOR.mcp, alpha: .8, width: 1.6 },
+        { dots: unlit, color: SIGN, alpha: .5, size: 1.5 },
+        { dots: lit, color: CAR, alpha: 1, size: 1.5 }
+      ];
+      // The wing names along the back of the top storey shown, the plant room's name, and each storey's sign.
+      const topY = levels.reduce((m, L) => Math.max(m, L.y), 0), topZ = levels.find(L => L.y === topY).dz + Z1;
+      if (levels.length > 1) for (const [text, x] of [['RESOURCES', -257], ['LIFTS', 0], ['TOOLS', 257]]) scenery.push({ text, at: [x, topY, topZ], color: SIGN, alpha: .7, size: 9, align: 'center' });
+      scenery.push({ text: look.caption('Plant room  MCP servers'), at: [X0, 0, Z0], color: FLOOR.mcp, alpha: 1, size: 10, align: 'left' });
+      if (one && rank.has(isolated)) scenery.push({ text: 'OUT', at: [X0, storeyY(isolated), Z0], color: palette.muted, alpha: 1, size: 10, align: 'left' });
+      for (const L of levels) {
+        if (L.col < 0) continue;
+        const key = model.columns[L.col], agent = key != null ? model.nodes.get('a:' + key) : null;
+        const space = agent && typeof agent.space === 'string' ? agent.space.trim() : '', n = rank.get(L.col) + 1;
+        const words = space ? n + '  ' + space : 'Storey ' + n;
+        scenery.push({ label: words.length > 40 ? words.slice(0, 39) + '…' : words, at: [X0, L.y, Z0 + L.dz], end: [X1, L.y, Z0 + L.dz], kind: 'name' });
+      }
+
+      const chosenY = chosen && places.has(chosen.id) ? places.get(chosen.id).at[1] : null;
+      return {
+        places, scenery,
+        box: one ? { min: [X0, -3, Z0 - OUT], max: [X1, G * s + 40, Z1] } : { min: [X0, -3, Z0], max: [X1, H + 40, Z1] },
+        anchors: { foot: [0, 0, 0], roof: [0, H, 0], corner: [X1, 0, Z1] },
+        // The lift: its stops are the plant room and every storey (the drawer under Slide out); landing on one comes close.
+        axis: one
+          ? { origin: [0, 20, -180], dir: [0, 1, 0], min: 0, max: G * s, step: G * s, stops: [0, G * s], distance: 700 }
+          : { origin: [0, 20, 0], dir: [0, 1, 0], min: 0, max: H, step: G * s, stops: [0, ...storeys.map(storeyY)], distance: 700 },
+        // The owner's selection takes the lift to its storey (the plant room for a server); turn, tilt and distance stay.
+        focus: !one && chosenY != null ? { target: [0, chosenY + 20, 0] } : undefined,
+        route(item, a, b) {
+          const run = (e, h) => [e.at[0], h, e.at[2]], sz = one ? -OUT : 0;
+          if (item.kind === 'clash') {
+            return { points: [a.middle, [FACADE, a.middle[1], a.at[2]], [FACADE, (a.middle[1] + b.middle[1]) / 2, (a.at[2] + b.at[2]) / 2], [FACADE, b.middle[1], b.at[2]], b.middle], weight: 1 };
+          }
+          if (item.kind === 'tool') return [a.middle, run(a, a.at[1] + CALL), run(b, a.at[1] + CALL), b.middle];
+          if (item.kind === 'mcp') {
+            const sx = b.at[0] < 0 ? -SX : SX, p = b.port || b.middle, y = a.at[1] + CALL;
+            return [a.middle, run(a, y), [sx, y, sz], [sx, PLANT_RUN, sz], ...(one ? [[sx, PLANT_RUN, Z0]] : []), [p[0], PLANT_RUN, p[2]], p];
+          }
+          if (a.node && a.node.col < 0) {
+            // A touch from a server: up its shaft to the storey of the resource.
+            const sx = a.at[0] < 0 ? -SX : SX, y = b.at[1] + TOUCH;
+            return [a.middle, run(a, PLANT_RUN), ...(one ? [[sx, PLANT_RUN, Z0]] : []), [sx, PLANT_RUN, sz], [sx, y, sz], run(b, y), b.middle];
+          }
+          return [a.middle, run(a, a.at[1] + TOUCH), run(b, a.at[1] + TOUCH), b.middle];
+        }
+      };
     }
   };
 
