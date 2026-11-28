@@ -485,6 +485,147 @@ for (const id of BUILT) test('look ' + id + ': no two nodes stand on one spot, a
   }
 });
 
+/* The camera's words (LOOKS.md, "The camera's words"). First every built look: its camera stays inside what its space
+   says, moving it asks the space nothing, and only the owner moves it. A look on the floors moves as it always did. */
+for (const id of BUILT) test('look ' + id + ': its camera keeps its words, moving it asks nothing, and only the owner moves it', () => {
+  const look = LOOKS[id], sp = E.spaceOf(look), { view, frame, model } = sceneIn(look), cam = () => JSON.stringify(view.camera);
+  if (!sp) {                                         // a floors look: the new entry points are today's calls, number for number
+    const twin = sceneIn(look).view;
+    view.dragBy(40, 25, false); twin.orbit(40 * .006, 25 * .005); view.dragBy(40, 25, true); twin.pan(40, 25);
+    view.wheelBy(Math.exp(.2)); twin.zoom(Math.exp(.2)); view.keyStep('+'); twin.zoom(.88); view.keyStep('-'); twin.zoom(1.14);
+    view.keyStep('ArrowLeft'); twin.orbit(-.1, 0); view.keyStep('ArrowUp'); twin.orbit(0, .08);
+    view.focus(FIXED.SELECTED);
+    assert.equal(cam(), JSON.stringify(twin.camera), id + ': a floors camera moved otherwise than today');
+    assert.deepEqual(Object.keys(view.camera), ['yaw', 'pitch', 'distance', 'target'], id + ': a floors camera has its four fields');
+    return;
+  }
+  const W = E.wordsOf(sp), S0 = view.spaced(), start = JSON.parse(cam()), n0 = view.spaceInfo.asked;
+  const pose = Object.assign({ yaw: W.start.yaw, pitch: W.start.pitch }, S0.view || {});
+  assert.ok(Math.abs(start.yaw - pose.yaw) < 1e-9 && Math.abs(start.pitch - pose.pitch) < 1e-9, id + ': the starting turn and tilt');
+  const within = (x, r) => x >= r[0] - 1e-9 && x <= r[1] + 1e-9;
+  for (const move of [() => view.dragBy(300, 200, false), () => view.dragBy(-900, -40, true), () => view.wheelBy(Math.exp(.2)),
+    () => view.wheelBy(Math.exp(-.6)), () => view.wheelBy(.88), () => view.keyStep('+'), () => view.keyStep('ArrowLeft'), () => view.keyStep('ArrowUp'), () => view.orbit(9, 9)]) {
+    move(); frame();
+    const c = view.camera;
+    if (W.turn === 'locked') assert.equal(c.yaw, start.yaw, id + ': the turn is locked');
+    if (W.turn === 'quarter') { const q = (c.yaw - start.yaw) / (Math.PI / 2); assert.ok(Math.abs(q - Math.round(q)) < 1e-9, id + ': quarter turns'); }
+    if (Array.isArray(W.turn)) assert.ok(within(c.yaw, W.turn), id + ': the turn ' + c.yaw);
+    if (W.tilt === 'locked') assert.equal(c.pitch, start.pitch, id + ': the tilt is locked');
+    if (Array.isArray(W.tilt)) assert.ok(within(c.pitch, W.tilt), id + ': the tilt ' + c.pitch);
+    assert.ok(within(c.distance, W.zoom), id + ': the distance ' + c.distance);
+    if (W.wheel === 'widen') assert.ok(within(c.lens, W.lens), id + ': the lens ' + c.lens); else assert.equal(c.lens, undefined, id + ': only a view that widens has a lens');
+    const ax = view.spaced().axis;
+    if (ax && (W.wheel === 'fly' || W.wheel === 'step' || W.drag === 'slide' || W.altDrag === 'slide'))
+      assert.ok(within(c.target.reduce((s, v, i) => s + (v - ax.origin[i]) * ax.dir[i], 0), [ax.min, ax.max]), id + ': the target left its axis');
+  }
+  assert.equal(view.spaceInfo.asked, n0, id + ': moving the camera asked the space');
+  if (W.flat) { const p = E.projectSpace([0, 0, 0], view.camera, 1280, 720, true), q = E.projectSpace([0, 0, 500], view.camera, 1280, 720, true); assert.equal(p.scale, q.scale, id + ': no perspective'); }
+  // R: back to the starting view.
+  view.resetCamera(); frame();
+  for (const key of ['yaw', 'pitch', 'distance']) assert.ok(Math.abs(view.camera[key] - start[key]) < 1e-6, id + ': R gives back ' + key);
+  assert.ok(view.camera.target.every((v, i) => Math.abs(v - start.target[i]) < 1e-6), id + ': R gives back the target');
+  // Data, and a selection the model makes, never move the camera. The event is written here: no fixture changes.
+  const last = FIXED.events().slice(-1)[0], before = cam();
+  model.apply(Object.assign({}, last, { ev: 'tool.start', call: 'call_looks_extra', tool: 'Read', server: undefined, seq: last.seq + 1, t: last.t + 250 }));
+  view.dataChanged(); frame(); view.setSelected(FIXED.SELECTED); frame();
+  assert.equal(cam(), before, id + ': data or the model\'s selection moved the camera');
+  assert.ok(view.spaceInfo.asked >= n0 + 2, id + ': the new data and the selection were asked');
+  // The owner's own selection: what `select` says.
+  view.focus(FIXED.SELECTED); frame();
+  if (W.select === 'none') assert.equal(cam(), before, id + ': select none moved the camera');
+  else {
+    assert.notEqual(cam(), before, id + ': selecting did not ' + W.select);
+    assert.ok(view.hit.some(h => h.id === FIXED.SELECTED), id + ': the selected agent left the view');
+  }
+});
+
+/* Then the words themselves, on a look made for the test: NEXUS with a space that stands every node where the floors do. */
+test('the camera\'s words: each drag word and each wheel word moves what it says and nothing else, the limits hold, and a selection moves the view only as the space says', () => {
+  const AXIS = { origin: [0, 0, 0], dir: [1, 0, 0], min: -3000, max: 5000, step: 150 };
+  const worded = (camera, more) => sceneIn(Object.assign({}, LOOKS.nexus, { id: 'worded', space: { id: 'worded', camera,
+    layout: i => Object.assign({ places: new Map(standingOf(i.model).map(n => [n.id, { at: L.position(n, 1) }])) }, more) } }));
+  /** The camera's fields that `act` changed, by name. */
+  const moved = (view, act) => {
+    const a = JSON.parse(JSON.stringify(view.camera)); act();
+    const b = view.camera;
+    return ['yaw', 'pitch', 'distance', 'lens'].filter(k => a[k] !== b[k]).concat(a.target.some((v, i) => v !== b.target[i]) ? ['target'] : []).sort().join(' ');
+  };
+  const copy = view => JSON.parse(JSON.stringify(view.camera));
+
+  // A drag: the plain one does its word; the other one (Shift, the right button) is said apart.
+  for (const [drag, more, wanted] of [['turn', {}, 'pitch yaw'], ['roll', {}, 'yaw'], ['look', {}, 'pitch yaw'], ['pan', {}, 'target'], ['ground', {}, 'target'],
+    ['slide', { axis: AXIS }, 'pitch target'], ['none', {}, '']]) {
+    const { view } = worded({ drag, altDrag: 'none' }, more), a = copy(view), frames = view.redraw.reasons.size;
+    assert.equal(view.spaceInfo.error, '', drag);
+    assert.equal(moved(view, () => view.dragBy(60, 30, false)), wanted, 'drag ' + drag);
+    const b = view.camera;
+    if (drag === 'turn') assert.deepEqual([b.yaw, b.pitch], [a.yaw + 60 * .006, a.pitch + 30 * .005], 'turn: today\'s rate');
+    if (drag === 'roll') assert.equal(b.yaw, a.yaw + 60 * .006, 'roll: the turn alone');
+    if (drag === 'look') assert.ok(b.yaw < a.yaw && b.pitch < a.pitch, 'look: the sky follows the hand');
+    if (drag === 'ground') assert.equal(b.target[1], a.target[1], 'ground: the target keeps its height');
+    if (drag === 'slide') assert.deepEqual([b.target[1], b.target[2], b.target[0] < a.target[0]], [a.target[1], a.target[2], true], 'slide: along the axis alone, the land following the hand');
+    if (drag === 'none') assert.equal(view.redraw.reasons.size, frames, 'none: no frame is asked for');
+    assert.equal(moved(view, () => view.dragBy(60, 30, true)), '', 'drag ' + drag + ': the other drag is none');
+  }
+  { const { view } = worded({ drag: 'none', altDrag: 'roll' }); assert.equal(moved(view, () => view.dragBy(60, 30, true)), 'yaw', 'the other drag has its own word'); }
+
+  // The wheel, and + and - with it. Ctrl+wheel and the pinch call zoom(): they zoom whatever the word (a view that widens, widens).
+  for (const [wheel, more, wanted, zoomed] of [['zoom', {}, 'distance', 'distance'], ['fly', { axis: AXIS }, 'target', 'distance'], ['scroll', {}, 'target', 'distance'],
+    ['step', { axis: Object.assign({}, AXIS, { stops: [-2500, 4500], distance: 700 }) }, 'distance target', 'distance'], ['lean', { lean: 200 }, 'distance target', 'distance target'], ['widen', {}, 'lens', 'lens']]) {
+    // (Leaning out past the fitted distance leaves the target on the centre, so - is not asked of 'lean'.)
+    for (const act of [v => v.wheelBy(Math.exp(-.2), -.2), v => v.keyStep('+')].concat(wheel === 'lean' ? [] : [v => v.keyStep('-')])) {
+      const { view } = worded({ wheel }, more);
+      assert.equal(view.spaceInfo.error, '', wheel);
+      assert.equal(moved(view, () => act(view)), wanted, 'wheel ' + wheel);
+    }
+    const { view } = worded({ wheel }, more), a = copy(view);
+    assert.equal(moved(view, () => view.zoom(.9)), zoomed, 'wheel ' + wheel + ': Ctrl+wheel and the pinch zoom');
+    if (wheel === 'widen') assert.ok(view.camera.lens > a.lens, 'widen: nearer is a larger lens'); else assert.equal(view.camera.lens, undefined, wheel + ': no lens');
+  }
+  { // fly: one notch is one step of the axis; step: one notch is one stop, and its distance; a half notch is counted, not lost.
+    const fly = worded({ wheel: 'fly' }, { axis: AXIS }).view, x = fly.camera.target[0];
+    fly.wheelBy(Math.exp(-.2), -.2); assert.ok(Math.abs(fly.camera.target[0] - (x + 150)) < 1e-9, 'fly: one step in');
+    const step = worded({ wheel: 'step' }, { axis: Object.assign({}, AXIS, { stops: [-2500, 4500], distance: 700 }) }).view;
+    assert.equal(moved(step, () => step.wheelBy(Math.exp(-.1), -.1)), '', 'step: half a notch moves nothing');
+    step.wheelBy(Math.exp(-.1), -.1); assert.ok(Math.abs(step.camera.target[0] - 4500) < 1e-9 && step.camera.distance === 700, 'step: the second half lands on the stop, at its distance');
+    step.keyStep('-'); assert.ok(Math.abs(step.camera.target[0] + 2500) < 1e-9, 'step: back one stop');
+  }
+
+  // The limits of the turn and the tilt.
+  { const { view } = worded({ turn: 'locked', tilt: 'locked' }); assert.equal(moved(view, () => { view.dragBy(60, 30, false); view.orbit(3, 3); view.keyStep('ArrowLeft'); }), '', 'locked: nothing turns'); }
+  { const { view } = worded({ turn: [-.5, 0], tilt: [.2, .5] }); view.orbit(9, 9); assert.deepEqual([view.camera.yaw, view.camera.pitch], [0, .5], 'a range holds'); }
+  { const { view } = worded({ tilt: 'free' }); view.orbit(0, 9); assert.ok(view.camera.pitch > 9, 'a free tilt goes over the top'); }
+  { const { view } = worded({ turn: 'quarter' }), yaw = view.camera.yaw;
+    view.dragBy(40, 0, false); assert.equal(view.camera.yaw, yaw, 'quarter: less than a quarter\'s worth turns nothing');
+    view.dragBy(60, 0, false); assert.equal(view.camera.yaw, yaw + Math.PI / 2, 'quarter: counted in the drag\'s distance');
+    view.keyStep('ArrowLeft'); assert.ok(Math.abs(view.camera.yaw - yaw) < 1e-12, 'quarter: a key is one quarter'); }
+  { // No perspective: far things are not smaller, and nothing is cut for being near.
+    const { view } = worded({ flat: true }), p = E.projectSpace([0, 0, 0], view.camera, 1280, 720, true), q = E.projectSpace([0, 0, 900], view.camera, 1280, 720, true);
+    assert.equal(p.scale, q.scale); assert.equal(view.stats.nodes, standingOf(FIXED.model()).length, 'flat: every node is drawn');
+    assert.ok(E.projectSpace([0, 0, -1e6], view.camera, 1280, 720, true), 'flat: no near cut'); }
+  { // A word that is not one takes its default, and a space that says nothing has the floors' camera.
+    const W = E.wordsOf({ camera: { turn: 'sideways', tilt: [1, 0], drag: 7, wheel: 'spin', zoom: [5], select: 'explode' } }), plain = worded(undefined).view, floors = sceneIn(LOOKS.nexus).view;
+    assert.deepEqual([W.turn, W.tilt, W.drag, W.altDrag, W.wheel, W.zoom, W.flat, W.select], ['free', [-.1, 1.5], 'turn', 'pan', 'zoom', [260, 14000], false, 'none']);
+    for (const v of [plain, floors]) { v.resetCamera(); v.dragBy(40, 25, false); v.dragBy(-30, 12, true); v.wheelBy(Math.exp(.2), .2); v.keyStep('ArrowRight'); v.keyStep('-'); }
+    for (const key of ['yaw', 'pitch']) assert.equal(plain.camera[key], floors.camera[key], 'a space with no camera turns as the floors do: ' + key);
+    assert.deepEqual(Object.keys(plain.camera), ['yaw', 'pitch', 'distance', 'target'], 'and its camera has the four fields'); }
+
+  // A selection: the model's own never moves the view; the owner's does what the word says.
+  const agent = FIXED.SELECTED;
+  for (const [select, more, wanted] of [['none', {}, ''], ['pivot', {}, 'target'], ['face', {}, 'pitch yaw'], ['behind', {}, 'distance pitch yaw'], ['aim', {}, 'distance pitch target yaw'],
+    ['focus', { focus: { yaw: 1, distance: 900 } }, 'distance yaw'], ['focus', {}, '']]) {
+    const { view, frame } = worded({ select }, more);
+    const eyeOf = c => [c.target[0] - c.distance * Math.cos(c.pitch) * Math.sin(c.yaw), c.target[1] + c.distance * Math.sin(c.pitch), c.target[2] - c.distance * Math.cos(c.pitch) * Math.cos(c.yaw)];
+    assert.equal(moved(view, () => { view.setSelected(agent); frame(); view.dataChanged(); frame(); }), '', select + ': the model\'s selection and data move nothing');
+    const from = eyeOf(view.camera);
+    assert.equal(moved(view, () => view.focus(agent)), wanted, 'select ' + select);
+    const mid = view.spaced().nodes.get(agent).mid, now = view.camera;
+    if (select === 'pivot' || select === 'aim') assert.deepEqual(now.target, mid, select + ': it looks at the node');
+    if (select === 'aim') assert.ok(eyeOf(now).every((v, i) => Math.abs(v - from[i]) < 1e-6), 'aim: the eye stays where it is');
+    if (wanted) { frame(); assert.ok(view.hit.some(h => h.id === agent), select + ': the selected agent is in view'); }
+  }
+});
+
 /** Whether a filled rectangle, under the translate and scale it was drawn with, covers a scene of w x h. */
 function covers(rect, w, h) {
   const u = rect.under || { x: 0, y: 0, sx: 1, sy: 1 }, left = u.x + rect.x * u.sx, top = u.y + rect.y * u.sy;

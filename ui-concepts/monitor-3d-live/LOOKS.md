@@ -162,7 +162,8 @@ look.space = {
   id: 'nerve',                 // required: lower case, digits and hyphens, at most 32 characters, never 'floors'
   layout(input) { return { places, /* and the optional members below */ }; },   // required
   words: { isolate: { label, title }, separate: { label, title }, help },      // optional: the page's words
-  camera: { start: { yaw, pitch } /* and the camera's words */ }               // optional: plain data
+  camera: { start: { yaw, pitch } /* and the camera's words */ },              // optional: plain data
+  walk: 'swap'                 // optional: exchange the two pairs of arrow keys
 };
 ```
 
@@ -197,8 +198,11 @@ Two looks whose spaces have the same `id` share a space: switching between them 
 | `route(item, a, b)` | How one call's line or one clash's arc runs. See "Routes". | Every line is drawn as on the floors. |
 | `lit` | Ids of nodes drawn lit: twice the fill, edges half as wide again. What selecting lights. At most 200. A brightness, never a colour or a shape, so it never says a state. | None. |
 | `near` | Ids whose resting captions are read first. | The placed nodes of the selected node's column, unless that is the dock. |
-| `center` | The point the view turns round (step 2 acts on it). | The box's middle. |
-| `axis`, `view` | The line the camera moves along, and a set pose. Checked now; step 2 of run 28578f acts on them. | None. |
+| `center` | The point the view turns round under `select: 'pivot'` with nothing selected, looks at under `'face'` and `'behind'`, and leans from under wheel `'lean'`. | The box's middle. |
+| `axis` | `{ origin, dir, min, max, step, stops, distance }`: the line the view moves along. See "The camera's words". | None: `fly` and `step` zoom, `slide` does nothing. |
+| `view` | `{ target, distance, yaw, pitch }`, each optional: a set pose that the starting view, R, F, Frame all, Separate and Isolate take before they fit. A `distance` is set and not searched. | The space's `camera.start`, the box's middle, a fitted distance. |
+| `focus` | `{ target, distance, yaw, pitch }`, each optional: the pose the owner's own selection takes the view to under `select: 'focus'`. Work it out from `input.selected`. | Selecting moves nothing. |
+| `lean` | A reach in world units, 0 or more: how far the target goes toward the viewer under wheel `'lean'`. | 0. |
 
 **A place** is `{ at, up, forward, face, side }`:
 
@@ -241,13 +245,80 @@ Each item is drawn as one path. All five kinds:
 - **It is asked once for each line** of a kept layout, when the line is first drawn. It is a closure: it may read what `layout` worked out, and nothing else.
 - **A route that throws or returns nonsense** draws the default line and is counted in `view.spaceInfo.routeErrors`, which the test refuses.
 
-### Words and camera
+### Words
 
-Both are plain data. Reading them asks nothing.
+Plain data. Reading them asks nothing.
 
 - **`words.isolate` and `words.separate`** are `{ label, title }`: the button's name (1 to 18 characters) and its title (up to 90). **`words.help`** is the scene's help text, up to 600. What the two buttons do is said by `layout`, through `input.isolated` and `input.separated`. Isolate stays one session by its column, and Separate stays a two-state switch.
-- **`camera.start`** is `{ yaw, pitch }`, the pitch from -PI/2 to PI/2: the starting view's turn and tilt. The engine fits the box at that turn. It is taken at start, on R, and when the look is switched to.
-- **Acted on now:** `camera.start`. **Written down now, acted on by step 2 of run 28578f:** the words on the page, the camera's other words (`turn`, `tilt`, `drag`, `altDrag`, `wheel`, `zoom`, `select`), `axis`, `view` and `center`. Until then a space has today's drag, and the page keeps its own words.
+- **Where they go:** the page writes them on the Isolate and Separate buttons (their text is their accessible name) and into the scene's help, when the look is applied. A look without a space, a space without words, and a space that was refused have the floors' words: "Isolate", "Separate floors" and the page's own help.
+- **Write the help for your space:** which keys walk where, what a drag and the wheel do, what F and R do. A screen reader reads it.
+- **`walk: 'swap'`** (a member of the space, beside `words`): for a space whose sessions lie one above another. Up and Down then walk across the sessions, and Left and Right through one session's classes. The keys still walk by address; say in `help` which keys do what.
+
+### The camera's words
+
+`space.camera` is plain data. A space that gives none has the floors' camera: a drag turns, Shift-drag pans, the wheel zooms. A word that is not written as below takes its default. `E.wordsOf(space)` gives every word over its default.
+
+| Word | What it says | Default |
+|---|---|---|
+| `start: { yaw, pitch }` | The starting view's turn and tilt, the pitch from -PI/2 to PI/2. Taken at start, on R, and when the look is switched to. `layout.view` may replace either. | The floors': -0.42, 0.36 |
+| `turn` | How far the view turns: `'free'`, `'locked'`, `'quarter'` (quarter turns only), or a range `[from, to]` in radians. | `'free'` |
+| `tilt` | How far it tilts: a range `[from, to]`, `'locked'`, or `'free'` (no "up": over the top, and a sideways turn then goes the other way so the picture follows the hand). | `[-0.1, 1.5]` |
+| `drag` | What a plain drag does: one of the drag words below. | `'turn'` |
+| `altDrag` | What Shift-drag and the right button do: a drag word. | `'pan'` |
+| `wheel` | What the wheel does, and + and - with it: one of the wheel words below. Ctrl+wheel and the pinch always zoom. | `'zoom'` |
+| `zoom: [near, far]` | The range of the distance, for zooming and for the fit's search. `[0, 0]` keeps the eye at what it looks at (a view from inside). | `[260, 14000]` |
+| `lens: [narrow, wide]` | The range of wheel `'widen'`, as a factor on the engine's lens. | `[0.25, 4]` |
+| `flat: true` | No perspective: far things are not smaller, and nothing is cut for being near. Needs `zoom[0]` of 1 or more. | `false` |
+| `select` | What the owner's own selection does to the view: one of the select words below. | `'none'` |
+
+**Drag words.** (dx, dy) is the drag in pixels.
+
+| Word | A drag |
+|---|---|
+| `'turn'` | turns and tilts round what the view looks at: yaw + dx x 0.006, pitch + dy x 0.005, inside `turn` and `tilt`. |
+| `'roll'` | turns only, by the sideways part. A space that rolls stands its axis on world Y and looks down it (`start.pitch: Math.PI / 2`, `tilt: 'locked'`). |
+| `'look'` | looks round: the eye stays, the direction of view turns, and what is under the pointer stays under it at every lens. |
+| `'pan'` | moves the view across the screen, as the floors' Shift-drag does. |
+| `'ground'` | moves the view over the ground: the land follows the hand and the target keeps its height. For a view from above. |
+| `'slide'` | slides the target along `layout.axis`, inside its ends, by the part of the drag that runs along the axis on screen. Where the axis lies across the screen, the up-and-down part tilts inside `tilt`. |
+| `'none'` | does nothing, and draws no frame. |
+
+**Wheel words.** One notch of a wheel is one "step" below; + and = are one notch in, - one notch out.
+
+| Word | The wheel |
+|---|---|
+| `'zoom'` | changes the distance, inside `zoom`. |
+| `'fly'` | moves the target one `axis.step` along `layout.axis` a notch, inside its ends. The eye goes with it: the distance stays. |
+| `'scroll'` | moves the view 60 px up or down the screen a notch; over the ground when `drag` is `'ground'`. |
+| `'step'` | moves the target to the next or the previous of `axis.stops` (one storey at a time), or by `axis.step` when there are no stops. With `axis.distance`, landing on a stop sets that distance, and a step past the highest stop frames the whole space as F does. |
+| `'lean'` | zooms, and carries the target toward the viewer as it comes nearer: by `layout.lean` when the distance reaches `zoom[0]`, and not at all at the fitted distance. |
+| `'widen'` | widens or narrows the field of view: the camera gets a `lens`, inside `lens`, and the distance stays. The fit searches the lens. The pinch and Ctrl+wheel widen too. |
+
+**Select words.** They act only on a selection the owner makes: in the scene, by keys, or in the list. A selection that comes from data never moves the view. Each move is one frame.
+
+| Word | When the owner selects a node |
+|---|---|
+| `'none'` | nothing moves. |
+| `'pivot'` | the view looks at it, and so turns round it; turn, tilt and distance are kept. With nothing selected, at `layout.center`. |
+| `'face'` | the scene turns so that the node is on the viewer's side of `layout.center`. |
+| `'behind'` | for an agent: the eye stands behind it, looking past it at `layout.center`. |
+| `'aim'` | the eye stays where it is and the view re-aims at the node, which it then turns round. With nothing selected, at `layout.center`. |
+| `'focus'` | the view takes `layout.focus`: the fields it gives, inside `turn`, `tilt` and `zoom`; the others stay. |
+
+**The axis.** `layout.axis` is `{ origin, dir, min, max, step, stops, distance }`. The target's distance along `dir` from `origin` is kept from `min` to `max`. `step` is above 0. `stops` (optional) are distances inside the ends; `distance` (optional) is what a stop sets. It comes from `layout`, so it may change with Separate and Isolate.
+
+**The keys follow the same words.**
+
+- **Shift+Left and Shift+Right:** a quarter turn under `turn: 'quarter'`. Else by `drag`: `'turn'` and `'roll'` turn by 0.1; `'look'` turns the head 60 px; `'pan'`, `'ground'` and `'slide'` move the view the way the arrow points, by one `axis.step` where the layout gives an axis that lies across the screen, else by 40 px.
+- **Shift+Up and Shift+Down:** `'turn'` and `'slide'` tilt by 0.08; `'look'` looks up or down 40 px; `'pan'` and `'ground'` move the view 40 px (one `axis.step` where the axis stands upright on screen); `'roll'` and `'none'` do nothing.
+- **F** frames the space's box (`layout.fit` when given) and takes `layout.view`. **R** goes to the starting view. Isolate saves the whole camera and Escape gives it back.
+
+**Rules a camera keeps.**
+
+- **Data never moves it.** New data may be framed in only while the view still stands exactly where the page last framed it.
+- **No frame at rest.** Every move is one frame, counted in the input's own distance (a quarter turn, a stop), never in time.
+- **Moving it asks nothing.** The words and the last answer of `layout` are read; `layout` is asked again only for a selection, Isolate, Separate or new data.
+- **Every node on screen at the start.** The test draws the starting view at 1280 x 720 and refuses a node that is off screen or behind the eye.
 
 ### On a change of space
 
@@ -256,7 +327,7 @@ When a look is chosen whose space differs from the one shown (by the owner or by
 ### What a space may read
 
 - **From the model:** `model.nodes`, `model.sessions` (and a session's `calls`), `model.columns`, `model.cells` (a cell's `slots` and `folded`), `model.links`, `model.arcs`, `model.rev`, `model.visibleId(id)`. `model.now` may be read, and can go backwards.
-- **Of a node:** `id`, `cls`, `col`, `floor`, `slot`, `folded`, `kind`, `status`, `first`, `last`, `calls`, `touches`; of an agent `space`, `ws` and `wait.since`; of a server `usedBy`.
+- **Of a node:** `id`, `cls`, `col`, `floor`, `slot`, `folded`, `kind`, `status`, `first`, `last`, `calls`, `touches`, `open` (how many calls are open on it now; for a pile, on what is folded into it); of an agent `space`, `ws` and `wait.since`; of a server `usedBy`.
 - **Never:** `model.cell()` or `model.foldedIn()`, which create a cell; `takeChanges()` or `takeClosed()`; a write to anything.
 - **A node's address (`col`, `floor`, `slot`) is its identity.** A space turns an address into a place; it never changes one.
 
@@ -266,6 +337,8 @@ When a look is chosen whose space differs from the one shown (by the owner or by
 - `E.spaceKit.box(points, pad)`, `.circle(center, radius, segments, up)`, `.archAlong(a, b, lift, up, steps)`, `.elbow(a, b, order)`: the box round points, a closed ring, an arch lifted along any direction, a right-angled route.
 - `E.basis(up, forward)` gives a place's three directions. `E.strokes` and `E.seeded` work here as in a backdrop.
 - `E.askSpace(look, model, { selected, isolated, separated })` asks a space outside a page and returns `{ S, error }`. `E.spaceId(look)` is its space's id, or `'floors'`.
+- `E.wordsOf(space)` gives the camera's words over their defaults. `E.projectSpace(point, camera, width, height, flat)` is where a point falls on the canvas in a space's view (its lens, and no perspective when `flat`).
+- `media/look-event-horizon.js` is a complete example of a camera of its own: a tunnel that rolls and is flown along.
 
 ### The rules of a space
 
