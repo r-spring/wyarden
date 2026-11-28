@@ -12,14 +12,18 @@
  * workspace, orchestrator and agent; subagent a short gold beacon; tool a short olive beacon; MCP server a short gold
  * beacon, as its main branch, so the floors go olive, gold, olive, gold; resource a short gold beacon, as its context).
  * The beacon's head is drawn a quarter larger. Each label is in its node's colour (engine.js line 75), and the stage
- * has its own gradient (#133c32 to #07191a). CONTEXT RESERVE and the north arrow are moved in from the field's corner so they stay
- * on the monitor's stage. The landscape stands still and is worked out once:
- * the original moved it a little with the clock and worked it out again in every frame. It lies under the lowest floor and
- * grows with the floors; nodes do not stand on it. The red rings round blocked nodes are left out: a look is never told a
+ * has its own gradient (#133c32 to #07191a). The red rings round blocked nodes are left out: a look is never told a
  * state, and a state is only a mark. The original coloured blocked and waiting nodes red and gold: here those are only
  * the colours of the marks.
  *
- * A look is palette, meshes, caption style and a still backdrop. It has no say in where a node stands. See LOOKS.md.
+ * The look has a space of its own (LOOKS.md, "Spaces"): the terrain. A valley runs east; each session is a ridge off it,
+ * north and south in turn by its column, with its agent nearest the valley, its tools behind and its resources at the far
+ * end; the MCP servers stand in a row across the pass at the valley's head. A thing stands on the ground at a height that
+ * is how much it has been used, 20 for every doubling of its calls or touches, and the ground is drawn through the
+ * things, so a busy session is a high ridge. Data moves a thing only up; x and z come from its address alone. The camera
+ * stands low behind the pass and looks down the valley; a drag walks the land. The land is the space's scenery, worked
+ * out again only when the model, the selection, Isolate or Separate changes; the original's clock is gone.
+ * On the floors (a space that was refused) the backdrop is the original's fixed landscape, still, under the lowest floor.
  */
 (function (root) {
   'use strict';
@@ -101,8 +105,11 @@
       }
       throw new Error('Signal Terrain look: no mesh for "' + key + '"');
     },
-    /** The landscape: the height field as a wire grid in three colours, its contours, three region names, a north arrow. */
+    /** On the terrain (the space names its pass) the land is the space's own scenery, and nothing is drawn here.
+        On the floors: the fixed landscape, the height field as a wire grid in three colours, its contours, three
+        landform names and a north arrow, still, under the lowest floor and growing with the floors. */
     backdrop(scene) {
+      if (scene.anchors && scene.anchors.pass) return [];
       const { min, max } = scene.bounds, cx = (min[0] + max[0]) / 2, cz = (min[2] + max[2]) / 2;
       // The source's field is 990 square round a scene some 600 across; here it grows with the floors.
       const k = Math.max(1, (Math.max(max[0] - min[0], max[2] - min[2]) + 400) / 990);
@@ -136,6 +143,269 @@
         name('DELIVERY RIDGE', 305, 10, 8, '#e0b96e', .7),
         name('CAPABILITY BASIN', -10, 340, 9, '#a3bc89', .7)
       ];
+    }
+  };
+
+  /* ---------- the space: a valley seen from the hill above its pass ----------
+   * A session's ridge (a spur) is chosen by its column: even columns north (+z), odd south, k = floor(col / 2) along the
+   * valley, xs = 288 k (+144 south). Inside it a 3 x 9 lattice at 64: the band (agents, tools, resources) and the row
+   * count outward from the valley, the lateral is slot % 3. The dock's servers stand across the pass at x = -288.
+   * y = 20 R min(12, log2(1 + use)), where use is calls (an agent's is its session's total), touches for a resource, and
+   * the folded nodes' sum for a "+N". R is 2.5 under Separate. Isolate brings the one session's ridge to k = 0.
+   */
+  const G = 64, SPUR = 288, SOUTH = 144, D0 = 96, PASS_X = -288, STEP = 20, LEVELS = 12;
+  const LOW = '#4c7c70', MID = '#a6bc7e', HIGH = '#d9bc78', CONTOUR = '#d4c88e';
+  // The original's gold and region green are, as written, two of the marks' colours: the scenery takes the nearest
+  // colours of the land itself, so no scenery colour is a state's.
+  const GOLD = HIGH, NAME = MID;
+  const BAND = { agent: 0, tool: 1, resource: 2 };
+  const CONTOUR_BUDGET = 560, INTERVALS = [1, 2, 3, 4, 6, 12];
+
+  /** How much a node was used. A pile's is the sum over what is folded into it, read from model.cells as it is. */
+  function useOf(model, n) {
+    if (n.cls === 'stack') {
+      const cell = model.cells.get(n.col + '|' + n.floor);
+      let sum = 0;
+      for (const id of cell ? cell.folded : []) { const f = model.nodes.get(id); if (f && f.cls !== 'stack') sum += useOf(model, f); }
+      return sum;
+    }
+    const u = n.cls === 'resource' ? n.touches : n.calls;
+    return Number.isFinite(u) && u > 0 ? u : 0;
+  }
+  const levelOf = u => Math.min(LEVELS, Math.log2(1 + u));
+  const bandColor = (h, R) => (h / R < 20 ? 0 : h / R < 60 ? 1 : 2);
+
+  /** Marching squares on one cell (corners p in order round it, each [x, y, z]) at one level: 0, 1 or 2 segments. */
+  function cross(p, level, out) {
+    const below = p.map(q => q[1] < level), cut = [];
+    for (let e = 0; e < 4; e++) {
+      const a = p[e], b = p[(e + 1) % 4];
+      if (below[e] === below[(e + 1) % 4]) { cut.push(null); continue; }
+      const t = (level - a[1]) / (b[1] - a[1]);
+      cut.push([a[0] + (b[0] - a[0]) * t, level + .3, a[2] + (b[2] - a[2]) * t]);
+    }
+    const hits = cut.filter(Boolean);
+    if (hits.length === 2) { out.push(hits); return; }
+    if (hits.length !== 4) return;
+    // A saddle: the centre (the mean of the corners) says which pair of corners stays joined; the other two are cut off.
+    const high = (p[0][1] + p[1][1] + p[2][1] + p[3][1]) / 4 >= level;
+    for (let k = 0; k < 4; k++) if (below[k] === high) out.push([cut[(k + 3) % 4], cut[k]]);
+  }
+
+  look.space = {
+    id: 'terrain',
+    words: {
+      isolate: { label: 'Survey region', title: 'The selected session’s ridge alone, brought up beside the pass with every MCP server' },
+      separate: { label: 'Raise relief', title: 'Every height two and a half times taller; nothing moves sideways' },
+      help: 'Arrow keys move the selection: Left and Right across the sessions, Up and Down through a session’s ' +
+        'classes and the MCP servers. Page Up and Page Down step through everything, Home and End jump to the ends, ' +
+        'Escape clears the selection, Enter surveys the selected session alone, Ctrl+Enter opens the selected file or ' +
+        'address. Selecting walks the view to its ridge. A drag walks the land, Shift-drag turns, Shift with an arrow ' +
+        'walks a step, the wheel and plus and minus zoom, F frames everything, R goes back to the pass. The list beside ' +
+        'the scene holds the same items as text.'
+    },
+    camera: {
+      start: { yaw: 1.40, pitch: 0.45 },       // behind and above the pass, looking east down the valley; north is to the left
+      turn: [0.5, 2.3], tilt: [0.2, 0.9],      // across the valley from either shoulder; never from overhead, never level
+      drag: 'ground', altDrag: 'turn',         // a drag walks the land; Shift-drag and the right button turn and tilt
+      wheel: 'zoom', zoom: [300, 9000],
+      select: 'focus'                          // the owner's selection walks the view along the valley to the node's ridge
+    },
+
+    layout(input) {
+      const { model, selected, isolated, separated, palette, heightOf } = input, R = separated ? 2.5 : 1, one = isolated != null;
+      const shown = col => col === -1 || !one || col === isolated;
+      const spur = col => { const south = col % 2 !== 0, k = col === isolated ? 0 : Math.floor(col / 2); return { s: south ? -1 : 1, xs: SPUR * k + (south ? SOUTH : 0) }; };
+      const heightFor = n => STEP * R * levelOf(useOf(model, n));
+
+      // Places, and each region's lattice of spot heights.
+      const places = new Map(), regions = new Map(), dock = new Array(9).fill(null);
+      const regionOf = col => {
+        let r = regions.get(col);
+        if (!r) { const { s, xs } = spur(col); r = { col, s, xs, spots: [], agent: null, top: 0 }; regions.set(col, r); }
+        return r;
+      };
+      for (const [c, key] of model.columns.entries()) if (key != null && shown(c)) regionOf(c);
+      let top = -Infinity;
+      for (const n of model.nodes.values()) {
+        if (n.folded || !shown(n.col)) continue;
+        const y = heightFor(n);
+        let at;
+        if (n.col < 0) {
+          at = [PASS_X, y, G * (n.slot - 4)];
+          if (n.slot >= 0 && n.slot < 9) dock[n.slot] = y;
+        } else {
+          const r = regionOf(n.col), b = BAND[n.floor] || 0, row = Math.floor(n.slot / 3), l = n.slot % 3 - 1, j = 3 * b + row;
+          at = [r.xs + G * l, y, r.s * (D0 + G * j)];
+          r.spots.push({ i: l, j, y });
+          if (y > r.top) r.top = y;
+          if (n.cls === 'agent') r.agent = n;
+        }
+        places.set(n.id, { at });
+        top = Math.max(top, y + heightOf(n.id));
+      }
+      if (top === -Infinity) top = 50;
+      const shownRegions = [...regions.values()].sort((a, b) => a.col - b.col);
+
+      // The drape of a region: V(i, j), i = -2..2 across, j = -1..9 along. An empty lattice spot takes 0.75 of the mean of
+      // the things standing round it; the margin is the plain.
+      for (const r of shownRegions) {
+        const at = new Map();
+        for (const p of r.spots) at.set(p.i + ',' + p.j, p.y);
+        r.h = [];
+        for (let j = -1; j <= 9; j++) {
+          const row = [];
+          for (let i = -2; i <= 2; i++) {
+            let h = 0;
+            if (Math.abs(i) <= 1 && j >= 0 && j <= 8) {
+              if (at.has(i + ',' + j)) h = at.get(i + ',' + j);
+              else {
+                let sum = 0, count = 0;
+                for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+                  const key = (i + di) + ',' + (j + dj);
+                  if ((di || dj) && at.has(key)) { sum += at.get(key); count++; }
+                }
+                h = count ? .75 * sum / count : 0;
+              }
+            }
+            row.push(h);
+          }
+          r.h.push(row);
+        }
+        r.P = (i, j) => [r.xs + G * i, r.h[j + 1][i + 2], r.s * (D0 + G * j)];
+      }
+      // The pass: rows x = -352, -288, -224; z = 64 i, i = -5..5. The middle row carries the servers' heights.
+      const passH = [];
+      for (let i = -5; i <= 5; i++) {
+        let h = 0;
+        if (Math.abs(i) <= 4) {
+          const own = dock[i + 4];
+          if (own != null) h = own;
+          else { const near = [dock[i + 3], dock[i + 5]].filter(v => v != null); h = near.length ? .75 * near.reduce((a, b) => a + b, 0) / near.length : 0; }
+        }
+        passH.push(h);
+      }
+      const passP = (row, i) => [PASS_X + G * (row - 1), row === 1 ? passH[i + 5] : 0, G * i];
+
+      // Ground(x, z): bilinear in the drape or pass cell that holds the point, else the plain.
+      const bilinear = (grid, u, v) => {
+        const i = Math.min(Math.floor(u), grid[0].length - 2), j = Math.min(Math.floor(v), grid.length - 2), fu = u - i, fv = v - j;
+        return (grid[j][i] * (1 - fu) + grid[j][i + 1] * fu) * (1 - fv) + (grid[j + 1][i] * (1 - fu) + grid[j + 1][i + 1] * fu) * fv;
+      };
+      const passGrid = passH.map(h => [0, h, 0]);      // rows by z, columns by x
+      const ground = (x, z) => {
+        let g = 0;
+        for (const r of shownRegions) {
+          const u = (x - r.xs) / G + 2, v = (r.s * z - D0) / G + 1;
+          if (u >= 0 && u <= 4 && v >= 0 && v <= 10) g = Math.max(g, bilinear(r.h, u, v));
+        }
+        const u = (x - PASS_X) / G + 1, v = z / G + 5;
+        if (u >= 0 && u <= 2 && v >= 0 && v <= 10) g = Math.max(g, bilinear(passGrid, u, v));
+        return g;
+      };
+
+      // The profiles, in three bands of use; the feet; the contours.
+      const bands = [[], [], []], feet = [], litFeet = [], cells = [];
+      const seg = (a, b) => bands[bandColor((a[1] + b[1]) / 2, R)].push([a, b]);
+      const chosen = selected ? model.nodes.get(selected) : null, chosenPlace = chosen && places.get(chosen.id);
+      for (const r of shownRegions) {
+        for (let j = 0; j <= 8; j++) for (let i = -2; i < 2; i++) seg(r.P(i, j), r.P(i + 1, j));
+        for (let i = -1; i <= 1; i++) for (let j = -1; j < 9; j++) seg(r.P(i, j), r.P(i, j + 1));
+        const a = r.s * 32, b = r.s * 672, foot = [[r.xs - 128, 0, a], [r.xs + 128, 0, a], [r.xs + 128, 0, b], [r.xs - 128, 0, b], [r.xs - 128, 0, a]];
+        (chosenPlace && chosen.col === r.col ? litFeet : feet).push(foot);
+        for (let j = -1; j < 9; j++) for (let i = -2; i < 2; i++) cells.push([r.P(i, j), r.P(i + 1, j), r.P(i + 1, j + 1), r.P(i, j + 1)]);
+      }
+      for (let i = -5; i < 5; i++) seg(passP(1, i), passP(1, i + 1));
+      for (let i = -4; i <= 4; i++) { seg(passP(0, i), passP(1, i)); seg(passP(1, i), passP(2, i)); }
+      feet.push([[-352, 0, -320], [-224, 0, -320], [-224, 0, 320], [-352, 0, 320], [-352, 0, -320]]);
+      for (let row = 0; row < 2; row++) for (let i = -5; i < 5; i++) cells.push([passP(row, i), passP(row + 1, i), passP(row + 1, i + 1), passP(row, i + 1)]);
+      let contours = [];
+      for (const d of INTERVALS) {
+        const out = [];
+        for (let L = d; L <= LEVELS; L += d) for (const c of cells) cross(c, STEP * R * L, out);
+        if (out.length <= CONTOUR_BUDGET) { contours = out; break; }
+      }
+
+      // The two shoulders of the pass, rising to the highest thing on their side; the valley line.
+      const sideTop = s => { let h = -1; for (const r of shownRegions) if (r.s === s && r.top > h) h = r.top; return h < 0 ? STEP * R : h; };
+      const shoulders = [1, -1].map(s => { const H = sideTop(s); return [320, 437, 555, 672].map((z, k) => [PASS_X, H * k / 3, s * z]); });
+      const valley = shownRegions.length ? [[[-224, 0, 0], [Math.max(...shownRegions.map(r => r.xs)) + 128, 0, 0]]] : [];
+
+      // The box: x and z from the addresses, so a thing that arrives later lands inside it; y from the tallest tip.
+      const box = { min: [-320, 0, -288], max: [-256, top + 10, 288] };
+      for (const r of shownRegions) {
+        box.min[0] = Math.min(box.min[0], r.xs - 96); box.max[0] = Math.max(box.max[0], r.xs + 96);
+        box.min[2] = Math.min(box.min[2], r.s < 0 ? -704 : 64); box.max[2] = Math.max(box.max[2], r.s < 0 ? -64 : 704);
+      }
+
+      // The plain: a dot every 96 on the ground, outside every foot.
+      const dots = [], inFoot = (x, z) => (x >= -352 && x <= -224 && Math.abs(z) <= 320) ||
+        shownRegions.some(r => Math.abs(x - r.xs) <= 128 && r.s * z >= 32 && r.s * z <= 672);
+      for (let x = box.min[0] - 192; x <= box.max[0] + 192 && dots.length < 590; x += 96) for (let z = -864; z <= 864 && dots.length < 590; z += 96) if (!inFoot(x, z)) dots.push([x, 0, z]);
+
+      // The survey staff on the selected thing: a rod from the ground, a tick for each doubling, its use in words.
+      const staff = [], texts = [];
+      if (chosenPlace) {
+        const [x, y, z] = chosenPlace.at, u = useOf(model, chosen);
+        if (y > 0) staff.push([[x, 0, z], [x, y, z]]);
+        // Ticks run along z: from the starting view x is nearly the line of sight.
+        for (let L = 1; L <= LEVELS && STEP * R * L <= y + 1e-9; L++) staff.push([[x, STEP * R * L, z - 10], [x, STEP * R * L, z + 10]]);
+        const word = chosen.cls === 'stack' ? (u === 1 ? ' USE FOLDED' : ' USES FOLDED') : chosen.cls === 'resource' ? (u === 1 ? ' TOUCH' : ' TOUCHES') : (u === 1 ? ' CALL' : ' CALLS');
+        texts.push({ text: u + word, at: [x, 0, z], color: palette.accent, alpha: .8, size: 9, align: 'center' });
+      }
+      // The words on the land: each ridge's workspace and its calls, the bands on each side, the pass, north.
+      for (const r of shownRegions) {
+        if (!r.agent) continue;
+        const a = r.agent, calls = Number.isFinite(a.calls) ? a.calls : 0, tail = ' · ' + calls + (calls === 1 ? ' CALL' : ' CALLS');
+        let name = String((typeof a.space === 'string' && a.space.trim()) || (typeof a.root === 'string' && a.root.trim()) || '').toUpperCase();
+        if (name.length + tail.length > 48) name = name.slice(0, 47 - tail.length) + '…';
+        texts.push({ text: name ? name + tail : tail.slice(3), at: [r.xs, 0, r.s * 640], color: NAME, alpha: .75, size: 10, align: r.s > 0 ? 'left' : 'right' });
+      }
+      for (const s of [1, -1]) if (shownRegions.some(r => r.s === s)) {
+        [['AGENTS', 160], ['TOOLS', 352], ['RESOURCES', 544]].forEach(([text, z]) => texts.push({ text, at: [-160, 0, s * z], color: NAME, alpha: .7, size: 9, align: 'center' }));
+      }
+      texts.push({ text: 'MCP PASS', at: [-368, 0, 0], color: GOLD, alpha: .7, size: 10, align: 'center' });
+      const tip = [-420, 0, -120];
+      texts.push({ text: 'N', at: [-420, 8, -90], color: GOLD, alpha: .8, size: 12, align: 'center' });
+
+      const scenery = [
+        { dots, color: LOW, alpha: .3, size: 1 },
+        { lines: bands[0], color: LOW, alpha: .24, width: .65 },
+        { lines: bands[1], color: MID, alpha: .24, width: .65 },
+        { lines: bands[2], color: HIGH, alpha: .24, width: .65 },
+        { lines: feet, color: palette.line, alpha: .35, width: .7 },
+        { lines: litFeet, color: palette.accent, alpha: .8, width: 1 },
+        { lines: contours, color: CONTOUR, alpha: .28, width: .9 },
+        { lines: shoulders, color: MID, alpha: .24, width: .65 },
+        { lines: valley, color: LOW, alpha: .35, width: .65 },
+        { lines: staff, color: palette.accent, alpha: .8, width: 1 },
+        { lines: [[[-420, 0, -200], tip], [[-428, 0, -135], tip, [-412, 0, -135]]], color: GOLD, alpha: .8, width: 1 }
+      ].filter(item => (item.lines || item.dots).length).concat(texts);
+
+      // A call is a sight line from tip to tip: straight, unless the ground stands in the way, then lifted just enough to
+      // clear it by 12 everywhere it is sampled.
+      const clear = (A, B) => {
+        let c = 0;
+        for (let i = 1; i <= 11; i++) {
+          const t = i / 12, x = A[0] + (B[0] - A[0]) * t, y = A[1] + (B[1] - A[1]) * t, z = A[2] + (B[2] - A[2]) * t;
+          c = Math.max(c, (ground(x, z) + 12 - y) / (4 * t * (1 - t)));
+        }
+        return c;
+      };
+      const arc = (A, B, c) => { const out = []; for (let i = 0; i <= 14; i++) { const t = i / 14; out.push([0, 1, 2].map(k => A[k] + (B[k] - A[k]) * t + (k === 1 ? 4 * t * (1 - t) * c : 0))); } return out; };
+
+      const focusX = chosenPlace ? (chosen.col < 0 ? PASS_X : spur(chosen.col).xs) : null;
+      return {
+        places, box, scenery,
+        anchors: { pass: [PASS_X, 0, 0] },
+        focus: focusX === null ? undefined : { target: [focusX, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2] },
+        route(item, a, b) {
+          const A = a.top, B = item.kind === 'clash' ? b.top : (b.port || b.top);
+          let c = clear(A, B);
+          if (item.kind === 'clash') c = Math.max(c, .2 * Math.hypot(B[0] - A[0], B[2] - A[2]));
+          return c > 0 ? arc(A, B, c) : [A.slice(), B.slice()];
+        }
+      };
     }
   };
 
