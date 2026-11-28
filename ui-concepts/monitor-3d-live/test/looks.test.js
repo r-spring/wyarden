@@ -31,6 +31,9 @@ const SHOOT = require('../tools/shoot-looks.js');
 
 /* The allowance for stubs. The acceptance run deletes it (sets it to false): from then on a look that is not built fails the suite. */
 const STUBS_ALLOWED = true;
+/* The allowance for looks that have no space of their own yet (run 28578f). While it is true such a look is reported as
+   "to do"; the run sets it to false at its end, and from then on a look without a space fails the suite. */
+const SPACES_PENDING = true;
 
 const IDS = ['nexus', 'glasshouse', 'nexus-mockup', 'glasshouse-mockup', 'lattice', 'circuit-city', 'orbital', 'glasshouse-original', 'synapse',
   'event-horizon', 'signal-terrain', 'editor-theme', 'battle-neon', 'paper', 'paper-dark', 'skyline', 'control-room', 'signal-house'];
@@ -87,6 +90,44 @@ function sceneIn(look, model = FIXED.model()) {
   view.frame();
   frame();
   return { view, drawn, frame, model };
+}
+/* A look's space (LOOKS.md, "Spaces"): the models it is asked on, and how its answer is compared. */
+const BIG = () => S.scene({ agents: 12, ms: 900000 }).model;                       // 12 sessions, about 265 standing nodes
+const standingOf = m => [...m.nodes.values()].filter(n => !n.folded);
+/** The five inputs a space is asked with: none, a selection, Separate, Isolate, Isolate with Separate. */
+const inputsFor = m => {
+  const agent = standingOf(m).find(n => n.cls === 'agent'), base = { selected: '', isolated: null, separated: false };
+  if (!agent) return [base];                                                       // the empty model
+  return [{}, { selected: agent.id }, { separated: true }, { isolated: agent.col }, { isolated: agent.col, separated: true }]
+    .map(i => Object.assign({}, base, i));
+};
+/** A space's answer as text: every place, the box, the scenery, the backdrop's scene, near, lit, the camera's fields
+    and every route, so two answers can be compared. */
+function answerOf(B, m) {
+  const items = [...m.links.values(), ...[...m.arcs.values()].map(a => ({ kind: 'clash', id: a.id, a: a.a, b: a.b }))];
+  return JSON.stringify([[...B.nodes].map(([id, r]) => [id, r.at, r.verts || null, r.side, r.face]), B.box, B.fit, B.sceneJSON,
+    B.ops.map(o => [o.kind, o.color, o.alpha, Array.from(o.xyz || [])]), B.labels, [...B.near].sort(), [...B.lit].sort(),
+    B.center, B.axis || null, B.view || null, items.map(item => B.routeOf(item))]);
+}
+/** A place is pure: asked with the clock, Math.random and the model's draining reads forbidden, twice with another model
+    asked in between, a space gives the same answer and leaves the model as it found it. */
+function askPure(look, m, input) {
+  const other = FIXED.model(), real = { now: Date.now, perf: performance.now, random: Math.random, changes: m.takeChanges, closed: m.takeClosed };
+  const before = [m.serialize(), m.rev, m.changed.size, m.structure, m.closed.length], answers = [];
+  try {
+    Date.now = performance.now = () => { throw new Error('a space may not read the clock'); };
+    Math.random = () => { throw new Error('a space may not use Math.random'); };
+    m.takeChanges = m.takeClosed = () => { throw new Error('a space may not drain the model'); };
+    for (const model of [m, other, m]) {
+      const asked = E.askSpace(look, model, input);
+      assert.equal(asked.error, '', look.id + ' ' + JSON.stringify(input) + ': ' + asked.error);
+      if (model === m) answers.push(answerOf(asked.S, m));
+    }
+  } finally {
+    Date.now = real.now; performance.now = real.perf; Math.random = real.random; m.takeChanges = real.changes; m.takeClosed = real.closed;
+  }
+  assert.equal(answers[1], answers[0], look.id + ' ' + JSON.stringify(input) + ': asked twice, it says the same');
+  assert.deepEqual([m.serialize(), m.rev, m.changed.size, m.structure, m.closed.length], before, look.id + ': the model is untouched');
 }
 const isColor = value => typeof value === 'string' && value.trim().length > 2;
 const between = (value, low, high) => typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
@@ -153,6 +194,15 @@ for (const id of STUBS) {
     assert.equal(look.palette, LOOKS.nexus.palette, 'a stub is drawn like NEXUS');
     assert.equal(look.mesh, LOOKS.nexus.mesh);
     if (!STUBS_ALLOWED) assert.fail(id + ' is a stub: it must be built');
+  });
+}
+
+/* A look whose space is missing passes every test below, because the floors show every node. So each of the 16 looks
+   that are to have a space of their own is listed here, and is reported as "to do" until it has one. */
+for (const id of IDS.filter(id => id !== 'nexus' && id !== 'glasshouse')) {
+  const missing = E.spaceId(LOOKS[id]) === 'floors';
+  test('look ' + id + ': it has a space of its own', { todo: SPACES_PENDING && missing ? 'no space yet: drawn on the floors' : false }, () => {
+    assert.notEqual(E.spaceId(LOOKS[id]), 'floors', id + ' has no space of its own (look.space, LOOKS.md "Spaces")');
   });
 }
 
@@ -259,7 +309,7 @@ for (const id of BUILT) {
     }
   });
 
-  test('look ' + id + ': a state is a mark and a word, never a colour or a shape; and nothing stands elsewhere than in NEXUS', () => {
+  test('look ' + id + ': a state is a mark and a word, never a colour or a shape; and it shows every node, open call and clash that NEXUS shows', () => {
     const look = LOOKS[id], { view, drawn, model, frame } = sceneIn(look), base = sceneIn(LOOKS.nexus);
     assert.ok(view.stats.nodes > 20 && view.labels.length > 4, 'the scene is drawn: ' + view.stats.nodes + ' nodes, ' + view.labels.length + ' captions');
     // Same class (and for an agent the same provider), any state: the same mesh and the same colour.
@@ -274,10 +324,45 @@ for (const id of BUILT) {
       assert.equal(v.badge, M.STATES[n.status].shape, 'the mark is the state\'s');
     }
     assert.ok([...seen.values()].some(s => s.states.size >= 3), 'a class was seen in three states');
-    // Where a node stands does not depend on the look: its base point on screen is the same as in NEXUS.
-    const at = new Map(base.view.hit.map(h => [h.id, h.base.join(' ')]));
-    assert.equal(view.hit.length, base.view.hit.length);
-    for (const h of view.hit) assert.equal(h.base.join(' '), at.get(h.id), id + ': ' + h.id + ' stands elsewhere');
+    // Where a node stands is the look's own (its space), or the floors'. Whatever the arrangement, the look shows what
+    // NEXUS shows: every node, every open call and every clash. A look with a space is really drawn through it, its
+    // space is pure, and its words fit the page.
+    for (const m of [FIXED.model(), BIG(), M.create()]) {          // M.create(): what a page draws before its first snapshot
+      const here = sceneIn(look, m), there = sceneIn(LOOKS.nexus, m), info = here.view.spaceInfo, sp = E.spaceOf(look);
+      assert.deepEqual([info.error, info.over, info.routeErrors], ['', {}, 0], id + ': its space was refused, over its limits or its route failed');
+      assert.equal(info.id, E.spaceId(look), id + ': it was drawn in the space it declares, not on the floors as a fall-back');
+      const shown = new Set(there.view.hit.map(h => h.id));
+      assert.deepEqual(here.view.hit.map(h => h.id).sort(), [...shown].sort(), id + ': the nodes NEXUS shows');
+      assert.equal(here.view.stats.links, there.view.stats.links, id + ': the open calls NEXUS shows');
+      if (!sp) continue;
+      const both = (x, y) => { const a = m.visibleId(x), b = m.visibleId(y); return shown.has(a) && shown.has(b) && a !== b; };
+      assert.deepEqual(here.view.drawnLinks.slice().sort(), [...m.links.values()].filter(l => both(l.from, l.to)).map(l => l.id).sort(), id + ': the same open calls');
+      assert.deepEqual(here.view.drawnArcs.slice().sort(), [...m.arcs.values()].filter(a => both(a.a, a.b)).map(a => a.id).sort(), id + ': the same clashes');
+      for (const input of inputsFor(m)) askPure(look, m, input);
+      const w = sp.words || {};
+      for (const key of ['isolate', 'separate']) if (w[key] !== undefined) {
+        assert.ok(typeof w[key].label === 'string' && w[key].label.length >= 1 && w[key].label.length <= E.WORDS.label, id + ': words.' + key + '.label');
+        assert.ok(w[key].title === undefined || (typeof w[key].title === 'string' && w[key].title.length <= E.WORDS.title), id + ': words.' + key + '.title');
+      }
+      if (w.help !== undefined) assert.ok(typeof w.help === 'string' && w.help.length >= 1 && w.help.length <= E.WORDS.help, id + ': words.help');
+    }
+    // Once, on NEXUS: a space that throws or says nonsense is refused, the floors stand in, and the mistake is written down.
+    if (id === 'nexus') {
+      const bases = new Map(base.view.hit.map(h => [h.id, h.base.join(' ')]));
+      const every = (i, place) => new Map([...i.model.nodes.values()].map((n, j) => [n.id, place(j)]));
+      for (const [why, layout] of [
+        ['throws', () => { throw new Error('planted'); }], ['not an object', () => 7], ['not a Map', () => ({ places: {} })],
+        ['a node with no place', () => ({ places: new Map() })], ['a NaN place', i => ({ places: every(i, () => ({ at: [NaN, 0, 0] })) })],
+        ['a zero up', i => ({ places: every(i, j => ({ at: [j * 100, 0, 0], up: [0, 0, 0] })) })],
+        ['a NaN box', i => ({ places: every(i, j => ({ at: [j * 100, 0, 0] })), box: { min: [0, 0, 0], max: [NaN, 1, 1] } })],
+        ['lit not a list', i => ({ places: every(i, j => ({ at: [j * 100, 0, 0] })), lit: 'a:x' })]]) {
+        const broken = Object.assign({}, LOOKS.nexus, { id: 'broken', space: { id: 'broken', layout } }), { view: fallen } = sceneIn(broken);
+        assert.match(fallen.spaceInfo.error, /^broken: /, why);
+        assert.equal(fallen.spaceInfo.id, 'floors', why + ': it says it is drawn on the floors');
+        assert.equal(fallen.stats.nodes, base.view.stats.nodes, why + ': the scene is drawn');
+        for (const h of fallen.hit) assert.equal(h.base.join(' '), bases.get(h.id), why + ': on the floors');
+      }
+    }
     assert.ok(drawn.strokes.length > 50);
     // The state's name is a word in the caption of the selected node.
     view.setSelected(FIXED.SELECTED); frame();
@@ -348,6 +433,198 @@ for (const id of BUILT) {
     if (pal.captionNode === true) assert.ok(own > 0, id + ' asks for captions in the nodes\' colours, and none of its colours reaches ' + E.CAPTION_FLOOR + ' to 1 on its ground: leave captionNode out');
   });
 }
+
+/* Every built look, with a space of its own or on the floors: what is shown can be seen, and no two things stand on one spot. */
+for (const id of BUILT) test('look ' + id + ': in its starting view every standing node is in front of the camera and on screen, also just after it was switched to; turning asks nothing', () => {
+  const look = LOOKS[id];
+  for (const m of [FIXED.model(), BIG()]) {
+    const cols = m.columnsInUse(), built = sceneIn(look, m), switched = sceneIn(LOOKS.nexus, m);
+    // As the owner leaves NEXUS: isolated, separated, turned. Then the change of look as the page makes it (applyLook, newSpace).
+    switched.view.isolate(cols[1]); switched.view.setSpread(L.SPREAD); switched.view.orbit(1, .4); switched.frame();
+    const changed = switched.view.setLook(look);
+    assert.equal(changed, E.spaceId(look) !== 'floors', id + ': a change of space is told');
+    if (changed) {
+      assert.deepEqual([switched.view.isolated, switched.view.spread], [null, 1], id + ': Isolate released and Separate off');
+      switched.view.resetCamera(cols.length ? cols : [0]);                             // newSpace() -> frameAll(true)
+    }
+    switched.frame();
+    for (const [how, s] of changed ? [['chosen', built], ['switched to', switched]] : [['chosen', built]]) {
+      const v = s.view;
+      // stats.nodes counts a node only when its middle and every corner pass the near cut; project() gives an object
+      // for NaN, so the numbers are checked too.
+      assert.equal(v.stats.nodes, standingOf(m).length, id + ' ' + how + ': every standing node is drawn');
+      assert.equal(v.stats.offscreen, 0, id + ' ' + how + ': every node on screen');
+      assert.ok(v.hit.every(h => [h.x, h.y, h.depth].every(Number.isFinite)), id + ' ' + how + ': a node is drawn at no number');
+    }
+    if (E.spaceOf(look)) {                                                              // a space is asked only on a change
+      const v = built.view, asked = v.spaceInfo.asked, agent = standingOf(m).find(n => n.cls === 'agent');
+      v.orbit(.3, .1); built.frame(); v.zoom(.9); built.frame(); v.pan(30, 10); built.frame(); v.dataChanged(); built.frame();
+      assert.equal(v.spaceInfo.asked, asked, id + ': turning, zooming, panning or a frame with the same data asked the space');
+      v.setSelected(agent.id); built.frame();
+      assert.equal(v.spaceInfo.asked, asked + 1, id + ': a selection asks once');
+    }
+  }
+});
+
+for (const id of BUILT) test('look ' + id + ': no two nodes stand on one spot, also separated and isolated; Isolate shows its session and the servers', () => {
+  for (const m of [FIXED.model(), BIG()]) {
+    const col = m.columnsInUse()[1];
+    for (const [name, set] of [['as chosen', () => {}], ['separated', v => v.setSpread(L.SPREAD)], ['isolated', v => v.isolate(col)],
+      ['isolated and separated', v => { v.setSpread(L.SPREAD); v.isolate(col); }]]) {
+      const s = sceneIn(LOOKS[id], m); set(s.view); s.frame();
+      const hit = s.view.hit;
+      for (let i = 0; i < hit.length; i++) for (let j = i + 1; j < hit.length; j++) {
+        const a = hit[i], b = hit[j];
+        assert.ok(Math.hypot(a.base[0] - b.base[0], a.base[1] - b.base[1], a.base[2] - b.base[2]) >= 8, id + ' ' + name + ': ' + a.id + ' and ' + b.id + ' stand on one spot');
+      }
+      if (name.startsWith('isolated')) {
+        const ids = new Set(hit.map(h => h.id));
+        for (const n of standingOf(m)) if (n.col === col || n.col === L.DOCK) assert.ok(ids.has(n.id), id + ' ' + name + ': ' + n.id + ' is not shown');
+      }
+    }
+  }
+});
+
+/* The camera's words (LOOKS.md, "The camera's words"). First every built look: its camera stays inside what its space
+   says, moving it asks the space nothing, and only the owner moves it. A look on the floors moves as it always did. */
+for (const id of BUILT) test('look ' + id + ': its camera keeps its words, moving it asks nothing, and only the owner moves it', () => {
+  const look = LOOKS[id], sp = E.spaceOf(look), { view, frame, model } = sceneIn(look), cam = () => JSON.stringify(view.camera);
+  if (!sp) {                                         // a floors look: the new entry points are today's calls, number for number
+    const twin = sceneIn(look).view;
+    view.dragBy(40, 25, false); twin.orbit(40 * .006, 25 * .005); view.dragBy(40, 25, true); twin.pan(40, 25);
+    view.wheelBy(Math.exp(.2)); twin.zoom(Math.exp(.2)); view.keyStep('+'); twin.zoom(.88); view.keyStep('-'); twin.zoom(1.14);
+    view.keyStep('ArrowLeft'); twin.orbit(-.1, 0); view.keyStep('ArrowUp'); twin.orbit(0, .08);
+    view.focus(FIXED.SELECTED);
+    assert.equal(cam(), JSON.stringify(twin.camera), id + ': a floors camera moved otherwise than today');
+    assert.deepEqual(Object.keys(view.camera), ['yaw', 'pitch', 'distance', 'target'], id + ': a floors camera has its four fields');
+    return;
+  }
+  const W = E.wordsOf(sp), S0 = view.spaced(), start = JSON.parse(cam()), n0 = view.spaceInfo.asked;
+  const pose = Object.assign({ yaw: W.start.yaw, pitch: W.start.pitch }, S0.view || {});
+  assert.ok(Math.abs(start.yaw - pose.yaw) < 1e-9 && Math.abs(start.pitch - pose.pitch) < 1e-9, id + ': the starting turn and tilt');
+  const within = (x, r) => x >= r[0] - 1e-9 && x <= r[1] + 1e-9;
+  for (const move of [() => view.dragBy(300, 200, false), () => view.dragBy(-900, -40, true), () => view.wheelBy(Math.exp(.2)),
+    () => view.wheelBy(Math.exp(-.6)), () => view.wheelBy(.88), () => view.keyStep('+'), () => view.keyStep('ArrowLeft'), () => view.keyStep('ArrowUp'), () => view.orbit(9, 9)]) {
+    move(); frame();
+    const c = view.camera;
+    if (W.turn === 'locked') assert.equal(c.yaw, start.yaw, id + ': the turn is locked');
+    if (W.turn === 'quarter') { const q = (c.yaw - start.yaw) / (Math.PI / 2); assert.ok(Math.abs(q - Math.round(q)) < 1e-9, id + ': quarter turns'); }
+    if (Array.isArray(W.turn)) assert.ok(within(c.yaw, W.turn), id + ': the turn ' + c.yaw);
+    if (W.tilt === 'locked') assert.equal(c.pitch, start.pitch, id + ': the tilt is locked');
+    if (Array.isArray(W.tilt)) assert.ok(within(c.pitch, W.tilt), id + ': the tilt ' + c.pitch);
+    assert.ok(within(c.distance, W.zoom), id + ': the distance ' + c.distance);
+    if (W.wheel === 'widen') assert.ok(within(c.lens, W.lens), id + ': the lens ' + c.lens); else assert.equal(c.lens, undefined, id + ': only a view that widens has a lens');
+    const ax = view.spaced().axis;
+    if (ax && (W.wheel === 'fly' || W.wheel === 'step' || W.drag === 'slide' || W.altDrag === 'slide'))
+      assert.ok(within(c.target.reduce((s, v, i) => s + (v - ax.origin[i]) * ax.dir[i], 0), [ax.min, ax.max]), id + ': the target left its axis');
+  }
+  assert.equal(view.spaceInfo.asked, n0, id + ': moving the camera asked the space');
+  if (W.flat) { const p = E.projectSpace([0, 0, 0], view.camera, 1280, 720, true), q = E.projectSpace([0, 0, 500], view.camera, 1280, 720, true); assert.equal(p.scale, q.scale, id + ': no perspective'); }
+  // R: back to the starting view.
+  view.resetCamera(); frame();
+  for (const key of ['yaw', 'pitch', 'distance']) assert.ok(Math.abs(view.camera[key] - start[key]) < 1e-6, id + ': R gives back ' + key);
+  assert.ok(view.camera.target.every((v, i) => Math.abs(v - start.target[i]) < 1e-6), id + ': R gives back the target');
+  // Data, and a selection the model makes, never move the camera. The event is written here: no fixture changes.
+  const last = FIXED.events().slice(-1)[0], before = cam();
+  model.apply(Object.assign({}, last, { ev: 'tool.start', call: 'call_looks_extra', tool: 'Read', server: undefined, seq: last.seq + 1, t: last.t + 250 }));
+  view.dataChanged(); frame(); view.setSelected(FIXED.SELECTED); frame();
+  assert.equal(cam(), before, id + ': data or the model\'s selection moved the camera');
+  assert.ok(view.spaceInfo.asked >= n0 + 2, id + ': the new data and the selection were asked');
+  // The owner's own selection: what `select` says.
+  view.focus(FIXED.SELECTED); frame();
+  if (W.select === 'none') assert.equal(cam(), before, id + ': select none moved the camera');
+  else {
+    assert.notEqual(cam(), before, id + ': selecting did not ' + W.select);
+    assert.ok(view.hit.some(h => h.id === FIXED.SELECTED), id + ': the selected agent left the view');
+  }
+});
+
+/* Then the words themselves, on a look made for the test: NEXUS with a space that stands every node where the floors do. */
+test('the camera\'s words: each drag word and each wheel word moves what it says and nothing else, the limits hold, and a selection moves the view only as the space says', () => {
+  const AXIS = { origin: [0, 0, 0], dir: [1, 0, 0], min: -3000, max: 5000, step: 150 };
+  const worded = (camera, more) => sceneIn(Object.assign({}, LOOKS.nexus, { id: 'worded', space: { id: 'worded', camera,
+    layout: i => Object.assign({ places: new Map(standingOf(i.model).map(n => [n.id, { at: L.position(n, 1) }])) }, more) } }));
+  /** The camera's fields that `act` changed, by name. */
+  const moved = (view, act) => {
+    const a = JSON.parse(JSON.stringify(view.camera)); act();
+    const b = view.camera;
+    return ['yaw', 'pitch', 'distance', 'lens'].filter(k => a[k] !== b[k]).concat(a.target.some((v, i) => v !== b.target[i]) ? ['target'] : []).sort().join(' ');
+  };
+  const copy = view => JSON.parse(JSON.stringify(view.camera));
+
+  // A drag: the plain one does its word; the other one (Shift, the right button) is said apart.
+  for (const [drag, more, wanted] of [['turn', {}, 'pitch yaw'], ['roll', {}, 'yaw'], ['look', {}, 'pitch yaw'], ['pan', {}, 'target'], ['ground', {}, 'target'],
+    ['slide', { axis: AXIS }, 'pitch target'], ['none', {}, '']]) {
+    const { view } = worded({ drag, altDrag: 'none' }, more), a = copy(view), frames = view.redraw.reasons.size;
+    assert.equal(view.spaceInfo.error, '', drag);
+    assert.equal(moved(view, () => view.dragBy(60, 30, false)), wanted, 'drag ' + drag);
+    const b = view.camera;
+    if (drag === 'turn') assert.deepEqual([b.yaw, b.pitch], [a.yaw + 60 * .006, a.pitch + 30 * .005], 'turn: today\'s rate');
+    if (drag === 'roll') assert.equal(b.yaw, a.yaw + 60 * .006, 'roll: the turn alone');
+    if (drag === 'look') assert.ok(b.yaw < a.yaw && b.pitch < a.pitch, 'look: the sky follows the hand');
+    if (drag === 'ground') assert.equal(b.target[1], a.target[1], 'ground: the target keeps its height');
+    if (drag === 'slide') assert.deepEqual([b.target[1], b.target[2], b.target[0] < a.target[0]], [a.target[1], a.target[2], true], 'slide: along the axis alone, the land following the hand');
+    if (drag === 'none') assert.equal(view.redraw.reasons.size, frames, 'none: no frame is asked for');
+    assert.equal(moved(view, () => view.dragBy(60, 30, true)), '', 'drag ' + drag + ': the other drag is none');
+  }
+  { const { view } = worded({ drag: 'none', altDrag: 'roll' }); assert.equal(moved(view, () => view.dragBy(60, 30, true)), 'yaw', 'the other drag has its own word'); }
+
+  // The wheel, and + and - with it. Ctrl+wheel and the pinch call zoom(): they zoom whatever the word (a view that widens, widens).
+  for (const [wheel, more, wanted, zoomed] of [['zoom', {}, 'distance', 'distance'], ['fly', { axis: AXIS }, 'target', 'distance'], ['scroll', {}, 'target', 'distance'],
+    ['step', { axis: Object.assign({}, AXIS, { stops: [-2500, 4500], distance: 700 }) }, 'distance target', 'distance'], ['lean', { lean: 200 }, 'distance target', 'distance target'], ['widen', {}, 'lens', 'lens']]) {
+    // (Leaning out past the fitted distance leaves the target on the centre, so - is not asked of 'lean'.)
+    for (const act of [v => v.wheelBy(Math.exp(-.2), -.2), v => v.keyStep('+')].concat(wheel === 'lean' ? [] : [v => v.keyStep('-')])) {
+      const { view } = worded({ wheel }, more);
+      assert.equal(view.spaceInfo.error, '', wheel);
+      assert.equal(moved(view, () => act(view)), wanted, 'wheel ' + wheel);
+    }
+    const { view } = worded({ wheel }, more), a = copy(view);
+    assert.equal(moved(view, () => view.zoom(.9)), zoomed, 'wheel ' + wheel + ': Ctrl+wheel and the pinch zoom');
+    if (wheel === 'widen') assert.ok(view.camera.lens > a.lens, 'widen: nearer is a larger lens'); else assert.equal(view.camera.lens, undefined, wheel + ': no lens');
+  }
+  { // fly: one notch is one step of the axis; step: one notch is one stop, and its distance; a half notch is counted, not lost.
+    const fly = worded({ wheel: 'fly' }, { axis: AXIS }).view, x = fly.camera.target[0];
+    fly.wheelBy(Math.exp(-.2), -.2); assert.ok(Math.abs(fly.camera.target[0] - (x + 150)) < 1e-9, 'fly: one step in');
+    const step = worded({ wheel: 'step' }, { axis: Object.assign({}, AXIS, { stops: [-2500, 4500], distance: 700 }) }).view;
+    assert.equal(moved(step, () => step.wheelBy(Math.exp(-.1), -.1)), '', 'step: half a notch moves nothing');
+    step.wheelBy(Math.exp(-.1), -.1); assert.ok(Math.abs(step.camera.target[0] - 4500) < 1e-9 && step.camera.distance === 700, 'step: the second half lands on the stop, at its distance');
+    step.keyStep('-'); assert.ok(Math.abs(step.camera.target[0] + 2500) < 1e-9, 'step: back one stop');
+  }
+
+  // The limits of the turn and the tilt.
+  { const { view } = worded({ turn: 'locked', tilt: 'locked' }); assert.equal(moved(view, () => { view.dragBy(60, 30, false); view.orbit(3, 3); view.keyStep('ArrowLeft'); }), '', 'locked: nothing turns'); }
+  { const { view } = worded({ turn: [-.5, 0], tilt: [.2, .5] }); view.orbit(9, 9); assert.deepEqual([view.camera.yaw, view.camera.pitch], [0, .5], 'a range holds'); }
+  { const { view } = worded({ tilt: 'free' }); view.orbit(0, 9); assert.ok(view.camera.pitch > 9, 'a free tilt goes over the top'); }
+  { const { view } = worded({ turn: 'quarter' }), yaw = view.camera.yaw;
+    view.dragBy(40, 0, false); assert.equal(view.camera.yaw, yaw, 'quarter: less than a quarter\'s worth turns nothing');
+    view.dragBy(60, 0, false); assert.equal(view.camera.yaw, yaw + Math.PI / 2, 'quarter: counted in the drag\'s distance');
+    view.keyStep('ArrowLeft'); assert.ok(Math.abs(view.camera.yaw - yaw) < 1e-12, 'quarter: a key is one quarter'); }
+  { // No perspective: far things are not smaller, and nothing is cut for being near.
+    const { view } = worded({ flat: true }), p = E.projectSpace([0, 0, 0], view.camera, 1280, 720, true), q = E.projectSpace([0, 0, 900], view.camera, 1280, 720, true);
+    assert.equal(p.scale, q.scale); assert.equal(view.stats.nodes, standingOf(FIXED.model()).length, 'flat: every node is drawn');
+    assert.ok(E.projectSpace([0, 0, -1e6], view.camera, 1280, 720, true), 'flat: no near cut'); }
+  { // A word that is not one takes its default, and a space that says nothing has the floors' camera.
+    const W = E.wordsOf({ camera: { turn: 'sideways', tilt: [1, 0], drag: 7, wheel: 'spin', zoom: [5], select: 'explode' } }), plain = worded(undefined).view, floors = sceneIn(LOOKS.nexus).view;
+    assert.deepEqual([W.turn, W.tilt, W.drag, W.altDrag, W.wheel, W.zoom, W.flat, W.select], ['free', [-.1, 1.5], 'turn', 'pan', 'zoom', [260, 14000], false, 'none']);
+    for (const v of [plain, floors]) { v.resetCamera(); v.dragBy(40, 25, false); v.dragBy(-30, 12, true); v.wheelBy(Math.exp(.2), .2); v.keyStep('ArrowRight'); v.keyStep('-'); }
+    for (const key of ['yaw', 'pitch']) assert.equal(plain.camera[key], floors.camera[key], 'a space with no camera turns as the floors do: ' + key);
+    assert.deepEqual(Object.keys(plain.camera), ['yaw', 'pitch', 'distance', 'target'], 'and its camera has the four fields'); }
+
+  // A selection: the model's own never moves the view; the owner's does what the word says.
+  const agent = FIXED.SELECTED;
+  for (const [select, more, wanted] of [['none', {}, ''], ['pivot', {}, 'target'], ['face', {}, 'pitch yaw'], ['behind', {}, 'distance pitch yaw'], ['aim', {}, 'distance pitch target yaw'],
+    ['focus', { focus: { yaw: 1, distance: 900 } }, 'distance yaw'], ['focus', {}, '']]) {
+    const { view, frame } = worded({ select }, more);
+    const eyeOf = c => [c.target[0] - c.distance * Math.cos(c.pitch) * Math.sin(c.yaw), c.target[1] + c.distance * Math.sin(c.pitch), c.target[2] - c.distance * Math.cos(c.pitch) * Math.cos(c.yaw)];
+    assert.equal(moved(view, () => { view.setSelected(agent); frame(); view.dataChanged(); frame(); }), '', select + ': the model\'s selection and data move nothing');
+    const from = eyeOf(view.camera);
+    assert.equal(moved(view, () => view.focus(agent)), wanted, 'select ' + select);
+    const mid = view.spaced().nodes.get(agent).mid, now = view.camera;
+    if (select === 'pivot' || select === 'aim') assert.deepEqual(now.target, mid, select + ': it looks at the node');
+    if (select === 'aim') assert.ok(eyeOf(now).every((v, i) => Math.abs(v - from[i]) < 1e-6), 'aim: the eye stays where it is');
+    if (wanted) { frame(); assert.ok(view.hit.some(h => h.id === agent), select + ': the selected agent is in view'); }
+  }
+});
 
 /** Whether a filled rectangle, under the translate and scale it was drawn with, covers a scene of w x h. */
 function covers(rect, w, h) {

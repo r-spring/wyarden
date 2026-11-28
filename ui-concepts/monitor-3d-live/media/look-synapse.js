@@ -9,10 +9,10 @@
  * - Nothing moves. The strands no longer breathe: the original's wave is taken at time 0 and kept. The original
  *   also breathed active nodes (line 193) and its renderer pulsed a ring under them and ran dots along active
  *   calls; none of that is carried over.
- * - The strands cannot run to nodes (a backdrop is told only where the floors are): the trunk rises behind
- *   the floors to "one shared outcome", and a limb grows from the root to each column, up through its
- *   floors to the agent's, with three small dendrites at its tip; roots spread under the lowest floor.
- *   The original grew them to each provider's agent, task and worktree.
+ * - The strands run to the real nodes: the look carries a space (below, "the space: a nerve tree"), so each
+ *   session is a nerve cell, its agent the body, and its things beads on three branches. The original grew
+ *   its strands to each provider's agent, task and worktree. The still backdrop this look had while it stood
+ *   on the floors (a trunk to "one shared outcome", a limb to each column, roots) is gone with the floors.
  * - The original coloured a blocked node and its strands in its alert colour. Here a state is only the
  *   mark beside the shape and the word in the caption; the classes keep the two colours.
  * - The original had no MCP server, URL, file or folded pile: an MCP server takes the original account's
@@ -22,7 +22,8 @@
  * Kept since the contract's second round: the viewport's glow, lighter a little left of the middle
  * (palette.ground), and each node's label in its own colour (palette.captionNode).
  *
- * A look is palette, meshes and caption style. It has no say in where a node stands. See LOOKS.md.
+ * A look is palette, meshes and caption style, and this one carries a space: its own rule for where a node
+ * stands, what is drawn between the nodes and how a call's line runs. See LOOKS.md, "Spaces".
  */
 (function (root) {
   'use strict';
@@ -33,7 +34,7 @@
   // The original's palette (modes-glass-synapse.js line 161).
   const O = { bg: '#100817', panel: '#1c1026', text: '#eddbf4', muted: '#a087b3', primary: '#e59be3', secondary: '#8be0cf', alert: '#ff8b9d' };
   // The strands' colours (lines 201, 207, 222, 224-226).
-  const TRUNK = '#a78cc8', PINK = '#d7a4eb', ROOT = '#97b6ca', RING = '#a88dcc', LOW = '#9f81b3', HIGH = '#d4a5e5';
+  const TRUNK = '#a78cc8', PINK = '#d7a4eb', ROOT = '#97b6ca', RING = '#a88dcc', LOW = '#9f81b3';
 
   /** The original's bead (line 136): a pointed top, a shorter point below, eight corners round its waist; set down on y. */
   function bead(radius, elongation, y) {
@@ -79,7 +80,7 @@
       // world.js line 16: agent, tool, account and workspace in the first colour (pink); subagent, task, worktree and
       // context in the second (mint). An MCP server takes the account's loop and its pink; a resource the mint.
       cls: { agent: O.primary, subagent: O.secondary, tool: O.primary, mcp: O.primary, resource: O.secondary },
-      // The original had no floors: the monitor's four stay, quiet, in the trunk's violet.
+      // The original had no floors, and the space draws none. These colour the floors only if the space is refused.
       floor: { agent: TRUNK, mcp: TRUNK, tool: TRUNK, resource: TRUNK },
       // The marks. "Failed" and a clash take the original's alert; "needs you" the original NEXUS check amber
       // (engine.js line 4, #ffd48a); "done" the trunk's violet, quieter than idle's muted.
@@ -103,55 +104,6 @@
       headFont: "Georgia, 'Times New Roman', serif", labelFont: "Consolas, 'Liberation Mono', monospace",
       labelSpacing: '1px', labelCase: 'uppercase', radius: '14px'
     },
-    /**
-     * The nervous system, standing still: a root ring and roots under the lowest floor; a trunk rising behind the
-     * floors to "one shared outcome"; from the root, one limb to each column, up through its floors to the agent's
-     * floor (to the MCP floor for the boundary dock), with a faint twin and three dendrites at its tip.
-     */
-    backdrop(scene) {
-      const { min, max } = scene.bounds, f = scene.floors;
-      const low = Math.min(f.resource, f.tool, f.mcp, f.agent), high = Math.max(f.resource, f.tool, f.mcp, f.agent);
-      const cx = (min[0] + max[0]) / 2, cz = (min[2] + max[2]) / 2, hub = [cx, low - 50, cz];
-      // The trunk, through the original's knots (line 200), scaled to the floors and set behind them.
-      const back = max[2] + 70, span = (high + 110) - (low - 70);
-      const knots = [[0, -48, 0], [-13, 24, 9], [10, 93, -9], [-7, 164, 3], [12, 232, -2], [4, 287, -3], [35, 351, 16]]
-        .map(([x, y, z]) => [cx + x * 2, low - 70 + (y + 48) / 399 * span, back + z * 2]);
-      const trunk = [hub].concat(knots.slice(1));
-      const limbs = { pink: [], mint: [], pinkTwin: [], mintTwin: [], pinkTip: [], mintTip: [] };
-      let i = 0;
-      for (const col of scene.columns) {
-        const top = col.dock ? f.mcp : f.agent, steps = [low, f.tool, f.mcp, f.agent].filter(y => y <= top);
-        const phase = (i * 1.37) % TAU, side = i % 2 ? 'mint' : 'pink';
-        const knotsUp = [hub, [(hub[0] + col.x) / 2, low - 34, (hub[2] + col.z) / 2]].concat(steps.map((y, k) => [col.x + (k % 2 ? 9 : -9), y, col.z]));
-        limbs[side].push(nerve(knotsUp, phase, 5));
-        limbs[side + 'Twin'].push(nerve(knotsUp, phase + 2, 4));
-        const tip = [col.x, top, col.z];
-        for (let d = 0; d < 3; d++) {
-          const a = phase + .35 * (d - 1), reach = 34 + d * 13;
-          limbs[side + 'Tip'].push(nerve([tip, [tip[0] + Math.cos(a) * reach * .5, top + 22, tip[2] + Math.sin(a) * reach * .5], [tip[0] + Math.cos(a) * reach, top + 14 + d * 18, tip[2] + Math.sin(a) * reach]], a, 4));
-        }
-        i++;
-      }
-      // Roots under the lowest floor, out and back to the core (line 221).
-      const roots = { mint: [], blue: [] }, rx = (max[0] - min[0]) / 2 + 40, rz = (max[2] - min[2]) / 2 + 60;
-      for (let r = 0; r < 8; r++) {
-        const a = r / 8 * TAU + .2, end = [cx + Math.cos(a) * rx, low - 40 + (r % 3) * 7, cz + Math.sin(a) * rz];
-        roots[r % 2 ? 'blue' : 'mint'].push(nerve([end, [cx + Math.cos(a) * rx * .53, low - 60 + (r % 3) * 7, cz + Math.sin(a) * rz * .53], hub], r * .9, 5));
-      }
-      return [
-        { lines: [E.strokes.ring([cx, low - 53, cz], 70, 40)], color: RING, alpha: .16, width: .8 },
-        { lines: roots.mint, color: O.secondary, alpha: .15, width: .7 },
-        { lines: roots.blue, color: ROOT, alpha: .15, width: .7 },
-        { lines: [nerve(trunk, 0, 6)], color: TRUNK, alpha: .43, width: 1.3 },
-        { lines: [nerve(trunk, 1.5, 6), nerve(trunk, 3, 6)], color: TRUNK, alpha: .19, width: .8 },
-        { lines: limbs.pink, color: PINK, alpha: .45, width: 1.15 },
-        { lines: limbs.mint, color: O.secondary, alpha: .45, width: 1.15 },
-        { lines: limbs.pinkTwin.concat(limbs.pinkTip), color: PINK, alpha: .2, width: .7 },
-        { lines: limbs.mintTwin.concat(limbs.mintTip), color: O.secondary, alpha: .2, width: .7 },
-        { text: 'CONTEXT FEEDS THE ROOTS', at: [cx, low - 95, min[2] - 40], color: LOW, alpha: .63, size: 8, align: 'center' },
-        { text: 'ONE SHARED OUTCOME', at: [knots[6][0], knots[6][1] + 30, knots[6][2]], color: HIGH, alpha: .62, size: 9, align: 'center' }
-      ];
-    },
     /** The original's shapes (lines 231-237), set down on the floor: a ringed bead, a small bead, a root, a loop, a diamond. */
     mesh(key) {
       switch (key) {
@@ -166,6 +118,230 @@
         case 'stack': return S.merge(bead(7, .7), bead(7, .7, 12), bead(7, .7, 24));
       }
       throw new Error('Synapse look: no mesh for "' + key + '"');
+    }
+  };
+
+  /* ---------- the space: a nerve tree ----------
+   * Each session is a nerve cell. Its agent is the cell body. Three branches grow from the body at fixed angles:
+   * the subagents' leans toward the viewer, the tools' points straight away from the gap, the resources' leans away
+   * from the viewer. A branch carries its things as beads on four knots, a pair of opposite twigs at each knot, each
+   * pair turned a quarter from the last; the "+N" pile is the branch's growing tip. The cells stand in two banks
+   * across a flat gap (the synaptic cleft): even columns above it, odd columns hanging below it, a pair every PX
+   * along x. Each cell sends an axon to the gap. The MCP servers are shared, so they sit at fixed points along the
+   * middle of the gap.
+   *
+   * A place is worked out from a node's address (column, floor, slot) and from Separate alone: nothing moves when
+   * work arrives. A new thing grows a new twig; the strands, the knots and the gap's length follow the data.
+   */
+  const PX = 300, YB = 120, YC = 45;         // a pair of cells every PX; a body YB from the gap's middle; a membrane YC from it
+  const R0 = 84, DK = 60, W = 44;            // the first knot's distance from the body; knot to knot; a twig's length
+  const RTIP = R0 + 4 * DK;                  // the tip, where a branch's pile stands
+  const XD0 = 60, XDP = 80;                  // the first server's x in the gap, and server to server
+  const LONG = 1.6;                          // "Long branches": every knot and tip this much farther from its body
+  const BRANCHES = ['S', 'T', 'R'];
+  const LEAN = { S: -Math.PI / 3, T: 0, R: Math.PI / 3 };      // a branch's lean from "straight away from the gap"
+  const PHASE = { S: .7, T: 2.1, R: 3.5 };                     // each branch's own still wave
+  const BRANCH = { agent: 'S', tool: 'T', resource: 'R' };     // by floor: subagents and their pile are on the agents' floor
+  const STRAND = { S: O.secondary, T: PINK, R: ROOT };         // the roots keep the original's root blue
+  const NAMED = { S: 'SUBAGENTS', T: 'TOOLS', R: 'RESOURCES' };
+  // Half of each mesh's height at rest, from the look's own meshes: a bead is hung by its middle. Not the height the
+  // engine tells (heightOf), which grows with a resource's use: its foot would then move on every touch.
+  const HALF = {};
+  for (const key of ['agent', 'subagent', 'tool', 'mcp', 'resource.file', 'resource.url', 'resource.context', 'stack'])
+    HALF[key] = Math.max(...look.mesh(key).vertices.map(v => v[1])) / 2;
+  const halfOf = n => HALF[n.cls === 'stack' ? 'stack' : n.cls === 'resource' ? 'resource.' + n.kind : n.cls] || 15;
+  const along = (p, d, by) => [p[0] + d[0] * by, p[1] + d[1] * by, p[2] + d[2] * by];
+  /** A curve of 15 points from a to b, pulled toward `control`. */
+  const curve = (a, b, control) => {
+    const out = [];
+    for (let i = 0; i <= 14; i++) { const t = i / 14; out.push([0, 1, 2].map(k => (1 - t) * (1 - t) * a[k] + 2 * (1 - t) * t * control[k] + t * t * b[k])); }
+    return out;
+  };
+
+  look.space = {
+    id: 'nerve',
+    // The words on the page: the two view buttons' names and titles, and the scene's help.
+    words: {
+      isolate: { label: 'One cell', title: 'The selected session\'s cell alone, turned toward you, with the MCP servers in the gap' },
+      separate: { label: 'Long branches', title: 'Every branch grows longer, so the beads on it stand farther apart' },
+      help: 'Arrow keys move the selection: Left and Right along one kind of thing, cell after cell, Up and Down ' +
+        'through a cell\'s agent, the MCP servers, its tools and its files. Page Up and Page Down step through ' +
+        'everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected cell alone, ' +
+        'Ctrl+Enter opens the selected file or address. A drag slides along the gap and tilts, Shift- or right-drag ' +
+        'turns round the cells, Shift with Left or Right slides, plus and minus zoom, F frames everything, R goes ' +
+        'back to the start. The list next to the scene holds the same items as text.'
+    },
+    // The camera's words. At the starting turn no two beads of a cell fall on one point of the screen. A drag slides
+    // along the gap (layout.axis) and tilts, Shift- or right-drag turns round the cells, the wheel zooms, and
+    // selecting lights a path and never moves the view.
+    camera: {
+      start: { yaw: -0.86, pitch: 0.10 },
+      turn: 'free', tilt: [-1.0, 1.0], drag: 'slide', altDrag: 'turn', wheel: 'zoom', zoom: [260, 14000], select: 'none'
+    },
+
+    layout(input) {
+      const { model, selected, isolated, separated } = input, grow = separated ? LONG : 1;
+      const places = new Map(), mids = new Map(), paths = new Map(), cells = new Map(), servers = [];
+      const shown = n => isolated == null || n.col === isolated || n.col === -1;
+      const cellOf = col => {
+        let cell = cells.get(col);
+        if (!cell) {
+          // beta: +1 above the gap, -1 hanging below it. A column with no session can still hold a pile left behind.
+          const beta = col % 2 ? -1 : 1, X = PX * Math.floor(col / 2);
+          cell = { col, beta, X, B: [X, beta * YB, 0], Tc: [X, beta * YC, 0], used: model.columns[col] != null, agent: null, ids: [], branch: {}, axon: null };
+          for (const br of BRANCHES) cell.branch[br] = { d: [0, beta * Math.cos(LEAN[br]), Math.sin(LEAN[br])], p: [0, -beta * Math.sin(LEAN[br]), Math.cos(LEAN[br])], top: -1, pile: '', beads: [], axis: null, stub: null };
+          cells.set(col, cell);
+        }
+        return cell;
+      };
+      const axonOf = cell => cell.axon || (cell.axon = nerve([cell.B, cell.Tc], (cell.col * 1.37 + 4.9) % TAU, 6));
+
+      // Where each standing, shown node hangs: M is its middle. A lower cell's shapes hang (a half turn about x), so the
+      // two banks read as a tree and its reflection, and a resource that grows grows away from the gap on both sides.
+      for (const n of model.nodes.values()) {
+        if (n.folded || !shown(n)) continue;
+        let M, side = 0, hangs = false;
+        if (n.col < 0) { M = [XD0 + XDP * n.slot, 0, 0]; servers.push({ n, M }); }
+        else {
+          const cell = cellOf(n.col), b = cell.branch[BRANCH[n.floor] || 'T'];
+          hangs = cell.beta < 0; cell.ids.push(n.id);
+          if (n.cls === 'agent') { M = cell.B; cell.agent = n; }
+          else if (n.cls === 'stack' || n.slot > 7) { M = along(cell.B, b.d, grow * RTIP); b.pile = n.id; }
+          else {
+            // Knots 0 and 2 carry their pair left and right, knots 1 and 3 fore and aft in the branch's own plane.
+            const j = Math.floor(n.slot / 2), e = n.slot % 2 ? 1 : -1, knot = along(cell.B, b.d, grow * (R0 + DK * j));
+            M = j % 2 ? along(knot, b.p, W * e) : [knot[0] + W * e, knot[1], knot[2]];
+            if (j % 2 === 0) side = e;
+            b.top = Math.max(b.top, j); b.beads.push({ id: n.id, j, M });
+          }
+        }
+        mids.set(n.id, M); paths.set(n.id, [M]);
+        const h = halfOf(n);
+        places.set(n.id, hangs ? { at: [M[0], M[1] + h, M[2]], up: [0, -1, 0], forward: [0, 0, -1], side } : { at: [M[0], M[1] - h, M[2]], side });
+      }
+
+      // The strands. A branch's axis runs from the body through its knots to the farthest one in use, or on to the tip
+      // when its pile stands; knot j is point 4 (j + 1) of it. A path is the strand as drawn, from the body to the bead.
+      for (const cell of cells.values()) for (const br of BRANCHES) {
+        const b = cell.branch[br], phase = (cell.col * 1.37 + PHASE[br]) % TAU, last = b.pile ? 3 : b.top;
+        if (last < 0) { if (cell.used) b.stub = nerve([cell.B, along(cell.B, b.d, 50)], phase, 4); continue; }
+        const knots = [cell.B];
+        for (let j = 0; j <= last; j++) knots.push(along(cell.B, b.d, grow * (R0 + DK * j)));
+        if (b.pile) knots.push(along(cell.B, b.d, grow * RTIP));
+        b.axis = nerve(knots, phase, 4);
+        for (const bead of b.beads) paths.set(bead.id, [cell.B].concat(b.axis.slice(1, 4 * (bead.j + 1) + 1), [bead.M]));
+        if (b.pile) paths.set(b.pile, [cell.B].concat(b.axis.slice(1)));
+      }
+
+      // The gap runs as far as what is shown: every shown cell and every standing server.
+      const span = xs => (xs.length ? [Math.min(...xs) - 100, Math.max(...xs) + 100] : [-100, 100]);
+      const [xL, xR] = span([...cells.values()].map(cell => cell.X).concat(servers.map(s => s.M[0])));
+
+      // What selecting lights: a bead's or a pile's strand back to its body; an agent's whole cell; for a server, the
+      // axon of every shown cell that has used it and a dashed line across the gap. A brightness, never a colour of a state.
+      const sel = selected ? model.visibleId(selected) : null, chosen = sel && places.has(sel) ? model.nodes.get(sel) : null;
+      const lit = [], lines = [];
+      let style = null;
+      if (chosen && chosen.col < 0) {
+        if (chosen.cls === 'mcp') {
+          lit.push(sel); style = { color: O.primary, alpha: .6, width: 1, dash: [3, 4] };
+          for (const key of chosen.usedBy) {
+            const s = model.sessions.get(key), cell = s ? cells.get(s.col) : null;
+            if (!cell || !cell.used) continue;
+            lines.push(axonOf(cell), [cell.Tc, mids.get(sel)]);
+            if (cell.agent) lit.push(cell.agent.id);
+          }
+        }
+      } else if (chosen) {
+        const cell = cells.get(chosen.col);
+        if (chosen.cls === 'agent') {
+          lit.push(...cell.ids); style = { color: O.text, alpha: .7, width: 1.5 };
+          if (cell.used) lines.push(axonOf(cell));
+          for (const br of BRANCHES) {
+            const b = cell.branch[br];
+            if (b.axis) lines.push(b.axis); else if (b.stub) lines.push(b.stub);
+            for (const bead of b.beads) lines.push([b.axis[4 * (bead.j + 1)], bead.M]);
+          }
+        } else {
+          lit.push(sel); style = { color: O.text, alpha: .9, width: 1.8 };
+          if (cell.agent) lit.push(cell.agent.id);
+          lines.push(paths.get(sel));
+        }
+      }
+
+      // Scenery, back to front: the gap, its membranes, vesicles and knots, the axons, the branches, the twigs, the lit path, the words.
+      const scenery = [], dots = [], axons = [], axes = { S: [], T: [], R: [] }, twigs = { S: [], T: [], R: [] };
+      for (let x = xL; x <= xR + 1e-6; x += 24) dots.push([x, 38, 0], [x, -38, 0]);
+      for (const cell of cells.values()) {
+        if (cell.used) axons.push(axonOf(cell), E.strokes.ring(cell.Tc, 9, 6));
+        for (const br of BRANCHES) {
+          const b = cell.branch[br];
+          if (b.axis) axes[br].push(b.axis); else if (b.stub) twigs[br].push(b.stub);
+          const knots = new Set(b.beads.map(bead => bead.j));
+          for (const j of knots) dots.push(b.axis[4 * (j + 1)]);
+          for (const bead of b.beads) twigs[br].push([b.axis[4 * (bead.j + 1)], bead.M]);
+        }
+      }
+      scenery.push(
+        { fill: [[[xL, -YC, 0], [xR, -YC, 0], [xR, YC, 0], [xL, YC, 0]]], color: TRUNK, alpha: .05 },
+        { lines: [[[xL, YC, 0], [xR, YC, 0]], [[xL, -YC, 0], [xR, -YC, 0]]], color: RING, alpha: .35, width: .9 },
+        { dots, color: LOW, alpha: .5, size: 1.2 });
+      if (axons.length) scenery.push({ lines: axons, color: TRUNK, alpha: .43, width: 1.15 });
+      for (const br of BRANCHES) if (axes[br].length) scenery.push({ lines: axes[br], color: STRAND[br], alpha: br === 'T' ? .45 : .42, width: 1.15 });
+      for (const br of BRANCHES) if (twigs[br].length) scenery.push({ lines: twigs[br], color: STRAND[br], alpha: .22, width: .7 });
+      if (lines.length) scenery.push(Object.assign({ lines }, style));
+      scenery.push({ text: 'MCP SERVERS · THE GAP', at: [xL - 8, 0, 0], color: LOW, alpha: .63, size: 8, align: 'right' });
+      // The branches are named once, on the cell of the lowest shown column; each cell is named by its workspace.
+      const named = [...cells.values()].filter(cell => cell.used).sort((a, b) => a.col - b.col);
+      if (named.length) for (const br of BRANCHES) {
+        const at = along(named[0].B, named[0].branch[br].d, 42 * grow);
+        scenery.push({ text: NAMED[br], at: [at[0] - 26, at[1], at[2]], color: STRAND[br], alpha: .55, size: 8, align: 'right' });
+      }
+      for (const cell of named) {
+        const name = cell.agent && typeof cell.agent.space === 'string' ? cell.agent.space.trim() : '';
+        if (name) scenery.push({ label: name, kind: 'name', at: [cell.X + 14, cell.beta * 84, 0] });
+      }
+
+      // The box to frame: every shown node's middle and 60 round it (a fully grown resource reaches 59.8), room for a new
+      // cell's first beads, and the gap. Under "One cell": that cell, the servers it has used, and the gap between them.
+      // What is fitted into the canvas is each cell's own box and the servers' (`fit`), not the corners of the one box
+      // round them all: the two banks lean apart, and that box's corners stand in empty air.
+      const one = isolated != null, key = one ? model.columns[isolated] : null;
+      const used = one ? servers.filter(s => key != null && s.n.usedBy && s.n.usedBy.has(key)) : servers;
+      const [bL, bR] = one ? span([...cells.values()].map(cell => cell.X).concat(used.map(s => s.M[0]))) : [xL, xR];
+      const fit = [[bL, -YC, 0], [bR, -YC, 0], [bL, YC, 0], [bR, YC, 0]];
+      const hold = points => {
+        const b = E.spaceKit.box(points, 60);
+        for (const x of [b.min[0], b.max[0]]) for (const y of [b.min[1], b.max[1]]) for (const z of [b.min[2], b.max[2]]) fit.push([x, y, z]);
+      };
+      for (const cell of cells.values()) hold([cell.B].concat(BRANCHES.map(br => along(cell.B, cell.branch[br].d, 144 * grow)), cell.ids.map(id => mids.get(id))));
+      if (used.length) hold(used.map(s => s.M));
+
+      return {
+        places, scenery, box: E.spaceKit.box(fit), fit, lit,
+        // A call runs on the drawn strands, so it lights the strand it runs along. The ends are looked up by the ids
+        // the engine hands in: a folded end is its branch's pile.
+        route(item, a, b) {
+          const Ma = mids.get(a.id), Mb = mids.get(b.id), ca = a.node.col, cb = b.node.col;
+          if (!Ma || !Mb) return null;
+          // A clash: the two cells that wrote one file meet in the gap.
+          if (item.kind === 'clash') return curve(Ma, Mb, [(Ma[0] + Mb[0]) / 2, 0, 0]);
+          // A tool call: from the caller back to the body and out along the tools' branch.
+          if (item.kind === 'tool') return ca >= 0 && ca === cb ? paths.get(a.id).slice().reverse().concat(paths.get(b.id).slice(1)) : null;
+          // An MCP call: back to the body, down the axon, then straight across the gap to the server's port.
+          if (item.kind === 'mcp') return ca >= 0 && cb < 0 ? paths.get(a.id).slice().reverse().concat(axonOf(cells.get(ca)).slice(1), [b.port || Mb]) : null;
+          if (item.kind !== 'touch' || cb < 0) return null;
+          const cell = cells.get(cb);
+          // A touch made by an MCP call comes over the gap and up the axon; any other bows outward beside the tree,
+          // so its dash (read, search, write) is read apart from the call on the strand.
+          if (ca < 0) return [Ma, cell.Tc].concat(axonOf(cell).slice().reverse().slice(1), paths.get(b.id).slice(1));
+          const mid = [0, 1, 2].map(k => (Ma[k] + Mb[k]) / 2), out = [0, 1, 2].map(k => mid[k] - cell.B[k]), far = Math.hypot(out[0], out[1], out[2]);
+          return curve(Ma, Mb, far > 0 ? along(mid, out, 40 / far) : mid);
+        },
+        // The line a drag slides the view along (the gap), and the turn "One cell" is seen at.
+        axis: { origin: [0, 0, 0], dir: [1, 0, 0], min: xL, max: xR, step: PX },
+        view: one ? { yaw: -1.1, pitch: 0.10 } : undefined
+      };
     }
   };
 

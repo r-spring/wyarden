@@ -13,12 +13,15 @@
  * workspace and orchestrator; subagent a small cyan clock; tool a small amber clock; MCP server a cyan clock, as its main
  * branch, drawn at 18 so it differs from a tool; resource a small cyan clock, as its context). The agent's clock is turned
  * edge-on so it reads as the tall diamond at the original's centre, which there came from the workspace's turning.
- * The tunnel stands still: the original scrolled it with the clock. Its axis runs along the monitor's first view instead of
- * along z, so that its rings stand inside each other as in the picture. "PRESENT / 034s" is only PRESENT: a look is never
- * told a time, and it stands just inside the ring's top, as above it the stage ends. The original coloured blocked and waiting nodes red and cyan: here those are only the colours of the marks.
- * Ring counts and segments are cut to keep the backdrop inside the contract's limits.
+ * The tunnel stands still: the original scrolled it with the clock. "PRESENT / 034s" is only PRESENT: a look is never
+ * told a time. The original coloured blocked and waiting nodes red and cyan: here those are only the colours of the marks.
  *
- * A look is palette, meshes, caption style and a still backdrop. It has no say in where a node stands. See LOOKS.md.
+ * The look has a space of its own (LOOKS.md, "Spaces"): the tunnel, seen down its axis. A slice of the wall is a
+ * session, depth is how much else has been used since, and the mouth is now. The view rolls and flies; it never tilts.
+ * The amber rings, their grey twins, the long lines (now one seam between two sessions) and the cyan streaks are the
+ * space's scenery, one ring for each band of the past in use; the backdrop keeps the still mouth: the lip, the cyan
+ * ring of the present and the word PRESENT. On the floors (a space that was refused) the backdrop is the tunnel as it
+ * was, its axis along the monitor's first view.
  */
 (function (root) {
   'use strict';
@@ -36,6 +39,24 @@
     return { vertices, lines };
   }
   const lift = (mesh, y) => ({ vertices: mesh.vertices.map(v => [v[0], v[1] + y, v[2]]), lines: mesh.lines });
+
+  /* The tunnel's own numbers. Its axis is the world's -y: the mouth is the plane y = 0, and the past lies below it.
+     A point at angle a round the axis, radius r, `depth` behind the mouth is [r cos a, -depth, r sin a]; seen from
+     above the mouth, +x is 3 o'clock and +z is 12 o'clock. */
+  const K = E.spaceKit, TAU = Math.PI * 2, DEG = Math.PI / 180;
+  const RW = 528;             // the wall: the radius of the ring lines
+  const RA = 600;             // an agent's foot, on the rim of the mouth
+  const RM = 700;             // an MCP server's outer edge, outside the ring of the present
+  const RF = 760;             // what the starting view frames
+  const RN = 738;             // the workspaces' names: outside the servers' ports (710), and above the page's readout when at 6 o'clock
+  const ZM = 150;             // ring 0 is this far behind the mouth
+  const AMBER = '#c68f50', GREY = '#5b8d99', BROWN = '#8e7551', CYAN = '#9de2e9';
+  const RAIL = { tool: 0, agent: 1, resource: 2 };      // by floor: a session's three rails; subagents and their pile are on the agents' floor
+  const RANKED = new Set(['subagent', 'tool', 'resource', 'stack']);
+  const NUMBERS = { 0: '0', 1: '1–2', 2: '3–6', 3: '7–14', 4: '15–30', 6: '63–126', 8: '255+' };      // how many other things were used since
+  const on = (a, r, depth) => [r * Math.cos(a), -depth, r * Math.sin(a)];
+  /** A place on the wall: its mesh stands up toward the axis, and its face (the mesh's -z side) looks up the tunnel at the viewer. */
+  const wall = (a, r, depth) => ({ at: on(a, r, depth), up: [-Math.cos(a), 0, -Math.sin(a)], forward: [0, -1, 0] });
 
   const look = {
     id: 'event-horizon',
@@ -99,8 +120,20 @@
       }
       throw new Error('Event Horizon look: no mesh for "' + key + '"');
     },
-    /** The tunnel of rings, standing still, its axis along the monitor's first view so the rings stand inside each other. */
+    /** In the tunnel (the space names its mouth): the still mouth alone, the lip, the ring of the present and its words.
+        On the floors: the tunnel of rings, standing still, its axis along the monitor's first view. */
     backdrop(scene) {
+      const mouth = scene.anchors && scene.anchors.mouth;
+      if (Array.isArray(mouth) && mouth.length === 3 && mouth.every(Number.isFinite)) {
+        const round = (r, n) => E.strokes.ring(mouth, r, n), at = z => [mouth[0], mouth[1], mouth[2] + z];      // 12 o'clock is +z
+        return [
+          { lines: [round(RW, 48)], color: AMBER, alpha: .34, width: .8 },
+          { lines: [round(618, 72)], color: CYAN, alpha: .8, width: .8 },
+          { lines: [round(626, 72)], color: CYAN, alpha: .16, width: .8 },
+          { text: 'PRESENT', at: at(640), color: CYAN, alpha: .8, size: 11, align: 'center' },
+          { text: 'USED SINCE', at: at(575), color: '#f6bf77', alpha: .7, size: 9, align: 'center' }
+        ];
+      }
       const { min, max } = scene.bounds;
       const c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
       const cy = Math.cos(E.CAMERA.yaw), sy = Math.sin(E.CAMERA.yaw), cp = Math.cos(E.CAMERA.pitch), sp = Math.sin(E.CAMERA.pitch);
@@ -136,6 +169,146 @@
         { text: 'PAST ←', at: at(0, Math.PI, 325), color: '#f6bf77', alpha: .7, size: 10, align: 'right' },
         { text: '→ CONSEQUENCE', at: at(0, 0, 325), color: '#f6bf77', alpha: .7, size: 10, align: 'left' }
       ];
+    }
+  };
+
+  /* ---------- the space: a tunnel, seen down its axis ----------
+   * Angle is the session, depth is recency, and the mouth is now.
+   *   - A session has one slice of the wall (a wedge), clockwise from 12 o'clock by its column. There are as many
+   *     wedges as the highest column in use needs, and never fewer than four. Its agent stands on the rim of the mouth,
+   *     in the middle of its wedge.
+   *   - Behind the agent hang its subagents, tools and resources (and each "+N" pile), each at an angle of its own from
+   *     its class and its slot: three rails of nine. So a thing only ever moves toward the viewer or away.
+   *   - Its depth is a ring. Ring 0: a call is open on it, or it is the thing used last. Deeper: rank r among all the
+   *     things by when they were last used stands on ring floor(log2(r + 1)), so each ring holds twice as many as the
+   *     one before (1-2, 3-6, 7-14 ... other things used since). Using a thing brings it to the front.
+   *   - The MCP servers stand round the mouth, outside the ring of the present, and face the viewer.
+   * The camera looks straight down the axis and never tilts: a drag rolls the tunnel (the roll is the camera's turn),
+   * the wheel flies along the axis, and the owner's selection turns its wedge to 3 o'clock. No clock, no memory: the
+   * rank comes from the model's own `last` each time the space is asked.
+   */
+  look.space = {
+    id: 'tunnel',
+    words: {
+      isolate: { label: 'Own tunnel', title: 'One session takes the whole wall, its depth counted against itself, with the MCP servers' },
+      separate: { label: 'Rings apart', title: 'The rings of the past stand farther apart: 320 from ring to ring instead of 200' },
+      help: 'Arrow keys move the selection: Left and Right through one kind of thing, slice after slice clockwise, Up ' +
+        'and Down between a session\'s agent, the MCP servers, its tools and its files. Page Up and Page Down step ' +
+        'through everything, Home and End jump to the ends, Escape clears the selection, Enter gives the session ' +
+        'its own tunnel, Ctrl+Enter opens a file or address. Selecting turns its slice to the right. A drag, or ' +
+        'Shift with Left or Right, rolls the tunnel; the wheel, plus and minus fly in and out. F goes back to the ' +
+        'mouth, R to the start. The list beside the scene holds the same items as text.'
+    },
+    camera: {
+      start: { yaw: 0, pitch: Math.PI / 2 },       // above the mouth, straight down the axis, roll 0
+      turn: 'free', tilt: 'locked',                // the roll goes all the way round; the view never leaves the axis
+      drag: 'roll', altDrag: 'none',               // a pan would take the view off the axis, and the roll would turn about the wrong line
+      wheel: 'fly',                                // the wheel, + and - fly along layout.axis; Ctrl+wheel and the pinch zoom
+      select: 'focus'                              // the owner's selection takes the view to layout.focus
+    },
+
+    layout(input) {
+      const { model, selected, isolated, separated, palette } = input, one = isolated != null;
+      const Z = separated ? 320 : 200, depthOf = ring => ZM + ring * Z;
+      const shown = n => !one || n.col === isolated || n.col === -1;
+      let top = -1;
+      for (const n of model.nodes.values()) if (!n.folded && n.col > top) top = n.col;
+      const wedgeCount = one ? 1 : Math.max(4, top + 1), W = TAU / wedgeCount, STEP = W / 30;
+      const middleOf = col => (one ? -Math.PI / 2 : Math.PI / 2 - (col + .5) * W);      // a wedge's middle; alone, the agent stands at 6 o'clock
+
+      // The ring of every thing: by rank of when it was last used, among the things shown.
+      const things = [], keys = new Map();
+      for (const n of model.nodes.values()) {
+        if (n.folded || n.col < 0 || !RANKED.has(n.cls) || !shown(n)) continue;
+        let key = Number.isFinite(n.last) ? n.last : 0;
+        if (n.cls === 'stack') {
+          // A pile is as recent as the newest thing folded into it. model.cells is read as it is: model.cell() would make one.
+          const cell = model.cells.get(n.col + '|' + n.floor);
+          let newest = -Infinity;
+          for (const id of cell ? cell.folded : []) { const f = model.nodes.get(id); if (f && Number.isFinite(f.last) && f.last > newest) newest = f.last; }
+          if (newest > -Infinity) key = newest;
+        }
+        things.push(n); keys.set(n.id, key);
+      }
+      const order = things.map(n => keys.get(n.id)).sort((a, b) => b - a), rankOf = new Map();
+      order.forEach((key, i) => { if (!rankOf.has(key)) rankOf.set(key, i); });      // things used by one event share a rank
+      const ringOf = n => (n.open > 0 ? 0 : Math.min(8, Math.floor(Math.log2(rankOf.get(keys.get(n.id)) + 1))));
+
+      const places = new Map(), spokes = [], wedges = [], names = [];
+      let deepest = 4, chosenSpoke = null, chosenRing = -1;
+      for (const n of model.nodes.values()) {
+        if (n.folded || !shown(n)) continue;
+        if (n.col < 0) {
+          // An MCP server, or the dock's pile: outside the ring of the present, facing the viewer. Its `at` is its middle.
+          const a = (70 - 40 * n.slot) * DEG, r = RM - input.heightOf(n.id) / 2;
+          places.set(n.id, { at: on(a, r, 0), face: true });
+        } else if (n.cls === 'agent') {
+          places.set(n.id, wall(middleOf(n.col), RA, 0));
+          wedges.push(n.col);
+          const name = typeof n.space === 'string' ? look.caption(n.space.trim()) : '';
+          if (name) names.push({ text: name.length > 48 ? name.slice(0, 47) + '…' : name, at: on(middleOf(n.col), RN, 0), color: palette.caption, alpha: 1, size: 10, align: 'center' });
+        } else if (keys.has(n.id)) {
+          const rail = RAIL[n.floor] === undefined ? 1 : RAIL[n.floor], ring = ringOf(n), depth = depthOf(ring);
+          const a = middleOf(n.col) + W / 2 - (10 * rail + n.slot + 1) * STEP, place = wall(a, 520 - 40 * (n.slot % 3), depth);
+          places.set(n.id, place);
+          if (ring > deepest) deepest = ring;
+          const spoke = [on(a, RW, depth), place.at];
+          if (n.id === selected) { chosenSpoke = spoke; chosenRing = ring; } else spokes.push(spoke);
+        } else places.set(n.id, wall(middleOf(n.col), RA - 60, 0));      // nothing the model makes today: a session node of another class, kept in view
+      }
+
+      // The tunnel: a ring line for each ring in use (five at least), their grey twins, a seam between two wedges,
+      // each thing's spoke from the wall, the streaks, the rail marks, the rings' numbers and the workspaces' names.
+      const round = (ring, r, n, off) => K.circle([0, -(depthOf(ring) + (off || 0)), 0], r, n);
+      const near = [], mid = [], far = [], twins = [], seams = [], streaks = [], marks = [[], [], []], scenery = [];
+      for (let b = 0; b <= deepest; b++) {
+        (b < 2 ? near : b < 5 ? mid : far).push(round(b, RW, 48));
+        if (b % 2 === 0) twins.push(round(b, 533, 36, 5));
+      }
+      const seam = a => { const line = [on(a, RW, 0)]; for (let b = 0; b <= deepest; b++) line.push(on(a, RW, depthOf(b))); return line; };
+      if (!one) for (let c = 0; c < wedgeCount; c++) seams.push(seam(middleOf(c) + W / 2));
+      const span = depthOf(deepest) - ZM + 1;
+      for (let i = 0; i < 24; i++) { const a = i * .71, d = ZM + (i * 97) % span; streaks.push([on(a, 529, d), on(a, 529, d + 15)]); }
+      for (const col of wedges) for (let rail = 0; rail < 3; rail++) for (let b = 0; b <= deepest; b++) marks[rail].push(on(middleOf(col) + W / 2 - (10 * rail + 5) * STEP, RW, depthOf(b)));
+      const chosen = model.nodes.get(selected);
+      scenery.push(
+        { lines: near, color: AMBER, alpha: .34, width: .8 },
+        { lines: mid, color: AMBER, alpha: .2, width: .8 },
+        { lines: far, color: AMBER, alpha: .1, width: .8 },
+        { lines: twins, color: GREY, alpha: .14, width: .8 },
+        { lines: seams, color: BROWN, alpha: .16, width: .7 },
+        { lines: spokes, color: BROWN, alpha: .22, width: .8 },
+        { lines: chosenSpoke ? [chosenSpoke] : [], color: palette.ink, alpha: .8, width: .8 },
+        { lines: streaks, color: CYAN, alpha: .3, width: .5 },
+        // What selecting lights: the selected thing's ring, and the two seams of the selected session's wedge.
+        { lines: chosenRing >= 0 ? [round(chosenRing, RW, 48)] : [], color: CYAN, alpha: .6, width: .8 },
+        { lines: !one && chosen && !chosen.folded && chosen.col >= 0 ? [seam(middleOf(chosen.col) + W / 2), seam(middleOf(chosen.col) - W / 2)] : [], color: BROWN, alpha: .5, width: .7 },
+        { dots: marks[0], color: palette.cls.tool, alpha: .35, size: 1.2 },
+        { dots: marks[1], color: palette.cls.subagent, alpha: .35, size: 1.2 },
+        { dots: marks[2], color: palette.cls.resource, alpha: .35, size: 1.2 });
+      for (let b = 0; b <= deepest; b++) if (NUMBERS[b]) scenery.push({ text: NUMBERS[b], at: [0, -depthOf(b), RW + 6], color: '#f6bf77', alpha: .7, size: 9, align: 'center' });
+      for (const name of names) scenery.push(name);
+
+      return {
+        places, scenery,
+        // The mouth, whatever is shown: the tunnel behind it needs no room, since from the axis the deep is always inside the rim.
+        box: { min: [-RF, 0, -RF], max: [RF, 0, RF] },
+        anchors: { mouth: [0, 0, 0] },                 // for the still backdrop; it never changes, so the backdrop is asked once
+        center: [0, 0, 0],
+        // The wheel flies along the axis, half a ring a notch: from well in front of the mouth to past the last ring.
+        axis: { origin: [0, 0, 0], dir: [0, -1, 0], min: -1100, max: ZM + 8 * Z + 1820, step: Z / 2 },
+        view: one ? { yaw: 0 } : undefined,            // a session's own tunnel opens at roll 0
+        // The owner's selection of a session's thing turns its wedge to 3 o'clock, where the rim is clear of the page's overlays.
+        focus: !one && chosen && !chosen.folded && chosen.col >= 0 ? { yaw: -middleOf(chosen.col) } : undefined,
+        // A clash crosses the tunnel through its axis, between the depths of its two ends; every call is the default
+        // line: straight for a tool and a touch, the arch to its port for an MCP call (a chord across the mouth).
+        route(item, a, b) {
+          if (item.kind !== 'clash') return null;
+          const c = [0, (a.middle[1] + b.middle[1]) / 2, 0], points = [];
+          for (let i = 0; i <= 14; i++) { const t = i / 14; points.push([0, 1, 2].map(k => (1 - t) * (1 - t) * a.middle[k] + 2 * (1 - t) * t * c[k] + t * t * b.middle[k])); }
+          return points;
+        }
+      };
     }
   };
 

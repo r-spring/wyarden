@@ -11,9 +11,15 @@
  * resource the violet ring of context); the second violet and the second amber colour the resource and MCP floors,
  * which the original did not have. The original coloured blocked and waiting nodes red and amber: here those are
  * only the colours of the marks. The workspace's turning, the pulses and the travelling dots are left out: nothing
- * moves by itself. The ground is drawn round the floors instead of round the original's own scene.
+ * moves by itself.
  *
- * A look is palette, meshes, caption style and a still backdrop. It has no say in where a node stands. See LOOKS.md.
+ * The look has a space of its own (LOOKS.md, "Spaces"): the Disc, the original's hub grown into the whole floor. A
+ * ring is a class (agents, tools, resources, and the MCP servers on the rim), a fixed 30° slice is a session, the first
+ * ones nearest the viewer, and each slot is one point of a 3 x 3 patch in its slice and ring. Every thing hovers over
+ * its own dot on a drop line. The view is a turntable: a drag turns the disc and never tilts, and the wheel leans in
+ * over the near edge. The band edges, the rim, the slice edges, the cell arcs, the drop lines, the lattice dots and the
+ * ring names are the space's scenery; the backdrop keeps the original's three still rings at the hub. On the floors
+ * (a space that was refused) the backdrop is the ground grid as it was, drawn round the floors.
  */
 (function (root) {
   'use strict';
@@ -96,8 +102,18 @@
       }
       throw new Error('Lattice look: no mesh for "' + key + '"');
     },
-    /** The ground: a grid every 50 with every fourth line stronger, three rings round the centre, four zone names. */
+    /** On the disc (the space names its hub): the original's three rings at the hub, at their own radii, and nothing else.
+        On the floors: a grid every 50 with every fourth line stronger, three rings round the centre, four zone names. */
     backdrop(scene) {
+      const hub = scene.anchors && scene.anchors.hub;
+      if (Array.isArray(hub) && hub.length === 3 && hub.every(Number.isFinite)) {
+        const round = r => E.strokes.ring(hub, r, 64);
+        return [
+          { lines: [round(92)], color: '#61e5f5', alpha: .3, width: .7 },
+          { lines: [round(100)], color: '#61e5f5', alpha: .12, width: .7 },
+          { lines: [round(260)], color: '#28566b', alpha: .18, width: .7 }
+        ];
+      }
       const { min, max } = scene.bounds, y = min[1] - 18;
       const cx = Math.round((min[0] + max[0]) / 2 / 50) * 50, cz = Math.round((min[2] + max[2]) / 2 / 50) * 50;
       const hx = Math.ceil(((max[0] - min[0]) / 2 + 300) / 200) * 200, hz = Math.ceil(((max[2] - min[2]) / 2 + 450) / 200) * 200;
@@ -119,6 +135,189 @@
         zone('ISOLATED WORKTREES', max[0] + 30, cz - 40, 'right'),
         zone('INTEGRATION GATE', max[0] - 40, max[2] + 150, 'right')
       ];
+    }
+  };
+
+  /* ---------- the space: one flat disc, a turntable ----------
+   * A point at radius r, angle φ (degrees), height y is P(r, φ, y) = [r sin φ, y, -r cos φ]: φ 0 points at the viewer
+   * of yaw 0, and at the starting yaw (30°) the slice nearest the viewer is at 330°.
+   *   - A ring is a class: the agent band (agents, subagents and their pile) at 420, tools at 420 + 200 s, resources at
+   *     420 + 400 s, the rim of MCP servers at 420 + 550 s; s is 1, or 1.6 under Widen rings.
+   *   - A slice is a session: column c has the fixed slice φ = 15 + 30 ORDER[c], front first, so an arrival moves no one.
+   *   - In its slice and ring a slot is one point of a 3 x 3 patch: its row (slot / 3) 62 apart along the radius, its
+   *     column (slot % 3) 10° apart. The dock's servers stand on the rim by their slot, 45° apart.
+   *   - Every thing hovers 36 above its dot. Under Open fan one session's slice opens into a fan of 120°, one rib per
+   *     slot, and the servers stand on the fan's rim.
+   * A place is worked out from the address and the owner's input alone: no clock, no memory, nothing on an event.
+   */
+  const K = E.spaceKit, DEG = Math.PI / 180, LIFT = 36, ROW = 62, HUB = 260, TOP = 96;
+  const ORDER = [11, 10, 0, 9, 1, 8, 2, 7, 3, 6, 4, 5];
+  const DOCKORDER = [0, 4, 2, 6, 1, 5, 3, 7];
+  const RINGS = 150;                                                 // the spoke the ring names lie on: the back, filled last
+  const P = (r, deg, y) => [r * Math.sin(deg * DEG), y, -r * Math.cos(deg * DEG)];
+  const radii = s => ({ agent: 420, tool: 420 + 200 * s, resource: 420 + 400 * s, rim: 420 + 550 * s });
+  const phiC = col => 15 + 30 * ORDER[((col % 12) + 12) % 12];
+  /** The signed shorter angle from a to b, in degrees: -180 to 180. */
+  const turnTo = (a, b) => ((((b - a) % 360) + 540) % 360) - 180;
+  const sign = v => (v >= 0 ? 1 : -1);
+  /** The points after P(r, from) along the ring r to P(r, to), the shorter way: one step per 2.5°, at most 24. */
+  function arc(r, from, to, y) {
+    const span = turnTo(from, to), n = Math.min(24, Math.max(1, Math.ceil(Math.abs(span) / 2.5))), out = [];
+    for (let i = 1; i <= n; i++) out.push(P(r, from + span * i / n, y || 0));
+    return out;
+  }
+  const BANDS = ['agent', 'tool', 'resource'];
+
+  look.space = {
+    id: 'disc',
+    words: {
+      isolate: { label: 'Open fan', title: 'The selected session’s slice opened into a fan, one rib per slot, with the MCP servers' },
+      separate: { label: 'Widen rings', title: 'The rings of tools, resources and MCP servers stand farther apart' },
+      help: 'Arrow keys move the selection: Left and Right along a ring, Up and Down between rings. Page Up and ' +
+        'Page Down step through everything, Home and End jump to the ends, Escape clears the selection, Enter opens ' +
+        'the selected session’s slice into a fan, Ctrl+Enter opens the selected file or address. A drag turns ' +
+        'the disc like a turntable; it never tilts. Shift with Left or Right turns it a little. The wheel, plus and ' +
+        'minus lean you in over the near edge. F frames the whole disc, R goes back to the starting view. The list ' +
+        'next to the scene holds the same items as text.'
+    },
+    camera: {
+      start: { yaw: Math.PI / 6, pitch: .53 },     // 30°, so the first four slices stand round the front; the original's tilt
+      turn: 'free', tilt: 'locked',                // a turntable: all the way round, and never tilted
+      drag: 'turn', altDrag: 'turn',               // every drag turns; there is no pan
+      wheel: 'lean',                               // zooming in carries the view out over the near edge (layout.lean)
+      zoom: [800, 14000],
+      select: 'none'                               // selecting lights a slice and moves nothing
+    },
+
+    layout(input) {
+      const { model, selected, isolated, separated, palette } = input, one = isolated != null;
+      const s = separated ? 1.6 : 1, R = radii(s), fanAt = one ? phiC(isolated) : 0;
+      const ringOf = n => (n.col < 0 ? 'rim' : BANDS.includes(n.floor) ? n.floor : 'agent');
+      /** Where a node's dot is: its radius and angle, by its address alone. */
+      function spot(n) {
+        const ring = ringOf(n);
+        if (one) return { r: R[ring], phi: fanAt + (n.slot - 4) * 15, ring };
+        if (n.col < 0) return { r: R.rim, phi: n.slot < 8 ? 45 * DOCKORDER[n.slot] : 337.5, ring };
+        return { r: R[ring] + (Math.floor(n.slot / 3) - 1) * ROW, phi: phiC(n.col) + (n.slot % 3 - 1) * 10, ring };
+      }
+
+      const places = new Map(), at = new Map(), drops = [], cols = new Set();
+      for (const n of model.nodes.values()) {
+        if (n.folded || (one && n.col !== isolated && n.col !== -1)) continue;
+        const d = spot(n);
+        d.col = n.col; d.slot = n.slot;
+        at.set(n.id, d);
+        if (n.col >= 0) cols.add(n.col);
+        if (n.cls === 'resource') places.set(n.id, { at: P(d.r, d.phi, LIFT + input.heightOf(n.id) / 2), face: true });
+        else if (n.cls === 'mcp') {
+          // The lantern's ring stands square to the radius, its face outward; its ports lie on a ring that does not turn with the view.
+          const a = d.phi * DEG;
+          places.set(n.id, { at: P(d.r, d.phi, LIFT), up: [0, 1, 0], forward: [-Math.sin(a), 0, Math.cos(a)] });
+        } else places.set(n.id, { at: P(d.r, d.phi, LIFT) });
+        drops.push([P(d.r, d.phi, LIFT), P(d.r, d.phi, 0)]);
+      }
+
+      // The disc: band edges, the rim, the slice edges (or the fan's ribs), each occupied slice's cell arcs, the drop
+      // lines, a dot under every place there could be, the ring names, the workspaces' names and the selection's light.
+      const band = { agent: palette.cls.agent, tool: palette.cls.tool, resource: (palette.floor && palette.floor.resource) || palette.cls.resource };
+      const rimColor = (palette.floor && palette.floor.mcp) || palette.cls.mcp;
+      const scenery = [], dots = [];
+      const span = (r, from, to) => [P(r, from, 0), ...arc(r, from, to)];
+      if (!one) {
+        for (const key of BANDS) scenery.push({ lines: [K.circle([0, 0, 0], R[key] - 93, 64), K.circle([0, 0, 0], R[key] + 93, 64)], color: band[key], alpha: .4, width: .7 });
+        scenery.push({ lines: [K.circle([0, 0, 0], R.rim, 96)], color: rimColor, alpha: .4, width: .7 });
+        const spokes = [];
+        for (let i = 0; i < 12; i++) spokes.push([P(HUB, i * 30, 0), P(R.rim, i * 30, 0)]);
+        scenery.push({ lines: spokes, color: '#174251', alpha: .38, width: .5 });
+        for (const key of BANDS) {
+          const cells = [];
+          for (const col of cols) { const c = phiC(col); cells.push(span(R[key] - 31, c - 15, c + 15), span(R[key] + 31, c - 15, c + 15)); }
+          if (cells.length) scenery.push({ lines: cells, color: band[key], alpha: .12, width: .6 });
+        }
+        for (const col of cols) for (let slot = 0; slot < 9; slot++) for (const key of BANDS) dots.push(P(R[key] + (Math.floor(slot / 3) - 1) * ROW, phiC(col) + (slot % 3 - 1) * 10, 0));
+        for (let slot = 0; slot < 9; slot++) dots.push(P(R.rim, slot < 8 ? 45 * DOCKORDER[slot] : 337.5, 0));
+      } else {
+        const ribs = [];
+        for (let slot = 0; slot < 9; slot++) ribs.push([P(HUB, fanAt + (slot - 4) * 15, 0), P(R.rim, fanAt + (slot - 4) * 15, 0)]);
+        scenery.push({ lines: ribs, color: '#174251', alpha: .38, width: .5 });
+        for (const key of BANDS) scenery.push({ lines: [span(R[key], fanAt - 60, fanAt + 60)], color: band[key], alpha: .4, width: .7 });
+        scenery.push({ lines: [span(R.rim, fanAt - 60, fanAt + 60)], color: rimColor, alpha: .4, width: .7 });
+        for (let slot = 0; slot < 9; slot++) for (const key of [...BANDS, 'rim']) dots.push(P(R[key], fanAt + (slot - 4) * 15, 0));
+      }
+      scenery.push({ lines: drops, color: palette.line, alpha: .45, width: .7 });
+      scenery.push({ dots, color: palette.muted, alpha: .35, size: 1.5 });
+      // The ring names: on the back spoke of the disc, and on the fan's first rib beside it.
+      const names = one ? fanAt - 68 : RINGS;
+      for (const [text, r] of [['AGENTS', R.agent], ['TOOLS / CAPABILITIES', R.tool], ['RESOURCES / CONTEXT', R.resource], ['MCP SERVERS / BOUNDARY', R.rim - 50]]) {
+        scenery.push({ text, at: P(r, names, 0), color: '#527e90', alpha: .45, size: 9, align: 'center' });
+      }
+      for (const g of E.groups(model).sessions) {
+        if (!g.space || !cols.has(g.col)) continue;
+        scenery.push({ label: g.space, kind: 'name', at: P(300, one ? fanAt : phiC(g.col), 0) });
+      }
+
+      // What selecting lights: the slice's (or the fan's) two edges and its stretch of rim, and the original's two rings
+      // under the node and round its dot. A selected server lights the slices of the sessions that used it.
+      const chosen = model.nodes.get(selected), mine = chosen && at.get(chosen.id);
+      if (mine) {
+        const edges = [], rings = [];
+        const slice = c => { edges.push([P(HUB, c - 15, 0), P(R.rim, c - 15, 0)], [P(HUB, c + 15, 0), P(R.rim, c + 15, 0)], span(R.rim, c - 15, c + 15)); };
+        if (one) edges.push([P(HUB, fanAt - 60, 0), P(R.rim, fanAt - 60, 0)], [P(HUB, fanAt + 60, 0), P(R.rim, fanAt + 60, 0)], span(R.rim, fanAt - 60, fanAt + 60));
+        else if (chosen.col >= 0) slice(phiC(chosen.col));
+        else if (chosen.usedBy) for (const key of chosen.usedBy) { const sn = model.sessions.get(key); if (sn && sn.col >= 0) slice(phiC(sn.col)); }
+        rings.push(K.circle(P(mine.r, mine.phi, LIFT), 18, 24), K.circle(P(mine.r, mine.phi, 0), 32, 24));
+        scenery.push({ lines: edges, color: palette.accent, alpha: .6, width: 1 });
+        scenery.push({ lines: rings, color: palette.accent, alpha: .5, width: .7 });
+      }
+
+      // What is framed: the whole disc whatever stands on it, or the fan and the hub. Its round edge is fitted, not its box.
+      const fit = [];
+      if (!one) {
+        for (let i = 0; i < 48; i++) for (const y of [0, TOP]) fit.push(P(R.rim + 31, i * 7.5, y));
+      } else {
+        fit.push([0, 0, 0], [0, TOP, 0]);
+        for (let i = 0; i <= 16; i++) for (const y of [0, TOP]) fit.push(P(R.rim + 31, fanAt + i * 7.5 - 60, y));
+      }
+      const edge = R.rim + 31;
+      const box = one ? K.box(fit, 0) : { min: [-edge, 0, -edge], max: [edge, TOP, edge] };
+      const center = one ? P((R.rim + 31) / 2, fanAt, 48) : [0, 0, 0];
+
+      /* A call is traced on the disc: down the caller's drop line, along its row to a lane between two columns of the
+         patch, out along the lane, round the target's row, up into the target. An MCP call runs out to the rim and round
+         it to the server's port. A clash arches through the air over the hub. */
+      const lane = (A, B) => {
+        if (one) return B.phi + 7.5 * sign(turnTo(B.phi, A.phi) || 1);
+        const c = phiC(B.col), col = B.slot % 3;
+        return c + 5 * (col === 0 ? -1 : col === 2 ? 1 : A.slot % 3 === 2 ? 1 : -1);
+      };
+      /** The lane of a session's node N toward or from a server at ψ: beside its slice's middle (its rib, in the fan), on the server's side. */
+      const rimLane = (N, psi) => (one ? N.phi + 7.5 * sign(turnTo(N.phi, psi) || 1) : phiC(N.col) + 5 * sign(turnTo(phiC(N.col), psi)));
+      function route(item, a, b) {
+        if (item.kind === 'clash') {
+          const c = Math.hypot(a.at[0] - b.at[0], a.at[2] - b.at[2]);
+          return { points: K.archAlong(a.middle, b.middle, Math.max(116, .3 * c), [0, 1, 0], 14), weight: 1 };
+        }
+        const A = at.get(a.id), B = at.get(b.id);
+        if (!A || !B) return null;
+        const out = [a.middle.slice(), P(A.r, A.phi, 0)];
+        if (B.ring === 'rim' && A.ring !== 'rim') {
+          // To a server: out along the caller's lane to the rim, and round it to stop short of the server, then up to the port.
+          const lam = rimLane(A, B.phi), delta = 40 / R.rim / DEG;
+          out.push(...arc(A.r, A.phi, lam), P(B.r, lam, 0), ...arc(B.r, lam, B.phi + delta * sign(turnTo(B.phi, lam))));
+          out.push((b.port || b.middle).slice());
+          return out;
+        }
+        const lam = A.ring === 'rim' ? rimLane(B, A.phi) : lane(A, B);
+        out.push(...arc(A.r, A.phi, lam), P(B.r, lam, 0), ...arc(B.r, lam, B.phi), b.middle.slice());
+        return out;
+      }
+
+      return {
+        places, scenery, box, fit, center, route,
+        anchors: { hub: [0, 0, 0] },                   // the backdrop's three rings
+        lean: one ? 0 : R.resource,                    // leaned all the way in, the view stands over the near resource ring
+        view: one ? { yaw: Math.PI - fanAt * DEG, pitch: .53, target: center } : { target: [0, 0, 0] }
+      };
     }
   };
 
