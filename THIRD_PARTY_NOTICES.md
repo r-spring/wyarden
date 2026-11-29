@@ -1,5 +1,5 @@
 # Third-party notices
 
-Wyarden's simulated monitor adapts rendering, layouts, and visual elements from Entridir's NEXUS mock-ups under the GNU General Public License v3. The adapted files preserve source and change information in their headers. The live extension builds on that simulator.
+Wyarden's 3D view adapts rendering, layouts, meshes and palettes from Entridir's NEXUS mock-ups (the Entridir repository at commit `63197c31`, under `nexus-3d/ui-concepts/`) under the GNU General Public License v3. Two looks also adapt board styles from Entomatical, by the same owner and under the same license. Each adapted file in the extension's `media/` folder names its source and what changed in a comment at its top. The simulated mock-up these files first passed through was removed on 29 November 2026 and is kept in the repository's history.
 
-[Source and per-file attribution](https://github.com/r-spring/wyarden/blob/main/ui-concepts/monitor-3d/README.md#borrowed-code) · [Wyarden's GPL v3 license](https://github.com/r-spring/wyarden/blob/main/LICENSE)
+[The adapted files](https://github.com/r-spring/wyarden/tree/main/ui-concepts/monitor-3d-live/media) · [Wyarden's GPL v3 license](https://github.com/r-spring/wyarden/blob/main/LICENSE)
