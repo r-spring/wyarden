@@ -108,4 +108,4 @@ To remove everything: run **Remove Collectors**, uninstall the extension, and de
 
 ## Borrowed code
 
-The page's engine, looks, layout and model started from the simulated mock-up in `ui-concepts/monitor-3d/`, removed on 29 November 2026 and kept in the repository's history. Each file names its source, including what it took from the Entridir repository (GPL v3, as this repository), in a comment at its top.
+The page's engine, looks, layout and model started from the simulated mock-up in `ui-concepts/monitor-3d/`, removed on 29 November 2026. Each file names its source, including what it took from the Entridir repository (GPL v3, as this repository), in a comment at its top.
