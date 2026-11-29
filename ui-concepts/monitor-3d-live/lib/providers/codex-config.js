@@ -138,13 +138,22 @@ function planConfig(_hub, { dirs = configDirs(), mode = 'add', commandFor } = {}
   return dirs.filter(dir => typeof dir === 'string' && path.isAbsolute(dir)).map(dir => editConfig(dir, mode, commandFor));
 }
 
+// Each answer starts a Codex process, so a profile is asked again only after a minute or a change to its hooks file.
+const ASK_MS = 60_000;
+const asked = new Map();
+
 async function status(dirs, _hub, { executable, commandFor, inspectHooks = inspectCodexHooks } = {}) {
   return Promise.all(dirs.map(async dir => {
     const { c, hooks, own } = readConfig(dir, commandFor);
     const result = { dir, file: c.file, state: c.state, error: c.error, approval: 'unavailable' };
     if (!own?.size || c.state === 'stale') return result;
-    let data;
-    try { data = await inspectHooks(dir, { executable }); } catch { /* status stays unknown when Codex is unavailable */ }
+    let last = asked.get(dir);
+    if (last?.text !== c.before || last.inspectHooks !== inspectHooks || Date.now() - last.at >= ASK_MS) {
+      // status stays unknown when Codex is unavailable
+      last = { text: c.before, inspectHooks, at: Date.now(), answer: Promise.resolve().then(() => inspectHooks(dir, { executable })).catch(() => null) };
+      asked.set(dir, last);
+    }
+    const data = await last.answer;
     if (!data) return { ...result, state: 'approval-unknown' };
     if (!Array.isArray(data.data)) return { ...result, state: 'approval-unknown' };
     const hooksByEvent = data.data.flatMap(entry => Array.isArray(entry?.hooks) ? entry.hooks : []);

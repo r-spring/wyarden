@@ -10,7 +10,7 @@ const test = require('node:test');
 const contract = require('../lib/contract.js');
 const { createNormaliser } = require('../lib/normalise.js');
 const { startHub } = require('../lib/hub-server.js');
-const { createAdapter, configDirs, liveCodexSessions, status, EVENTS } = require('../lib/providers/codex.js');
+const { createAdapter, configDirs, liveCodexSessions, planConfig, status, EVENTS } = require('../lib/providers/codex.js');
 const { inspectCodexHooks } = require('../lib/providers/codex-app-server.js');
 
 const cwd = '/work/codex-fixture';
@@ -181,6 +181,20 @@ test('approval status reads native Codex results for Wyarden hooks only', async 
   assert.deepEqual([pending.state, pending.approval], ['awaiting-approval', 'awaiting-approval']);
   assert.equal((await read([{ ...metadata[0], enabled: false }, ...metadata.slice(1)])).state, 'inactive');
   assert.equal((await status([dir], {}, { inspectHooks: () => null }))[0].state, 'approval-unknown');
+});
+
+test('approval status asks Codex once a minute per profile, and again at once after the hooks file changes', async t => {
+  const dir = temporaryHome(t);
+  const [change] = planConfig({}, { dirs: [dir], commandFor });
+  fs.writeFileSync(change.file, change.after);
+  let asked = 0;
+  const inspectHooks = async () => { asked++; return null; };
+  await status([dir], {}, { inspectHooks });
+  await status([dir], {}, { inspectHooks });
+  assert.equal(asked, 1, 'a second status within the minute reuses the answer');
+  fs.writeFileSync(change.file, change.after.replace(/\n$/, ''));
+  await status([dir], {}, { inspectHooks });
+  assert.equal(asked, 2, 'a changed hooks file is asked about again');
 });
 
 test('app-server fallback requests only loaded thread metadata and redacts editor session content', async () => {
