@@ -1,6 +1,8 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const contract = require('../contract.js');
 const { EVENTS, configDirs, planConfig, status } = require('./codex-config.js');
 const { liveCodexSessions } = require('./codex-app-server.js');
@@ -148,4 +150,43 @@ function createAdapter(options = {}) {
     forget: key => sessions.delete(key), size: () => sessions.size };
 }
 
-module.exports = { createAdapter, configDirs, planConfig, status, liveCodexSessions, EVENTS };
+// Codex names each thread's tab in session_index.jsonl, appending a line when the name changes.
+const INDEX_READ = 8 * 1024 * 1024;   // only the newest part of a larger index is read
+const indexes = new Map();            // file -> { mtimeMs, size, titles }
+
+function readIndex(file, size) {
+  const titles = new Map();
+  const length = Math.min(size, INDEX_READ);
+  const buffer = Buffer.alloc(length);
+  const fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, buffer, 0, length, size - length); } finally { fs.closeSync(fd); }
+  const lines = buffer.toString('utf8').split('\n');
+  if (size > length) lines.shift();   // cut mid-line
+  for (const line of lines) {
+    let row;
+    try { row = JSON.parse(line); } catch { continue; }
+    const title = typeof row?.thread_name === 'string' ? contract.cleanText(row.thread_name, 80) : '';
+    if (title && contract.isSessionId(row.id)) titles.set(row.id, title);   // a later line wins
+  }
+  return titles;
+}
+
+/** Each thread's tab title, by thread id, from the profiles' indexes. A file is read again only when it changes. */
+function codexTitles(dirs = configDirs()) {
+  const titles = new Map();
+  for (const dir of dirs) {
+    const file = path.join(dir, 'session_index.jsonl');
+    try {
+      const stat = fs.statSync(file);
+      let kept = indexes.get(file);
+      if (!kept || kept.mtimeMs !== stat.mtimeMs || kept.size !== stat.size) {
+        kept = { mtimeMs: stat.mtimeMs, size: stat.size, titles: readIndex(file, stat.size) };
+        indexes.set(file, kept);
+      }
+      for (const [id, title] of kept.titles) titles.set(id, title);
+    } catch { /* no index in this profile */ }
+  }
+  return titles;
+}
+
+module.exports = { createAdapter, configDirs, planConfig, status, liveCodexSessions, codexTitles, EVENTS };

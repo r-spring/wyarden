@@ -1348,6 +1348,16 @@
       const text = n.cls === 'agent' && typeof n.title === 'string' ? n.title.trim() : '';
       return text.length > TITLE_SHOWN ? text.slice(0, TITLE_SHOWN - 1) + '…' : text;
     }
+    /** What an agent is at: its newest open call, or else its last call and whether it failed. '' before its first call. */
+    doingOf(n) {
+      const s = n.cls === 'agent' && this.model.sessions ? this.model.sessions.get(n.owner) : null;
+      if (!s) return '';
+      const open = [...s.calls.values()].pop(), target = open && this.model.nodes.get(open.target);
+      const last = s.history[s.history.length - 1];
+      const text = target ? 'now: ' + (target.cls === 'mcp' ? [target.server, open.port].filter(Boolean).join(' / ') : target.label)
+        : last ? 'last: ' + last.what + (last.ok === false ? ' (failed)' : '') : '';
+      return text.length > TITLE_SHOWN ? text.slice(0, TITLE_SHOWN - 1) + '…' : text;
+    }
     detailOf(n) {
       const state = M.STATES[n.status].name;
       if (n.cls === 'agent') return state + (n.open ? ' / ' + n.open + ' open' : '');
@@ -1767,6 +1777,9 @@
         const title = n.id === this.hover ? this.titleOf(n) : '';
         if (title) lines.push({ text: title, font: px(10) + look.font, color: pal.ink, title: true });
         if (n.cls !== 'stack' && (focus || (n.cls === 'agent' ? s >= .34 : s >= 1))) lines.push({ text: look.caption(this.detailOf(n)), font: px(9) + look.font, color: pal.muted });
+        // And, still only while pointed at, the call it is making or the last one it made.
+        const doing = n.id === this.hover ? this.doingOf(n) : '';
+        if (doing) lines.push({ text: look.caption(doing), font: px(9) + look.font, color: pal.muted });
         const widths = lines.map(line => { ctx.font = line.font; return ctx.measureText(line.text).width; });
         const bw = Math.max(...widths) + 8, bh = lines.length * 12 * k + 3, marks = n.cls === 'resource' ? 9 : 3;
         // Four places to try, the side that f.third gives first (0 left, 2 right): a full cell, or a space's `side`, can be read.

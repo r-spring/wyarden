@@ -199,7 +199,9 @@ test('a long title is cut to fit, and an agent with no title shows none', () => 
   view.hover = none; frame();
   const box = view.labels.find(b => b.id === none);
   assert.equal(box.title, '');
-  assert.deepEqual(box.lines.length, 2, 'its name and its state, and no empty line between');
+  assert.deepEqual(box.lines, ['CLAUDE', 'WORKING / 1 OPEN', 'NOW: READ'], 'its name, its state and its call, and no empty line between');
+  model.apply({ ...base('two-0002'), t: 5010, ev: 'tool.end', call: 'c1', tool: 'Read', ok: false }); frame();
+  assert.equal(view.labels.find(b => b.id === none).lines.pop(), 'LAST: READ (FAILED)', 'done: its last call and how it ended');
 });
 
 test('the tile an agent stands on is labelled with its workspace\'s name, never a key or a folder\'s code', () => {
