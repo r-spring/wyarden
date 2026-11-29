@@ -124,6 +124,8 @@ function preview(provider, change, mode, bridge) {
     }
     const result = { collector: spec.label, entries: events, delivery: spec.command ? 'Local Wyarden command' : 'HTTP to 127.0.0.1 (token hidden)' };
     if (after && events.length && spec.command) result.command = [bridge.node, bridge.file, provider, '<event>'];
+    // The diff shows only Wyarden's entries, so say when the rest of the file's layout changes too.
+    if (after && change.reformatted) result.layout = 'This change also rewrites the rest of the file in one indent style.';
     if (after) result.changes = mode === 'add' ? { added: change.added, updated: change.replaced, duplicatesRemoved: change.collapsed } : { removed: change.removed };
     return JSON.stringify(result, null, 2) + '\n';
   }

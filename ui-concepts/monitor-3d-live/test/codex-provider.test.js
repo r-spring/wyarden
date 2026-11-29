@@ -285,3 +285,16 @@ test('a loopback hub delivers native Codex session and paired tool activity to t
   assert.equal(agent.calls.size, 0);
   assert.equal(model.nodes.get('a:codex:' + session).failed, 1);
 });
+
+test('the setup preview says when Codex rewrites the rest of hooks.json in one indent style', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wyarden-codex-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const collectors = require('../lib/collectors.js');
+  const bridge = { node: '/usr/bin/node', file: '/x/collector-v1.js', commandFor };
+  fs.writeFileSync(path.join(dir, 'hooks.json'), '{"hooks": {"Other": [ {"hooks": [{"type": "command", "command": "other-tool"}]} ]}}\n');
+  const [change] = planConfig({}, { dirs: [dir], mode: 'add', commandFor });
+  assert.equal(change.reformatted, true);
+  assert.match(collectors.preview('codex', change, 'add', bridge).after, /rewrites the rest of the file/);
+  change.reformatted = false;
+  assert.doesNotMatch(collectors.preview('codex', change, 'add', bridge).after, /rewrites/, 'and only then');
+});
