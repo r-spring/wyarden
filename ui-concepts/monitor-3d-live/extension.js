@@ -187,7 +187,7 @@ function activate(context) {
     const steps = kind === 'add' ? selected.map(provider => collectors.providers[provider].restart).join('\n') :
       'Restart affected provider sessions to unload hooks that were already running.';
     const detail = 'The preview lists Wyarden entries and hides private settings and tokens.' +
-      (kind === 'add' ? ' These hooks send events to 127.0.0.1. Use collectors on a single-user machine with the editor open.' : '') +
+      (kind === 'add' ? ' These hooks send events to 127.0.0.1. Use collectors on a single-user machine with the editor open: while no editor runs the monitor, another program could take its port and answer Claude Code and Grok Build hooks.' : '') +
       '\n\n' + todo.map(({ provider, change }) => (collectors.providers[provider]?.label || 'Local command') + ' — ' + change.file).join('\n') +
       '\n\n' + steps + (refused.length ? '\n\nSkipped:\n' + refused.join('\n') : '');
     let answer = await vscode.window.showWarningMessage(title + '?', { modal: true, detail }, yes, ...(n > 1 ? [all] : []));

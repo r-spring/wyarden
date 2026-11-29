@@ -68,7 +68,7 @@ To remove everything: run **Remove Collectors**, uninstall the extension, and de
 
 ## Known limits
 
-- **Use collectors on a single-user machine with an editor open.** Raw hook payloads can contain prompts, commands and file contents. While the editor is closed, another local program could take the hub’s port. Claude transcript discovery remains available without collectors.
+- **Use collectors on a single-user machine with an editor open.** Raw hook payloads can contain prompts, commands and file contents. While the editor is closed, another local program could take the hub’s port, read the payloads and answer Claude Code’s and Grok Build’s hooks, which those tools act on. Claude transcript discovery remains available without collectors.
 - The monitor shows whether collectors are configured and whether Codex is waiting for approval. An already-running session can need a restart before the first hook arrives. The inspector indicates when a session has reported through a hook.
 - Wyarden can focus a Claude Code session when its process is known. Use the provider’s own terminal or chat panel for Codex, Grok Build and Antigravity.
 - A transcript does not say what a shell command read or wrote, and neither does a hook: a shell call has no file.

@@ -68,7 +68,7 @@ Run **Wyarden 3D Monitor: Set Up Collectors…**. Wyarden lists changes to the p
 | Grok Build | Adds `hooks/wyarden-monitor.json` in the Grok profile. | Restart Grok, complete its normal workspace trust review if prompted, and start a turn. |
 | Antigravity | Adds the `wyarden-monitor-antigravity` group to `~/.gemini/config/hooks.json`. | Restart Antigravity, complete its normal workspace trust review if prompted, and start a turn. |
 
-Use collectors only on a single-user machine and keep an editor window with Wyarden open. Providers send their hook payloads to the local hub, where Wyarden filters them for the scene. **Wyarden 3D Monitor: Status** shows the setup state for each provider, including Codex hooks awaiting approval.
+Use collectors only on a single-user machine and keep an editor window with Wyarden open. While no editor runs the hub, another program on this machine could take its port, read the payloads and answer Claude Code’s and Grok Build’s hooks, which those tools act on. Providers send their hook payloads to the local hub, where Wyarden filters them for the scene. **Wyarden 3D Monitor: Status** shows the setup state for each provider, including Codex hooks awaiting approval.
 
 To undo the settings changes, run **Wyarden 3D Monitor: Remove Collectors**. Review the target files, confirm, and restart the affected providers.
 
