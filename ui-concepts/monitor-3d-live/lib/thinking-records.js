@@ -102,18 +102,20 @@ const capOf = (value, max) => (Number.isSafeInteger(value) && value >= 0 && valu
 
 /** The tool's home folder, found as its provider finds it, or null when it is not one this window may look in. */
 function toolHome(agent, env, home) {
+  // On POSIX path.join and path.resolve turn `//server/x` into `/server/x`, so a network value is refused before either.
+  const local = v => typeof v === 'string' && !C.isNetworkPath(v);
   if (agent === 'codex') {
-    const dir = (env && env.CODEX_HOME) || (typeof home === 'string' ? path.join(home, '.codex') : '');
+    const dir = (env && env.CODEX_HOME) || (local(home) ? path.join(home, '.codex') : '');
     return checked(dir);
   }
   if (agent === 'grok') {
     const override = env && env.GROK_HOME;
-    const dir = typeof override === 'string' && override.trim() ? path.resolve(override)
-      : typeof home === 'string' ? path.join(home, '.grok') : '';
+    const dir = typeof override === 'string' && override.trim() ? (local(override) ? path.resolve(override) : '')
+      : local(home) ? path.join(home, '.grok') : '';
     return checked(dir);
   }
   const base = home || (env && (process.platform === 'win32' ? env.USERPROFILE : env.HOME)) || os.homedir();
-  return typeof base === 'string' ? checked(path.join(base, '.gemini')) : null;
+  return local(base) ? checked(path.join(base, '.gemini')) : null;
 }
 
 /** True when `file`'s real path is inside `root`'s real path (and is not the folder itself). */
