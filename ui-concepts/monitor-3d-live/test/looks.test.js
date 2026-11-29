@@ -208,15 +208,15 @@ for (const id of IDS.filter(id => id !== 'nexus' && id !== 'glasshouse')) {
 
 /* ---------- the fixed scene ---------- */
 
-test('the fixed scene holds every class and every state, a folded stack, open calls, a failed call and a clash', () => {
+test('the fixed scene holds every class and every state, a growing tool array, open calls, a failed call and a clash', () => {
   const m = FIXED.model(), nodes = [...m.nodes.values()];
   assert.equal(m.counts.rejected, 0);
   assert.deepEqual([...m.sessions.values()].map(s => s.kind).sort(), M.AGENT_KINDS.slice().sort(), 'four sessions, one for each provider');
-  for (const cls of ['agent', 'subagent', 'tool', 'mcp', 'resource', 'stack']) assert.ok(nodes.some(n => n.cls === cls), 'a ' + cls);
+  for (const cls of ['agent', 'subagent', 'tool', 'mcp', 'resource']) assert.ok(nodes.some(n => n.cls === cls), 'a ' + cls);
   for (const kind of M.RESOURCE_KINDS) assert.ok(nodes.some(n => n.cls === 'resource' && n.kind === kind), 'a resource of kind ' + kind);
   for (const status of Object.keys(M.STATES)) assert.ok(nodes.some(n => n.status === status && !n.folded), 'a standing node that is "' + status + '"');
   assert.equal(m.nodes.get(FIXED.SELECTED).status, 'needs', 'the selected agent needs its owner');
-  assert.ok(nodes.some(n => n.folded), 'something is folded into the stack');
+  assert.ok(nodes.some(n => n.slot >= 9), 'tools occupy the extended array');
   const links = [...m.links.values()];
   assert.ok(links.some(l => l.kind === 'tool') && links.some(l => l.kind === 'mcp' && l.port) && links.some(l => l.kind === 'touch' && l.op === 'write') && links.some(l => l.kind === 'touch' && l.op === 'search'), 'open calls of each kind');
   assert.ok(nodes.some(n => n.cls === 'tool' && n.status === 'failed' && n.failed === 1), 'a failed call');
@@ -433,6 +433,26 @@ for (const id of BUILT) {
     if (pal.captionNode === true) assert.ok(own > 0, id + ' asks for captions in the nodes\' colours, and none of its colours reaches ' + E.CAPTION_FLOOR + ' to 1 on its ground: leave captionNode out');
   });
 }
+
+test('every look draws and isolates the thirteenth session and its growing resource array', () => {
+  const model = M.create();
+  for (let i = 0; i < 13; i++) {
+    for (let j = 0; j < 14; j++) model.apply({ v: 1, t: i * 100 + j, agent: 'codex', session: 'growth-' + i,
+      grade: 'exact', ev: 'resource.touch', kind: 'file', op: 'read', path: 'folder-' + j + '/test.txt' });
+  }
+  const copy = M.load(model.serialize()), last = copy.sessions.get('codex:growth-12');
+  assert.equal(copy.overflow.size, 0);
+  for (const id of BUILT) {
+    const { view, frame } = sceneIn(LOOKS[id], copy);
+    for (const isolate of [false, true]) {
+      if (isolate) { view.isolate(last.col); frame(); }
+      const shown = new Set(view.hit.map(h => h.id));
+      assert.equal(view.spaceInfo.error, '', id);
+      for (const node of last.nodes) assert.ok(shown.has(node), id + ' missing ' + node);
+      assert.equal(view.stats.offscreen, 0, id + ' after framing');
+    }
+  }
+});
 
 /* Every built look, with a space of its own or on the floors: what is shown can be seen, and no two things stand on one spot. */
 for (const id of BUILT) test('look ' + id + ': in its starting view every standing node is in front of the camera and on screen, also just after it was switched to; turning asks nothing', () => {

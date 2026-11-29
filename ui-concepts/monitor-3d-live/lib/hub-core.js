@@ -561,7 +561,7 @@ function createHubCore(options = {}) {
     }
     return null;
   }
-  core.resolve = function resolve(target) {
+  core.resolve = function resolve(target, windowId) {
     const none = { kind: 'none' };
     if (!target || typeof target !== 'object' || typeof target.id !== 'string') return none;
     const id = target.id, member = typeof target.member === 'string' ? target.member : undefined;
@@ -572,7 +572,8 @@ function createHubCore(options = {}) {
     if (!s) return none;
     if (parsed.cls === 'a') {
       if (parsed.rest !== undefined) return none;
-      return { kind: 'session', agent: s.agent, session: s.session, cwd: s.cwd, root: s.root ? s.root.root : null, pid: s.pid };
+      return { kind: 'session', agent: s.agent, session: s.session, cwd: s.cwd, root: s.root ? s.root.root : null, pid: s.pid,
+        ...(windowId && { ownsWorkspace: s.owners.includes(windows.get(windowId)?.own) }) };
     }
     if (parsed.cls !== 'r' || parsed.rest === undefined) return none;
     const rest = parsed.rest;
@@ -618,8 +619,8 @@ function createHubCore(options = {}) {
     if (!session || !session.owners.length) return [];
     const found = core.resolve(target);
     const peers = [...windows.values()].filter(w => w.id !== origin);
-    // A terminal may belong to a host whose workspace differs from the session's current folder.
-    if (action === 'focus') return found.kind === 'session' && !session.ended ? peers.map(w => w.id) : [];
+    // Focus follows the same closest-folder ownership used by the scene.
+    if (action === 'focus' || action === 'workspace') return found.kind === 'session' ? peers.filter(w => session.owners.includes(w.own)).map(w => w.id) : [];
     if (action !== 'open') return [];
     const file = found.kind === 'dir' ? found.path :
       found.kind === 'file' && typeof target.member === 'string' && found.members.length === 1 ? found.members[0].path : '';

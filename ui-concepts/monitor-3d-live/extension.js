@@ -78,6 +78,8 @@ function activate(context) {
     hostPid: process.pid,
     focusWindow: async () => {
       try { await vscode.commands.executeCommand('workbench.action.switchToMainWindow'); }
+      catch { /* Older editors may have no auxiliary-window command. */ }
+      try { await vscode.commands.executeCommand('workbench.action.focusWindow'); }
       catch { await vscode.commands.executeCommand('workbench.action.focusFirstEditorGroup'); }
     }
   });

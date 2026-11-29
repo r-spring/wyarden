@@ -129,7 +129,7 @@ async function focus(vscode, deps, request) {
   const forward = async () => {
     const result = await deps.elsewhere?.('focus', { id: request.target.id });
     if (result === 'failed') throw new Error('the other editor window could not show the session');
-    return result === 'terminal' || result === 'panel' ? result : null;
+    return result === 'terminal' || result === 'panel' || result === 'workspace' ? result : null;
   };
   if (request.target.class !== 'agent') return 'nothing';
 
@@ -144,6 +144,33 @@ async function focus(vscode, deps, request) {
   try { kind = found.kind; agent = found.agent; session = found.session; } catch { kind = undefined; }
   if (kind !== 'session' || !C.AGENTS.includes(agent) || !C.isSessionId(session)) { info('this session is no longer live.'); return 'gone'; }
 
+  if (typeof found.ownsWorkspace === 'boolean') {
+    if (found.ownsWorkspace) {
+      if (!deps.workspaceOnly) {
+        const result = await revealSession(vscode, deps, agent, session, () => {}, async () => null);
+        if (result === 'terminal' || result === 'panel') return result;
+      }
+      if (deps.claim && !deps.workspaceOnly) return 'nothing';
+    }
+    if (!deps.claim && agent === 'claude') {
+      const shown = await forward();
+      if (shown) return shown;
+    }
+    if (found.ownsWorkspace && (!deps.claim || await deps.claim())) {
+      await deps.focusWindow();
+      return 'workspace';
+    }
+    if (!deps.claim) {
+      const result = await deps.elsewhere?.('workspace', { id: request.target.id });
+      if (result === 'workspace') return result;
+      info('no connected window could show this workspace.');
+    }
+    return 'elsewhere';
+  }
+  return revealSession(vscode, deps, agent, session, info, forward);
+}
+
+async function revealSession(vscode, deps, agent, session, info, forward) {
   // The session's own file names its process. The hub's pid is not used: only the file also says where the
   // session runs and when its process started, and those must describe the same process as the pid.
   let file;

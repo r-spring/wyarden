@@ -20,7 +20,7 @@
   const FLOOR_GAP = 170;        // world units between two floors
   const SPREAD = 1.6;           // "Separate the floors" multiplies the gap by this
   const COLUMNS_PER_ROW = 6;
-  const MAX_COLUMNS = 12;
+  const MAX_COLUMNS = 500;      // the hub retains at most 500 sessions
   const CELL = 200;             // a column's footprint, square
   const PITCH = 250;            // column to column, along X
   const ROW_PITCH = 320;        // row to row, along Z (the second row stands behind the first)
@@ -33,22 +33,30 @@
   function floorY(floor, spread) {
     return FLOOR_LEVEL[floor] * FLOOR_GAP * (spread || 1);
   }
-  function columnOrigin(col) {
+  function columnOrigin(col, model) {
     if (col === DOCK) return [-PITCH, 0];
-    return [(col % COLUMNS_PER_ROW) * PITCH, Math.floor(col / COLUMNS_PER_ROW) * ROW_PITCH];   // +Z is away from the camera
+    let extra = 0;
+    for (let row = 0; model && row < Math.floor(col / COLUMNS_PER_ROW); row++) {
+      let longest = SLOTS;
+      for (let c = row * COLUMNS_PER_ROW; c < (row + 1) * COLUMNS_PER_ROW; c++)
+        for (const floor of floorsOf(c)) longest = Math.max(longest, model.cells.get(c + '|' + floor)?.slots.length || 0);
+      extra += Math.ceil((longest - SLOTS) / 3) * SLOT_PITCH;
+    }
+    return [(col % COLUMNS_PER_ROW) * PITCH, Math.floor(col / COLUMNS_PER_ROW) * ROW_PITCH + extra];   // +Z is away from the camera
   }
   function slotOffset(slot) {
     return [(slot % 3 - 1) * SLOT_PITCH, (Math.floor(slot / 3) - 1) * SLOT_PITCH];   // row 0 is at the front
   }
   /** World position of a slot. `place` is anything with col, floor and slot. */
-  function position(place, spread) {
-    const origin = columnOrigin(place.col), offset = slotOffset(place.slot);
+  function position(place, spread, model) {
+    const origin = columnOrigin(place.col, model), offset = slotOffset(place.slot);
     return [origin[0] + offset[0], floorY(place.floor, spread), origin[1] + offset[1]];
   }
   /** The four corners of one column's tile on one floor. */
-  function tile(col, floor, spread) {
-    const origin = columnOrigin(col), y = floorY(floor, spread), h = CELL / 2;
-    return [[origin[0] - h, y, origin[1] - h], [origin[0] + h, y, origin[1] - h], [origin[0] + h, y, origin[1] + h], [origin[0] - h, y, origin[1] + h]];   // front left first
+  function tile(col, floor, spread, model) {
+    const origin = columnOrigin(col, model), y = floorY(floor, spread), h = CELL / 2;
+    const back = h + Math.ceil(((model?.cells.get(col + '|' + floor)?.slots.length || SLOTS) - SLOTS) / 3) * SLOT_PITCH;
+    return [[origin[0] - h, y, origin[1] - h], [origin[0] + h, y, origin[1] - h], [origin[0] + h, y, origin[1] + back], [origin[0] - h, y, origin[1] + back]];   // front left first
   }
   /** Which floors a column has: the dock only carries the MCP floor, a session column the other three. */
   function floorsOf(col) {
@@ -61,13 +69,13 @@
     return [0, 1, 2, 3, 4, 5, 6, 7];
   }
   /** The box around the floors of the given columns, with the dock unless `withDock` is false. */
-  function bounds(cols, spread, withDock) {
+  function bounds(cols, spread, withDock, model) {
     const all = (withDock === false ? [] : [DOCK]).concat(cols || []), h = CELL / 2;
     const min = [Infinity, 0, Infinity], max = [-Infinity, floorY('agent', spread) + 60, -Infinity];
     for (const col of all) {
-      const origin = columnOrigin(col);
+      const origin = columnOrigin(col, model);
       min[0] = Math.min(min[0], origin[0] - h); max[0] = Math.max(max[0], origin[0] + h);
-      min[2] = Math.min(min[2], origin[1] - h); max[2] = Math.max(max[2], origin[1] + h);
+      min[2] = Math.min(min[2], origin[1] - h); max[2] = Math.max(max[2], ...floorsOf(col).map(f => tile(col, f, spread, model)[2][2]));
     }
     return { min, max };
   }

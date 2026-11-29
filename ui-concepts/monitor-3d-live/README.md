@@ -35,13 +35,13 @@ Run **Wyarden 3D Monitor: Set Up Collectors…** to see the changes for the prov
 | Wyarden 3D Monitor: Remove Collectors | Previews and removes Wyarden hooks. Restart affected providers to unload hooks. |
 | Wyarden 3D Monitor: Status | Prints each collector’s status and the hub’s figures to the Output panel. |
 
-Click a node to select it. Double-click a file or press Ctrl+Enter to open it in the workspace editor. For groups with several files, pick the file first. A searched folder opens in the workspace Explorer. Wyarden asks before opening an address in the browser.
+Click a node to select it. Click a resource for its live access feed. Double-click an element to inspect its activity. Press Ctrl+Enter on a file to open it in the workspace editor. For groups with several files, pick the file first. A searched folder opens in the workspace Explorer. Wyarden asks before opening an address in the browser.
 
-**A double-click on an agent shows its session** (since 0.1.3; Ctrl+Enter does the same, and a subagent shows the session that started it):
+**A double-click on an agent activates its workspace** (since 0.1.3; Ctrl+Enter does the same, and a subagent shows the session that started it):
 
 - **Its Claude Code terminal** in the editor that owns it, when the session file names the process.
 - **Its Claude Code chat panel** when the session's process can be confirmed in that editor.
-- The status bar shows “3D Monitor: looking for the session…” during the lookup. Wyarden gives a message if the session has ended or has no terminal or panel it can show.
+- The status bar shows “3D Monitor: looking for the session…” during the lookup. Sessions without a discoverable terminal or panel still take you to their connected workspace.
 
 Use the look switcher, view buttons and keyboard controls in the monitor. The list offers the same nodes to screen readers. A session that starts is framed into view until you move the camera yourself.
 
@@ -74,7 +74,7 @@ To remove everything: run **Remove Collectors**, uninstall the extension, and de
 - The monitor shows whether collectors are configured and whether Codex is waiting for approval. An already-running session can need a restart before the first hook arrives. The inspector indicates when a session has reported through a hook.
 - Wyarden can focus a Claude Code session when its process is known. Use the provider’s own terminal or chat panel for Codex, Grok Build and Antigravity.
 - A transcript does not say what a shell command read or wrote, and neither does a hook: a shell call has no file.
-- At most twelve sessions are drawn for one scope; more are counted as left out.
+- The scene grows as sessions and resources arrive, within the hub’s 500-session retention limit.
 - Session endings come from provider hooks or discovery when available. Wyarden drops a hook-only session after 30 minutes without activity if no end arrives.
 - A crashed session whose process id was taken by another program can stay listed as alive.
 - A remote window (WSL, SSH, a container) runs the extension on the remote side, so it has its own hub and shows that machine's sessions.

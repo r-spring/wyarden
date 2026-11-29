@@ -409,7 +409,7 @@ function startHub(options = {}) {
           }
           pending.peers.delete(conn);
           if (pending.claimed === conn) {
-            const expected = pending.action === 'focus' ? ['terminal', 'panel'] : ['opened', 'revealed'];
+            const expected = pending.action === 'workspace' ? ['workspace'] : pending.action === 'focus' ? ['terminal', 'panel'] : ['opened', 'revealed'];
             pending.finish(expected.includes(body.result) ? body.result : 'failed');
           } else if (!pending.peers.size) pending.finish();
           return json(res, 200, {}, nonce);
@@ -424,7 +424,7 @@ function startHub(options = {}) {
         const peers = core.actionWindows(conn.id, action, target).map(id => conns.get(id)).filter(peer => peer?.actions && !peer.res.destroyed);
         if (!peers.length) return json(res, 200, {}, nonce);
         // The first workspace holding a file is the most specific. A session's terminals are tested in parallel.
-        if (action === 'open') peers.length = 1;
+        if (action !== 'focus') peers.length = 1;
         const id = contract.newNonce();
         const pending = { origin: conn, action, peers: new Set(peers), claimed: null, finish };
         const timer = setTimeout(() => finish(pending.claimed ? 'failed' : undefined), contract.ACTION_WAIT_MS);
@@ -436,7 +436,7 @@ function startHub(options = {}) {
           clearTimeout(timer);
           if (!res.destroyed) json(res, 200, { result }, nonce);
         }
-        const node = { class: action === 'focus' ? 'agent' : 'resource', id: target.id };
+        const node = { class: action === 'open' ? 'resource' : 'agent', id: target.id };
         for (const peer of peers) core.onSend(peer.id, { type: 'action', id, action, target: node, member: target.member });
       });
     };
@@ -469,7 +469,7 @@ function startHub(options = {}) {
             return {};
           });
         }
-        if (req.method === 'POST' && pathname === '/v1/resolve') return control(req, res, nonce, body => core.resolve(body.target));
+        if (req.method === 'POST' && pathname === '/v1/resolve') return control(req, res, nonce, body => core.resolve(body.target, body.window));
         if (req.method === 'GET' && pathname === '/v1/status') return json(res, 200, core.status(), nonce);
         return notFound(res);
       } catch (error) {

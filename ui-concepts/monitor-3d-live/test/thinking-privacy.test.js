@@ -361,7 +361,7 @@ test('C a resolve answer for the session\'s agent holds only kind, agent, sessio
   await a.waitFor(liveEnd, 5000, 'the live call');
   const text = (await control(s, 'POST', '/v1/resolve', { window: 'A', target: { id: 'a:claude:' + SID } })).body;
   const res = JSON.parse(text);
-  assert.deepEqual(Object.keys(res), ['kind', 'agent', 'session', 'cwd', 'root', 'pid']);
+  assert.deepEqual(Object.keys(res), ['kind', 'agent', 'session', 'cwd', 'root', 'pid', 'ownsWorkspace']);
   assert.equal(res.kind, 'session'); assert.equal(res.agent, 'claude'); assert.equal(res.session, SID);
   assert.equal(res.cwd, P); assert.equal(res.pid, process.pid);
   assert.ok(res.root === null || typeof res.root === 'string', 'root is a path or null');

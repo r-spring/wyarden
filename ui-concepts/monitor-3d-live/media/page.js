@@ -35,7 +35,7 @@
   const saved = readSaved(api.getState());
   const state = {
     look: saved.look || 'nexus', lookChosen: saved.lookChosen,        // the host's theme decides until the owner presses a look button
-    selected: '', owner: '', memo: {}, attention: '',
+    selected: '', expanded: '', owner: '', memo: {}, attention: '',
     scope: null, snapshots: 0,                                          // the scope the scene shows, from the last snapshot
     workspaces: null, hub: null, pending: '', pendingTimer: null,
     chipsSignature: '', announced: ''
@@ -91,10 +91,15 @@
   function frameAll(reset) {
     const cols = model.columnsInUse(), wanted = cols.length ? cols : [0];
     if (reset) view.resetCamera(wanted); else view.frame(wanted);
-    framed = { key: cameraKey(), cols };
+    framed = { key: cameraKey(), cols, slots: extraSlots() };
+  }
+  function extraSlots() {
+    let count = 0;
+    for (const cell of model.cells.values()) count += cell.slots.length - L.SLOTS;
+    return count;
   }
   function followNew() {
-    const cols = model.columnsInUse(), fresh = cols.some(col => !framed.cols.includes(col));
+    const cols = model.columnsInUse(), fresh = cols.some(col => !framed.cols.includes(col)) || (model.structure && extraSlots() > (framed.slots || 0));
     if (!fresh) { framed.cols = framed.cols.filter(col => cols.includes(col)); return; }
     if (view.isolated != null || cameraKey() !== framed.key) return;        // the camera is the owner's now
     frameAll(false);
@@ -116,6 +121,7 @@
   function select(id, from) {
     const n = id ? model.nodes.get(id) : null, before = state.selected;
     state.selected = n ? id : '';
+    if (state.selected !== before) state.expanded = '';
     state.owner = n ? (n.owner || '') : '';
     view.setSelected(state.selected);
     // The owner's own selection (in the scene, by keys, in the list) may move the view, as the look's space says
@@ -149,6 +155,15 @@
     feed.post({ type: 'act', action: a.action, target: { class: a.class, id: a.id } });
     return true;
   }
+  function inspect(id, from) {
+    const node = model.nodes.get(id);
+    if (!node) return;
+    select(id, from);
+    state.expanded = id;
+    renderInspector();
+    $('inspector').scrollIntoView({ block: 'nearest' });
+    if (node.cls === 'agent' || node.cls === 'subagent') act(id);
+  }
   function onKey(e) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) { if (state.selected) act(state.selected); return true; }
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
@@ -160,6 +175,7 @@
       select(N.move(model, state.selected, swap && WALK_SWAP[e.key] || e.key, state.memo), 'keys');
       return true;
     }
+    if (e.key.toLowerCase() === 'i' && state.selected) { inspect(state.selected, 'keys'); return true; }
     if (e.key === 'Escape') { if (view.isolated != null) setIsolated(false); else select('', 'keys'); return true; }
     if (e.key === 'Enter') { setIsolated(view.isolated == null); return true; }
     // F and R hand the camera back to the page, as Frame all does, so new sessions are framed in again.
@@ -169,7 +185,7 @@
   }
   canvas.addEventListener('dblclick', e => {
     const r = canvas.getBoundingClientRect(), id = view.pick(e.clientX - r.left, e.clientY - r.top);
-    if (id) act(id);
+    if (id) inspect(id, 'scene');
   });
 
   /* ---------- the inspector ---------- */
@@ -200,7 +216,7 @@
       box.replaceChildren(el('h2', '', 'Inspector'), el('p', 'empty', 'Nothing is selected. Click a shape, or put the focus on the scene and press an arrow key.'));
       return;
     }
-    const d = N.describe(n, model), v = view.visual(n), head = el('div', 'insp-head'), names = el('div');
+    const d = N.describe(n, model, state.expanded === n.id), v = view.visual(n), head = el('div', 'insp-head'), names = el('div');
     if (n.cls === 'agent' && n.kind !== 'claude' && !n.collector) {
       const calls = d.facts.find(fact => fact[0] === 'Calls');
       if (calls) calls[1] = (n.kind === 'codex' ? 'Session activity can be discovered through the Codex app server. ' : '') + collectorStep(n.kind);
@@ -395,7 +411,7 @@
     if (scroll) item.scrollIntoView({ block: 'nearest' });
   }
   twin.addEventListener('click', e => { const item = e.target.closest('.twin-row'); if (item) select(item.dataset.node, 'twin'); });
-  twin.addEventListener('dblclick', e => { const item = e.target.closest('.twin-row'); if (item) act(item.dataset.node); });
+  twin.addEventListener('dblclick', e => { const item = e.target.closest('.twin-row'); if (item) inspect(item.dataset.node, 'twin'); });
   twin.addEventListener('keydown', e => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (state.selected) act(state.selected); return; }
     const items = [...twin.querySelectorAll('.twin-row')], at = items.findIndex(item => item.getAttribute('aria-selected') === 'true');
@@ -671,7 +687,7 @@
       if (fresh.length) $('live').textContent = fresh.map(n => N.agentName(n) + (typeof n.title === 'string' && n.title.trim() ? ', “' + n.title.trim() + '”,' : '') + ' needs you' + (n.wait ? ': ' + n.wait.why : '')).join('. ') + '.';
       state.attention = attention;
     }
-    if (state.selected && changes.ids.has(state.selected)) renderInspector();
+    if (state.selected && (changes.ids.has(state.selected) || ((state.expanded || model.nodes.get(state.selected)?.cls === 'resource') && changes.ids.size))) renderInspector();
   }
 
   /* ---------- the view buttons: how the scene is shown, never the information ---------- */

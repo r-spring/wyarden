@@ -496,13 +496,68 @@
       return mesh;
     };
     const selected = typeof input.selected === 'string' ? input.selected : '', isolated = Number.isInteger(input.isolated) ? input.isolated : null, separated = input.separated === true;
+    // Authored looks place their first eight slots. Continue full groups in rows beside that layout.
+    const extra = [...model.nodes.values()].filter(n => (n.slot >= L.SLOTS || n.col >= 12) && !n.folded);
+    const base = extra.length ? Object.create(model) : model;
+    if (extra.length) {
+      base.nodes = new Map(model.nodes);
+      base.columns = model.columns.slice(0, 12);
+      base.sessions = new Map([...model.sessions].filter(([, s]) => s.col < 12));
+      for (const n of extra) base.nodes.delete(n.id);
+    }
     let out;
     try {
-      out = sp.layout(Object.freeze({ model, selected, isolated, separated, palette: pal,
+      out = sp.layout(Object.freeze({ model: base, selected: base.nodes.has(selected) ? selected : '', isolated, separated, palette: pal,
         heightOf(id) { const n = model.nodes.get(id); return n ? meshOf(meshKeyOf(n)).height * sizeOf(n) : 0; } }));
+      if (extra.length) extendGroups(out, model, extra, isolated, selected, wordsOf(sp));
     } catch (e) { return refuse('layout throws: ' + told(e)); }
     try { return { S: buildSpace(sp, out, look, model, { selected, isolated, separated }, view, meshOf), error: '' }; }
     catch (e) { return refuse(e && e.refused ? e.refused : 'its answer cannot be drawn: ' + told(e)); }
+  }
+  // Continue each authored array at its own slots. Orient the extra rows in the
+  // look's initial screen plane, including looks viewed from inside a sphere.
+  function extendGroups(out, model, extra, isolated, selected, camera) {
+    const yaw = out.view?.yaw ?? camera.start.yaw, pitch = out.view?.pitch ?? camera.start.pitch;
+    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+    const up = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
+    const occupied = [...out.places.values()].map(p => p.at);
+    const original = [...out.places];
+    const cells = new Map();
+    for (const [id, place] of original) {
+      const n = model.nodes.get(id), key = n.col + '|' + n.floor;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(place);
+    }
+    const counts = new Map(), fit = [];
+    for (const n of extra) {
+      if (isolated !== null && n.col !== isolated && n.col !== L.DOCK) continue;
+      const key = n.col + '|' + n.floor;
+      const anchors = cells.get(key) || cells.get((n.col % 12) + '|' + n.floor) || [];
+      const index = counts.get(key) || 0;
+      counts.set(key, index + 1);
+      const anchor = anchors[index % anchors.length] || { at: out.center || [0, 0, 0] };
+      let row = 1 + Math.floor(index / Math.max(1, anchors.length));
+      const col = Math.floor(Math.max(0, n.col) / 12);
+      let at;
+      do {
+        at = anchor.at.map((v, i) => v + 42 * (row * up[i] + col * right[i]));
+        row++;
+      } while (occupied.some(p => Math.abs(at[0] - p[0]) < 24 && Math.abs(at[1] - p[1]) < 24 && Math.abs(at[2] - p[2]) < 24));
+      occupied.push(at);
+      out.places.set(n.id, { ...anchor, at });
+      fit.push(at);
+      if (selected === n.id) out.focus = { target: at };
+    }
+    if (!fit.length) return;
+    if (out.box && (!isVec(out.box.min) || !isVec(out.box.max))) return;
+    const box = spaceKit.box(fit, 35);
+    if (out.box) out.box = spaceKit.box([out.box.min, out.box.max, box.min, box.max]);
+    if (out.fit && out.fit.length <= 510) out.fit = [...out.fit, box.min, box.max];
+    const route = out.route;
+    if (route) {
+      const added = new Set(extra.map(n => n.id));
+      out.route = (item, a, b) => added.has(a.id) || added.has(b.id) ? null : route(item, a, b);
+    }
   }
   /** The checks and the build of askSpace. Throws { refused: why } for an answer that is not as LOOKS.md says. */
   function buildSpace(sp, out, look, model, input, view, meshOf) {
@@ -937,7 +992,7 @@
     /** Fit the floors of the given columns (default: the columns in use) and the dock into the canvas. */
     frame(cols, withDock) {
       if (this.look.space !== undefined) { const S = this.spaced(); if (S) return this.fitSpace(S); }      // a space says its own box
-      const b = L.bounds(cols || this.model.columnsInUse(), this.spread, withDock), c = this.camera, pad = Math.min(46, this.width * .06);
+      const b = L.bounds(cols || this.model.columnsInUse(), this.spread, withDock, this.model), c = this.camera, pad = Math.min(46, this.width * .06);
       c.target = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
       const corners = [];
       for (const x of [b.min[0], b.max[0]]) for (const y of [b.min[1], b.max[1]]) for (const z of [b.min[2], b.max[2]]) corners.push([x, y, z]);
@@ -1322,7 +1377,7 @@
       for (const floor of L.FLOORS) {
         // A floor has its class's colour, except the agents' floor: agents are coloured by provider, so their floor is a
         // neutral one that no provider's colour runs into.
-        const color = (pal.floor && pal.floor[floor]) || pal.cls[floor], tiles = cols.filter(col => L.floorsOf(col).includes(floor)).map(col => L.tile(col, floor, spread).map(P));
+        const color = (pal.floor && pal.floor[floor]) || pal.cls[floor], tiles = cols.filter(col => L.floorsOf(col).includes(floor)).map(col => L.tile(col, floor, spread, model).map(P));
         if (pal.floorFill) {
           ctx.globalAlpha = pal.floorFill; ctx.fillStyle = color; ctx.beginPath();
           for (const t of tiles) if (t.every(Boolean)) { ctx.moveTo(t[0].x, t[0].y); for (let i = 1; i < 4; i++) ctx.lineTo(t[i].x, t[i].y); ctx.closePath(); }
@@ -1334,7 +1389,7 @@
         ctx.beginPath();                                   // the slot grid, faint
         for (const col of cols) {
           if (!L.floorsOf(col).includes(floor)) continue;
-          const o = L.columnOrigin(col), y = L.floorY(floor, spread), half = L.CELL / 2;
+          const o = L.columnOrigin(col, model), y = L.floorY(floor, spread, model), half = L.CELL / 2;
           for (const k of [-L.SLOT_PITCH / 2, L.SLOT_PITCH / 2]) { seg(P([o[0] + k, y, o[1] - half]), P([o[0] + k, y, o[1] + half])); seg(P([o[0] - half, y, o[1] + k]), P([o[0] + half, y, o[1] + k])); }
         }
         stroke(color, pal.floorLine * .3, .6);
@@ -1346,19 +1401,19 @@
             if (col === L.DOCK) continue;
             const agent = model.nodes.get('a:' + model.columns[col]), name = agent && typeof agent.space === 'string' ? agent.space.trim() : '';
             if (!name) continue;
-            const tile = L.tile(col, floor, spread), at = P(tile[0]), end = P(tile[1]);
+            const tile = L.tile(col, floor, spread, model), at = P(tile[0]), end = P(tile[1]);
             // Room: the tile's front edge and the gap to the next column, so two neighbours' names never run into each other.
             titles.push({ floor, color, at, text: look.caption(name), room: at && end ? Math.max(24, (end.x - at.x) * (L.PITCH / L.CELL) - 8) : 0 });
             named++;
           }
         }
         // A hub that names no workspace (version 0.1.0) leaves the floor its own title.
-        if (!named && first !== undefined) titles.push({ floor, color, at: P(L.tile(first, floor, spread)[0]) });
+        if (!named && first !== undefined) titles.push({ floor, color, at: P(L.tile(first, floor, spread, model)[0]) });
       }
       ctx.beginPath();                                     // the posts that make a column read as one thing
       for (const col of cols) {
         if (col === L.DOCK) continue;
-        const top = L.tile(col, 'agent', spread), bottom = L.tile(col, 'resource', spread);
+        const top = L.tile(col, 'agent', spread, model), bottom = L.tile(col, 'resource', spread, model);
         for (let i = 0; i < 4; i++) seg(P(top[i]), P(bottom[i]));
       }
       stroke(pal.line, pal.post, .7);
@@ -1387,7 +1442,7 @@
       let offscreen = 0;
       for (const n of model.nodes.values()) {
         if (n.folded || !shown(n.col)) continue;
-        const v = this.visual(n), mesh = this.meshFor(v.mesh), base = L.position(n, spread), k = v.size;
+        const v = this.visual(n), mesh = this.meshFor(v.mesh), base = L.position(n, spread, model), k = v.size;
         const pts = mesh.vertices.map(q => P([base[0] + q[0] * k, base[1] + q[1] * k, base[2] + q[2] * k]));
         const c = P([base[0], base[1] + mesh.height * k / 2, base[2]]);
         if (!c || pts.some(q => !q)) continue;

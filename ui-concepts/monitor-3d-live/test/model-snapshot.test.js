@@ -136,12 +136,12 @@ test('drop: the freed column goes to the next new session', () => {
 
 test('drop: a session left out past the last column takes the freed column, with its title, its workspace and its wait', () => {
   const model = M.create(), at = (session, t, ev, more) => ({ v: 1, t, agent: 'claude', session, ws: 'w1', ev, grade: 'exact', src: 'hook:x', ...more });
-  for (let i = 0; i < 12; i++) model.apply(at('full-' + i, 1000 + i, 'session.start'));
+  for (let i = 0; i < require('../media/layout.js').MAX_COLUMNS; i++) model.apply(at('full-' + i, 1000 + i, 'session.start'));
   model.apply(at('late-0001', 2000, 'session.start', { root: { name: 'late-folder' } }));
   model.apply(at('late-0001', 2001, 'session.info', { title: 'Fix the login' }));
   model.apply(at('late-0001', 2002, 'session.info', { space: 'shop' }));
   model.apply(at('late-0001', 2003, 'wait.start', { why: 'permission', tool: 'Bash' }));
-  assert.equal(model.sessions.has('claude:late-0001'), false, 'twelve columns are in use');
+  assert.equal(model.sessions.has('claude:late-0001'), false, 'all columns are in use');
   assert.equal(model.overflow.size, 1);
   assert.doesNotThrow(() => M.load(model.serialize()), 'a snapshot with a session left out loads');
   const col = model.sessions.get('claude:full-3').col;
@@ -199,7 +199,7 @@ test('an agent is named after its folder, and knows whether a collector reports 
 
 test('tidy: the columns it frees go to the sessions left out, oldest first, with what they said', () => {
   const model = M.create(), at = (session, t, ev, more) => ({ v: 1, t, agent: 'claude', session, ws: 'w1', ev, grade: 'exact', src: 'hook:x', ...more });
-  for (let i = 0; i < 12; i++) model.apply(at('full-' + i, 1000 + i, 'session.start'));
+  for (let i = 0; i < require('../media/layout.js').MAX_COLUMNS; i++) model.apply(at('full-' + i, 1000 + i, 'session.start'));
   model.apply(at('late-0001', 2000, 'session.start'));
   model.apply(at('late-0002', 2001, 'session.start'));
   model.apply(at('late-0001', 2002, 'wait.start', { why: 'permission', tool: 'Bash' }));

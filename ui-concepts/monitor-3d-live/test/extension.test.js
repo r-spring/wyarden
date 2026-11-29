@@ -259,12 +259,11 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   let listed = 0;
   procs.ancestors = async () => { listed++; return { chain: [], known: false }; };
   t.after(() => { procs.ancestors = realAncestors; });
-  const noProcess = '3D Monitor: no running process is known for this session, so its terminal or chat panel cannot be found.';
   let before = vscode.calls.length;
   panel.handlers.message({ v: 1, type: 'act', action: 'focus', target: { class: 'agent', id: 'a:claude:' + session } });
-  await until('the no-process message', () => vscode.calls.find(c => c[0] === 'info' && c[1] === noProcess));
-  await wait(50);
-  assert.deepEqual(vscode.calls.slice(before), [['info', noProcess]], 'one message, and no command');
+  const activateWindow = [['command', 'workbench.action.switchToMainWindow'], ['command', 'workbench.action.focusWindow']];
+  await until('activate the local workspace', () => vscode.calls.length >= before + activateWindow.length);
+  assert.deepEqual(vscode.calls.slice(before), activateWindow);
   assert.equal(listed, 0, 'the process list was not read');
   // A session the hub does not know.
   before = vscode.calls.length;
@@ -283,7 +282,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   panel.handlers.message({ v: 1, type: 'act', action: 'focus', target: { class: 'agent', id: 'a:claude:' + session } });
   await until('the in-this-window message', () => vscode.calls.length > before);
   await wait(50);
-  assert.deepEqual(vscode.calls.slice(before), [['info', '3D Monitor: this session runs in this window, but not in a terminal or chat panel that can be shown from here.']]);
+  assert.deepEqual(vscode.calls.slice(before), activateWindow);
   assert.deepEqual(walked, [process.pid], 'the pid from the session file');
   fs.rmSync(sessionPath);
   procs.ancestors = realAncestors;
@@ -435,10 +434,14 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   let lookups = 0;
   procs.ancestors = async pid => { lookups++; return { chain: [pid, terminalPid], known: true }; };
   for (const provider of ['antigravity', 'codex', 'grok']) {
-    const before = vscode.calls.length;
+    const owner = provider === 'codex' ? vscode : peer;
+    const otherWindow = provider === 'codex' ? peer : vscode;
+    const before = owner.calls.length, otherBefore = otherWindow.calls.length;
     act('focus', 'agent', 'a:' + provider + ':' + session);
-    await until('provider-qualified focus', () => vscode.calls.length > before);
-    assert.deepEqual(vscode.calls.slice(before), [['info', noProcess]]);
+    await until('provider workspace activation', () => owner.calls.length >= before + activateWindow.length);
+    assert.deepEqual(owner.calls.slice(before), activateWindow);
+    assert.equal(otherWindow.calls.length, otherBefore);
+
   }
   assert.equal(lookups, 0, 'a different provider never resolves the same-ID Claude terminal');
   fs.unlinkSync(sessionPath);

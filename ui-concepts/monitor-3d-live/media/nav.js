@@ -42,7 +42,7 @@
     const cell = model.cells.get(col + '|' + floor);
     if (!cell) return [];
     const slots = floor === 'agent' ? [L.AGENT_SLOT, 0, 1, 2, 3, 5, 6, 7, L.STACK_SLOT] : [0, 1, 2, 3, 4, 5, 6, 7, L.STACK_SLOT];
-    return slots.map(slot => cell.slots[slot]).filter(id => id != null && model.nodes.has(id));
+    return slots.map(slot => cell.slots[slot]).concat(cell.slots.slice(L.SLOTS)).filter(id => id != null && model.nodes.has(id));
   }
   /** Reading order: each session's column from the agent down to its resources, then the MCP servers. */
   function order(model) {
@@ -142,17 +142,17 @@
      subagent belongs to, is only shown (never started, stopped or changed). Nothing else has anything
      behind them yet. */
   const ACTIONS = {
-    open: ['Double-click, or Ctrl+Enter: open it in the editor', 'A folder with several files lists them first; a searched folder is shown in the Explorer.'],
-    url: ['Double-click, or Ctrl+Enter: open the address', 'VS Code shows the address and asks before it opens your browser.'],
+    open: ['Ctrl+Enter: open it in the editor', 'A folder with several files lists them first; a searched folder is shown in the Explorer.'],
+    url: ['Ctrl+Enter: open the address', 'VS Code shows the address and asks before it opens your browser.'],
     select: ['A click selects it', 'The selection stays in this view. Nothing else happens.'],
     thinking: ['A click selects it', 'This window reads its thinking from the session\'s transcript and shows it under Thinking. Nothing else is done.'],
     thinkingRecord: ['A click selects it', 'This window reads its thinking from the session\'s own record and shows it under Thinking. Nothing else is done.'],
-    context: ['Nothing is wired for this kind of resource yet', 'A web search or an MCP resource keeps no address that could be opened.'],
-    agent: ['Double-click, or Ctrl+Enter: show its terminal or chat panel', 'For a session in a terminal of this window, or in this window\'s Claude Code chat panel. For any other, a message says so and nothing is opened.'],
+    context: ['Inspect resource accesses', 'The access feed shows reported searches and MCP resource operations.'],
+    agent: ['Double-click, or Ctrl+Enter: activate its workspace', 'Shows its terminal or chat panel when the exact session can be identified.'],
     subagent: ['Double-click, or Ctrl+Enter: show its session', 'The terminal or chat panel of the session that started it, as for an agent.'],
-    tool: ['Nothing is wired for a tool yet', 'A list of its last calls comes in a later step.'],
-    mcp: ['Nothing is wired for an MCP server yet', 'Opening its configuration comes in a later step.'],
-    stack: ['Nothing is wired for a stack yet', 'Tidy unfolds it when there is room.']
+    tool: ['Inspect calls', 'Double-click to inspect its observed calls.'],
+    mcp: ['Inspect server activity', 'Double-click to inspect calls across its sessions.'],
+    stack: ['Inspect folded items', 'Tidy unfolds it when there is room.']
   };
   const actions = keys => keys.map(key => ({ key, label: ACTIONS[key][0], detail: ACTIONS[key][1] }));
   /** Whether a double-click or Ctrl+Enter on this node asks the host to open something. */
@@ -183,7 +183,7 @@
   const ownerLabel = (n, model) => { const s = model.sessions.get(n.owner); const a = s && model.nodes.get(s.agentId); return a ? agentName(a) : ''; };
 
   /** Everything the inspector shows for a node: facts as label and value, lists, and the "In VS Code" labels. */
-  function describe(n, model) {
+  function describe(n, model, expanded = false) {
     const state = stateOf(n), out = {
       id: n.id, cls: n.cls, className: M.CLASS_NAME[n.cls], kindName: kindName(n), title: n.label, status: n.status, stateName: state.name,
       stateLine: n.cls === 'stack' ? '' : state.name + (n.since ? ' since ' + clock(n.since) : '') + (n.grade ? ' (' + n.grade + ')' : ''),
@@ -200,7 +200,7 @@
       if (n.wait) fact('Waiting for', n.wait.why + (n.wait.tool ? ' for ' + n.wait.tool : '') + ', since ' + clock(n.wait.since) + ' (' + n.wait.grade + ')');
       fact('Turn', n.turn); fact('Calls made', n.calls + ', ' + n.open + ' open, ' + n.failed + ' failed');
       fact('Subagents', [...s.nodes].filter(id => (model.nodes.get(id) || {}).cls === 'subagent').length);
-      const last = s.history.slice(-5).reverse().map(c => clock(c.t) + '  ' + c.what + '  ' +
+      const last = s.history.slice(expanded ? 0 : -5).reverse().map(c => clock(c.t) + '  ' + c.what + '  ' +
         (c.ok === null ? 'end not observed' : c.ok ? 'ok' : 'failed: ' + c.error) +
         (c.ms == null ? '' : '  ' + c.ms + ' ms' + (c.msGrade ? ' (' + c.msGrade + ')' : '')));
       if (last.length) out.lists.push({ title: 'Last calls', items: last });
@@ -224,11 +224,39 @@
     } else if (n.cls === 'resource') {
       fact('Kind', kindName(n)); fact(n.kind === 'url' ? 'Host' : n.kind === 'file' ? 'Folder' : 'Item', n.group); fact('Agent', ownerLabel(n, model));
       fact('Touches', n.touches + ': read ' + n.reads + ', write ' + n.writes + ', search ' + n.searches + ', unknown ' + n.unknowns);
-      const members = [...n.members.entries()].sort((a, b) => b[1].last - a[1].last);
-      if (members.length) out.lists.push({
-        title: (n.kind === 'url' ? 'Pages' : n.kind === 'file' ? 'Files' : 'Parts') + ' (' + (members.length + n.more) + ')',
-        items: members.slice(0, 8).map(([name, m]) => name + '  read ' + m.reads + ', write ' + m.writes + (m.unknowns ? ', unknown ' + m.unknowns : '')).concat(members.length + n.more > 8 ? ['and ' + (members.length + n.more - 8) + ' more'] : [])
+      const owner = model.sessions.get(n.owner), ws = model.nodes.get(owner?.agentId)?.ws;
+      const accesses = [];
+      let touches = 0;
+      for (const session of model.sessions.values()) {
+        const agent = model.nodes.get(session.agentId);
+        // Paths are relative to a workspace. Outside paths and anonymous context items have no shared identity.
+        if (session !== owner && n.kind !== 'url' && !(n.kind === 'file' && ws && agent?.ws === ws && !n.group.startsWith('('))) continue;
+        const resource = model.nodes.get('r:' + session.key + ':' + n.kind + ':' + n.group);
+        if (!resource) continue;
+        touches += resource.touches;
+        for (const a of resource.access || []) accesses.push({ a, session, resource, agent });
+      }
+      accesses.reverse().sort((left, right) => right.a.t - left.a.t);
+      const rows = accesses.slice(0, M.HISTORY).map(({ a, session, resource, agent }) => {
+        const caller = model.nodes.get(a.by);
+        const actor = caller?.cls === 'subagent' ? caller.label : agentName(agent);
+        const current = session.calls.get(a.call);
+        const finished = session.history.findLast(c => c.call === a.call && c.t >= a.t && c.touched?.includes(resource.id));
+        const outcome = finished ? (finished.ok == null ? 'end not observed' : finished.ok ? 'ok' : 'failed: ' + finished.error) :
+          current && current.t <= a.t ? 'open' : '';
+        return [clock(a.t), actor, session.session, a.tool, a.op, a.member || n.group, a.grade, a.call, outcome].filter(Boolean).join('  ·  ');
       });
+      out.lists.push({ title: 'Access feed', items: rows.length ? rows : ['Waiting for the next reported access.'] });
+      if (touches > rows.length) fact('Earlier accesses', touches - rows.length);
+      const members = [...n.members.entries()].sort((a, b) => b[1].last - a[1].last);
+      if (members.length) {
+        const visible = expanded ? members : members.slice(0, 8), total = members.length + n.more;
+        const items = visible.map(([name, m]) => name + '  read ' + m.reads + ', write ' + m.writes +
+          (m.searches ? ', search ' + m.searches : '') + (m.unknowns ? ', unknown ' + m.unknowns : ''));
+        if (total > visible.length) items.push('and ' + (total - visible.length) + ' more');
+        const label = n.kind === 'url' ? 'Pages' : n.kind === 'file' ? 'Files' : 'Parts';
+        out.lists.push({ title: label + ' (' + total + ')', items });
+      }
       const clashes = [...model.arcs.values()].filter(a => a.a === n.id || a.b === n.id);
       if (clashes.length) out.lists.push({ title: 'Also written by', items: clashes.map(a => ownerLabel(model.nodes.get(a.a === n.id ? a.b : a.a), model) + ': ' + a.paths.join(', ')) });
       out.actions = actions(n.kind === 'file' ? ['open', 'select'] : n.kind === 'url' ? ['url', 'select'] : ['select', 'context']);
@@ -236,8 +264,31 @@
       const folded = model.foldedIn(n), cell = model.cell(n.col, n.floor);
       fact('Holds', plural(n.count, 'item') + ' with no slot'); fact('In use now', n.open || '');
       if (n.col !== L.DOCK) { const a = model.nodes.get('a:' + model.columns[n.col]); fact('Agent', a ? agentName(a) : ''); }
-      out.lists.push({ title: 'Folded', items: folded.slice(-12).reverse().map(f => f.label).concat(n.count > 12 ? ['and ' + (n.count - Math.min(12, folded.length)) + ' more' + (cell.dropped ? ' (' + cell.dropped + ' no longer remembered)' : '')] : []) });
+      const items = folded.slice(expanded ? 0 : -12).reverse().map(f => f.label);
+      if (n.count > items.length) items.push('and ' + (n.count - items.length) + ' more' +
+        (cell.dropped ? ' (' + cell.dropped + ' no longer remembered)' : ''));
+      out.lists.push({ title: 'Folded', items });
       out.actions = actions(['select', 'stack']);
+    }
+    if (expanded) {
+      fact('First observed', clock(n.first)); fact('Last observed', clock(n.last));
+      if (n.outcome) fact('Last turn outcome', n.outcome);
+      const sessions = n.cls === 'mcp' ? [...n.usedBy].map(key => model.sessions.get(key)) : [model.sessions.get(n.owner)];
+      const matches = c => n.cls === 'agent' || c.target === n.id || c.caller === n.id || c.touched?.includes(n.id);
+      const open = [], recent = [];
+      for (const session of sessions) {
+        if (!session) continue;
+        const prefix = n.cls === 'mcp' ? session.key + '  ' : '';
+        for (const [id, call] of session.calls) {
+          if (matches(call)) open.push(prefix + clock(call.t) + '  ' + (call.port || model.nodes.get(call.target)?.label || '') + '  ' + id);
+        }
+        if (n.cls !== 'agent') for (const call of session.history) {
+          if (matches(call)) recent.push({ t: call.t, text: prefix + clock(call.t) + '  ' + call.what + '  ' + call.call + '  ' +
+            (call.ok == null ? 'end not observed' : call.ok ? 'ok' : 'failed: ' + call.error) + (call.ms == null ? '' : '  ' + call.ms + ' ms') });
+        }
+      }
+      if (open.length) out.lists.push({ title: 'Open calls', items: open });
+      if (recent.length) out.lists.push({ title: 'Recent observed calls', items: recent.sort((a, b) => b.t - a.t).map(c => c.text) });
     }
     return out;
   }

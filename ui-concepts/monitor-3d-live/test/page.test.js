@@ -85,6 +85,38 @@ describe('the live page in a headless browser', () => {
     assert.ok(source.includes('content="{{csp}}"'));
   });
 
+  it('a single resource click follows new accesses and keeps the last result at rest', T, async () => {
+    await h.open();
+    const scope = S.KEYS.shop, base = { v: 1, agent: 'claude', session: 'feed-fixture', ws: 'scope-fixture', grade: 'exact', src: 'hook:test' };
+    let seq = 0;
+    const event = fields => ({ ...base, ...fields, t: ++seq, seq });
+    const initial = event({ ev: 'resource.touch', kind: 'file', path: 'src/before.js', op: 'read' });
+    await h.deliver(S.snapshotRecords(scope, S.modelOf([initial]), seq));
+    await sleep(250);
+    const resource = await h.eval(findNode("n => n.cls === 'resource'"));
+    await h.click(resource.x, resource.y);
+    assert.match(await h.eval(text('#inspector')), /Access feed.*read.*before.js/);
+    const call = 'fixture-edit', tool = 'Edit';
+    await h.deliver(S.eventRecords(scope, [
+      event({ ev: 'tool.start', call, tool }),
+      event({ ev: 'resource.touch', kind: 'file', op: 'write', path: 'src/after.js', call })
+    ]));
+    await sleep(250);
+    assert.match(await h.eval(text('#inspector')), /Edit.*write.*after.js.*fixture-edit.*open/);
+    await h.deliver(S.eventRecords(scope, [event({ ev: 'tool.end', call, tool, ok: false, error: 'denied' })]));
+    await sleep(250);
+    assert.match(await h.eval(text('#inspector')), /write.*after.js.*failed: denied.*read.*before.js/);
+    await h.deliver(S.eventRecords(scope, [
+      event({ session: 'peer-fixture', ev: 'resource.touch', kind: 'file', op: 'search', path: 'src/peer.js' }),
+      event({ session: 'unrelated', ws: 'another-project', ev: 'resource.touch', kind: 'file', op: 'read', path: 'src/other.js' })
+    ]));
+    await sleep(250);
+    const feed = await h.eval(text('#inspector'));
+    assert.match(feed, /peer-fixture.*search.*peer.js/);
+    assert.doesNotMatch(feed, /other.js/);
+    assert.equal(await h.eval('Monitor3D.state.selected'), resource.id);
+  });
+
   it('2. a snapshot of 4 agents is drawn, then 0 frames and 0 animation frames in 3 s at rest', T, async () => {
     await h.open();
     const scene = S.scene({ agents: 4 });
@@ -179,7 +211,9 @@ describe('the live page in a headless browser', () => {
     await sleep(400);
     let posted = await h.posted();
     const acts = posted.filter(m => m.type === 'act');
-    assert.deepEqual(acts, [{ v: 1, type: 'act', action: 'open', target: { class: 'resource', id: file.id } }]);
+    assert.deepEqual(acts, []);
+    assert.equal(await h.eval('Monitor3D.state.expanded'), file.id);
+    assert.match(await h.eval(text('#inspector')), /Last observed/);
     assert.ok(posted.filter(m => m.type === 'select').length <= 1, 'one select for the two clicks of a double-click');
     assert.equal(posted.filter(m => m.type !== 'act' && m.type !== 'select').length, 0);
 
@@ -204,7 +238,7 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(await h.posted(), [{ v: 1, type: 'act', action: 'open', target: { class: 'resource', id: file.id } }]);
     assert.equal(await h.eval('Monitor3D.view.isolated'), null, 'Ctrl+Enter does not isolate');
     const actions = await h.eval("[...document.querySelectorAll('#inspector .actions b')].map(b => b.textContent)");
-    assert.ok(actions.includes('Double-click, or Ctrl+Enter: open it in the editor'), actions.join(' | '));
+    assert.ok(actions.includes('Ctrl+Enter: open it in the editor'), actions.join(' | '));
 
     await h.eval(`Monitor3D.select(${JSON.stringify(agent.id)}, 'model')`);
     await h.eval("document.getElementById('scene').focus()");
@@ -368,7 +402,7 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(wired, {
       heads: 1, hint: 'P.hint: What is wired now. These are labels, not controls.', list: 'UL.actions',
       rows: [
-        ['B: Double-click, or Ctrl+Enter: show its terminal or chat panel', 'SPAN: For a session in a terminal of this window, or in this window\'s Claude Code chat panel. For any other, a message says so and nothing is opened.'],
+        ['B: Double-click, or Ctrl+Enter: activate its workspace', 'SPAN: Shows its terminal or chat panel when the exact session can be identified.'],
         ['B: A click selects it', 'SPAN: This window reads its thinking from the session\'s transcript and shows it under Thinking. Nothing else is done.']
       ],
       shown: true

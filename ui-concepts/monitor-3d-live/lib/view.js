@@ -207,10 +207,12 @@ class MonitorView {
     const { client } = this.deps;
     let result;
     try {
-      const request = actions.checkAct(message);
+      const workspaceOnly = message.action === 'workspace';
+      const request = actions.checkAct(workspaceOnly ? { ...message, action: 'focus' } : message);
       if (request) {
         const deps = this.actionDeps();
         deps.elsewhere = undefined;
+        deps.workspaceOnly = workspaceOnly;
         deps.claim = () => client.claim(message.id);
         result = await actions[request.action](this.vscode, deps, request);
       }
