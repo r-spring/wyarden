@@ -118,7 +118,7 @@ describe('the live page in a headless browser', () => {
     let c = await h.counters();
     assert.ok(startFrames >= 1 && startFrames <= 2, 'frames for a call that starts: ' + startFrames);
     assert.equal(c[0] - b[0], 0, 'no frame in the second after');
-    assert.equal(await h.eval('Monitor3D.model.links.has("call_page_test_1")'), true);
+    assert.equal(await h.eval(`Monitor3D.model.links.has(${JSON.stringify(JSON.stringify([agent.key, 'call_page_test_1']))})`), true);
 
     const end = { ...base, t: t + 120, seq: ++seq, ev: 'tool.end', src: 'hook:PostToolUse', call: 'call_page_test_1', tool: 'Read', ok: true, ms: 120, msGrade: 'exact' };
     a = await h.counters();
