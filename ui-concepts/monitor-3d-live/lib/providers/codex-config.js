@@ -54,10 +54,14 @@ function readConfig(dir, commandFor) {
     const hooks = doc.hooks || {};
     const own = new Map();
     let stale = false;
-    for (const event of EVENTS) {
+    // Every event key, so a hook of ours under an event a later version dropped is still found.
+    for (const event of new Set([...EVENTS, ...Object.keys(hooks)])) {
       const groups = hooks[event] || [];
       if ((Object.hasOwn(hooks, event) && !Array.isArray(hooks[event])) ||
-          groups.some(group => !isObject(group) || !Array.isArray(group.hooks))) throw new Error('invalid groups');
+          groups.some(group => !isObject(group) || !Array.isArray(group.hooks))) {
+        if (!EVENTS.includes(event)) continue;  // another tool's key, not ours to judge
+        throw new Error('invalid groups');
+      }
       const indices = [];
       groups.forEach((group, index) => {
         if (!group.hooks.some(marked)) return;
@@ -76,6 +80,7 @@ function readConfig(dir, commandFor) {
         indices.push(index);
       });
       if (indices.length) own.set(event, indices);
+      if (indices.length && !EVENTS.includes(event)) stale = true;
     }
     c.state = stale ? 'stale' : own.size === EVENTS.length ? 'installed' : own.size ? 'partly' : 'missing';
     return { c, doc, hooks, own };
@@ -103,11 +108,11 @@ function editConfig(dir, mode, commandFor) {
     }
   }
 
-  for (const event of EVENTS) {
+  for (const event of new Set([...EVENTS, ...own.keys()])) {
     const indices = own.get(event) || [];
     if (mode === 'remove' && !indices.length) continue;
     const groups = hooks[event] || [];
-    if (mode === 'add') {
+    if (configured.has(event)) {
       const wanted = configured.get(event);
       const first = indices.shift();
       if (first === undefined) { groups.push(wanted); c.added++; }

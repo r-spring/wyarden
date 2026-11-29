@@ -190,7 +190,8 @@ function bridgeCommand(command, event) {
 // 'current' when the handlers are the wanted ones, 'earlier' for an earlier bridge command, else not ours.
 function ownership(event, handlers, wanted) {
   if (wanted && Object.hasOwn(wanted, event) && isDeepStrictEqual(handlers, wanted[event])) return 'current';
-  if (!EVENTS.includes(event) || !Array.isArray(handlers)) return '';
+  // Any event name, so an event a later version dropped is still found: bridgeCommand only matches a command for this one.
+  if (!Array.isArray(handlers)) return '';
   const command = (TOOL_EVENTS.has(event) ? handlers[0]?.hooks?.[0] : handlers[0])?.command;
   return bridgeCommand(command, event) && isDeepStrictEqual(handlers, handlersFor(event, command)) ? 'earlier' : '';
 }
@@ -278,7 +279,7 @@ function configChange(dir, mode, wanted) {
       c.after = text.slice(0, edges[at] + 1) + addition + text.slice(edges[at + 1]);
     }
     if (Buffer.byteLength(c.after) > MAX_BYTES) return refuse('The planned Antigravity hooks exceed the configuration size limit.');
-    c.added = EVENTS.length - count;
+    c.added = EVENTS.filter(event => !Object.hasOwn(group || {}, event)).length;
     if (group?.enabled === false) c.replaced = count;
     else if (earlier) c.replaced = earlier;
   }

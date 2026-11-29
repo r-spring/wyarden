@@ -165,6 +165,28 @@ test('Codex planner refuses ambiguous JSON without altering the hooks file', t =
   }
 });
 
+test('an install made with another event list is updated by setup and taken out by removal', async t => {
+  const dir = temporaryHome(t);
+  const file = path.join(dir, 'hooks.json');
+  const bridge = event => "'/fixture/node' '/fixture/collector-v1.js' codex " + event;
+  const bridgeFor = (_provider, event) => EVENTS.includes(event) ? bridge(event) : null;
+  const plan = mode => planConfig({}, { dirs: [dir], mode, commandFor: bridgeFor })[0];
+  const installed = JSON.parse(plan('add').after);
+  // An event an earlier version registered and this one no longer does.
+  const retired = { hooks: [{ type: 'command', command: bridge('Retired'), timeout: 5, statusMessage: 'Wyarden 3D Monitor' }] };
+  fs.writeFileSync(file, JSON.stringify({ hooks: { ...installed.hooks, Retired: [retired] } }, null, 2));
+  assert.equal((await status([dir], {}, { commandFor: bridgeFor, inspectHooks: () => assert.fail('stale') }))[0].state, 'stale');
+  const update = plan('add');
+  assert.deepEqual([update.state, update.added, update.collapsed], ['stale', 0, 1]);
+  assert.deepEqual(JSON.parse(update.after), installed);
+  const remove = plan('remove');
+  assert.equal(remove.removed, EVENTS.length + 1);
+  assert.deepEqual(JSON.parse(remove.after), { hooks: {} });
+  const { Stop, ...fewer } = installed.hooks;
+  fs.writeFileSync(file, JSON.stringify({ hooks: fewer }, null, 2));
+  assert.deepEqual([plan('add').state, plan('add').added], ['partly', 1]);
+});
+
 test('approval status reads native Codex results for Wyarden hooks only', async t => {
   const dir = temporaryHome(t);
   const n = normaliser();

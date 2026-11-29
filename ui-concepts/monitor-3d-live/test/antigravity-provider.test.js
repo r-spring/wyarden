@@ -250,3 +250,25 @@ test('ownership checks refuse collisions and malformed files and can restore a d
   assert.equal(restored.replaced, 1);
   assert.deepEqual(JSON.parse(restored.after), { user: 42, [GROUP]: owned, tail: 1 });
 });
+
+test('an install made with another event list is updated by setup and taken out by removal', t => {
+  const [dir] = configDirs({ home: temp(t) });
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'hooks.json');
+  const bridge = event => "'/fixture/node' '/fixture/collector-v1.js' antigravity " + event;
+  const commandFor = (_provider, event) => EVENTS.includes(event) ? bridge(event) : null;
+  const plan = mode => createAdapter().planConfig(null, { dirs: [dir], commandFor, mode })[0];
+  const owned = JSON.parse(plan('add').after)[GROUP];
+  // An event an earlier version registered and this one no longer does.
+  fs.writeFileSync(file, JSON.stringify({ user: 1, [GROUP]: { ...owned, Retired: [{ type: 'command', command: bridge('Retired'), timeout: 5 }] } }));
+  assert.equal(status([dir], null, { commandFor }).stale, 1);
+  const update = plan('add');
+  assert.deepEqual([update.state, update.changed, update.added], ['stale', true, 0]);
+  assert.deepEqual(JSON.parse(update.after), { user: 1, [GROUP]: owned });
+  assert.deepEqual(JSON.parse(plan('remove').after), { user: 1 });
+  const { Stop, ...fewer } = owned;
+  fs.writeFileSync(file, JSON.stringify({ user: 1, [GROUP]: fewer }));
+  const added = plan('add');
+  assert.deepEqual([added.state, added.added], ['partly', 1]);
+  assert.deepEqual(JSON.parse(added.after), { user: 1, [GROUP]: owned });
+});

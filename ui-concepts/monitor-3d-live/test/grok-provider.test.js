@@ -11,6 +11,7 @@ const contract = require('../lib/contract.js');
 const { createNormaliser } = require('../lib/normalise.js');
 const { startHub } = require('../lib/hub-server.js');
 const grok = require('../lib/providers/grok.js');
+const { EVENTS } = require('../lib/providers/grok-config.js');
 
 const SID = 'sample-grok-session';
 const ROOT = 'C:\\example\\workspace';
@@ -227,4 +228,21 @@ test('a real loopback hub renders one Grok call from both hook routes', async t 
   assert.equal(live.core.status().events.duplicates, 3);
   assert.equal(live.core.status().events.rejected, 0);
   assert.doesNotMatch(JSON.stringify(model.serialize()), /private-result-sentinel/);
+});
+
+test('a file written with another event list is replaced by setup and taken out by removal', t => {
+  const dir = temporaryHome(t);
+  const hub = { port: 23456, ingest: 'synthetic-ingest' };
+  const handler = { type: 'http', url: contract.hookUrl(hub, 'grok'), timeout: 1 };
+  const file = path.join(dir, 'hooks', 'wyarden-monitor.json');
+  fs.mkdirSync(path.dirname(file));
+  for (const events of [[...EVENTS, 'Retired'], EVENTS.slice(1)]) {
+    fs.writeFileSync(file, JSON.stringify({ hooks: Object.fromEntries(events.map(e => [e, [{ hooks: [handler] }]])) }, null, 2) + '\n');
+    assert.equal(grok.status([dir], hub).stale, 1);
+    const [update] = grok.planConfig(hub, { dirs: [dir] });
+    assert.deepEqual([update.state, update.changed], ['stale', true]);
+    assert.deepEqual(Object.keys(JSON.parse(update.after).hooks), EVENTS);
+    const [remove] = grok.planConfig(hub, { dirs: [dir], mode: 'remove' });
+    assert.deepEqual([remove.changed, remove.after], [true, '']);
+  }
 });
