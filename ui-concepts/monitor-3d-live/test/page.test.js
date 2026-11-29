@@ -548,6 +548,40 @@ describe('the live page in a headless browser', () => {
     for (const n of [1, 2, 4, 5, 6, 7, 8, 9]) assert.equal(await h.eval(inView(n)), true, 'after Frame all, session ' + n + ' is in view');
   });
 
+  it('16b. the F and R keys hand the camera back to the page as Frame all does; R while isolated resets onto that column', T, async () => {
+    await h.open();
+    await h.deliver(S.snapshotRecords(K.shop, M.create(), 0));
+    await sleep(400);
+    const start = n => ({ v: 1, t: 1795689600000 + n * 1000, agent: 'claude', session: 'keys-000' + n, ws: 'w1', ev: 'session.start', grade: 'exact', src: 'hook:UserPromptSubmit', root: { name: 'folder-' + n }, seq: n });
+    const inView = n => `(() => { const v = Monitor3D.view, hit = v.hit.find(x => x.id === 'a:claude:keys-000${n}'); return !!hit && hit.x > 0 && hit.y > 0 && hit.x < v.width && hit.y < v.height; })()`;
+    const camera = 'JSON.stringify(Monitor3D.view.camera)';
+    await h.deliver(S.eventRecords(K.shop, [start(1), start(2)]));
+    await sleep(500);
+    await h.eval("document.getElementById('scene').focus()");
+    for (const [key, code, keyCode, next] of [['f', 'KeyF', 70, 3], ['r', 'KeyR', 82, 4]]) {
+      await h.eval('(Monitor3D.view.orbit(0.4, 0.2), Monitor3D.view.zoom(0.5), 1)');        // the owner takes the camera
+      await sleep(200);
+      await h.key(key, code, keyCode);
+      await sleep(300);
+      const after = await h.eval(camera);
+      await h.deliver(S.eventRecords(K.shop, [start(next)]));        // a new column widens the row
+      await sleep(500);
+      assert.notEqual(await h.eval(camera), after, 'after ' + key.toUpperCase() + ', a new column is framed in');
+      assert.equal(await h.eval(inView(next)), true, 'after ' + key.toUpperCase() + ', session ' + next + ' is in view');
+    }
+    await h.eval("Monitor3D.select('a:claude:keys-0001', 'model')");
+    await h.key('Enter', 'Enter', 13);
+    await sleep(300);
+    assert.equal(await h.eval('Monitor3D.view.isolated'), await h.eval("Monitor3D.model.nodes.get('a:claude:keys-0001').col"));
+    await h.eval('(Monitor3D.view.orbit(0.4, 0.2), 1)');
+    await h.key('r', 'KeyR', 82);
+    await sleep(300);
+    const reset = await h.eval(camera);
+    await h.eval('(Monitor3D.view.resetCamera([Monitor3D.view.isolated]), 1)');
+    assert.equal(await h.eval(camera), reset, 'R while isolated frames the isolated column alone');
+    assert.deepEqual(h.errors, []);
+  });
+
   it('17. in a narrow tab (beside an editor) the scene keeps the width, the inspector goes under it, and nothing scrolls sideways', T, async () => {
     await h.open({ width: 420, height: 720 });
     await h.deliver(S.workspaces());

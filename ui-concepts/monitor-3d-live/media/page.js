@@ -162,6 +162,9 @@
     }
     if (e.key === 'Escape') { if (view.isolated != null) setIsolated(false); else select('', 'keys'); return true; }
     if (e.key === 'Enter') { setIsolated(view.isolated == null); return true; }
+    // F and R hand the camera back to the page, as Frame all does, so new sessions are framed in again.
+    if (e.key === 'f') { if (view.isolated == null) frameAll(false); else view.frame([view.isolated]); return true; }
+    if (e.key === 'r') { if (view.isolated == null) frameAll(true); else view.resetCamera([view.isolated]); return true; }
     return false;
   }
   canvas.addEventListener('dblclick', e => {
