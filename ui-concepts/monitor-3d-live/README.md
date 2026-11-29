@@ -14,6 +14,8 @@ A live 3D view of Claude Code, Codex, Grok Build and Antigravity activity in you
 2. Open the project folder that contains your agent's working directory. Add its worktree as a workspace folder if that worktree lives elsewhere.
 3. Click **3D Monitor** in the status bar or run **Wyarden 3D Monitor: Open**. Pick a workspace chip or choose **All open**, then wait a few seconds for Wyarden to find the sessions already running there.
 
+The monitor's commands are also in the **3D Monitor** sidebar (its icon is in the activity bar; right-click a row for all of them) and in the hover over **3D Monitor** in the status bar.
+
 **After an update:** a window runs the new version once it has been reloaded (**Developer: Reload Window**), and the list of workspaces comes from whichever window runs the hub. So an update is complete when every window has been reloaded, or the editor restarted. A reload restarts every extension in that window, so do it when no agent there is in the middle of something.
 
 Run **Wyarden 3D Monitor: Set Up Collectors…** to see the changes for the provider profiles already on this machine. **Show every change** opens the remaining redacted previews before confirmation. Start a provider once if its profile has yet to be created. Codex and Antigravity command hooks require Node.js 18 or later on the editor’s PATH and Windows PowerShell on Windows.

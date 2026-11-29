@@ -90,8 +90,10 @@ function activate(context) {
   /* ---------- the sidebar ---------- */
 
   // One row for each of the manifest's commands: a row runs its command, and a right-click on any row lists them all.
-  const rows = require('./package.json').contributes.commands.map(c => {
-    const row = new vscode.TreeItem(c.title.replace(/^Wyarden 3D Monitor: /, ''));
+  const commands = require('./package.json').contributes.commands;
+  const shortTitle = c => c.title.replace(/^Wyarden 3D Monitor: /, '');
+  const rows = commands.map(c => {
+    const row = new vscode.TreeItem(shortTitle(c));
     row.command = { command: c.command, title: c.title };
     if (c.icon) row.iconPath = new vscode.ThemeIcon(c.icon.replace(/^\$\(|\)$/g, ''));
     return row;
@@ -103,14 +105,20 @@ function activate(context) {
   const bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   bar.command = 'wyardenMonitor.open';
   context.subscriptions.push(bar);
+  // VS Code gives a status bar item no right-click menu, so its hover carries one: a link for each command.
+  const menu = commands.map(c => '[' + c.icon + ' ' + shortTitle(c) + '](command:' + c.command + ')').join('  \n');
+  let barText = '';
   function showBar() {
     const f = view.figures();
     // Sessions are counted only while a monitor is open somewhere: with none open the hub is not looking,
     // and "0 live sessions" would be a guess. So the count, and the bell, are shown only when it is a count.
     bar.text = '$(pulse) 3D Monitor' + (f.counted && f.needs ? ' $(bell) ' + f.needs : '');
-    bar.tooltip = view.hubState !== 'up' ? 'Wyarden 3D Monitor: the hub is ' + (view.hubState === 'blocked' ? 'blocked: another program holds its port' : 'starting')
+    barText = view.hubState !== 'up' ? 'Wyarden 3D Monitor: the hub is ' + (view.hubState === 'blocked' ? 'blocked: another program holds its port' : 'starting')
       : 'Wyarden 3D Monitor: ' + f.windows + ' open workspace' + (f.windows === 1 ? '' : 's') +
         (f.counted ? ', ' + f.sessions + ' live session' + (f.sessions === 1 ? '' : 's') : '') + '. Click to open.';
+    const tip = new vscode.MarkdownString(barText + '\n\n---\n\n' + menu, true);
+    tip.isTrusted = { enabledCommands: commands.map(c => c.command) };   // only these links run, not any command:
+    bar.tooltip = tip;
     bar.show();
   }
   showBar();
@@ -253,7 +261,7 @@ function activate(context) {
     out.show(true);
   }));
 
-  e2e(context, { view, client, open, log, bar: () => bar.tooltip });
+  e2e(context, { view, client, open, log, bar: () => barText });
 }
 
 /**

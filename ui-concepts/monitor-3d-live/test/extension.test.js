@@ -40,6 +40,7 @@ function fakeVscode(folders, answer, workspaceFile) {
     StatusBarAlignment: { Left: 1, Right: 2 },
     TreeItem: class { constructor(label) { this.label = label; } },
     ThemeIcon: class { constructor(id) { this.id = id; } },
+    MarkdownString: class { constructor(value, supportThemeIcons) { this.value = value; this.supportThemeIcons = supportThemeIcons; } },
     ViewColumn: { Active: -1, Beside: -2, One: 1 },
     ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 },
     Uri: {
@@ -107,6 +108,9 @@ function fakeVscode(folders, answer, workspaceFile) {
   };
   return v;
 }
+
+// The status bar item's hover text above its menu of links.
+const barText = v => ((v.bars[0] && v.bars[0].tooltip && v.bars[0].tooltip.value) || '').split('\n\n---\n\n')[0];
 
 function post(port, urlPath, body) {
   return new Promise((resolve, reject) => {
@@ -193,11 +197,18 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   }
   assert.deepEqual(manifest.contributes.menus['view/item/context'].map(i => i.command), manifest.contributes.commands.map(c => c.command), 'a right-click lists every command');
 
+  // The status bar item's hover is its menu: a link for each command, and only those links are trusted to run.
+  const tip = vscode.bars[0].tooltip, ids = manifest.contributes.commands.map(c => c.command);
+  assert.deepEqual([...tip.value.matchAll(/\]\(command:([\w.]+)\)/g)].map(m => m[1]), ids, 'a hover link for each command, in order');
+  assert.deepEqual(tip.isTrusted, { enabledCommands: ids });
+  assert.equal(tip.supportThemeIcons, true);
+  for (const id of ids) assert.ok(vscode.commands_.has(id), 'the hover links ' + id + ', which is registered');
+
   // Before any tab is open the hub is not looking for sessions, so the status bar gives no count: not "0 live sessions".
   const hub = C.readHubFile(monitor);
   assert.ok(hub, 'the hub file was made in the folder the test named');
-  await until('the status bar to hear from the hub', () => /1 open workspace\b/.test(vscode.bars[0].tooltip));
-  assert.equal(vscode.bars[0].tooltip, 'Wyarden 3D Monitor: 1 open workspace. Click to open.');
+  await until('the status bar to hear from the hub', () => /1 open workspace\b/.test(barText(vscode)));
+  assert.equal(barText(vscode), 'Wyarden 3D Monitor: 1 open workspace. Click to open.');
 
   // The tab: its page says it is ready, and gets the look, the hub state, the workspaces and a snapshot.
   await vscode.commands_.get('wyardenMonitor.open')();
@@ -217,7 +228,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   assert.deepEqual(spaces.here, [own, C.wsKey(project), C.wsKey(tools)]);
   assert.equal(spaces.own, own);
   assert.equal(spaces.scope, 'all', 'a new monitor shows all workspaces first');
-  assert.equal(vscode.bars[0].tooltip, 'Wyarden 3D Monitor: 1 open workspace, 0 live sessions. Click to open.', 'with a tab open the hub has looked: now 0 is a count');
+  assert.equal(barText(vscode), 'Wyarden 3D Monitor: 1 open workspace, 0 live sessions. Click to open.', 'with a tab open the hub has looked: now 0 is a count');
 
   // A hook payload, posted the way Claude Code posts it.
   const session = '11111111-2222-4333-8444-555555555555';
@@ -289,7 +300,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   require('../extension.js').activate({ ...context, extensionUri: peer.Uri.file(ROOT), workspaceState: {
     get: key => peerState.get(key), update: async (key, value) => { peerState.set(key, value); }
   } });
-  await until('the second workspace', () => vscode.bars[0].tooltip.includes('2 open workspaces'));
+  await until('the second workspace', () => barText(vscode).includes('2 open workspaces'));
   const remoteSession = '99999999-2222-4333-8444-555555555555';
   const remote = { ...common, session_id: remoteSession, cwd: other };
   await post(hub.port, C.hookPath(hub.ingest, 'claude'), { ...remote, hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: remoteFile }, tool_use_id: 'toolu_remote0001' });
