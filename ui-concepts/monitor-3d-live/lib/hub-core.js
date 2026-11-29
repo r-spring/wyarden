@@ -651,4 +651,4 @@ function createHubCore(options = {}) {
   return core;
 }
 
-module.exports = { createHubCore, dupeKey, MAX_SESSIONS, MAX_DUPES, MAX_TAILS };
+module.exports = { createHubCore, MAX_SESSIONS, MAX_DUPES, MAX_TAILS };

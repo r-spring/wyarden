@@ -17,7 +17,7 @@ const http = require('node:http');
 const os = require('node:os');
 const contract = require('./contract.js');
 const collectors = require('./collectors.js');
-const { createHubCore } = require('./hub-core.js');
+const { createHubCore, MAX_TAILS } = require('./hub-core.js');
 
 const { LIMITS } = contract;
 const HOST = '127.0.0.1';
@@ -36,7 +36,6 @@ const CONTROL_BODY = 1024 * 1024;
 const STUCK_BYTES = 4 * 1024 * 1024;        // a window this far behind that makes no progress for stuckMs is closed
 const MAX_BACKLOG_BYTES = 32 * 1024 * 1024; // a window this far behind is closed at once: the hub's memory
 const WRITE_PIECE = 256 * 1024;
-const MAX_TAILS = 24;
 const TAIL_LOOKBACK = 2 * 1024 * 1024;
 const NOT_FOUND = 'Not found\n';
 const className = error => (error && error.constructor && error.constructor.name) || typeof error;
@@ -61,11 +60,6 @@ function loadDeps(given) {
   return { deps, off };
 }
 
-function sameToken(given, expected) {
-  const a = Buffer.from(String(given)), b = Buffer.from(String(expected));
-  if (a.length !== b.length) { crypto.timingSafeEqual(b, b); return false; }
-  return crypto.timingSafeEqual(a, b);
-}
 /**
  * The rule for one window's backlog: 'ceiling' (close at once), 'stuck' (close: a backlog and no
  * progress for stuckMs), 'waiting' (a backlog, still moving: look again soon) or 'ok'.
@@ -222,7 +216,7 @@ function startHub(options = {}) {
       try { core.sweep(t); } catch (error) { log('warn', 'the silence rule failed: ' + className(error)); }
     };
     const targetsNow = () => {
-      try { return core.tailTargets().slice(0, MAX_TAILS); } catch (error) { log('warn', 'tail targets failed: ' + className(error)); return []; }
+      try { return core.tailTargets(); } catch (error) { log('warn', 'tail targets failed: ' + className(error)); return []; }
     };
     /** A tail for each target that has none, within the cap. Returns the new ones. */
     const openTails = targets => {
@@ -447,7 +441,7 @@ function startHub(options = {}) {
         const url = req.url || '';
         if (url.startsWith(ingestPrefix)) {
           const m = /^([A-Za-z0-9_-]+)\/([a-z]+)$/.exec(url.slice(ingestPrefix.length));
-          if (req.method !== 'POST' || !m || !contract.AGENTS.includes(m[2]) || !sameToken(m[1], hub.ingest)) return notFound(res);
+          if (req.method !== 'POST' || !m || !contract.AGENTS.includes(m[2]) || !contract.sameText(m[1], hub.ingest)) return notFound(res);
           return ingest(req, res, m[2]);
         }
         // A control request is signed for its method and path with a fresh nonce; the token itself never travels.

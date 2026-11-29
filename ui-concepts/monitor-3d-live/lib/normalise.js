@@ -150,12 +150,10 @@ function createNormaliser(options) {
     try { const info = rootInfo(cwd); return isObj(info) && typeof info.root === 'string' ? info : null; } catch { return null; }
   }
 
+  // Called only by the router, after isClaudePayload passed on this payload: an object with no
+  // foreign key, an event name, and a session id made of id characters.
   function feedUnsafe(payload, opts) {
-    if (!isObj(payload)) return null;
-    for (const k of FOREIGN) if (hasOwn(payload, k)) return null;
-    // A session id that is not made of id characters is not a session (a path, a command): refused whole.
     const event = str(own(payload, 'hook_event_name')), session = own(payload, 'session_id');
-    if (!event || !isSessionId(session)) return null;
 
     const t = num(own(opts, 't')) ?? Date.now();
     const wy = own(payload, '_wy');
@@ -450,4 +448,4 @@ function createNormaliser(options) {
   };
 }
 
-module.exports = { createNormaliser, createProviderRouter, MAX_SESSIONS, MAX_CALLS };
+module.exports = { createNormaliser, MAX_SESSIONS, MAX_CALLS };

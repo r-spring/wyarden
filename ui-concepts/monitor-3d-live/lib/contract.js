@@ -317,10 +317,10 @@ function safeName(value) {
 
 module.exports = {
   VERSION, MARK, AGENTS, ALL, LIMITS,
-  monitorHome, hubFile, readHubFile, ensureHubFile, validHub, token, pickPort,
-  hookPath, hookUrl, HOOK_URL, isHookUrl,
-  AUTH_SCHEME, newNonce, signRequest, checkRequest, hubProof, sameText, actionPath, ACTION_WAIT_MS,
-  isWinPath, isPosixPath, isAbsolute, isNetworkPath, isFsRoot, flavour, lexical, realOf, normPath, wsKey, relativeIn, isInside, MAX_PATH, MAX_CLIMB,
+  monitorHome, hubFile, readHubFile, ensureHubFile, validHub, token,
+  hookPath, hookUrl, isHookUrl,
+  newNonce, signRequest, checkRequest, hubProof, sameText, actionPath, ACTION_WAIT_MS,
+  isWinPath, isAbsolute, isNetworkPath, isFsRoot, flavour, lexical, realOf, normPath, wsKey, relativeIn, isInside, MAX_PATH, MAX_CLIMB,
   windowKey, windowKeyOf, windowName,
   sessionRoot, rootInfo, keptPath,
   cleanText, cleanName, cleanUrl, inputHash, isSessionId, safeId, safeName
