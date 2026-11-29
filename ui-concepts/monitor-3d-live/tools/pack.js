@@ -17,7 +17,7 @@ const ROOT = path.resolve(__dirname, '..');
 const REPO = path.resolve(ROOT, '..', '..');
 /** What ships: the host's files, the page, and the two texts an editor shows. Tests and tools do not. */
 const SHIPPED = ['package.json', 'extension.js', 'README.md', 'lib', 'media'];
-const TYPES = { '.json': 'application/json', '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css', '.md': 'text/markdown', '.txt': 'text/plain', '.png': 'image/png', '.vsixmanifest': 'text/xml' };
+const TYPES = { '.json': 'application/json', '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css', '.md': 'text/markdown', '.txt': 'text/plain', '.png': 'image/png', '.svg': 'image/svg+xml', '.vsixmanifest': 'text/xml' };
 
 function filesUnder(rel) {
   const full = path.join(ROOT, rel);

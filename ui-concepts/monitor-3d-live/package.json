@@ -48,25 +48,83 @@
     "commands": [
       {
         "command": "wyardenMonitor.open",
-        "title": "Wyarden 3D Monitor: Open"
+        "title": "Wyarden 3D Monitor: Open",
+        "icon": "$(pulse)"
       },
       {
         "command": "wyardenMonitor.chooseWorkspace",
-        "title": "Wyarden 3D Monitor: Choose Workspace"
+        "title": "Wyarden 3D Monitor: Choose Workspace",
+        "icon": "$(folder-opened)"
       },
       {
         "command": "wyardenMonitor.setupCollectors",
-        "title": "Wyarden 3D Monitor: Set Up Collectors…"
+        "title": "Wyarden 3D Monitor: Set Up Collectors…",
+        "icon": "$(plug)"
       },
       {
         "command": "wyardenMonitor.removeCollectors",
-        "title": "Wyarden 3D Monitor: Remove Collectors"
+        "title": "Wyarden 3D Monitor: Remove Collectors",
+        "icon": "$(debug-disconnect)"
       },
       {
         "command": "wyardenMonitor.status",
-        "title": "Wyarden 3D Monitor: Status"
+        "title": "Wyarden 3D Monitor: Status",
+        "icon": "$(info)"
       }
-    ]
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "wyardenMonitor",
+          "title": "Wyarden 3D Monitor",
+          "icon": "media/wyarden-activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "wyardenMonitor": [
+        {
+          "id": "wyardenMonitor.actions",
+          "name": "3D Monitor"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "wyardenMonitor.open",
+          "when": "view == wyardenMonitor.actions",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "wyardenMonitor.open",
+          "when": "view == wyardenMonitor.actions",
+          "group": "1_monitor@1"
+        },
+        {
+          "command": "wyardenMonitor.chooseWorkspace",
+          "when": "view == wyardenMonitor.actions",
+          "group": "1_monitor@2"
+        },
+        {
+          "command": "wyardenMonitor.setupCollectors",
+          "when": "view == wyardenMonitor.actions",
+          "group": "2_collectors@1"
+        },
+        {
+          "command": "wyardenMonitor.removeCollectors",
+          "when": "view == wyardenMonitor.actions",
+          "group": "2_collectors@2"
+        },
+        {
+          "command": "wyardenMonitor.status",
+          "when": "view == wyardenMonitor.actions",
+          "group": "3_status@1"
+        }
+      ]
+    }
   },
   "scripts": {
     "test": "node --test \"test/*.test.js\"",

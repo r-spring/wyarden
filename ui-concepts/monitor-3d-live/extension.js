@@ -87,6 +87,17 @@ function activate(context) {
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => client.update({ folders: folders() })));
   context.subscriptions.push(vscode.window.onDidChangeActiveColorTheme(() => view.sendLook()));
 
+  /* ---------- the sidebar ---------- */
+
+  // One row for each of the manifest's commands: a row runs its command, and a right-click on any row lists them all.
+  const rows = require('./package.json').contributes.commands.map(c => {
+    const row = new vscode.TreeItem(c.title.replace(/^Wyarden 3D Monitor: /, ''));
+    row.command = { command: c.command, title: c.title };
+    if (c.icon) row.iconPath = new vscode.ThemeIcon(c.icon.replace(/^\$\(|\)$/g, ''));
+    return row;
+  });
+  context.subscriptions.push(vscode.window.registerTreeDataProvider('wyardenMonitor.actions', { getTreeItem: row => row, getChildren: () => rows }));
+
   /* ---------- the status bar item ---------- */
 
   const bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);

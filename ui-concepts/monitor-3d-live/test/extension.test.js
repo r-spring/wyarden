@@ -34,10 +34,12 @@ function fakeVscode(folders, answer, workspaceFile) {
   const tabGroups = { activeTabGroup: main, all: [main, floating] };
   const v = {
     TabInputWebview,
-    commands_: new Map(), panels: [], calls: [], bars: [], output: [], providers: new Map(), modals: [],
+    commands_: new Map(), panels: [], calls: [], bars: [], trees: new Map(), output: [], providers: new Map(), modals: [],
     version: '0.0.0-test',
     ExtensionMode: { Production: 1, Development: 2, Test: 3 },
     StatusBarAlignment: { Left: 1, Right: 2 },
+    TreeItem: class { constructor(label) { this.label = label; } },
+    ThemeIcon: class { constructor(id) { this.id = id; } },
     ViewColumn: { Active: -1, Beside: -2, One: 1 },
     ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 },
     Uri: {
@@ -63,6 +65,7 @@ function fakeVscode(folders, answer, workspaceFile) {
       createOutputChannel: () => ({ appendLine: line => v.output.push(line), show() {}, dispose() {} }),
       createStatusBarItem: () => { const bar = { text: '', tooltip: '', command: '', shown: false, show() { bar.shown = true; }, dispose() {} }; v.bars.push(bar); return bar; },
       registerWebviewPanelSerializer: () => ({ dispose() {} }),
+      registerTreeDataProvider: (id, provider) => { v.trees.set(id, provider); return { dispose() {} }; },
       createWebviewPanel(type, title, column, options) {
         const panel = {
           type, title, options, visible: true, posted: [], handlers: {},
@@ -174,6 +177,21 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   assert.deepEqual(manifest.contributes.commands.map(c => c.command).sort(), [...vscode.commands_.keys()].sort(), 'the manifest and the code name the same commands');
   assert.equal(vscode.bars[0].command, 'wyardenMonitor.open');
   assert.equal(vscode.bars[0].shown, true);
+
+  // The sidebar: its one view has a row for each command, and its menus name only commands the code registers.
+  const [container] = manifest.contributes.viewsContainers.activitybar, [view] = manifest.contributes.views[container.id];
+  assert.ok(fs.existsSync(path.join(ROOT, container.icon)), 'the sidebar icon ships');
+  const rows = vscode.trees.get(view.id).getChildren();
+  assert.deepEqual(rows.map(r => r.command.command), manifest.contributes.commands.map(c => c.command), 'a row for each command, in order');
+  assert.deepEqual(rows.map(r => r.label), ['Open', 'Choose Workspace', 'Set Up Collectors…', 'Remove Collectors', 'Status']);
+  assert.ok(rows.every(r => r.iconPath && /^[a-z-]+$/.test(r.iconPath.id)), 'each row has its icon');
+  for (const [where, items] of Object.entries(manifest.contributes.menus)) {
+    for (const item of items) {
+      assert.ok(vscode.commands_.has(item.command), where + ' names ' + item.command);
+      assert.equal(item.when, 'view == ' + view.id, where + ' shows only in the sidebar view');
+    }
+  }
+  assert.deepEqual(manifest.contributes.menus['view/item/context'].map(i => i.command), manifest.contributes.commands.map(c => c.command), 'a right-click lists every command');
 
   // Before any tab is open the hub is not looking for sessions, so the status bar gives no count: not "0 live sessions".
   const hub = C.readHubFile(monitor);
