@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const contract = require('../contract.js');
-const { renameRetrying } = require('../install.js');
+const { renameRetrying, rollUp } = require('../install.js');
 
 const FILE = 'wyarden-monitor.json';
 const EVENTS = Object.freeze([
@@ -85,13 +85,7 @@ function planConfig(hub, { dirs = configDirs(), mode = 'add' } = {}) {
 }
 
 function status(dirs, hub, _options = {}) {
-  const changes = planConfig(hub, { dirs, mode: 'remove' });
-  const count = state => changes.filter(change => change.state === state).length;
-  const folders = changes.length;
-  const installed = count('installed');
-  const stale = count('stale');
-  const state = folders && installed === folders ? 'installed' : installed || stale ? 'partly' : 'missing';
-  return { state, folders, installed, stale, unreadable: count('unreadable') };
+  return rollUp(planConfig(hub, { dirs, mode: 'remove' }));
 }
 
 function apply(changes) {

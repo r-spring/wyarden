@@ -85,15 +85,10 @@ async function status(provider, hub, bridge) {
     }
     return { state, folders: dirs.length, installed };
   }
-  if (Array.isArray(rows)) {
-    const count = state => rows.filter(row => row.state === state).length;
-    const installed = count('installed');
-    const state = ['awaiting-approval', 'approval-unknown', 'inactive'].find(s => count(s)) ||
-      (count('partly') || count('stale') ? 'partly' : '') ||
-      (installed ? (installed === rows.length ? 'installed' : 'partly') : count('unreadable') ? 'unreadable' : 'missing');
-    return result(state, installed);
-  }
-  return result(rows.state === 'missing' && rows.unreadable ? 'unreadable' : rows.state, rows.installed);
+  // Codex gives one row per folder, with its approval states; the others give install.rollUp's summary already.
+  const special = Array.isArray(rows) && ['awaiting-approval', 'approval-unknown', 'inactive'].find(s => rows.some(row => row.state === s));
+  const sum = Array.isArray(rows) ? install.rollUp(rows) : rows;
+  return result(special || (sum.state === 'missing' && sum.unreadable ? 'unreadable' : sum.state), sum.installed);
 }
 
 function plan(provider, dirs, hub, bridge, mode) {

@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 const contract = require('../contract.js');
-const { MAX_BYTES, detectStyle, serialize } = require('../install.js');
+const { MAX_BYTES, detectStyle, serialize, rollUp } = require('../install.js');
 const { EVENTS: COMMAND_EVENTS, tagHookPayload, hookAcknowledgement } = require('../hook-bridge.js');
 
 const provider = 'antigravity';
@@ -287,11 +287,7 @@ function planConfig(_hub, { dirs = configDirs(), mode = 'add', commandFor } = {}
 }
 
 function status(dirs, hub, options = {}) {
-  const changes = planConfig(hub, { ...options, dirs, mode: 'remove' });
-  const count = state => changes.filter(change => change.state === state).length;
-  const folders = changes.length, installed = count('installed'), stale = count('stale');
-  const state = folders > 0 && installed === folders ? 'installed' : installed + stale + count('partly') > 0 ? 'partly' : 'missing';
-  return { state, folders, installed, stale, unreadable: count('unreadable') };
+  return rollUp(planConfig(hub, { ...options, dirs, mode: 'remove' }));
 }
 
 module.exports = { createAdapter, configDirs, status, EVENTS, hookAcknowledgement, tagHookPayload };

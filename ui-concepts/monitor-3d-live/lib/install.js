@@ -597,13 +597,16 @@ function planRemoval(dirs, hub) {
 }
 
 /** One line for the status bar, from the same per-file states. */
-function status(dirs, hub) {
-  const changes = plan(dirs, hub);
+/** The one rule for every provider's folders: all installed, some of it, or none. */
+function rollUp(changes) {
   const count = s => changes.filter(c => c.state === s).length;
-  const folders = changes.length, installed = count('installed');
-  const some = installed + count('partly') + count('stale');
-  const state = folders > 0 && installed === folders ? 'installed' : some > 0 ? 'partly' : 'missing';
-  return { state, folders, installed, stale: count('stale'), unreadable: count('unreadable') };
+  const folders = changes.length, installed = count('installed'), stale = count('stale');
+  const state = folders > 0 && installed === folders ? 'installed' : installed + stale + count('partly') > 0 ? 'partly' : 'missing';
+  return { state, folders, installed, stale, unreadable: count('unreadable') };
+}
+
+function status(dirs, hub) {
+  return rollUp(plan(dirs, hub));
 }
 
 /* ---------- writing ---------- */
@@ -697,4 +700,4 @@ function apply(changes, options = {}) {
   return Array.from(changes || [], c => applyOne(c, io));
 }
 
-module.exports = { EVENTS, AGENT, FILE, MAX_BYTES, MAX_DEPTH, entryFor, isOurs, plan, planRemoval, planProvider, planBridge, apply, status, detectStyle, serialize, renameRetrying };
+module.exports = { EVENTS, AGENT, FILE, MAX_BYTES, MAX_DEPTH, entryFor, isOurs, plan, planRemoval, planProvider, planBridge, apply, status, detectStyle, serialize, renameRetrying, rollUp };
