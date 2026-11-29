@@ -697,4 +697,4 @@ function apply(changes, options = {}) {
   return Array.from(changes || [], c => applyOne(c, io));
 }
 
-module.exports = { EVENTS, AGENT, FILE, MAX_BYTES, MAX_DEPTH, entryFor, isOurs, plan, planRemoval, planProvider, planBridge, apply, status, detectStyle, serialize };
+module.exports = { EVENTS, AGENT, FILE, MAX_BYTES, MAX_DEPTH, entryFor, isOurs, plan, planRemoval, planProvider, planBridge, apply, status, detectStyle, serialize, renameRetrying };

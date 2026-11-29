@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const contract = require('../contract.js');
+const { renameRetrying } = require('../install.js');
 
 const FILE = 'wyarden-monitor.json';
 const EVENTS = Object.freeze([
@@ -115,7 +116,11 @@ function apply(changes) {
         return result(false, 'changed since it was shown');
       }
       if (!change.after) fs.unlinkSync(file);
-      else if (change.exists) fs.renameSync(temp, file);
+      else if (change.exists) {
+        // Windows: a scanner holding the fresh file makes rename fail for a moment; install.js retries the same way.
+        const still = () => { const now = read(file); return !now.error && now.exists && now.before === change.before; };
+        if (!renameRetrying(fs, temp, file, still)) return result(false, 'changed since it was shown');
+      }
       else fs.linkSync(temp, file);
       return result(true, null);
     } catch (error) {
