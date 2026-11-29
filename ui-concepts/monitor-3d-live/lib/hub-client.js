@@ -194,6 +194,8 @@ function createHubClient(options = {}) {
         if (ended) return;
         buffer += chunk;
         if (buffer.length > MAX_LINE) { log('warn', 'a line from the hub is too long'); r.destroy(); lost('too long'); return; }
+        // The buffer held no newline before this chunk: without one in the chunk, no line is complete.
+        if (chunk.indexOf('\n') < 0) return;
         let cut;
         while ((cut = buffer.indexOf('\n')) >= 0) {
           const line = buffer.slice(0, cut); buffer = buffer.slice(cut + 1);
