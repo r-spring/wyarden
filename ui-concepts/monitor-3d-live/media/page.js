@@ -454,6 +454,9 @@
       mark.dataset.color = color;
       providers.append(item(mark, E.PROVIDERS[kind], 'provider:' + kind));
     }
+    const tools = el('div', 'legend-grid');
+    for (const [kind, k] of Object.entries(E.TOOL_KINDS)) tools.append(item(icon('tool.' + kind, k.color, 22), k.name));
+    tools.append(item(icon('tool', pal.cls.tool, 22), 'Any other tool'));
     const states = el('div', 'legend-grid');
     for (const key of Object.keys(M.STATES)) if (M.STATES[key].shape) states.append(item(badge(key, 18), M.STATES[key].name));
     const calls = el('div', 'legend-grid legend-wide');
@@ -467,7 +470,8 @@
       item(line(pal.clash, [6, 4], ctx => { ctx.font = 'bold 9px sans-serif'; ctx.fillText('!', 15, 6); }), 'Two agents wrote the same file'));
     body.replaceChildren(el('h3', '', 'Classes (files, URLs and context are resources)'), classes,
       ...(byProvider ? [el('h3', '', 'Providers (the colour of an agent and its subagents)'), providers] : []),
-      el('h3', '', 'States (a mark beside the shape)'), states, el('h3', '', 'Calls'), calls,
+      el('h3', '', 'Tools (a shape and a colour for each kind of call)'), tools,
+      el('h3', '', 'States (a mark beside the shape; a failed tool has its cross inside)'), states, el('h3', '', 'Calls'), calls,
       el('p', 'hint', 'A resource grows with the number of times it was touched. A dashed agent is a session that has ended; it leaves 20 seconds later. "exact" came from a hook; "derived" was read from a transcript or a session file.'));
     countLegend();
   }

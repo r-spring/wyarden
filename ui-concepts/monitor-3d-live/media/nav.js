@@ -180,6 +180,17 @@
     const outcome = n.lastOk ? 'ok' : 'failed (' + (n.lastError || 'failed') + ')';
     return outcome + (n.lastMs == null ? '' : ', ' + n.lastMs + ' ms');
   };
+  /** The failed calls kept for these sessions, newest first, on one node or (id absent) on any: when, what, the files
+      or pages it touched, and why. Why is a word (error, denied, interrupted): the monitor never keeps a call's output. */
+  const failedCalls = (sessions, model, id) => {
+    const rows = [];
+    for (const s of sessions) for (const c of (s && s.failures) || []) if (!id || c.target === id) rows.push(c);
+    return rows.sort((a, b) => b.t - a.t).map(c => {
+      const names = (c.touched || []).map(r => { const res = model.nodes.get(r), a = res && (res.access || []).find(x => x.call === c.call); return a ? a.member || res.group : ''; }).filter(Boolean);
+      return [clock(c.t), c.what, ...new Set(names), c.error === 'tool_error' ? 'error' : c.error, c.ms == null ? '' : c.ms + ' ms'].filter(Boolean).join('  ·  ');
+    });
+  };
+  const failedList = (out, items) => { if (items.length) out.lists.push({ title: 'Failed calls (' + items.length + ')', items }); };
   const ownerLabel = (n, model) => { const s = model.sessions.get(n.owner); const a = s && model.nodes.get(s.agentId); return a ? agentName(a) : ''; };
 
   /** Everything the inspector shows for a node: facts as label and value, lists, and the "In VS Code" labels. */
@@ -204,6 +215,7 @@
         (c.ok === null ? 'end not observed' : c.ok ? 'ok' : 'failed: ' + c.error) +
         (c.ms == null ? '' : '  ' + c.ms + ' ms' + (c.msGrade ? ' (' + c.msGrade + ')' : '')));
       if (last.length) out.lists.push({ title: 'Last calls', items: last });
+      failedList(out, failedCalls([s], model));
       // Thinking is read for these four tools only: Claude Code's transcript, and the others' own records.
       out.actions = actions(['agent', n.kind === 'claude' ? 'thinking' : ['codex', 'grok', 'antigravity'].includes(n.kind) ? 'thinkingRecord' : 'select']);
     } else if (n.cls === 'subagent') {
@@ -214,11 +226,13 @@
     } else if (n.cls === 'tool') {
       fact('Tool', n.tool); fact('Kind of call', n.toolClass); fact('Agent', ownerLabel(n, model));
       fact('Calls', n.calls + ', ' + n.open + ' open, ' + n.failed + ' failed'); fact('Last call', result(n));
+      failedList(out, failedCalls([model.sessions.get(n.owner)], model, n.id));
       out.actions = actions(['select', 'tool']);
     } else if (n.cls === 'mcp') {
       fact('Server', n.server); fact('Configured in', n.source ? n.source + ' settings' : '');
       fact('Calls', n.calls + ', ' + n.open + ' open, ' + n.failed + ' failed'); fact('Last call', result(n));
       fact('Used by', [...n.usedBy].map(key => { const s = model.sessions.get(key), a = s && model.nodes.get(s.agentId); return a ? agentName(a) : ''; }).filter(Boolean).join(', '));
+      failedList(out, failedCalls(model.sessions.values(), model, n.id));
       out.lists.push({ title: 'Tools (' + (n.ports.size + n.morePorts) + ')', items: [...n.ports.values()].map(p => p.name + '  ' + plural(p.calls, 'call') + (p.open ? ', ' + p.open + ' open' : '') + (p.failed ? ', ' + p.failed + ' failed' : '')) });
       out.actions = actions(['select', 'mcp']);
     } else if (n.cls === 'resource') {

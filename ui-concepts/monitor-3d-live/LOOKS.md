@@ -85,6 +85,8 @@ ground: { shape: 'straight', from: [.5, 0], to: [.5, 1], stops: [[0, '#f5f7f1'],
 
 `mesh(key)` returns `{ vertices: [[x, y, z], ...], lines: [[i, j], ...] }` for each of eight keys: `agent`, `subagent`, `tool`, `mcp`, `resource.file`, `resource.url`, `resource.context`, `stack` (a pile of folded things). It is given the key and nothing else.
 
+The `tool` mesh is drawn only for a tool whose kind of call is not one of the engine's own (`E.TOOL_KINDS`: read, edit, search, execute, fetch, agent, ask, mcp). Those eight have one shape and one colour each, the same in every look, and a look is never asked for them.
+
 - **Build with `E.shapes`:** `box(w, h, d, y)`, `prism(sides, radius, h, y, turn)`, `pyramid(sides, radius, h, y, turn)`, `octahedron(radius, y)`, `icosahedron(radius, y)`, `dodecahedron(radius, y)`, `ring(radius, count, plane, y)` with plane `'xz'`, `'xy'` or `'zy'`, `path(vertices, closed)`, `polygon(vertices)`, `merge(...meshes)`.
 - **A mesh stays in its own slot:** it stands on y = 0, is centred on x = 0 and z = 0, reaches at most 31 from the centre (a resource 17, because it grows with use), and is at most 80 tall.
 - **Its icon shows it whole.** The legend and the inspector draw each mesh as a small icon. A mesh the usual view holds is drawn in it; a taller one is seen from farther back until all of it fits. So give a mesh the height its original has, up to 80. One exception: a mesh about 42 to 45 tall keeps the usual view and loses its tip, at most 6 % of the icon's size, because that is how the NEXUS mock-up's agent has always been drawn.
@@ -362,7 +364,7 @@ A space is refused as a whole, never node by node, when: `layout` throws or retu
 
 ## The rules, for every look
 
-- **A state is a mark beside the shape and a word in the caption, never a colour or a shape.** A look is never told a state: `mesh` gets a key, `backdrop` gets the floors or the space's box, and the engine picks the colour from the class. A space can read a node's state in the model; it may use it for a place (a lane, a queue), never for a colour or a shape.
+- **A state is a mark beside the shape and a word in the caption, never a colour or a shape.** One exception: a failed tool or MCP server has its cross in its middle, not beside it. A look is never told a state: `mesh` gets a key, `backdrop` gets the floors or the space's box, and the engine picks the colour from the class. A space can read a node's state in the model; it may use it for a place (a lane, a queue), never for a colour or a shape.
 - **A look says where things stand only through its space** ("Spaces"). A look without one stands on the floors. A place comes from a node's address and the owner's own input, never from a clock or from chance.
 - **Nothing moves by itself.** No timer, no animation, no frame asked for. The test waits 3 seconds after your look is shown and requires 0 frames.
 - **No control.** The switcher is the only control that knows about looks. A space carries the names of Isolate and Separate and the camera's words as plain data; it adds no button, and nothing of it runs by itself.

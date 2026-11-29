@@ -442,13 +442,19 @@
         this.touch(target);
       }
       const result = { ok: e.ok, ms, msGrade: e.msGrade || '', error };
+      // The target is gone when it was born folded into a full stack and forgotten at once (trimStack).
+      const what = !target ? (kind === 'mcp' ? e.server + ' / ' : '') + (e.tool || 'unknown tool') : target.cls === 'mcp' ? target.server + ' / ' + e.tool : target.tool;
+      if (e.ok === false) {
+        // Failed calls are kept apart from the history, which forgets a failure after 50 more calls of any kind.
+        const failures = s.failures ||= [];
+        failures.push({ call: e.call, what, target: call?.target || target?.id, touched: call?.touched, error, ms, t: e.t });
+        if (failures.length > HISTORY) failures.shift();
+      }
       if (late) {
         late.resolved = true;
         const entry = s.history.find(c => c.call === e.call && c.t === late.closedAt && c.ok === null);
         if (entry) Object.assign(entry, result);
       } else {
-        // The target is gone when it was born folded into a full stack and forgotten at once (trimStack).
-        const what = !target ? (kind === 'mcp' ? e.server + ' / ' : '') + (e.tool || 'unknown tool') : target.cls === 'mcp' ? target.server + ' / ' + e.tool : target.tool;
         if (e.ok === null) {
           s.unobserved ||= new Map();
           s.unobserved.set(e.call, { turn: call.turn, target: call.target, port: call.port, closedAt: e.t });
@@ -653,6 +659,7 @@
     for (const [key, x] of s.sessions) {
       if (!text(key) || !obj(x) || x.key !== key || !int(x.col) || x.col < 0 || x.col >= L.MAX_COLUMNS) return 'a session';
       if (!isMap(x.calls) || !isSet(x.nodes) || !Array.isArray(x.history) || !text(x.agentId) || !s.nodes.has(x.agentId)) return 'a session\'s parts';
+      if (x.failures !== undefined && (!Array.isArray(x.failures) || x.failures.length > HISTORY)) return 'a session\'s failed calls';
       if (x.unobserved !== undefined && (!isMap(x.unobserved) || x.unobserved.size > UNOBSERVED_CAP)) return 'a session\'s unobserved calls';
       if (s.columns[x.col] !== key) return 'a session\'s column';
       for (const call of x.calls.values()) if (!obj(call) || !Array.isArray(call.links) || !Array.isArray(call.touched) || !text(call.target)) return 'an open call';
