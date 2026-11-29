@@ -118,7 +118,7 @@ function preview(provider, change, mode, bridge) {
       const groups = config.hooks?.[event];
       const owned = provider === 'antigravity' ? Object.hasOwn(config['wyarden-monitor-antigravity'] || {}, event) :
         Array.isArray(groups) && groups.some(group => group.hooks?.some(h => provider === 'codex'
-          ? h?.type === 'command' && h.statusMessage === 'Wyarden 3D Monitor'
+          ? h?.type === 'command' && h.statusMessage === require('./providers/codex-config.js').MARKER
           : h?.type === 'http' && C.isHookUrl(h.url)));
       if (owned) events.push(event);
     }

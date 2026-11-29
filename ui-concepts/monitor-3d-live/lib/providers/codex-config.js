@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 const { detectStyle, serialize, MAX_BYTES } = require('../install.js');
+const contract = require('../contract.js');
 const { inspectCodexHooks } = require('./codex-app-server.js');
 const { EVENTS: COMMAND_EVENTS } = require('../hook-bridge.js');
 
@@ -15,16 +16,7 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
 const marked = hook => hook?.type === 'command' && hook.statusMessage === MARKER;
 const nativeEvent = ev => ev[0].toLowerCase() + ev.slice(1);
 const sameFile = (one, two) => process.platform === 'win32' ? one.toLowerCase() === two.toLowerCase() : one === two;
-/**
- * A command an earlier set-up wrote for this event, with another Node or monitor folder (a Node
- * upgrade, nvm, a new home). Both launchers of collectors.bridgeFor end their script the same way.
- */
-function bridgeCommand(command, event) {
-  if (typeof command !== 'string') return false;
-  const encoded = /^\S+\\powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/]+={0,2})$/i.exec(command);
-  const script = encoded ? Buffer.from(encoded[1], 'base64').toString('utf16le') : command;
-  return script.endsWith("collector-v1.js' codex " + event);
-}
+const bridgeCommand = (command, event) => contract.isBridgeCommand(command, 'codex', event);
 
 function configDirs({ home = os.homedir(), env = process.env } = {}) {
   const dir = env.CODEX_HOME || path.join(home, '.codex');
@@ -182,4 +174,4 @@ async function status(dirs, _hub, { executable, commandFor, inspectHooks = inspe
   }));
 }
 
-module.exports = { EVENTS, configDirs, planConfig, status };
+module.exports = { EVENTS, MARKER, configDirs, planConfig, status };

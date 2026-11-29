@@ -176,16 +176,7 @@ function desiredGroup(commandFor) {
   }));
 }
 
-/**
- * A command an earlier set-up wrote for this event, with another Node or monitor folder (a Node
- * upgrade, nvm, a new home). Both launchers of collectors.bridgeFor end their script the same way.
- */
-function bridgeCommand(command, event) {
-  if (typeof command !== 'string') return false;
-  const encoded = /^\S+\\powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/]+={0,2})$/i.exec(command);
-  const script = encoded ? Buffer.from(encoded[1], 'base64').toString('utf16le') : command;
-  return script.endsWith("collector-v1.js' " + provider + ' ' + event);
-}
+const bridgeCommand = (command, event) => contract.isBridgeCommand(command, provider, event);
 
 // 'current' when the handlers are the wanted ones, 'earlier' for an earlier bridge command, else not ours.
 function ownership(event, handlers, wanted) {

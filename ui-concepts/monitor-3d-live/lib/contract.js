@@ -107,6 +107,17 @@ function sameText(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
+/**
+ * A collector command an earlier set-up wrote for this provider and event, with any Node or monitor folder (a Node
+ * upgrade, nvm, a new home). Both launchers of collectors.bridgeFor end their script the same way.
+ */
+function isBridgeCommand(command, provider, event) {
+  if (typeof command !== 'string') return false;
+  const encoded = /^\S+\\powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/]+={0,2})$/i.exec(command);
+  const script = encoded ? Buffer.from(encoded[1], 'base64').toString('utf16le') : command;
+  return script.endsWith("collector-v1.js' " + provider + ' ' + event);
+}
+
 /* ---------- paths ---------- */
 
 const isWinPath = p => /^[A-Za-z]:[\\/]/.test(p) || /^\\\\[^\\]/.test(p);
@@ -326,7 +337,7 @@ module.exports = {
   VERSION, MARK, AGENTS, ALL, LIMITS,
   monitorHome, hubFile, readHubFile, ensureHubFile, validHub, token,
   hookPath, hookUrl, isHookUrl,
-  newNonce, nonceFresh, signRequest, checkRequest, hubProof, sameText, actionPath, ACTION_WAIT_MS,
+  isBridgeCommand, newNonce, nonceFresh, signRequest, checkRequest, hubProof, sameText, actionPath, ACTION_WAIT_MS,
   isWinPath, isAbsolute, isNetworkPath, isFsRoot, flavour, lexical, realOf, normPath, wsKey, relativeIn, isInside, MAX_PATH, MAX_CLIMB,
   windowKey, windowKeyOf, windowName,
   sessionRoot, rootInfo, keptPath,
