@@ -56,6 +56,7 @@
   const CLOSED_CAP = 64;       // ended calls waiting for the view to take them
   const OPEN_CAP = 64;         // calls one session may have open at once; past it the oldest is closed unseen
   const STALE_MS = 30000;      // an idle node this old may give its slot to a folded node that woke up
+  const OVERFLOW_CAP = 64;     // sessions left out past the last column; past it the one left out longest is forgotten
 
   const fail = message => { throw new Error('monitor model: ' + message); };
   const short = id => (id.length > 8 ? id.slice(0, 6) : id);
@@ -125,7 +126,7 @@
       this.cells = new Map();       // "col|floor" -> { col, floor, slots[9], folded[], dropped }
       this.columns = [];            // column index -> session key, or null for a gap
       this.sessions = new Map();    // session key -> session record
-      this.overflow = new Set();    // sessions with no column to stand in
+      this.overflow = new Map();    // session with no column to stand in -> what it said that it will show when it stands
       this.links = new LiveLinks(); // link id -> open call, or a touch made by an open call
       this.arcs = new Map();        // clash arcs between two agents' copies of one written file
       this.writers = new Map();     // "ws|path" -> Map(session key -> resource node id)
@@ -258,7 +259,7 @@
         const ended = [...this.sessions.values()].filter(x => x.ended).sort((a, b) => a.endedAt - b.endedAt)[0];
         if (ended) { col = ended.col; this.removeSession(ended); }
       }
-      if (col < 0) { this.overflow.add(key); return null; }
+      if (col < 0) { this.keep(key, e); return null; }
       this.overflow.delete(key);
       s = { key, col, kind: e.agent, session: e.session, agentId: 'a:' + key, turnOpen: false, ended: false, endedAt: 0, calls: new Map(), history: [], nodes: new Set() };
       this.sessions.set(key, s); this.columns[col] = key;
@@ -269,6 +270,16 @@
       }));
       return s;
     }
+    /** A session left out sends nothing more while it waits for its owner, so its start, its names and an open wait are kept for drop(). */
+    keep(key, e) {
+      const kept = this.overflow.get(key) || {};
+      if (e.ev === 'session.start') kept.start = e;
+      else if (e.ev === 'session.info') kept.info = Object.assign({}, kept.info, e);
+      else if (e.ev === 'wait.start' && e.why !== 'idle') kept.wait = e;
+      else if (e.ev === 'wait.end' || e.ev === 'turn.start') delete kept.wait;
+      this.overflow.set(key, kept);
+      if (this.overflow.size > OVERFLOW_CAP) this.overflow.delete(this.overflow.keys().next().value);
+    }
     /** Remove a session at once. Its column is freed and nothing else moves. True when it stood. */
     drop(key) {
       this.overflow.delete(key);
@@ -278,6 +289,14 @@
       this.removeSession(s);
       for (const n of [...this.nodes.values()]) if (n.cls === 'mcp' && !n.usedBy.size && !n.open) this.removeNode(n);
       this.rev++;
+      // The freed column goes to the session left out longest, with what it said; that is not counted as new events.
+      for (const kept of this.overflow.values()) {
+        const said = [kept.start, kept.info, kept.wait].filter(Boolean), now = this.now, events = this.counts.events;
+        if (!said.length) continue;
+        for (const e of said) this.apply(e);
+        this.now = now; this.counts.events = events;
+        break;
+      }
       return true;
     }
     own(s, node) { node.owner = s.key; s.nodes.add(node.id); return node; }
@@ -613,7 +632,7 @@
     const obj = v => v !== null && typeof v === 'object' && !Array.isArray(v) && !isMap(v) && !isSet(v);
     const text = v => typeof v === 'string';
     if (!isMap(s.nodes) || !isMap(s.cells) || !isMap(s.sessions) || !isMap(s.links) || !isMap(s.arcs) || !isMap(s.writers)) return 'a table is not a table';
-    if (!isSet(s.overflow) || !Array.isArray(s.columns) || s.columns.length > L.MAX_COLUMNS) return 'the columns or the overflow';
+    if (!isMap(s.overflow) || s.overflow.size > OVERFLOW_CAP || !Array.isArray(s.columns) || s.columns.length > L.MAX_COLUMNS) return 'the columns or the overflow';
     if (!Number.isFinite(s.rev) || !Number.isFinite(s.now) || !obj(s.counts) || !obj(s.leftOut)) return 'the counters';
     for (const k of ['events', 'rejected']) if (!Number.isFinite(s.counts[k])) return 'the counters';
     for (const k of ['events', 'arcs']) if (!Number.isFinite(s.leftOut[k])) return 'the counters';
@@ -648,7 +667,14 @@
     for (const l of s.links.values()) if (!obj(l) || !text(l.id) || !text(l.from) || !text(l.to) || !text(l.kind)) return 'a link';
     for (const a of s.arcs.values()) if (!obj(a) || !text(a.a) || !text(a.b) || !Array.isArray(a.paths)) return 'an arc';
     for (const w of s.writers.values()) if (!isMap(w)) return 'a writer';
-    for (const key of s.overflow) if (!text(key)) return 'the overflow';
+    for (const [key, kept] of s.overflow) {
+      if (!text(key) || !obj(kept)) return 'the overflow';
+      for (const [k, ev] of [['start', 'session.start'], ['info', 'session.info'], ['wait', 'wait.start']]) {
+        if (kept[k] === undefined) continue;
+        try { validate(kept[k]); } catch { return 'the overflow'; }
+        if (kept[k].ev !== ev || kept[k].agent + ':' + kept[k].session !== key) return 'the overflow';
+      }
+    }
     return '';
   }
   /** Version 1 snapshots originally keyed live links by the bare call id. */

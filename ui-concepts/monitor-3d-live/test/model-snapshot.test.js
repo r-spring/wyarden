@@ -31,7 +31,7 @@ test('a loaded model marks every node as changed, and keeps its maps and sets', 
   const changes = b.takeChanges();
   assert.equal(changes.structure, true);
   assert.equal(changes.ids.size, b.nodes.size);
-  assert.ok(b.nodes instanceof Map && b.sessions instanceof Map && b.overflow instanceof Set);
+  assert.ok(b.nodes instanceof Map && b.sessions instanceof Map && b.overflow instanceof Map);
   const server = [...b.nodes.values()].find(n => n.cls === 'mcp');
   assert.ok(server && server.ports instanceof Map && server.usedBy instanceof Set, 'an MCP server keeps its ports and users');
   const session = [...b.sessions.values()][0];
@@ -133,6 +133,33 @@ test('drop: the freed column goes to the next new session', () => {
   model.drop(key);
   model.apply({ v: 1, t: model.now + 1, agent: 'claude', session: 'fresh-0001', ws: 'w9', ev: 'session.start', grade: 'exact', src: 'hook:SessionStart' });
   assert.equal(model.sessions.get('claude:fresh-0001').col, col);
+});
+
+test('drop: a session left out past the last column takes the freed column, with its title, its workspace and its wait', () => {
+  const model = M.create(), at = (session, t, ev, more) => ({ v: 1, t, agent: 'claude', session, ws: 'w1', ev, grade: 'exact', src: 'hook:x', ...more });
+  for (let i = 0; i < 12; i++) model.apply(at('full-' + i, 1000 + i, 'session.start'));
+  model.apply(at('late-0001', 2000, 'session.start', { root: { name: 'late-folder' } }));
+  model.apply(at('late-0001', 2001, 'session.info', { title: 'Fix the login' }));
+  model.apply(at('late-0001', 2002, 'session.info', { space: 'shop' }));
+  model.apply(at('late-0001', 2003, 'wait.start', { why: 'permission', tool: 'Bash' }));
+  assert.equal(model.sessions.has('claude:late-0001'), false, 'twelve columns are in use');
+  assert.equal(model.overflow.size, 1);
+  assert.doesNotThrow(() => M.load(model.serialize()), 'a snapshot with a session left out loads');
+  const col = model.sessions.get('claude:full-3').col;
+  model.apply(at('full-3', 3000, 'session.end'));
+  const events = model.counts.events;
+  const copy = M.load(model.serialize());
+  for (const m of [model, copy]) {
+    m.drop('claude:full-3');
+    const agent = m.nodes.get('a:claude:late-0001');
+    assert.ok(agent, 'the session left out stands now');
+    assert.equal(agent.col, col, 'in the freed column');
+    assert.equal(agent.status, 'needs', 'and it still waits for its owner');
+    assert.deepEqual([agent.title, agent.space, agent.root], ['Fix the login', 'shop', 'late-folder']);
+    assert.equal(m.overflow.size, 0);
+    assert.equal(m.counts.events, events, 'what it said is not counted twice');
+    assert.equal(m.now, 3000, 'the clock does not go back');
+  }
 });
 
 test('drop: a stack whose oldest items are no longer remembered leaves with its session, and the next one starts clean', () => {
