@@ -4,7 +4,7 @@ Wyarden shows coding agents working in your open workspaces, including sessions 
 
 The **0.3.0 source build** supports live **Claude Code, Codex, Grok Build, and Antigravity** sessions. Build the VSIX from this checkout using the commands below. For a published build, check the provider support listed with that release. [Release downloads](https://github.com/r-spring/wyarden/releases) · [User guide](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md)
 
-![Wyarden showing a live Claude Code session in VS Code](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/monitor-3d/img/live/vscode-0.1.1.png)
+![Wyarden showing a live Claude Code session in VS Code](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/vscode-0.1.1.png)
 
 ## Install and see the agents already running
 
@@ -18,10 +18,10 @@ Claude Code sessions can also appear from their existing session files, with tra
 ## Learn and troubleshoot
 
 - Follow the [user guide](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md) for the controls, multi-window setup, updates, removal, and troubleshooting.
-- See [what is in the current preview](https://github.com/r-spring/wyarden/blob/main/ui-concepts/monitor-3d-live/README.md) and the [design and verification notes](https://github.com/r-spring/wyarden/tree/main/docs/monitor-3d).
+- See [what is in the current preview](https://github.com/r-spring/wyarden/blob/main/ui-concepts/monitor-3d-live/README.md).
 - Report a problem with the Wyarden version, editor version, OS, and steps to reproduce. Share only sanitized logs and screenshots. [Issues](https://github.com/r-spring/wyarden/issues) · [Private security reporting](https://github.com/r-spring/wyarden/security/advisories/new)
 
-## Build or preview from source
+## Build from source
 
 Clone the repository. Use a current Node.js LTS from the repository root.
 
@@ -31,8 +31,6 @@ node --test "ui-concepts/monitor-3d-live/test/*.test.js"
 ```
 
 The packer writes one VSIX for all supported hosts under `ui-concepts/monitor-3d-live/dist/`. Install it using the same VSIX command above. The browser-dependent tests use Edge or Chrome when available.
-
-To explore the simulated view with sample activity, run `node ui-concepts/monitor-3d-live/tools/preview.js` and open the address it prints (`http://127.0.0.1:<port>/`; it takes a free port unless you give one). The editor extension reads live sessions. [Simulated preview](https://github.com/r-spring/wyarden/blob/main/ui-concepts/monitor-3d-live/tools/preview.js)
 
 ## About
 

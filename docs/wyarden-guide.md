@@ -55,7 +55,7 @@ Run **Wyarden 3D Monitor: Choose Workspace** if you prefer a list. A chip repres
   - If the section says the record was not found, Wyarden keeps looking for it. A Codex thread whose history Codex has moved into its own database, and Codex running inside WSL, have no record Wyarden can read.
 - If a Codex turn ends before its tool reports a result, the inspector shows **end not observed** and clears the open call. A later result updates that same call.
 - Double-click an agent or press **Ctrl+Enter** to activate the connected editor window for its closest matching workspace. Wyarden also reveals a Claude Code terminal or panel when it can identify that exact session there. A subagent takes you to its parent session’s workspace.
-- Since 0.2.0, use **Look** in the bar to change the appearance. Since 0.3.0 each look but NEXUS and Glasshouse also arranges the scene its own way and moves the view its own way: dragging, the wheel, and selecting do what suits that look, and the two view buttons beside **Frame all** carry that look's names. NEXUS and Glasshouse keep the floors and columns. The look's name opens a list of 18 looks, and **‹** and **›** step through them. Until you choose one, the editor's theme picks **NEXUS** (dark) or **Glasshouse** (light); after that the tab keeps your choice. [The 18 looks, with a picture of each](https://github.com/r-spring/wyarden/blob/main/docs/looks/README.md) New sessions are framed automatically until you move the camera.
+- Since 0.2.0, use **Look** in the bar to change the appearance. Since 0.3.0 each look but NEXUS and Glasshouse also arranges the scene its own way and moves the view its own way: dragging, the wheel, and selecting do what suits that look, and the two view buttons beside **Frame all** carry that look's names. NEXUS and Glasshouse keep the floors and columns. The look's name opens a list of 18 looks, and **‹** and **›** step through them. Until you choose one, the editor's theme picks **NEXUS** (dark) or **Glasshouse** (light); after that the tab keeps your choice. New sessions are framed automatically until you move the camera.
 
 ## Optional collectors
 
@@ -101,4 +101,4 @@ Run **Wyarden 3D Monitor: Status** to open the Output panel. For a bug report, i
 
 Install the newer VSIX into each editor profile you use. Reload every active window when convenient so they all run the new version. To remove Wyarden, run **Remove Collectors** first if you enabled them, then uninstall the extension in each profile. After closing the relevant windows, you can remove the `~/.wyarden-monitor` directory to clear Wyarden's hub state.
 
-For optional source builds, the simulated browser preview, and the license, see the repository overview. [Wyarden README](https://github.com/r-spring/wyarden#readme)
+For optional source builds and the license, see the repository overview. [Wyarden README](https://github.com/r-spring/wyarden#readme)
