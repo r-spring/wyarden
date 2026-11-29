@@ -452,6 +452,23 @@ test('A session moves owner when a deeper folder is opened in another window, an
   assert.deepEqual(h.records('A').map(r => r.ev + ' ' + r.src), ['session.start hub:known']);
 });
 
+test('A session moves owner when a hook reports a cwd in a deeper open folder; the sessions file does not move it back', () => {
+  const h = harness();
+  h.win('A', [P], kP);
+  h.win('B', [DEEP], kDeep);
+  h.hook('s1', P, start);
+  assert.deepEqual(h.core.session('claude:s1').owners, [kP]);
+  h.clear();
+  h.hook('s1', DEEP + '/x', { ev: 'tool.start', call: 'c2', tool: 'Read' });
+  assert.deepEqual(h.core.session('claude:s1').owners, [kDeep]);
+  assert.deepEqual(h.records('A').map(r => r.ctl + ' ' + r.key), ['drop claude:s1']);
+  assert.deepEqual(h.records('B').map(r => r.ev + ' ' + r.src), ['session.start hub:known', 'tool.start hook:Test']);
+  // The file still names the cwd the session started in; a later window change must not re-own from it.
+  h.core.setLiveSessions([{ agent: 'claude', session: 's1', key: 'claude:s1', cwd: P, pid: 42 }]);
+  h.win('C', [OTHER], 'all');
+  assert.deepEqual(h.core.session('claude:s1').owners, [kDeep]);
+});
+
 test('Hidden counts and needs in the workspaces message; the list is sorted by name, then key', () => {
   const h = harness();
   h.win('A', ['/home/example/zeta'], 'all', 'Code', 'zeta');

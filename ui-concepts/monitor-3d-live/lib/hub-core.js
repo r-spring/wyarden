@@ -111,11 +111,12 @@ function createHubCore(options = {}) {
   const sameKeys = (a, b) => a.length === b.length && a.every((k, i) => k === b[i]);
   function setCwd(s, given, root) {
     const cwd = keptCwd(given);
-    if (!cwd || cwd === s.cwd) return;
+    if (!cwd || cwd === s.cwd) return false;
     s.cwd = cwd;
     try { s.cwdNorm = contract.normPath(cwd); } catch { s.cwdNorm = contract.lexical(cwd); }
     if (root && typeof root.root === 'string') s.root = root;
     else { try { s.root = rootInfo(cwd) || s.root; } catch { /* no root: resolve refuses its files */ } }
+    return true;
   }
   function evictOne() {
     let victim = null;
@@ -256,10 +257,12 @@ function createHubCore(options = {}) {
     if (payload && typeof payload === 'object' && payload._wy && typeof payload._wy === 'object' && payload._wy.replay === true) counts.replayed++;
     if (out.source === 'hook') lastHookAt = t;
     if (!s) s = makeSession(out.agent, out.session, out.key, t);
-    setCwd(s, out.cwd, out.root);
+    const moved = setCwd(s, out.cwd, out.root);
     if (out.source === 'hook' && !s.hookSeen) { s.hookSeen = true; markWorkspaces(); }
     better(s, out.source);
     if (!s.owners.length && s.cwdNorm) { const owners = ownersOf(s); if (owners.length) { s.owners = owners; markWorkspaces(); } }
+    // shortcut: re-owns every session, O(sessions x folders), only when this one's owners change; split out a per-session step if it shows in a profile.
+    else if (moved && !sameKeys(ownersOf(s), s.owners)) refreshWorkspaces(t);
     for (const e of Array.isArray(out.events) ? out.events : []) {
       if (!e || typeof e !== 'object' || e.agent + ':' + e.session !== s.key) { counts.rejected++; continue; }
       try { Model.validate(e); } catch { counts.rejected++; continue; }
@@ -293,7 +296,8 @@ function createHubCore(options = {}) {
       let s = sessions.get(key);
       const fresh = !s;
       if (fresh) s = makeSession(agent, item.session, key, t);
-      setCwd(s, item.cwd, item.root);
+      // The file keeps the cwd the session started in; a hook's is the one it works in now.
+      if (!(s.hookSeen && s.cwd)) setCwd(s, item.cwd, item.root);
       if (Number.isInteger(item.pid) && item.pid > 0) s.pid = item.pid;
       if (typeof item.procStart === 'string' && /^\d{1,40}$/.test(item.procStart)) s.procStart = item.procStart;
       if (keptCwd(item.transcript)) s.transcript = item.transcript;
