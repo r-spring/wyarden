@@ -166,6 +166,27 @@
     }
   };
 
+  /* The kinds of tool call (a tool node's toolClass) and each one's shape and colour, the same in every look (owner,
+     2026-11-29). A kind not here ('other', or a word a provider sends) keeps the look's own tool mesh and colour. The
+     colours are mid-tones, so they read on a light page and a dark one; none is red, the colour of a failure's cross. */
+  const S0 = shapes, flip = m => { const top = Math.max(...m.vertices.map(v => v[1])); return { ...m, vertices: m.vertices.map(([x, y, z]) => [x, top - y, z]) }; };
+  const TOOL_KINDS = {
+    read: { name: 'Read', color: '#4e79a7', mesh: () => S0.octahedron(14) },                                                  // a diamond
+    edit: { name: 'Edit', color: '#f28e2b', mesh: () => S0.pyramid(4, 15, 30, 0, Math.PI / 4) },                             // a pencil's point
+    search: { name: 'Search', color: '#76b7b2', mesh: () => S0.merge(S0.ring(9, 14, 'xy', 21), S0.path([[6.4, 14.6, 0], [15, 0, 0]])) },  // a lens on its handle
+    execute: { name: 'Run a command', color: '#59a14f', mesh: () => S0.prism(3, 16, 24, 0, -Math.PI / 2) },                  // a three-sided column
+    fetch: { name: 'Web fetch or search', color: '#b07aa1', mesh: () => flip(S0.pyramid(4, 15, 28, 0, Math.PI / 4)) },       // a funnel, point down
+    agent: { name: 'Start a subagent', color: '#edc948', mesh: () => S0.merge(S0.box(26, 8, 8, 9), S0.box(8, 26, 8), S0.box(8, 8, 26, 9)) },  // a jack
+    ask: { name: 'Ask you', color: '#ff9da7', mesh: () => S0.merge(S0.icosahedron(9, 14), S0.path([[0, 0, 0], [0, 14, 0]])) },             // a pin
+    mcp: { name: 'MCP resource', color: '#9c755f', mesh: () => S0.merge(S0.box(16, 14, 12), S0.path([[-4, 14, 0], [-4, 24, 0]]), S0.path([[4, 14, 0], [4, 24, 0]])) }  // a plug
+  };
+  const toolKind = n => (n.cls === 'tool' && Object.prototype.hasOwnProperty.call(TOOL_KINDS, n.toolClass) ? n.toolClass : '');
+  /** A look's mesh for a key. A tool kind's ('tool.read') is the engine's own; a look is never asked for one. */
+  const lookMesh = (look, key) => {
+    const kind = key.startsWith('tool.') ? key.slice(5) : '';
+    return kind && Object.prototype.hasOwnProperty.call(TOOL_KINDS, kind) ? TOOL_KINDS[kind].mesh() : look.mesh(key);
+  };
+
   /* What a mesh is filled by: its own faces when it has them (`faces: []` fills nothing), else the hull of its outline. */
   const filled = (mesh, pts, outline) => (mesh.faces ? mesh.faces.map(face => face.map(i => pts[i])).filter(face => face.every(Boolean)) : [outline]);
   function trace(ctx, polygons) {
@@ -492,7 +513,7 @@
     const meshOf = key => {
       if (view) return view.meshFor(key);
       let mesh = own.get(key);
-      if (!mesh) { mesh = look.mesh(key); mesh.height = Math.max(...mesh.vertices.map(v => v[1])); own.set(key, mesh); }
+      if (!mesh) { mesh = lookMesh(look, key); mesh.height = Math.max(...mesh.vertices.map(v => v[1])); own.set(key, mesh); }
       return mesh;
     };
     const selected = typeof input.selected === 'string' ? input.selected : '', isolated = Number.isInteger(input.isolated) ? input.isolated : null, separated = input.separated === true;
@@ -895,7 +916,7 @@
   }
   /** One class's mesh on a small canvas, for the legend. */
   function drawIcon(ctx, look, key, color, size) {
-    const mesh = look.mesh(key), camera = iconCamera(mesh, size);
+    const mesh = lookMesh(look, key), camera = iconCamera(mesh, size);
     const pts = mesh.vertices.map(v => project(v, camera, size, size));
     ctx.clearRect(0, 0, size, size);
     ctx.globalAlpha = Math.min(1, look.palette.fill * 1.6); ctx.fillStyle = color;
@@ -1313,13 +1334,14 @@
     /** An agent and its subagents are coloured by provider; every other class has its own colour. */
     colorOf(n) {
       const pal = this.look.palette, cls = n.cls === 'stack' ? n.of : n.cls;
+      if (toolKind(n)) return TOOL_KINDS[n.toolClass].color;
       if (cls !== 'agent' && cls !== 'subagent') return pal.cls[cls];
       const kind = this.providerOf(n);
       return (pal.provider && Object.prototype.hasOwnProperty.call(pal.provider, kind) && pal.provider[kind]) || pal.cls[cls];
     }
     visual(n) {
       return {
-        mesh: n.cls === 'stack' ? 'stack' : n.cls === 'resource' ? 'resource.' + n.kind : n.cls,
+        mesh: n.cls === 'stack' ? 'stack' : n.cls === 'resource' ? 'resource.' + n.kind : toolKind(n) ? 'tool.' + n.toolClass : n.cls,
         color: this.colorOf(n),
         badge: M.STATES[n.status] ? M.STATES[n.status].shape : '',
         outline: n.cls === 'agent' && n.status === 'done' ? 'dashed' : 'solid',
@@ -1329,7 +1351,7 @@
     meshFor(key) {
       let mesh = this.meshes.get(key);
       if (!mesh) {
-        mesh = this.look.mesh(key);
+        mesh = lookMesh(this.look, key);
         mesh.height = Math.max(...mesh.vertices.map(v => v[1]));
         this.meshes.set(key, mesh);
       }
@@ -1739,7 +1761,10 @@
           if (n.reads) { ctx.beginPath(); ctx.arc(item.c.x - 5, y, r, 0, TAU); ctx.stroke(); }
           if (n.writes) ctx.fillRect(item.c.x + 5 - r, y - r, r * 2, r * 2);
         }
-        if (v.badge) {
+        if (v.badge && n.status === 'failed' && (n.cls === 'tool' || n.cls === 'mcp')) {
+          // A failed tool or server has its cross in its middle (owner, 2026-11-29), a little smaller than a mark beside.
+          drawBadge(ctx, v.badge, (item.minX + item.maxX) / 2, (item.minY + item.maxY) / 2, badgeSize(item.c.scale) * .8, pal.state.failed, pal.bg);
+        } else if (v.badge) {
           // The mark stands clear of the shape, up and to the right. On the shape's corner its backdrop hid half of a small node.
           const s = badgeSize(item.c.scale), out = (s + 2.5) * BADGE_OUT;
           drawBadge(ctx, v.badge, item.maxX + out, item.minY - out, s, pal.state[n.status], pal.bg);
@@ -2004,6 +2029,6 @@
 
   const api = { View, Redraw, project, arch, hull, inHull, overlap, shapes, strokes, seeded, BACKDROP, backdropScene, compileBackdrop, drawBadge, drawIcon,
     SCENERY, EMPTY_BOX, FLOORS, WORDS, spaceOf, spaceId, askSpace, compileScenery, basis, faceBasis, groups, spaceKit, projectSpace, wordsOf,
-    GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, luminance, contrast, captionColor, ICON, iconCamera, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, PROVIDERS, TITLE_SHOWN };
+    GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, luminance, contrast, captionColor, ICON, iconCamera, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, PROVIDERS, TOOL_KINDS, TITLE_SHOWN };
   if (inNode) module.exports = api; else root.MonitorEngine = api;
 })(typeof window === 'undefined' ? globalThis : window);
