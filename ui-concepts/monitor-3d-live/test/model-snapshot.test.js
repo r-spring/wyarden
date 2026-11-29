@@ -196,3 +196,18 @@ test('an agent is named after its folder, and knows whether a collector reports 
   assert.equal(agent.collector, true);
   assert.equal(M.load(model.serialize()).nodes.get(agent.id).label, 'claude example-repo');
 });
+
+test('tidy: the columns it frees go to the sessions left out, oldest first, with what they said', () => {
+  const model = M.create(), at = (session, t, ev, more) => ({ v: 1, t, agent: 'claude', session, ws: 'w1', ev, grade: 'exact', src: 'hook:x', ...more });
+  for (let i = 0; i < 12; i++) model.apply(at('full-' + i, 1000 + i, 'session.start'));
+  model.apply(at('late-0001', 2000, 'session.start'));
+  model.apply(at('late-0002', 2001, 'session.start'));
+  model.apply(at('late-0001', 2002, 'wait.start', { why: 'permission', tool: 'Bash' }));
+  model.apply(at('full-3', 3000, 'session.end'));
+  assert.equal(model.overflow.size, 2);
+  model.tidy();
+  assert.ok(model.nodes.get('a:claude:late-0001'), 'the oldest left out stands in the column tidy freed');
+  assert.equal(model.nodes.get('a:claude:late-0001').status, 'needs');
+  assert.equal(model.sessions.has('claude:late-0002'), false, 'one freed column, one session placed');
+  assert.equal(model.overflow.size, 1);
+});

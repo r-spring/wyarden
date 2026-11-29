@@ -274,15 +274,17 @@
       this.removeSession(s);
       for (const n of [...this.nodes.values()]) if (n.cls === 'mcp' && !n.usedBy.size && !n.open) this.removeNode(n);
       this.rev++;
-      // The freed column goes to the session left out longest, with what it said; that is not counted as new events.
-      for (const kept of this.overflow.values()) {
-        const said = [kept.start, kept.info, kept.wait].filter(Boolean), now = this.now, events = this.counts.events;
-        if (!said.length) continue;
-        for (const e of said) this.apply(e);
-        this.now = now; this.counts.events = events;
-        break;
-      }
+      this.placeLeftOut();
       return true;
+    }
+    /** Freed columns go to the sessions left out longest, with what they said; that is not counted as new events. */
+    placeLeftOut() {
+      const now = this.now, events = this.counts.events;
+      for (const kept of [...this.overflow.values()]) {
+        if (this.sessions.size >= L.MAX_COLUMNS) break;
+        for (const e of [kept.start, kept.info, kept.wait].filter(Boolean)) this.apply(e);
+      }
+      this.now = now; this.counts.events = events;
     }
     own(s, node) { node.owner = s.key; s.nodes.add(node.id); return node; }
     removeSession(s) {
@@ -577,6 +579,7 @@
         standing.forEach((id, i) => { const n = this.nodes.get(id); n.slot = slots[i]; n.folded = false; cell.slots[slots[i]] = id; });
         this.syncStack(cell);
       }
+      this.placeLeftOut();
       this.structure = true; this.rev++;
       for (const id of this.nodes.keys()) this.changed.add(id);
     }
