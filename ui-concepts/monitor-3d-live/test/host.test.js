@@ -527,7 +527,7 @@ test('focus: the chat panel command runs only when all four hold: chat panel, un
     ['the start times are 1 ms apart, the other way', { tree: tree({ start: '133773999999990000' }) }, 'stale'],
     ['no start time in the file', { entry: entry({ procStart: undefined }) }, 'unconfirmed'],
     ['no start time from the system', { tree: tree({ start: undefined, unit: undefined }) }, 'unconfirmed'],
-    ['tick counts that differ', { entry: entry({ procStart: '8000' }), tree: tree({ start: '8001', unit: 'ticks' }) }, 'unconfirmed'],
+    ['tick counts that differ', { entry: entry({ procStart: '8000' }), tree: tree({ start: '8001', unit: 'ticks' }) }, 'stale'],
     // The reviewer's probe: a leftover file that names this host's own pid, and no start time.
     ['a file naming this host\'s pid, with no start time', { entry: { pid: HOST, entry: 'claude-vscode' }, tree: tree({ chain: [HOST, 1], start: START }) }, 'unconfirmed'],
     ['Claude Code\'s command is not there', { answers: { commands: ['example.other'] } }, 'no-panel-command']
@@ -543,6 +543,10 @@ test('focus: the steps keep their order where two would fit', async () => {
   const shell = { terminals: [{ name: 'example shell', pid: SHELL }] };
   let got = await runFocus({ answers: shell, tree: tree({ start: '133774000000010000' }) });
   assert.equal(got.outcome, 'stale', 'a stale process is not shown, even with a terminal on its pid');
+  assert.deepEqual(got.ran, []);
+  // A session killed on Linux left its file, and a shell in a terminal now has its pid.
+  got = await runFocus({ answers: shell, entry: entry({ entry: 'cli', procStart: '8000' }), tree: tree({ start: '8001', unit: 'ticks' }) });
+  assert.equal(got.outcome, 'stale', 'tick counts that differ: the terminal on its pid is another program\'s');
   assert.deepEqual(got.ran, []);
   got = await runFocus({ answers: shell });
   assert.equal(got.outcome, 'terminal', 'a terminal wins over the chat panel');
@@ -579,9 +583,9 @@ test('focus: whether the file\'s process is the system\'s, row by row, for a cha
     ['filetime, 9999 apart', 'filetime', '133774000000000001', '133774000000010000', 'panel'],
     ['filetime, 10000 apart', 'filetime', '133774000000000000', '133774000000010000', 'stale'],
     ['ticks, equal', 'ticks', '81234567', '81234567', 'panel'],
-    ['ticks, 1 apart', 'ticks', '81234567', '81234568', 'unconfirmed'],
-    ['ticks, far apart', 'ticks', '81234567', far, 'unconfirmed'],
-    ['ticks, equal as numbers, not as written', 'ticks', '081234567', '81234567', 'unconfirmed'],
+    ['ticks, 1 apart', 'ticks', '81234567', '81234568', 'stale'],
+    ['ticks, far apart', 'ticks', '81234567', far, 'stale'],
+    ['ticks, equal as numbers, not as written', 'ticks', '081234567', '81234567', 'stale'],
     ['no unit', undefined, START, START, 'unconfirmed'],
     ['an unknown unit', 'seconds', START, START, 'unconfirmed'],
     ['a unit in the wrong case', 'FILETIME', START, START, 'unconfirmed'],
@@ -605,7 +609,6 @@ test('focus: whether the file\'s process is the system\'s, row by row, for a cha
 test('focus: with nothing proved, a terminal is still shown, for a terminal session and a chat panel one', async () => {
   const shell = { terminals: [{ name: 'example shell', pid: SHELL }] };
   for (const [what, options] of [
-    ['a terminal session, ticks that differ', { entry: entry({ entry: 'cli', procStart: '8000' }), tree: tree({ start: '8001', unit: 'ticks' }) }],
     ['a terminal session, no start time at all', { entry: entry({ entry: 'cli', procStart: undefined }), tree: tree({ start: undefined, unit: undefined }) }],
     ['a chat panel session, no start time in the file', { entry: entry({ procStart: undefined }) }]
   ]) {

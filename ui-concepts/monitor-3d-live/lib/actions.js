@@ -232,8 +232,8 @@ async function processTree(deps, pid) {
 
 /**
  * Whether the file's process is the one the system has under that pid. FILETIME values read twice differ
- * by less than 1 ms. A Linux tick count that matches exactly cannot match by chance; one that does not
- * match proves nothing, because what Claude Code writes into `procStart` there was never measured.
+ * by less than 1 ms. On Linux Claude Code writes field 22 of /proc/<pid>/stat as it reads it, and compares
+ * it as written, so tick counts that differ prove another process now has the pid.
  */
 function sameProcess(unit, mine, theirs) {
   if (typeof mine !== 'string' || !DIGITS.test(mine) || typeof theirs !== 'string' || !DIGITS.test(theirs)) return undefined;
@@ -241,7 +241,7 @@ function sameProcess(unit, mine, theirs) {
     const gap = BigInt(mine) - BigInt(theirs);
     return gap < SAME_START && -gap < SAME_START;
   }
-  if (unit === 'ticks') return mine === theirs ? true : undefined;
+  if (unit === 'ticks') return mine === theirs;
   return undefined;
 }
 
