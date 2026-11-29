@@ -1,8 +1,8 @@
 # How to write a look
 
 **What a look is:** one file, `media/look-<id>.js`, that puts one object on `MonitorLooks`. It says how the scene and the page are drawn, and it may say where each thing stands: a space of its own (see "Spaces"). A look without a space stands on the floors, as NEXUS and Glasshouse do; since 0.3.0 every other look carries a space, and the looks test fails one that does not. A look is never told a state or a time, and it adds no control.
-**What you change:** your own `media/look-<id>.js`, and your picture `docs/looks/img/<id>.png`. Nothing else: the list, the switcher, the script tags and the tests already know your id.
-**Done when:** `node --test ui-concepts/monitor-3d-live/test/looks.test.js` no longer counts your look as "to do" and fails nothing (a look other than NEXUS and Glasshouse fails without a space of its own), and your picture is committed.
+**What you change:** your own `media/look-<id>.js`. Nothing else: the list, the switcher, the script tags and the tests already know your id.
+**Done when:** `node --test ui-concepts/monitor-3d-live/test/looks.test.js` no longer counts your look as "to do" and fails nothing (a look other than NEXUS and Glasshouse fails without a space of its own).
 
 ## The file
 
@@ -98,7 +98,7 @@ ground: { shape: 'straight', from: [.5, 0], to: [.5, 1], stops: [[0, '#f5f7f1'],
 | `captionSize` | The size of a caption in px, 10 (the default) to 20. Every line of a caption and the floors' titles grow with it. |
 | `page: { ... }` | The page's lettering and panel style: the keys in the next table. A key that is not there is ignored. |
 | `fromPage(read)` | Works out colours from the page. See below. |
-| `samples: { name: { '--vscode-…': 'value' } }` | For a look with `fromPage`: sets of the editor's variables to be photographed under. |
+| `samples: { name: { '--vscode-…': 'value' } }` | For a look with `fromPage`: sets of the editor's variables to be drawn under. |
 | `backdrop(scene)` | A still backdrop behind the floors, or behind a space's scenery. See below. |
 | `space` | Where each thing stands, in place of the floors. See "Spaces". |
 
@@ -369,43 +369,14 @@ A space is refused as a whole, never node by node, when: `layout` throws or retu
 - **No package, no font file, no image, no network.**
 - **Where an original colours things by state** (Skyline, Control Room), give those colours to the classes.
 
-## Check it and photograph it
+## Check it
 
-Run both from the repository's top folder. They need Edge or Chrome; the browser is headless with a temporary profile.
+Run it from the repository's top folder. It needs Edge or Chrome; the browser is headless with a temporary profile.
 
 ```
 node --test ui-concepts/monitor-3d-live/test/looks.test.js
-node ui-concepts/monitor-3d-live/tools/shoot-looks.js <id>
 ```
 
 - **The test** checks every built look: it is complete; it keeps what it claims; it shows every node, open call and clash that NEXUS shows; its space is pure, inside its limits and really the one it was drawn in; in its starting view every node is on screen, also just after it was switched to; no two nodes stand on one spot, and Isolate shows its session and the servers; its backdrop is still and inside the limits; its background is one fill and its ground can be drawn; a caption has its node's colour only where it reaches the floor; a real click on its button shows it with 0 frames at rest and no script error; its picture differs from every other look's; it keeps to the size rule; a frame at about 200 nodes is inside the budget. It leaves a picture of the page in `ui-concepts/monitor-3d-live/.scratch/looks/<id>.png`, which git ignores.
 - **The whole suite** is `node --test "ui-concepts/monitor-3d-live/test/*.test.js"`.
-- **The shoot tool** writes `docs/looks/img/<id>.png` for the ids you name and no other: the page at 1280 x 720 on one fixed invented scene with every class and state. With `samples` it also writes `docs/looks/img/<id>-<name>.png` for each. Commit those pictures with your look.
-- **To see it yourself,** open the picture, or run the test and open the one in `.scratch/looks/`, or use the preview below.
-
-## Preview
-
-**What it is:** the live tab's own page (`media/page.html`, `page.js`, `style.css`, the engine and every look file, as the VSIX carries them) in your browser, on invented data. Every look is one click away in the switcher. Nothing is installed.
-
-Run it from the repository's top folder:
-
-```
-node ui-concepts/monitor-3d-live/tools/preview.js [port]
-```
-
-- **It prints the address,** for example `http://127.0.0.1:51122/`. With no port it takes a free one. It listens on 127.0.0.1 only. Ctrl+C stops it.
-- **The address carries the choices.** The page has no control for them.
-
-| Choice | Does | Default |
-|---|---|---|
-| `?look=<id>` | Opens on that look. An id that is not in `media/looks.js` is ignored. A look you click is written back into the address, so a reload keeps it. | the colour scheme's: `nexus` dark, `glasshouse` light |
-| `?seed=<integer>` | The simulator's seed. The same seed gives the same stream. | 7 |
-| `?agents=1\|4\|12` | Sessions at once. | 4 |
-| `?load=quiet\|busy` | How busy they are. | busy |
-| `?warm=<seconds>` | How long the stream has run before the first picture, 0 to 600. | 90 |
-
-Example: `http://127.0.0.1:51122/?look=glasshouse-mockup&agents=12`.
-
-**What is invented:** everything shown. The stream is the seeded simulator in `tools/preview/feed.js`, which came from the older mock-up page: one session for each provider (Claude, Codex, Grok, Antigravity), and their subagents, tools, MCP servers, files, folders and addresses. Calls start and end; some wait for the owner, and some fail. The two editor windows are invented too: `demo-shop` holds the Claude and Grok sessions, `notes-app` the Codex and Antigravity ones. Their chips and "All open" work. The hub's status line is invented. A double-click that would open a file in the editor only writes a line in the browser's console.
-
-**How it works:** `tools/preview.js` fills `media/page.html` as the extension host does: the host's own content security policy, a nonce and the media folder's address. Before the page's scripts it puts two more: the simulator, and `tools/preview/editor.js`, a stand-in for the editor. The stand-in gives the page `acquireVsCodeApi()` and answers it as the host and the hub do. Neither file is in `media/`, so the VSIX never carries them. `test/preview.test.js` checks all of this.
+- **To see it yourself,** run the test and open your look's picture in `.scratch/looks/`.

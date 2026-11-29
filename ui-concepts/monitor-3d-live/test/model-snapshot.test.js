@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const M = require('../media/model.js');
-const F = require('../tools/preview/feed.js');
+const F = require('./fixtures/feed.js');
 
 const stream = (agents, ms, seed = 7) => F.createSim({ seed, agents, load: 'busy' }).advanceTo(ms);
 const feed = (model, events) => { for (const e of events) model.apply(e); return model; };

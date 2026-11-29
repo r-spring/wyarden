@@ -1,5 +1,5 @@
 // Recorded streams for the page tests: what the hub would send, made in Node from the mock-up's
-// seeded simulator (tools/preview/feed.js) and the live model (media/model.js), so the
+// seeded simulator (test/fixtures/feed.js) and the live model (media/model.js), so the
 // same seed always gives the same sessions, slots and snapshot text. Nothing here is real: the
 // simulator's files, URLs and servers are invented, and so are the folder names and workspace keys below.
 //
@@ -12,7 +12,7 @@
 // reads as one with no collector: its calls come from the transcript (`grade: "derived"`).
 'use strict';
 const M = require('../../../media/model.js');
-const F = require('../../../tools/preview/feed.js');
+const F = require('../feed.js');
 
 const FOLDERS = ['c0ffee', 'b16b00', 'a1c3e5', 'd00d42', 'f4ce11', 'e7a9b0', '9d8c7b', '5a6b7c', '3e2d1c', '0f1e2d', '7b8a96', '4c5d6e'];
 const SPACES = ['Demo Shop', 'Notes App', 'Demo Shop', 'Site Docs', 'Tiny Queue', 'Pixel Forge', 'Weather CLI', 'Recipe Box', 'Chat Relay', 'Map Tiles', 'Log Sieve', 'Form Kit'];

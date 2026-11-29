@@ -17,7 +17,6 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 const MEDIA = path.join(ROOT, 'media');
-const REPO = path.join(ROOT, '..', '..');
 const R = require('../media/looks.js');
 const E = require('../media/engine.js');
 const M = require('../media/model.js');
@@ -27,7 +26,17 @@ const KNOBS = require('./fixtures/looks/look-every-knob.js');
 const KNOBS_SOURCE = fs.readFileSync(path.join(__dirname, 'fixtures', 'looks', 'look-every-knob.js'), 'utf8');
 const { findBrowser, Harness, sleep } = require('./page-harness.js');
 const S = require('./fixtures/stream/streams.js');
-const SHOOT = require('../tools/shoot-looks.js');
+/** The sets of editor variables a look asks to be drawn under: [[name, {variable: value}], ...]. A set of another shape is an error. */
+function samplesOf(look) {
+  if (look.samples === undefined) return [];
+  if (!look.samples || typeof look.samples !== 'object') throw new Error(look.id + ': samples must be an object');
+  return Object.entries(look.samples).map(([name, vars]) => {
+    if (!/^[a-z0-9]{1,16}$/.test(name)) throw new Error(look.id + ': a sample\'s name is lower-case letters and digits, and "' + name + '" is not');
+    if (!vars || typeof vars !== 'object') throw new Error(look.id + ': sample "' + name + '" must be an object of variables');
+    for (const [key, value] of Object.entries(vars)) if (!/^--vscode-[A-Za-z0-9-]+$/.test(key) || typeof value !== 'string' || !value.trim()) throw new Error(look.id + ': sample "' + name + '" may only set --vscode-… variables to a text, and has "' + key + '"');
+    return [name, vars];
+  });
+}
 
 /* The allowance for stubs. The acceptance run deletes it (sets it to false): from then on a look that is not built fails the suite. */
 const STUBS_ALLOWED = true;
@@ -135,16 +144,8 @@ const meshSignature = mesh => JSON.stringify([mesh.vertices.map(v => v.map(n => 
 
 /* ---------- the list ---------- */
 
-test('the 18 looks: the registry, docs/looks/looks.json, the page\'s script tags and the look files name the same ids in the same order', () => {
+test('the 18 looks: the registry, the page\'s script tags and the look files name the same ids in the same order', () => {
   assert.deepEqual(R.ids(), IDS, 'media/looks.js');
-  const json = JSON.parse(fs.readFileSync(path.join(REPO, 'docs', 'looks', 'looks.json'), 'utf8'));
-  assert.deepEqual(json.map(e => e.id), IDS, 'docs/looks/looks.json');
-  for (const [i, e] of json.entries()) {
-    assert.deepEqual(Object.keys(e), ['id', 'name', 'group', 'source'], e.id);
-    assert.equal(e.name, R.LIST[i].name, e.id + ': the same name in both lists');
-    assert.equal(e.group, R.LIST[i].group, e.id + ': the same group in both lists');
-    assert.ok(typeof e.source === 'string' && e.source.length > 8, e.id + ' names its source');
-  }
   assert.equal(new Set(R.LIST.map(e => e.name)).size, 18, 'no two looks share a name');
   // The groups are runs: the switcher shows each once, in the list's order.
   assert.deepEqual([...new Set(R.LIST.map(e => e.group))], R.GROUPS);
@@ -267,7 +268,7 @@ function problems(look) {
   for (const key of ['fromPage', 'backdrop']) if (look[key] !== undefined && typeof look[key] !== 'function') bad(key + ' must be a function');
   if (look.samples !== undefined) {
     if (typeof look.fromPage !== 'function') bad('samples are for a look that has fromPage');
-    try { SHOOT.samplesOf(look); } catch (error) { bad(error.message); }
+    try { samplesOf(look); } catch (error) { bad(error.message); }
   }
   for (const key of MESH_KEYS) {
     let mesh;
@@ -373,7 +374,7 @@ for (const id of BUILT) {
   test('look ' + id + ': its backdrop is still, inside the limits, and asks for no clock; its colours have fixed fall-backs', () => {
     const look = LOOKS[id];
     if (typeof look.fromPage === 'function') {
-      for (const [name, vars] of SHOOT.samplesOf(look)) {
+      for (const [name, vars] of samplesOf(look)) {
         look.fromPage((key, fallback) => (Object.prototype.hasOwnProperty.call(vars, key) ? vars[key] : fallback));
         assert.deepEqual(problems(look), [], 'after fromPage under its sample "' + name + '"');
       }
@@ -1084,17 +1085,11 @@ test('the contract: colours read from the page, with fixed fall-backs, and a sig
   assert.equal(R.refresh(LOOKS.nexus, doc), LOOKS.nexus, 'a look without fromPage is left as it is');
 });
 
-test('the shoot tool takes built looks only, and a look\'s samples are sets of the editor\'s variables', () => {
-  const { wanted, refused } = SHOOT.sort(['nexus-mockup', STUBS[0] || 'nexus', 'no-such-look', 'nexus-mockup', 'toString']);
-  assert.deepEqual(wanted, STUBS.length ? ['nexus-mockup'] : ['nexus-mockup', 'nexus']);
-  assert.equal(refused.length, STUBS.length ? 3 : 2);
-  if (STUBS.length) assert.match(refused[0], /^[a-z-]+: not built yet/);
-  assert.match(refused[refused.length - 1], /^toString: not a look/);
-  assert.equal(path.relative(REPO, SHOOT.OUT).split(path.sep).join('/'), 'docs/looks/img');
-  assert.deepEqual(SHOOT.samplesOf(LOOKS.nexus), []);
-  assert.deepEqual(SHOOT.samplesOf(KNOBS), [['dark', KNOBS.samples.dark]]);
+test('a look\'s samples are sets of the editor\'s variables', () => {
+  assert.deepEqual(samplesOf(LOOKS.nexus), []);
+  assert.deepEqual(samplesOf(KNOBS), [['dark', KNOBS.samples.dark]]);
   for (const samples of [7, { Dark: {} }, { 'a/b': {} }, { dark: null }, { dark: { '--bg': '#000' } }, { dark: { '--vscode-editor-background': 7 } }])
-    assert.throws(() => SHOOT.samplesOf({ id: 'x', samples }), /^Error: x: /, JSON.stringify(samples));
+    assert.throws(() => samplesOf({ id: 'x', samples }), /^Error: x: /, JSON.stringify(samples));
   // A look's sample changes what fromPage reads, and the look is still a complete look under it.
   const look = Object.assign({}, KNOBS, { palette: Object.assign({}, KNOBS.palette), page: undefined });
   look.fromPage((key, fallback) => KNOBS.samples.dark[key] || fallback);
@@ -1514,18 +1509,6 @@ describe('the looks in a headless browser', () => {
     assert.deepEqual([knobs.error, knobs.corner], ['', [0xf4, 0xef, 0xe6]]);
     assert.ok(shade(knobs.middle, [0xff, 0xfa, 0xf0]), 'the middle: ' + JSON.stringify(knobs.middle));
     await noErrors('a ground on a real canvas');
-  });
-
-  it('the shoot tool writes one picture for the look named and no other, where it is told to', T, async () => {
-    const out = path.join(SHOTS, 'shoot'), committed = path.join(REPO, 'docs', 'looks', 'img');
-    const listing = dir => (fs.existsSync(dir) ? fs.readdirSync(dir).map(f => f + ' ' + fs.statSync(path.join(dir, f)).mtimeMs).sort() : []);
-    for (const file of fs.existsSync(out) ? fs.readdirSync(out) : []) fs.unlinkSync(path.join(out, file));
-    const before = listing(committed);
-    const written = await SHOOT.shoot(['glasshouse-mockup'], { out });
-    assert.deepEqual(fs.readdirSync(out), ['glasshouse-mockup.png']);
-    assert.deepEqual(written.map(w => [w.id, w.sample, w.nodes]), [['glasshouse-mockup', '', [...FIXED.model().nodes.values()].filter(n => !n.folded).length]]);
-    assert.ok(written[0].bytes > 20000, 'a real picture: ' + written[0].bytes + ' bytes');
-    assert.deepEqual(listing(committed), before, 'the committed pictures are not touched by a test');
   });
 
   it('every built look draws a frame at about 200 nodes inside the plan\'s budget, and so does a backdrop at the engine\'s limits', T, async () => {
