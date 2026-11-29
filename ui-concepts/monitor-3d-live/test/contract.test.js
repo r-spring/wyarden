@@ -193,7 +193,7 @@ test('an id or a name is kept only when it looks like one; anything else becomes
 test('a control request is signed, never carried by its token; the hub proves itself the same way', () => {
   const control = C.token(), nonce = C.newNonce();
   const header = C.signRequest(control, 'POST', '/v1/attach', nonce);
-  assert.match(header, /^Wyarden [A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{43}$/);
+  assert.match(header, /^Wyarden [A-Za-z0-9_-]{16,64}\.[A-Za-z0-9_-]{43}$/);
   assert.ok(!header.includes(control), 'the token itself is not in the header');
   assert.equal(C.checkRequest(control, 'POST', '/v1/attach', header), nonce);
   assert.equal(C.checkRequest(control, 'POST', '/v1/update', header), null, 'a signature is for one path');
@@ -205,6 +205,11 @@ test('a control request is signed, never carried by its token; the hub proves it
   assert.match(proof, /^[A-Za-z0-9_-]{43}$/);
   assert.notEqual(proof, C.hubProof(C.token(), nonce), 'only the holder of the token can make it');
   assert.notEqual(proof, C.hubProof(control, C.newNonce()), 'and only for this nonce');
+  const now = Date.now();
+  assert.ok(C.nonceFresh(C.newNonce(), now, 30000), 'a new nonce carries its time');
+  assert.ok(/^[A-Za-z0-9_-]{16,64}$/.test(C.newNonce()), 'and still passes an older hub\'s nonce check');
+  assert.ok(!C.nonceFresh(Math.floor(now / 1000 - 60).toString(36) + '-x', now, 30000), 'a minute old is stale');
+  assert.ok(!C.nonceFresh('no-time-here', now, 30000) && !C.nonceFresh('AAAA', now, 30000), 'no time, no freshness');
   assert.notEqual(proof, header.split('.')[1], 'a proof is not a request signature');
   assert.equal(C.sameText('abc', 'abc'), true);
   assert.equal(C.sameText('abc', 'abd'), false);

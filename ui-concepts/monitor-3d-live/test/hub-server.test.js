@@ -584,3 +584,14 @@ test('end to end with the real normaliser: a Claude PreToolUse and PostToolUse o
   assert.ok(!text.includes(P + '/src/a.js'), 'no absolute path leaves on a window\'s line');
   w.close();
 });
+
+test('a signed header works once and only near its own time: a replay or an old header gets the plain 404', async t => {
+  const s = await setup(t);
+  const header = sign(s, 'GET', '/v1/status');
+  assert.equal((await request(s.port, { method: 'GET', path: '/v1/status', headers: { Authorization: header } })).status, 200);
+  assert.equal((await request(s.port, { method: 'GET', path: '/v1/status', headers: { Authorization: header } })).status, 404, 'the same header again');
+  const old = Math.floor(Date.now() / 1000 - 120).toString(36) + '-' + contract.newNonce().split('-').slice(1).join('-');
+  assert.equal((await request(s.port, { method: 'GET', path: '/v1/status', headers: { Authorization: sign(s, 'GET', '/v1/status', old) } })).status, 404, 'two minutes old');
+  const timeless = 'A'.repeat(24);
+  assert.equal((await request(s.port, { method: 'GET', path: '/v1/status', headers: { Authorization: sign(s, 'GET', '/v1/status', timeless) } })).status, 404, 'no time in it');
+});

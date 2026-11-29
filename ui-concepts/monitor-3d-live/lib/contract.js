@@ -79,7 +79,14 @@ const isHookUrl = value => typeof value === 'string' && HOOK_URL.test(value);
  */
 const AUTH_SCHEME = 'Wyarden';
 const keyed = (key, text) => crypto.createHmac('sha256', String(key)).update(text).digest('base64url');
-const newNonce = () => crypto.randomBytes(18).toString('base64url');
+// The nonce starts with its time in seconds (base 36), so the hub can refuse an old or repeated header. It is still
+// a plain nonce to an older hub, which checks only its characters and length.
+const newNonce = () => Math.floor(Date.now() / 1000).toString(36) + '-' + crypto.randomBytes(18).toString('base64url');
+/** True when the nonce's own time is within `windowMs` of `now`. */
+const nonceFresh = (nonce, now, windowMs) => {
+  const m = /^([0-9a-z]{1,8})-/.exec(nonce);
+  return !!m && Math.abs(now - parseInt(m[1], 36) * 1000) <= windowMs;
+};
 // The action path is signed by the existing control protocol and binds it to the exact request body.
 const actionPath = body => '/v1/action/' + crypto.createHash('sha256').update(body).digest('hex');
 const ACTION_WAIT_MS = 23000;
@@ -319,7 +326,7 @@ module.exports = {
   VERSION, MARK, AGENTS, ALL, LIMITS,
   monitorHome, hubFile, readHubFile, ensureHubFile, validHub, token,
   hookPath, hookUrl, isHookUrl,
-  newNonce, signRequest, checkRequest, hubProof, sameText, actionPath, ACTION_WAIT_MS,
+  newNonce, nonceFresh, signRequest, checkRequest, hubProof, sameText, actionPath, ACTION_WAIT_MS,
   isWinPath, isAbsolute, isNetworkPath, isFsRoot, flavour, lexical, realOf, normPath, wsKey, relativeIn, isInside, MAX_PATH, MAX_CLIMB,
   windowKey, windowKeyOf, windowName,
   sessionRoot, rootInfo, keptPath,

@@ -37,6 +37,7 @@ const STUCK_BYTES = 4 * 1024 * 1024;        // a window this far behind that mak
 const MAX_BACKLOG_BYTES = 32 * 1024 * 1024; // a window this far behind is closed at once: the hub's memory
 const WRITE_PIECE = 256 * 1024;
 const TAIL_LOOKBACK = 2 * 1024 * 1024;
+const NONCE_MS = 30 * 1000;           // how far a control request's own time may be from the hub's
 const NOT_FOUND = 'Not found\n';
 const className = error => (error && error.constructor && error.constructor.name) || typeof error;
 
@@ -111,6 +112,14 @@ function startHub(options = {}) {
       lingerMs: options.lingerMs, silentMs: options.silentMs, goneAfter: options.goneAfter });
     core.setInfo({ role: options.role === 'worker' ? 'worker' : 'thread', off });
 
+    // A signed header is good once, and only near its own time: a header another program recorded is no use later.
+    const seen = new Map();          // nonce -> when it was used, oldest first
+    const firstUse = (nonce, t) => {
+      if (!contract.nonceFresh(nonce, t, NONCE_MS) || seen.has(nonce)) return false;
+      for (const [n, at] of seen) { if (t - at <= 2 * NONCE_MS) break; seen.delete(n); }
+      seen.set(nonce, t);
+      return true;
+    };
     const conns = new Map();         // window id -> {res, pending, id}
     const actions = new Map();       // relay id -> request and its candidate editor connections
     const sockets = new Set();
@@ -447,7 +456,7 @@ function startHub(options = {}) {
         // A control request is signed for its method and path with a fresh nonce; the token itself never travels.
         const pathname = pathOf(url);
         const nonce = pathname.startsWith('/v1/') ? contract.checkRequest(hub.control, req.method, pathname, req.headers.authorization) : null;
-        if (!nonce) return notFound(res);
+        if (!nonce || !firstUse(nonce, Date.now())) return notFound(res);
         if (req.method === 'POST' && /^\/v1\/action\/[0-9a-f]{64}$/.test(pathname)) return relay(req, res, nonce, pathname);
         if (req.method === 'POST' && pathname === '/v1/attach') return attach(req, res, nonce);
         if (req.method === 'POST' && pathname === '/v1/update') {
