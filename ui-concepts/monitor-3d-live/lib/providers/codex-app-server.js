@@ -90,6 +90,9 @@ async function appServer(args, { executable = 'codex', env = process.env } = {},
     for (const resolve of pending.values()) resolve(null);
     pending.clear();
     child.kill();  // only our stdio client, never the already-running provider daemon
+    // A wrapper's own child can hold the pipes open after the kill; 'close' then needs our ends closed.
+    child.stdin?.destroy();
+    child.stdout?.destroy();
   };
   const timer = setTimeout(close, 5000);
   child.once('error', close);

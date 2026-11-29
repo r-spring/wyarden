@@ -11,6 +11,7 @@ const contract = require('../lib/contract.js');
 const { createNormaliser } = require('../lib/normalise.js');
 const { startHub } = require('../lib/hub-server.js');
 const { createAdapter, configDirs, liveCodexSessions, status, EVENTS } = require('../lib/providers/codex.js');
+const { inspectCodexHooks } = require('../lib/providers/codex-app-server.js');
 
 const cwd = '/work/codex-fixture';
 const session = '01900000-0000-7000-8000-000000000001';
@@ -198,6 +199,16 @@ test('app-server fallback requests only loaded thread metadata and redacts edito
   ]);
   assert.deepEqual(rows, [{ agent: 'codex', session, cwd, status: 'waiting', waitingFor: 'permission' }]);
   assert.deepEqual(await liveCodexSessions({ run: () => null }), []);
+});
+
+test('the app-server client settles when a wrapper leaves a child holding its output open', { skip: process.platform === 'win32' }, async t => {
+  const dir = temporaryHome(t);
+  const wrapper = path.join(dir, 'codex');
+  // A wrapper that starts the real program without exec and then ends, as some PATH shims do.
+  fs.writeFileSync(wrapper, '#!/bin/sh\nsleep 3 &\n', { mode: 0o755 });
+  const started = Date.now();
+  assert.equal(await inspectCodexHooks(dir, { executable: wrapper }), null);
+  assert.ok(Date.now() - started < 2000, 'waited for the leftover child');
 });
 
 async function freePort() {
