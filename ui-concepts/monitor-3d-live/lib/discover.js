@@ -60,9 +60,19 @@ function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (error) { return !!error && error.code === 'EPERM'; }
 }
 
-/** Where the CLI writes a session's transcript: every character of `cwd` outside [a-zA-Z0-9] becomes "-". */
+/**
+ * Where the CLI writes a session's transcript: every character of `cwd` outside [a-zA-Z0-9] becomes "-".
+ * A name over 200 characters is cut there and given "-" and a 32-bit hash of `cwd` in base 36, as
+ * Claude Code 2.1.332 does; computed, not listed, so it is right before the file exists.
+ */
 function transcriptPath(configDir, cwd, sessionId) {
-  return flavour(configDir).join(configDir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), sessionId + '.jsonl');
+  let name = cwd.replace(/[^a-zA-Z0-9]/g, '-');
+  if (name.length > 200) {
+    let h = 0;
+    for (let i = 0; i < cwd.length; i++) h = (h << 5) - h + cwd.charCodeAt(i) | 0;
+    name = name.slice(0, 200) + '-' + Math.abs(h).toString(36);
+  }
+  return flavour(configDir).join(configDir, 'projects', name, sessionId + '.jsonl');
 }
 
 function readSessionFile(file) {

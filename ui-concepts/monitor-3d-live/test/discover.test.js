@@ -172,6 +172,15 @@ test('the transcript path encodes a Windows-form and a POSIX-form cwd the same w
   assert.equal(unicode, '/home/dev/.claude/projects/-home-dev-caf-/' + ID(3) + '.jsonl');
 });
 
+test('a folder name over 200 characters is cut and given the hash of the cwd, as the CLI names it', () => {
+  const cwd = '/home/dev/' + 'a-very-long-folder-name/'.repeat(12) + 'end';    // 301 characters
+  // The hash, worked out apart from the code: Java's String.hashCode of cwd, made positive, in base 36.
+  const name = '-home-dev-' + 'a-very-long-folder-name-'.repeat(12).slice(0, 190) + '-8jorhg';
+  assert.equal(transcriptPath('/home/dev/.claude', cwd, ID(4)), '/home/dev/.claude/projects/' + name + '/' + ID(4) + '.jsonl');
+  const exactly = '/' + 'b'.repeat(199);                                       // 200 characters: not cut
+  assert.equal(transcriptPath('/home/dev/.claude', exactly, ID(5)), '/home/dev/.claude/projects/-' + 'b'.repeat(199) + '/' + ID(5) + '.jsonl');
+});
+
 test('the transcript path in a listed session, for a Windows-form cwd', t => {
   const dir = tmp(t);
   sessionFile(dir, '1001.json', good(1, { cwd: 'D:\\Projects\\example' }));
