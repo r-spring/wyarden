@@ -7,7 +7,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { readThinking, thinkingIn, LIMITS } = require('../lib/thinking.js');
+const { readThinking, readerIn, LIMITS } = require('../lib/thinking.js');
+const { READERS } = require('../lib/thinking-formats.js');
+/** The pure part for a Claude Code transcript. */
+const thinkingIn = (lines, limits) => readerIn(lines, READERS.claude, limits);
 
 const SID = '11111111-2222-4333-8444-555555555555';
 const CWD = '/home/dev/example-project';
@@ -438,5 +441,5 @@ test('the module needs only fs, path, crypto, lib/contract.js and lib/thinking-f
   const needs = [...source.matchAll(/require\(\s*'([^']+)'\s*\)/g)].map(m => m[1]).sort();
   assert.deepEqual(needs, ['./contract.js', './thinking-formats.js', 'node:crypto', 'node:fs', 'node:path']);
   assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/.test(source), 'no raw control character');
-  assert.deepEqual(Object.keys(require('../lib/thinking.js')), ['readThinking', 'thinkingIn', 'LIMITS']);
+  assert.deepEqual(Object.keys(require('../lib/thinking.js')), ['readThinking', 'readerIn', 'LIMITS']);
 });

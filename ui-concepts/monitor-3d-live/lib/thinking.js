@@ -70,14 +70,6 @@ const ELLIPSIS = '\u2026';   // the mark that ends a cut thought
 const code = String.fromCharCode;
 const CONTROL = new RegExp('[' + code(0) + '-' + code(8) + code(0x0b) + '-' + code(0x1f) + code(0x7f) + '-' + code(0x9f) + code(0x2028, 0x2029) + ']', 'g');
 
-/** The record's own time in ms, or null. The CLI writes ISO 8601 in UTC ("2026-01-02T03:04:05.678Z"). */
-function timeOf(value) {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value !== 'string') return null;
-  const t = Date.parse(value);
-  return Number.isFinite(t) ? t : null;
-}
-
 /** Each limit from `given` when it is a positive integer there, else from LIMITS. */
 function limitsOf(given) {
   const g = given && typeof given === 'object' ? given : {};
@@ -100,52 +92,6 @@ function cutThought(text, max) {
   return { text: text.slice(0, end).trimEnd() + ELLIPSIS, cut: true };
 }
 
-/**
- * Sixteen hex characters of a hash that name one block, so a record the CLI wrote twice is counted
- * once. A hash, so the set of names seen holds neither a signature nor any text.
- */
-function keyOf(messageId, block) {
-  let basis;
-  if (typeof block.signature === 'string' && block.signature) basis = 'sig\n' + block.signature;
-  else if (block.type === 'redacted_thinking' && typeof block.data === 'string' && block.data) basis = 'data\n' + block.data;
-  else basis = 'id\n' + messageId + '\n' + (typeof block.thinking === 'string' ? block.thinking : '');
-  return crypto.createHash('sha256').update(basis).digest('hex').slice(0, 16);
-}
-
-/**
- * The pure part: from complete transcript lines in file order, the newest thoughts first, within
- * the limits, and the counts. Only a line that holds `thinking"` is parsed (that matches both
- * `"thinking"` and `"redacted_thinking"`); a line that does not parse is passed over.
- */
-function thinkingIn(lines, limits) {
-  const max = limitsOf(limits);
-  const seen = new Set();
-  const found = [];            // recorded thoughts in file order: {at, text}, text already cleaned
-  let unrecorded = 0;
-  for (const line of Array.isArray(lines) ? lines : []) {
-    if (typeof line !== 'string' || !line.includes('thinking"')) continue;
-    let r;
-    try { r = JSON.parse(line); } catch { continue; }
-    if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
-    if (r.type !== 'assistant' || r.isSidechain === true) continue;
-    const m = r.message;
-    if (!m || typeof m !== 'object' || !Array.isArray(m.content)) continue;
-    const id = typeof m.id === 'string' ? m.id : '';
-    for (const b of m.content) {
-      if (!b || typeof b !== 'object') continue;
-      if (b.type !== 'thinking' && b.type !== 'redacted_thinking') continue;
-      const key = keyOf(id, b);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const text = b.type === 'thinking' && typeof b.thinking === 'string' ? cleanThought(b.thinking) : '';
-      if (text) found.push({ at: timeOf(r.timestamp), text });
-      else unrecorded++;       // blank once cleaned, not a string, or redacted
-    }
-  }
-  const thoughts = newestFirst(found, max);
-  return { thoughts, recorded: found.length, unrecorded, more: found.length - thoughts.length };
-}
-
 /** The walk every format shares: from recorded thoughts in file order, the ones the limits let through, newest first. */
 function newestFirst(found, max) {
   // From the newest back. The newest is always given; after it, the first that does not fit ends the walk.
@@ -161,20 +107,18 @@ function newestFirst(found, max) {
 }
 
 /**
- * The reader a call's options name: undefined for Claude ('claude', or no `format`), null for a
- * format this module does not read. Only a name in FORMATS is looked up, so a name such as
- * 'constructor' finds nothing.
+ * The reader a call's options name ('claude' when there is no `format`), or null for a format this
+ * module does not read. Only a name in FORMATS is looked up, so a name such as 'constructor' finds nothing.
  */
 function readerOf(opts) {
-  const format = opts && typeof opts === 'object' ? opts.format : undefined;
-  if (format === undefined || format === 'claude') return undefined;
+  const given = opts && typeof opts === 'object' ? opts.format : undefined;
+  const format = given === undefined ? 'claude' : given;
   return typeof format === 'string' && FORMATS.includes(format) && Object.hasOwn(READERS, format) ? READERS[format] : null;
 }
 
 /**
- * The pure part for Codex, Grok Build and Antigravity, beside thinkingIn and through the same steps:
- * from complete lines in file order, the newest thoughts first, within the limits, and the counts.
- * Only a line that holds the format's mark is parsed; a line that does not parse, or is not an
+ * The pure part, the same for every format: from complete lines in file order, the newest thoughts
+ * first, within the limits, and the counts. Only a line that holds the format's mark is parsed; a line that does not parse, or is not an
  * object, is passed over. The format's `items` says what the record holds as reasoning. A thought is
  * counted once, named by a short hash of its key, so the set of names seen holds no id and no text.
  * A blank one counts as unrecorded only in a format that can tell (`tellsUnrecorded`), and is
@@ -261,11 +205,10 @@ async function readThinking(file, opts) {
     // Decoded only after the cut, so a character split by the window start is thrown away whole.
     // The last line may have no newline yet: it is tried, and passed over if it does not parse.
     const lines = body.toString('utf8').split('\n');
-    if (reader) return { ok: true, size: st.size, mtimeMs: st.mtimeMs, whole: start === 0, ...readerIn(lines, reader, max) };
-    return { ok: true, size: st.size, mtimeMs: st.mtimeMs, whole: start === 0, ...thinkingIn(lines, max) };
+    return { ok: true, size: st.size, mtimeMs: st.mtimeMs, whole: start === 0, ...readerIn(lines, reader, max) };
   } catch (e) {
     return failed(gone(e) ? 'missing' : 'unreadable');
   }
 }
 
-module.exports = { readThinking, thinkingIn, LIMITS };
+module.exports = { readThinking, readerIn, LIMITS };

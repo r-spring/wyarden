@@ -1,7 +1,7 @@
-/* Wyarden 3D monitor, working mock-up: what one record of a Codex, Grok Build or Antigravity session holds as reasoning.
+/* Wyarden 3D monitor, working mock-up: what one record of a Claude Code, Codex, Grok Build or Antigravity session holds as reasoning.
  *
- * lib/thinking.js reads the thinking one session has done. A Claude Code transcript has its own code
- * there. For the three formats here, `readThinking(file, { format })` takes the same steps (one stat,
+ * lib/thinking.js reads the thinking one session has done, and says what was seen of a Claude Code
+ * transcript. For every format here, `readThinking(file, { format })` takes the same steps (one stat,
  * the bounded tail read, the window's cut first line dropped, a line parsed only when it holds the
  * format's mark, a thought counted once, the cleaning, the cut and the limits, the same answer) and
  * asks this file one thing only: what a parsed record holds as reasoning.
@@ -62,7 +62,7 @@
  */
 'use strict';
 
-/** Every format readThinking takes. 'claude' is read by lib/thinking.js's own code; the others by READERS here. */
+/** Every format readThinking takes, each read by its reader in READERS. */
 const FORMATS = Object.freeze(['claude', 'codex', 'grok', 'antigravity']);
 
 const isObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -73,6 +73,27 @@ function msOf(value) {
   if (typeof value !== 'string') return null;
   const t = Date.parse(value);
   return Number.isFinite(t) ? t : null;
+}
+
+/**
+ * Claude Code: each `thinking` or `redacted_thinking` block of an `assistant` record that is not a subagent's,
+ * counted once by its signature, else its redacted data, else its message id and text. Blank when no text was recorded.
+ */
+function claudeItems(record) {
+  if (!isObject(record) || record.type !== 'assistant' || record.isSidechain === true) return [];
+  const m = record.message;
+  if (!isObject(m) || !Array.isArray(m.content)) return [];
+  const id = typeof m.id === 'string' ? m.id : '';
+  const at = msOf(record.timestamp);
+  const items = [];
+  for (const b of m.content) {
+    if (!isObject(b) || (b.type !== 'thinking' && b.type !== 'redacted_thinking')) continue;
+    const key = typeof b.signature === 'string' && b.signature ? 'sig\n' + b.signature
+      : b.type === 'redacted_thinking' && typeof b.data === 'string' && b.data ? 'data\n' + b.data
+      : 'id\n' + id + '\n' + (typeof b.thinking === 'string' ? b.thinking : '');
+    items.push({ key, at, text: b.type === 'thinking' && typeof b.thinking === 'string' ? b.thinking : '' });
+  }
+  return items;
 }
 
 /** Codex: a `response_item` whose payload is `reasoning`; its summary texts, a blank line between them. Blank when it has none. */
@@ -114,11 +135,12 @@ function antigravityItems(record) {
 }
 
 const reader = (mark, items, tellsUnrecorded) => Object.freeze({ mark, items, tellsUnrecorded });
-/** The reader of each format but 'claude', by its name in FORMATS. */
+/** The reader of each format, by its name in FORMATS. `thinking"` matches both "thinking" and "redacted_thinking". */
 const READERS = Object.freeze({
+  claude: reader('thinking"', claudeItems, true),
   codex: reader('"reasoning"', codexItems, true),
   grok: reader('agent_thought_chunk', grokItems, false),
   antigravity: reader('"thinking"', antigravityItems, false)
 });
 
-module.exports = { FORMATS, READERS, codexItems, grokItems, antigravityItems };
+module.exports = { FORMATS, READERS, claudeItems, codexItems, grokItems, antigravityItems };
