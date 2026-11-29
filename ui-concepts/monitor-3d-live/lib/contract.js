@@ -235,9 +235,9 @@ function keptPath(info, cwd, file) {
 
 /** C0 and C1 control characters and the two Unicode line separators, built from codes so no raw control character sits in this file. */
 const CONTROL = new RegExp('[' + String.fromCharCode(0) + '-' + String.fromCharCode(0x1f) + String.fromCharCode(0x7f) + '-' + String.fromCharCode(0x9f) + String.fromCharCode(0x2028, 0x2029) + ']', 'g');
-/** No control characters, trimmed, cut to `max`. */
+/** No control characters, trimmed, cut to `max` (trimmed again, so a second pass changes nothing). */
 function cleanText(value, max) {
-  return String(value == null ? '' : value).replace(CONTROL, ' ').trim().slice(0, max);
+  return String(value == null ? '' : value).replace(CONTROL, ' ').trim().slice(0, max).trimEnd();
 }
 const cleanName = value => cleanText(value, LIMITS.name);
 /** Scheme, host and path only: no user, no query, no fragment. Null when it is not an http(s) address. */

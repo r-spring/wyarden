@@ -157,6 +157,8 @@ test('text that may be kept: no control characters, no query, no user', () => {
   assert.equal(C.cleanText(' a' + bell + 'b' + sep + 'c' + esc + '[31m ', 40), 'a b c [31m');
   assert.equal(C.cleanName('x'.repeat(200)).length, C.LIMITS.name);
   assert.equal(C.cleanText(null, 5), '');
+  const cut = C.cleanText('a'.repeat(79) + ' report.pdf', 80); // a cut right after a space
+  assert.equal(C.cleanText(cut, 80), cut);
   assert.equal(C.cleanUrl('https://user:secret@example.com:8443/docs/page?token=abc#part'), 'https://example.com:8443/docs/page');
   assert.equal(C.cleanUrl('http://example.org'), 'http://example.org/');
   for (const bad of ['file:///etc/passwd', 'javascript:alert(1)', 'not a url', '', null, 5]) assert.equal(C.cleanUrl(bad), null, String(bad));
