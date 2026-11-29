@@ -896,7 +896,7 @@ describe('the live page in a headless browser', () => {
 
     // The help for the list and for the scene says what Ctrl+Enter does now.
     assert.equal(await h.eval(text('#twin-help')), 'The scene as text. Up and Down move the selection; Ctrl+Enter opens a file or address, or shows a session.');
-    assert.equal(await h.eval(text('#scene-help')), 'Arrow keys move the selection: Left and Right along a floor, Up and Down between floors. Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected agent\'s column alone, Ctrl+Enter opens the selected file or address, or shows the selected session. Shift with an arrow key turns the camera, plus and minus zoom, F frames everything, R resets the camera. The list next to the scene holds the same items as text.');
+    assert.equal(await h.eval(text('#scene-help')), 'Arrow keys move the selection: Left and Right along a floor, Up and Down between floors. Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected agent\'s column alone, Ctrl+Enter opens the selected file or address, or shows the selected session. Shift with an arrow key turns the camera, plus and minus zoom, F frames everything, R resets the camera. The list next to the scene holds the same items as text. To move in 3D in any look: Alt-drag looks around, the middle button or Alt-Shift-drag slides through the scene, Alt and the wheel dolly, and W, A, S, D, Q and E fly.');
     assert.deepEqual(h.errors, []);
   });
 

@@ -539,6 +539,70 @@ for (const id of BUILT) test('look ' + id + ': its camera keeps its words, movin
   }
 });
 
+/* Free 3D movement ignores a look's camera words. The expected directions are written out here; they are not read
+   back from faceBasis, which is what freeFly and freePan use. */
+test('free move: every look can turn, tilt, slide and fly in 3D, and a locked drag still locks', () => {
+  const near = (v, want, id) => assert.ok(Math.abs(v - want) < 1e-6, id + ': ' + v + ' expected ' + want);
+  const pose = (view, yaw, pitch) => { view.camera.yaw = yaw; view.camera.pitch = pitch; view.camera.distance = 1000; view.camera.target = [0, 0, 0]; };
+  for (const id of BUILT) {
+    const { view } = sceneIn(LOOKS[id]), asked = view.spaceInfo.asked, W = view.activeWords();
+    const yaw0 = view.camera.yaw, pitch0 = view.camera.pitch, target0 = view.camera.target.slice();
+    view.freeOrbit(0.2, 0.15);
+    near(view.camera.yaw, yaw0 + 0.2, id + ' yaw');
+    near(view.camera.pitch, Math.max(-1.55, Math.min(1.55, pitch0 + 0.15)), id + ' pitch');
+    assert.deepEqual(view.camera.target, target0, id + ': looking around does not slide the target');
+    assert.equal(view.spaceInfo.asked, asked, id + ': free move asked the space');
+    if (W && W.turn === 'locked' && W.tilt === 'locked') {
+      const yaw = view.camera.yaw, pitch = view.camera.pitch;
+      view.dragBy(80, 40, false);
+      near(view.camera.yaw, yaw, id + ' locked yaw');
+      near(view.camera.pitch, pitch, id + ' locked pitch');
+    }
+  }
+  const { view } = sceneIn(LOOKS.paper);
+  pose(view, 0, 0);
+  view.freeFly(0, 0, 1); near(view.camera.target[0], 0, 'W x'); near(view.camera.target[1], 0, 'W y'); near(view.camera.target[2], 80, 'W looks along +z');
+  pose(view, 0, 0); view.freeFly(1, 0, 0); near(view.camera.target[0], 80, 'D is +x'); near(view.camera.target[2], 0, 'D z');
+  pose(view, 0, 0); view.freeFly(0, 1, 0); near(view.camera.target[1], 80, 'E is world up');
+  pose(view, Math.PI / 2, 0); view.freeFly(0, 0, 1); near(view.camera.target[0], 80, 'facing +x, W is +x'); near(view.camera.target[2], 0, 'facing +x, W z');
+  pose(view, Math.PI / 2, 0); view.freeFly(1, 0, 0); near(view.camera.target[2], -80, 'facing +x, D is -z');
+  pose(view, 0, 0.5); view.freeFly(0, 0, 1);
+  assert.ok(view.camera.target[1] < -30, 'pitched down, W descends');
+  assert.ok(view.camera.target[2] > 50, 'pitched down, W still goes forward');
+  pose(view, 0, 0); view.camera.target = [10, 20, 30];
+  const before = E.project([0, 0, 0], view.camera, 1280, 720);
+  view.freePan(40, 0);
+  const after = E.project([0, 0, 0], view.camera, 1280, 720);
+  assert.ok(after.x > before.x + 20, 'a drag to the right carries the scene right');
+  near(view.camera.target[1], 20, 'level pan keeps height');
+  pose(view, 0, Math.PI / 2); view.freePan(0, 30);
+  assert.ok(view.camera.target[2] > 0, 'looking down, a drag down slides along +z');
+  near(view.camera.target[1], 0, 'looking down, a drag down is not world up');
+  view.camera.distance = 260; view.freeZoom(0.5); near(view.camera.distance, 130, 'dolly goes closer than a look\'s own zoom');
+  view.freeOrbit(0, 9); near(view.camera.pitch, 1.55, 'pitch stops short of straight down');
+});
+
+test('free move: W flies and Alt-drag looks around, through the canvas listeners', () => {
+  const listeners = {};
+  const canvas = {
+    width: 1280, height: 720,
+    getContext: () => new Proxy({}, { get: () => () => {} }),
+    addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); },
+    setPointerCapture() {}, classList: { add() {}, remove() {}, toggle() {} },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 })
+  };
+  const model = FIXED.model(); model.takeClosed();
+  const view = new E.View(canvas, { model, look: LOOKS.paper, env: { raf() {}, setTimeout() { return 1; }, now: () => 0 } });
+  view.setSize(1280, 720, 1);
+  view.camera.yaw = 0; view.camera.pitch = 0; view.camera.distance = 1000; view.camera.target = [0, 0, 0];
+  listeners.keydown[0]({ key: 'w', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault() {} });
+  assert.ok(Math.abs(view.camera.target[2] - 80) < 1e-6, 'W through the listener flies along +z');
+  const yaw = view.camera.yaw;
+  listeners.pointerdown[0]({ clientX: 0, clientY: 0, pointerId: 1, altKey: true, button: 0, shiftKey: false, preventDefault() {} });
+  listeners.pointermove[0]({ clientX: 50, clientY: 0, pointerId: 1 });
+  assert.ok(Math.abs(view.camera.yaw - yaw - 50 * .006) < 1e-9, 'Alt-drag turns even though Paper locks the turn');
+});
+
 /* Then the words themselves, on a look made for the test: NEXUS with a space that stands every node where the floors do. */
 test('the camera\'s words: each drag word and each wheel word moves what it says and nothing else, the limits hold, and a selection moves the view only as the space says', () => {
   const AXIS = { origin: [0, 0, 0], dir: [1, 0, 0], min: -3000, max: 5000, step: 150 };

@@ -1177,6 +1177,33 @@
       else this.moveBy(W, word, -side * 40, up * 40);
     }
     /**
+     * Free 3D movement, in every look. These ignore the space's camera words (a locked turn, a flat plan, a tunnel)
+     * and they do not lean the target back. Pitch stays short of straight up or down, so the picture never flips.
+     * Right and forward are the screen's own directions (`faceBasis`); up is world up.
+     */
+    freeOrbit(yaw, pitch) {
+      const c = this.camera;
+      c.yaw += yaw;
+      c.pitch = Math.max(-1.55, Math.min(1.55, c.pitch + pitch));
+      this.redraw.request('input');
+    }
+    freePan(dx, dy) {
+      const c = this.camera, b = faceBasis(c), t = c.target;
+      const k = c.distance / (Math.min(this.width, this.height) * 1.28 * (c.lens || 1));
+      for (let i = 0; i < 3; i++) t[i] += k * (-dx * b.r[i] + dy * b.u[i]);
+      this.redraw.request('input');
+    }
+    freeZoom(factor) {
+      this.camera.distance = Math.max(20, Math.min(100000, this.camera.distance * factor));
+      this.redraw.request('input');
+    }
+    freeFly(right, up, forward) {
+      const c = this.camera, b = faceBasis(c), k = c.distance * 0.08, t = c.target;
+      for (let i = 0; i < 3; i++) t[i] += k * (right * b.r[i] + forward * b.f[i]);
+      t[1] += k * up;
+      this.redraw.request('input');
+    }
+    /**
      * The owner selected `id` (or nothing, ''): the view does what the space's `select` word says, in one frame. The
      * page calls this after setSelected, and only for a selection the owner made (in the scene, by keys, in the
      * list): never for one that comes from data. A look without a space, and the word 'none', move nothing.
@@ -1985,9 +2012,13 @@
       let drag = null, pinch = null;
       const local = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
       canvas.addEventListener('contextmenu', e => e.preventDefault());
+      canvas.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
       canvas.addEventListener('pointerdown', e => {
         canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]);
-        drag = { x: e.clientX, y: e.clientY, total: 0, pan: e.shiftKey || e.button === 2 };
+        // Alt, or the middle button, moves in 3D in every look: drag looks around, Shift or the right button slides.
+        const free = e.altKey || e.button === 1;
+        if (free) e.preventDefault();
+        drag = { x: e.clientX, y: e.clientY, total: 0, pan: e.shiftKey || e.button === 2, free };
         if (pointers.size === 2) { const p = [...pointers.values()]; pinch = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); }
       });
       canvas.addEventListener('pointermove', e => {
@@ -2001,14 +2032,18 @@
         if (drag && pointers.size) {
           const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
           drag.total += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
-          if (drag.total >= 4) { canvas.classList.add('dragging'); this.dragBy(dx, dy, drag.pan); }
+          if (drag.total >= 4) {
+            canvas.classList.add('dragging');
+            if (drag.free) { if (drag.pan) this.freePan(dx, dy); else this.freeOrbit(dx * .006, dy * .005); }
+            else this.dragBy(dx, dy, drag.pan);
+          }
           return;
         }
         const at = local(e), id = this.pick(at[0], at[1]) || '';
         if (id !== this.hover) { this.hover = id; canvas.classList.toggle('pointing', !!id); this.redraw.request('input'); if (this.onHover) this.onHover(id); }
       });
       const release = e => {
-        if (drag && drag.total < 4) { const at = local(e); if (this.onSelect) this.onSelect(this.pick(at[0], at[1]) || ''); }
+        if (drag && drag.total < 4 && !drag.free) { const at = local(e); if (this.onSelect) this.onSelect(this.pick(at[0], at[1]) || ''); }
         pointers.delete(e.pointerId);
         if (!pointers.size) { drag = null; pinch = null; canvas.classList.remove('dragging'); }
         else if (pointers.size === 1) { const p = [...pointers.values()][0]; drag = { x: p[0], y: p[1], total: 99, pan: false }; pinch = null; }
@@ -2020,10 +2055,21 @@
         e.preventDefault();
         // The wheel does what the space's wheel word says; with Ctrl (and so a trackpad's pinch) it always zooms.
         const amount = Math.max(-100, Math.min(100, e.deltaY)) * .002;
-        if (e.ctrlKey) this.zoom(Math.exp(amount)); else this.wheelBy(Math.exp(amount), amount);
+        if (e.altKey) this.freeZoom(Math.exp(amount));
+        else if (e.ctrlKey) this.zoom(Math.exp(amount));
+        else this.wheelBy(Math.exp(amount), amount);
       }, { passive: false });
       canvas.addEventListener('keydown', e => {
         if (this.onKey && this.onKey(e)) { e.preventDefault(); return; }
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+          const fly = { w: [0, 0, 1], s: [0, 0, -1], a: [-1, 0, 0], d: [1, 0, 0], q: [0, -1, 0], e: [0, 1, 0] }[e.key];
+          if (fly) { e.preventDefault(); this.freeFly(fly[0], fly[1], fly[2]); return; }
+        }
+        if (e.altKey && !e.ctrlKey && !e.metaKey) {
+          const side = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+          const climb = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
+          if (side || climb) { e.preventDefault(); this.freeOrbit(side * .1, climb * .08); return; }
+        }
         const keys = {
           ArrowLeft: () => this.keyStep('ArrowLeft'), ArrowRight: () => this.keyStep('ArrowRight'), ArrowUp: () => this.keyStep('ArrowUp'), ArrowDown: () => this.keyStep('ArrowDown'),
           '+': () => this.keyStep('+'), '=': () => this.keyStep('='), '-': () => this.keyStep('-'), f: () => this.frame(this.isolated == null ? undefined : [this.isolated]), r: () => this.resetCamera()
