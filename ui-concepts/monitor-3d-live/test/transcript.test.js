@@ -313,6 +313,28 @@ test('more than 4 MB appended at once: a jump to the end, read like a first poll
   assert.ok(!('replay' in later[0]._wy));
 });
 
+test('a line too long to use is dropped up to its newline, and the lines after it are read', t => {
+  const file = path.join(tmp(t), 'a.jsonl');
+  // A first look whose window holds no newline, only the end of a long line: nothing in it is read.
+  fs.writeFileSync(file, use('toolu_BEFORE', 'Read') + 'x'.repeat(300 * 1024));
+  const tail = createTail(file, {});
+  assert.deepEqual(tail.poll(), []);
+  append(file, 'x'.repeat(1024) + '\n' + use('toolu_AFTER', 'Read'));
+  assert.deepEqual(brief(tail.poll()), ['PreToolUse toolu_AFTER Read']);
+  // An unfinished line that grows past 8 MB is dropped and counted once, not held.
+  const part = 'x'.repeat(READ_CAP);
+  append(file, part);
+  assert.deepEqual(tail.poll(), []);
+  append(file, part);
+  assert.deepEqual(tail.poll(), []);
+  append(file, 'x');
+  assert.deepEqual(tail.poll(), []);
+  // The rest of the dropped line is passed over, though on its own it would be a whole record.
+  append(file, use('toolu_PART_OF_IT', 'Bash') + use('toolu_NEXT', 'Glob'));
+  assert.deepEqual(brief(tail.poll()), ['PreToolUse toolu_NEXT Glob']);
+  assert.equal(tail.skipped, 1);
+});
+
 test('at most 500 open calls are remembered; the oldest goes first', t => {
   const file = path.join(tmp(t), 'a.jsonl');
   fs.writeFileSync(file, '');
