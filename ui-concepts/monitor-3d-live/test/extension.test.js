@@ -325,7 +325,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   // Same production commands, with three more profiles present and existing native hooks to preserve.
   for (const dir of [codexDir, grokDir, antiDir]) fs.mkdirSync(dir, { recursive: true });
   const codexFile = path.join(codexDir, 'hooks.json'), antiFile = path.join(antiDir, 'hooks.json');
-  const grokFile = path.join(grokDir, 'hooks', 'wyarden-monitor.json'), bridgeFile = path.join(monitor, 'collector-v1.js');
+  const grokFile = path.join(grokDir, 'hooks', 'wyarden-monitor.json'), bridgeFile = path.join(monitor, 'collector-v2.js');
   const secret = 'synthetic-private-command-value';
   const codexOriginal = { hooks: { Stop: [{ hooks: [{ type: 'command', command: secret }] }] } };
   const antiOriginal = '{"unrelated":{"enabled":false,"value":"' + secret + '"}}\n';
@@ -374,7 +374,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   const agyPayload = { conversationId: session, workspacePaths: [other], cwd: other, modelName: 'fixture-model' };
   assert.deepEqual(await invokeHook(agy.SessionStart[0].command, agyPayload), {});
   const agyTool = { ...agyPayload, stepIdx: 1, toolCall: { name: 'read_file', args: { Path: remoteFile } } };
-  assert.deepEqual(await invokeHook(agy.PreToolUse[0].hooks[0].command, agyTool), { decision: 'allow' });
+  assert.deepEqual(await invokeHook(agy.PreToolUse[0].hooks[0].command, agyTool), { decision: 'ask' });
   assert.deepEqual(await invokeHook(agy.PostToolUse[0].hooks[0].command, agyTool), {});
 
   const grokBase = { sessionId: session, session_id: session, cwd: other, workspaceRoot: other, timestamp: '2026-11-28T00:00:00Z' };

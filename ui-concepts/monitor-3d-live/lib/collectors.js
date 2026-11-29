@@ -47,7 +47,7 @@ const shWord = value => "'" + value.replaceAll("'", "'\\''") + "'";
 const psWord = value => "'" + value.replace(/['‘’‚‛]/g, '$&$&') + "'";
 
 function bridgeFor(home) {
-  const file = path.resolve(home, 'collector-v1.js');
+  const file = path.resolve(home, 'collector-v2.js');
   const node = executable('node');
   const windows = process.platform === 'win32';
   const powershell = windows && path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');

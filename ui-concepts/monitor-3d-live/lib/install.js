@@ -544,7 +544,7 @@ function planBridge(dir, file) {
   const target = targetOf(file, dir, 'bridge');
   const source = fs.readFileSync(require.resolve('./hook-bridge.js'), 'utf8').replace(/\r\n/g, '\n');
   const c = { dir, file, exists: false, before: '', after: source, changed: false };
-  if (!target || file !== path.join(dir, 'collector-v1.js')) c.error = 'The local collector command cannot be installed safely.';
+  if (!target || file !== path.join(dir, 'collector-v2.js')) c.error = 'The local collector command cannot be installed safely.';
   else {
     try {
       const st = fs.lstatSync(file, { throwIfNoEntry: false });

@@ -20,7 +20,9 @@ function tagHookPayload(event, payload) {
 }
 
 function hookAcknowledgement(event) {
-  if (event === 'PreToolUse') return { decision: 'allow' };
+  // 'ask' leaves the call to Antigravity's own permission rules. 'allow' approves it without asking, and {} blocks it
+  // (its hooks.md, and measured with agy 1.5.x in print mode: no hook and 'ask' ran the command, {} was denied).
+  if (event === 'PreToolUse') return { decision: 'ask' };
   if (event === 'Stop') return { decision: 'stop' };
   return {};
 }

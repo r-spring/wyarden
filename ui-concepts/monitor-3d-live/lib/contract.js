@@ -115,7 +115,8 @@ function isBridgeCommand(command, provider, event) {
   if (typeof command !== 'string') return false;
   const encoded = /^\S+\\powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/]+={0,2})$/i.exec(command);
   const script = encoded ? Buffer.from(encoded[1], 'base64').toString('utf16le') : command;
-  return script.endsWith("collector-v1.js' " + provider + ' ' + event);
+  // v1 is the earlier bridge, whose Antigravity PreToolUse answer approved every call; set-up replaces its commands.
+  return ["collector-v1.js' ", "collector-v2.js' "].some(name => script.endsWith(name + provider + ' ' + event));
 }
 
 /* ---------- paths ---------- */
