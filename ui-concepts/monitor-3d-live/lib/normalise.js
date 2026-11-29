@@ -295,7 +295,8 @@ function createNormaliser(options) {
         e.call = call;
         if (info && info.mcp) { e.server = info.server; e.tool = info.tool; if (info.source) e.serverSource = info.source; }
         else if (info) e.tool = info.tool;
-        e.ok = event === 'PostToolUse';
+        // A transcript jump that skipped this call's end says so; its result is then unknown.
+        e.ok = isObj(wy) && wy.lost === true ? null : event === 'PostToolUse';
         const duration = num(own(payload, 'duration_ms'));
         if (duration !== undefined && duration >= 0) { e.ms = Math.round(duration); e.msGrade = 'exact'; }
         else if (open && open.end) { if (open.end.msGrade) { e.ms = open.end.ms; e.msGrade = open.end.msGrade; } }

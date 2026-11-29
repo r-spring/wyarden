@@ -113,7 +113,7 @@ function eventIsSafe(event, provider, session, source) {
     if (event.space !== undefined && (typeof event.space !== 'string' || event.space.length > SHORT_TEXT_MAX || contract.cleanText(event.space, SHORT_TEXT_MAX) !== event.space)) return false;
     if (event.root !== undefined && (!isObject(event.root) || !hasAll(event.root, ['name']) || !hasOnly(event.root, new Set(['name'])) ||
         typeof event.root.name !== 'string' || event.root.name.length > contract.LIMITS.name || contract.cleanName(event.root.name) !== event.root.name)) return false;
-    if (event.ok !== undefined && typeof event.ok !== 'boolean') return false;
+    if (event.ok !== undefined && event.ok !== null && typeof event.ok !== 'boolean') return false;   // null: result unknown
     if (event.interrupted !== undefined && typeof event.interrupted !== 'boolean') return false;
     if (event.asks !== undefined && typeof event.asks !== 'boolean') return false;
     if (event.chars !== undefined && (!Number.isInteger(event.chars) || event.chars < 0)) return false;

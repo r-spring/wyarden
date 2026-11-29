@@ -86,9 +86,9 @@
     if (e.grade !== 'exact' && e.grade !== 'derived') fail(e.ev + ': grade must be exact or derived');
     const need = (...keys) => { for (const k of keys) if (typeof e[k] !== 'string' || !e[k]) fail(e.ev + ': ' + k + ' is missing'); };
     if (e.ev === 'tool.start') need('call', 'tool');
-    if (e.ev === 'tool.end') { need('call'); if (typeof e.ok !== 'boolean') fail('tool.end: ok must be true or false'); }
+    if (e.ev === 'tool.end') { need('call'); if (typeof e.ok !== 'boolean' && e.ok !== null) fail('tool.end: ok must be true, false or null (unknown)'); }
     if (e.ev === 'mcp.start') need('call', 'server', 'tool');
-    if (e.ev === 'mcp.end') { need('call', 'server', 'tool'); if (typeof e.ok !== 'boolean') fail('mcp.end: ok must be true or false'); }
+    if (e.ev === 'mcp.end') { need('call', 'server', 'tool'); if (typeof e.ok !== 'boolean' && e.ok !== null) fail('mcp.end: ok must be true, false or null (unknown)'); }
     if (e.ev === 'resource.touch') {
       if (!TOUCH_KINDS.includes(e.kind)) fail('resource.touch: unknown kind "' + e.kind + '"');
       if (!OPS.includes(e.op)) fail('resource.touch: unknown op "' + e.op + '"');

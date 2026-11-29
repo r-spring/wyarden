@@ -239,7 +239,9 @@ test('a file that shrank is read again from its end', t => {
   fs.writeFileSync(file, use('toolu_2', 'Glob') + use('toolu_3', 'Grep') + result('toolu_2', false));
   assert.ok(fs.statSync(file).size < 1000);
   const again = tail.poll();
-  assert.deepEqual(brief(again), ['PreToolUse toolu_2 Glob', 'PreToolUse toolu_3 Grep', 'PostToolUse toolu_2 Glob'], 'the new content is replayed');
+  assert.deepEqual(brief(again), ['PostToolUse toolu_1 Read', 'PreToolUse toolu_2 Glob', 'PreToolUse toolu_3 Grep', 'PostToolUse toolu_2 Glob'],
+    'the call the rewritten file no longer names is ended as lost, and the new content is replayed');
+  assert.ok(again[0]._wy.lost === true && again.slice(1).every(p => p._wy.lost === undefined));
   assert.ok(again.every(p => p._wy.replay === true));
   append(file, result('toolu_3', false));
   assert.deepEqual(brief(tail.poll()), ['PostToolUse toolu_3 Grep']);
@@ -303,8 +305,10 @@ test('more than 4 MB appended at once: a jump to the end, read like a first poll
   assert.ok(fs.statSync(file).size > READ_CAP + 1024 * 1024);
   const out = tail.poll();
   assert.equal(tail.jumps, 1);
-  assert.deepEqual(brief(out), ['PreToolUse toolu_CLOSED Glob', 'PostToolUse toolu_CLOSED Glob', 'PostToolUseFailure toolu_BEFORE Bash', 'PreToolUse toolu_OPEN Write'],
-    'the window is replayed, and a call open from before that ends in it is ended');
+  assert.deepEqual(brief(out), ['PostToolUse toolu_LOST Read', 'PreToolUse toolu_CLOSED Glob', 'PostToolUse toolu_CLOSED Glob', 'PostToolUseFailure toolu_BEFORE Bash', 'PreToolUse toolu_OPEN Write'],
+    'the window is replayed, a call open from before that ends in it is ended, and one it never names is ended as lost');
+  assert.equal(out[0]._wy.lost, true, 'only the lost one says so');
+  assert.ok(out.slice(1).every(p => p._wy.lost === undefined));
   assert.ok(out.every(p => p._wy.replay === true));
   assert.equal(tail.skipped, 0, 'the cut line at the window start is not counted');
   append(file, result('toolu_OPEN', false));

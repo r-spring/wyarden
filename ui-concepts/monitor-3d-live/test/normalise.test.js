@@ -527,3 +527,15 @@ test('a file name the router would refuse, and a cwd that is not its own clean t
   assert.equal(prompt.cwd, null);
   assert.ok(n.feed({ hook_event_name: 'Stop', session_id: other }, { t: 3, route: 'claude' }), 'a later record is kept');
 });
+test('a transcript end marked lost gives a tool.end with ok null, which the model takes as an unknown result', () => {
+  const n = fresh();
+  const base = { session_id: SID, cwd: '/home/u/proj', tool_name: 'Read', tool_input: { file_path: '/home/u/proj/a.txt' }, tool_use_id: 'toolu_lost1' };
+  n.feed({ ...base, hook_event_name: 'PreToolUse', _wy: { src: 'transcript' } }, { t: 1000, source: 'transcript' });
+  const out = n.feed({ ...base, hook_event_name: 'PostToolUse', _wy: { src: 'transcript', replay: true, lost: true } }, { t: 2000, source: 'transcript' });
+  const end = out && out.events.find(e => e.ev === 'tool.end');
+  assert.ok(end, 'an end comes out');
+  assert.equal(end.ok, null);
+  assert.doesNotThrow(() => M.validate(end));
+  const plain = n.feed({ ...base, tool_use_id: 'toolu_ok1', hook_event_name: 'PostToolUse', _wy: { src: 'transcript' } }, { t: 3000, source: 'transcript' });
+  assert.equal(plain.events.find(e => e.ev === 'tool.end').ok, true, 'without the mark it is a success as before');
+});

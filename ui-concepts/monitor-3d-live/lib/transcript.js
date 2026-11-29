@@ -122,8 +122,8 @@ function createTail(file, { session, cwd, lookback = 262144, replay = 150 } = {}
     return { hook_event_name: event, session_id: item.sid, cwd: item.cwd, tool_name: name, tool_input: input, tool_use_id: item.id, _wy: wy };
   }
 
-  function remember(id, name, input) {
-    open.set(id, { name, input });
+  function remember(id, name, input, item) {
+    open.set(id, { name, input, sid: item.sid, cwd: item.cwd });
     while (open.size > MAX_OPEN) open.delete(open.keys().next().value);
   }
 
@@ -141,7 +141,7 @@ function createTail(file, { session, cwd, lookback = 262144, replay = 150 } = {}
       for (const item of itemsOf(line)) {
         if (item.kind === 'use') {
           if (open.has(item.id)) continue;   // the same call written twice
-          remember(item.id, item.name, item.input);
+          remember(item.id, item.name, item.input, item);
           out.push(payload('PreToolUse', item, item.name, item.input));
         } else {
           out.push(ending(item));
@@ -163,8 +163,10 @@ function createTail(file, { session, cwd, lookback = 262144, replay = 150 } = {}
     const events = [];                       // in file order: {call, start} or {prior: payload}
     const calls = [];                        // in the order they started
     const byId = new Map();
+    const named = new Set();                 // every call id the window mentions
     for (const line of lines) {
       for (const item of itemsOf(line)) {
+        named.add(item.id);
         if (item.kind === 'use') {
           if (open.has(item.id) || byId.has(item.id)) continue;
           const call = { use: item, end: null, keep: false };
@@ -183,12 +185,23 @@ function createTail(file, { session, cwd, lookback = 262144, replay = 150 } = {}
         }
       }
     }
+    // The bytes before the window were skipped: a call open from before that the window never names may have
+    // ended there, so it is closed with its result unknown rather than left running. A call still running is
+    // closed early by this; it is the rarer of the two.
+    const lost = [];
+    for (const [id, call] of open) {
+      if (named.has(id)) continue;
+      const p = payload('PostToolUse', { id, sid: call.sid, cwd: call.cwd }, call.name, call.input, true);
+      p._wy.lost = true;
+      lost.push(p);
+    }
+    for (const p of lost) open.delete(p.tool_use_id);
     const from = Math.max(0, calls.length - replayMax);
     calls.forEach((call, i) => {
       call.keep = i >= from || !call.end;
       if (!call.keep) tail.left++;
     });
-    const out = [];
+    const out = lost;
     for (const e of events) {
       if (e.prior) { out.push(e.prior); continue; }
       const { use: u, end } = e.call;
@@ -197,7 +210,7 @@ function createTail(file, { session, cwd, lookback = 262144, replay = 150 } = {}
         ? payload('PreToolUse', u, u.name, u.input, true)
         : payload(end.failed ? 'PostToolUseFailure' : 'PostToolUse', end, u.name, u.input, true));
     }
-    for (const call of calls) if (!call.end) remember(call.use.id, call.use.name, call.use.input);
+    for (const call of calls) if (!call.end) remember(call.use.id, call.use.name, call.use.input, call.use);
     return out;
   }
 
