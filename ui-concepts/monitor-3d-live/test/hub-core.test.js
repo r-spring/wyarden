@@ -9,7 +9,7 @@ const path = require('node:path');
 const { createHubCore, MAX_SESSIONS, MAX_DUPES } = require('../lib/hub-core.js');
 const contract = require('../lib/contract.js');
 const M = require('../media/model.js');
-const F = require(path.join(__dirname, '..', '..', 'monitor-3d', 'feed.js'));
+const F = require('../tools/preview/feed.js');
 
 const P = '/home/example/proj', DEEP = '/home/example/proj/sub', OTHER = '/home/example/other';
 const T0 = 1800000000000;

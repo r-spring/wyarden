@@ -32,7 +32,7 @@ node --test "ui-concepts/monitor-3d-live/test/*.test.js"
 
 The packer writes one VSIX for all supported hosts under `ui-concepts/monitor-3d-live/dist/`. Install it using the same VSIX command above. The browser-dependent tests use Edge or Chrome when available.
 
-To explore the simulated view with sample activity, run `node ui-concepts/monitor-3d/serve.js` and open `http://127.0.0.1:4330/`. The editor extension reads live sessions. [Simulated preview](https://github.com/r-spring/wyarden/tree/main/ui-concepts/monitor-3d)
+To explore the simulated view with sample activity, run `node ui-concepts/monitor-3d-live/tools/preview.js` and open the address it prints (`http://127.0.0.1:<port>/`; it takes a free port unless you give one). The editor extension reads live sessions. [Simulated preview](https://github.com/r-spring/wyarden/blob/main/ui-concepts/monitor-3d-live/tools/preview.js)
 
 ## About
 
