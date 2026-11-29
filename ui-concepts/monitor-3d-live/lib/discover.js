@@ -103,6 +103,8 @@ function liveClaudeSessions(dirs, { alive = pidAlive } = {}) {
       let up;
       try { up = alive(s.pid); } catch { up = false; }
       if (!up) continue;
+      // On Windows the CLI writes the start (a FILETIME) as `procStartFt` and leaves `procStart` out.
+      const start = s.procStartFt ?? s.procStart;
       const entry = {
         agent: 'claude',
         session: s.sessionId,
@@ -113,7 +115,7 @@ function liveClaudeSessions(dirs, { alive = pidAlive } = {}) {
         waitingFor: typeof s.waitingFor === 'string' && s.waitingFor ? cleanText(s.waitingFor, 200) : undefined,
         updatedAt: num(s.updatedAt),
         statusUpdatedAt: num(s.statusUpdatedAt),
-        procStart: typeof s.procStart === 'string' && /^\d{1,40}$/.test(s.procStart) ? s.procStart : undefined,
+        procStart: typeof start === 'string' && /^\d{1,40}$/.test(start) ? start : undefined,
         entry: ENTRIES.has(s.entrypoint) ? s.entrypoint : undefined,
         // The session's name is what its tab is titled. "derived" is the CLI's placeholder before a title exists
         // (the folder's name and two hex digits): that is not a title, so none is given.

@@ -101,6 +101,14 @@ test('a session is listed only when its file is whole, its fields have the right
   assert.equal(list[1].statusUpdatedAt, undefined);
 });
 
+test('on Windows the start time is read from procStartFt, which the CLI writes there in place of procStart', t => {
+  const dir = tmp(t);
+  sessionFile(dir, '1001.json', good(1, { procStart: undefined, procStartFt: '134087654321098765' }));
+  sessionFile(dir, '1002.json', good(2, { procStart: undefined, procStartFt: 'not digits' }));
+  const list = liveClaudeSessions([dir], { alive: () => true });
+  assert.deepEqual(list.map(s => s.procStart), ['134087654321098765', undefined]);
+});
+
 test('a session\'s title is the name its tab shows: given when the CLI or the owner named it, cleaned and cut', t => {
   const dir = tmp(t);
   sessionFile(dir, '1001.json', good(1, { name: 'Fix the checkout total', nameSource: 'auto' }));
