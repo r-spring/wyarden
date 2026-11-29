@@ -402,6 +402,37 @@ test('a window attaching with two folders and a name gets a list of one entry, w
   w.close();
 });
 
+test('the action relay: two peers claim, exactly one is granted, its result reaches the asker; a granted peer that leaves fails it', async t => {
+  const s = await setup(t);
+  const withActions = id => { const b = winBody(id, [P], kP); b.window.actions = true; return open(s, b); };
+  const [A, B, C] = ['A', 'B', 'C'].map(withActions);
+  for (const w of [A, B, C]) await w.waitFor(snapshotOf);
+  await post(s, { session: 's1', cwd: P, events: [{ ev: 'tool.start', call: 'c1', tool: 'Read' }] });
+  await A.waitFor(m => m.type === 'records' && m.records.some(e => e.ev === 'tool.start'));
+  // A request's path is the hash of its exact body, as hub-client sends it.
+  const relay = body => { const text = JSON.stringify(body); return control(s, 'POST', contract.actionPath(text), text).then(r => JSON.parse(r.body)); };
+  const ask = () => relay({ window: 'A', action: 'focus', target: { id: 'a:claude:s1' } });
+  const asked = id => Promise.all([B, C].map(w => w.waitFor(m => m.type === 'action' && m.id !== id, 3000, 'an action')));
+
+  const answer = ask();
+  const [toB, toC] = await asked();
+  assert.equal(toB.id, toC.id); assert.equal(toB.action, 'focus'); assert.deepEqual(toB.target, { class: 'agent', id: 'a:claude:s1' });
+  assert.equal(A.messages.some(m => m.type === 'action'), false, 'the asker is not a candidate');
+  const claims = await Promise.all(['B', 'C'].map(window => relay({ window, id: toB.id, claim: true })));
+  assert.deepEqual(claims.map(c => c.granted).sort(), [false, true], 'exactly one is granted');
+  const winner = claims[0].granted ? 'B' : 'C', loser = winner === 'B' ? 'C' : 'B';
+  await relay({ window: loser, id: toB.id });
+  await relay({ window: winner, id: toB.id, result: 'terminal' });
+  assert.deepEqual(await answer, { result: 'terminal' });
+
+  const again = ask();
+  const [next] = await asked(toB.id);
+  assert.deepEqual(await relay({ window: 'B', id: next.id, claim: true }), { granted: true });
+  B.close();
+  assert.deepEqual(await again, { result: 'failed' });
+  A.close(); C.close();
+});
+
 test('discovery and tails run only while some window shows a scope, and once before the first snapshot', async t => {
   const s = await setup(t);
   s.fake.setLive([{ agent: 'claude', session: 'd1', key: 'claude:d1', cwd: P, pid: 77, status: 'busy', transcript: '/home/example/.claude/projects/x/d1.jsonl' }]);
