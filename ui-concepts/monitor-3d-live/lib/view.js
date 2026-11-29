@@ -208,7 +208,7 @@ class MonitorView {
     let result;
     try {
       const request = actions.checkAct(message);
-      if (request && ['open', 'focus'].includes(request.action)) {
+      if (request) {
         const deps = this.actionDeps();
         deps.elsewhere = undefined;
         deps.claim = () => client.claim(message.id);

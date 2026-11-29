@@ -310,4 +310,4 @@ function createWatch(deps = {}) {
   return { watch, stop, current };
 }
 
-module.exports = { checkThinking, createWatch, EVERY_MS, FIRST_MS, SLOW_TICKS, MAX_ID, STATES, RECORD_AGENTS };
+module.exports = { checkThinking, createWatch, EVERY_MS, FIRST_MS, SLOW_TICKS, STATES, RECORD_AGENTS };
