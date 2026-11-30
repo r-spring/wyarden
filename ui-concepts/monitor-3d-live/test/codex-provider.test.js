@@ -10,7 +10,7 @@ const test = require('node:test');
 const contract = require('../lib/contract.js');
 const { createNormaliser } = require('../lib/normalise.js');
 const { startHub } = require('../lib/hub-server.js');
-const { createAdapter, configDirs, liveCodexSessions, planConfig, status, EVENTS } = require('../lib/providers/codex.js');
+const { createAdapter, configDirs, liveCodexSessions, codexTitles, planConfig, status, EVENTS } = require('../lib/providers/codex.js');
 const { inspectCodexHooks } = require('../lib/providers/codex-app-server.js');
 
 const cwd = '/work/codex-fixture';
@@ -225,7 +225,7 @@ test('app-server fallback requests only loaded thread metadata and redacts edito
     requests.push({ method, params });
     if (method === 'thread/loaded/list') return { data: [session, '../unsafe', session, 'unloaded'] };
     const loaded = params.threadId === session;
-    return { thread: { id: params.threadId, cwd, source: 'vscode', name: privateMarker, turns: [privateMarker],
+    return { thread: { id: params.threadId, cwd, source: 'vscode', name: ' Fix the\ncheckout ', preview: privateMarker, turns: [privateMarker],
       status: loaded ? { type: 'active', activeFlags: ['waitingOnApproval'] } : { type: 'notLoaded' } } };
   }) });
   assert.deepEqual(requests, [
@@ -233,8 +233,21 @@ test('app-server fallback requests only loaded thread metadata and redacts edito
     { method: 'thread/read', params: { threadId: session, includeTurns: false } },
     { method: 'thread/read', params: { threadId: 'unloaded', includeTurns: false } }
   ]);
-  assert.deepEqual(rows, [{ agent: 'codex', session, cwd, status: 'waiting', waitingFor: 'permission' }]);
+  // The thread's name is its tab's title, as for Claude Code; its first message and turns are not kept.
+  assert.deepEqual(rows, [{ agent: 'codex', session, cwd, title: 'Fix the checkout', status: 'waiting', waitingFor: 'permission' }]);
   assert.deepEqual(await liveCodexSessions({ run: () => null }), []);
+});
+
+test('the session index gives each thread\'s tab title, the newest line winning, and a changed file is read again', t => {
+  const dir = temporaryHome(t), file = path.join(dir, 'session_index.jsonl');
+  const other = '01900000-0000-7000-8000-000000000009';
+  fs.writeFileSync(file, [
+    JSON.stringify({ id: session, thread_name: 'First name', updated_at: '2026-11-29T22:38:11Z' }),
+    'not json', JSON.stringify({ id: '../unsafe', thread_name: 'Bad id' }), JSON.stringify({ id: other, thread_name: 42 }),
+    JSON.stringify({ id: session, thread_name: 'Run\nsleep command' }), ''].join('\n'));
+  assert.deepEqual([...codexTitles([dir, path.join(dir, 'missing')])], [[session, 'Run sleep command']]);
+  fs.appendFileSync(file, JSON.stringify({ id: other, thread_name: 'Image Attachment Review' }) + '\n');
+  assert.deepEqual(Object.fromEntries(codexTitles([dir])), { [session]: 'Run sleep command', [other]: 'Image Attachment Review' });
 });
 
 test('the app-server client settles when a wrapper leaves a child holding its output open', { skip: process.platform === 'win32' }, async t => {

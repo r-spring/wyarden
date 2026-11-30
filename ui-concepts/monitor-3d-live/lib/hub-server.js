@@ -211,12 +211,19 @@ function startHub(options = {}) {
         } catch (error) { log('warn', 'discovery failed: ' + className(error)); }
       }
       if (!Array.isArray(options.providerAdapters) && !codexLookup && t >= nextCodexLookup) {
-        const foundProfile = collectors.dirsFor('codex', { home: userHome, env }).length > 0;
-        const executable = foundProfile && collectors.executable('codex', env);
+        const codexDirs = collectors.dirsFor('codex', { home: userHome, env });
+        const executable = codexDirs.length > 0 && collectors.executable('codex', env);
         nextCodexLookup = t + codexEveryMs;
+        // Hook-only sessions get their tab's title from Codex's index; a live list without a name takes it too.
+        let titles = new Map();
+        try {
+          titles = collectors.providers.codex.codexTitles(codexDirs);
+          if (core.needsDiscovery()) core.setTitles('codex', titles, t);
+        } catch (error) { log('warn', 'codex titles failed: ' + className(error)); }
         if (executable) {
           const generation = watchingGeneration;
           codexLookup = collectors.providers.codex.liveCodexSessions({ executable, env, retainOnFailure: true }).then(list => {
+            for (const item of Array.isArray(list) ? list : []) if (item && item.title === undefined) item.title = titles.get(item.session);
             if (!closing && generation === watchingGeneration && core.needsDiscovery()) core.setLiveSessions(list, Date.now(), 'codex');
           }).catch(() => { /* A failed Codex lookup leaves every provider's last sightings alone. */ })
             .finally(() => { codexLookup = null; });

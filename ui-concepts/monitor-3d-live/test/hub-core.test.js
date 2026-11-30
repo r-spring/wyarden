@@ -812,6 +812,22 @@ test('Titles: a session put into a newly attached window\'s model carries its ti
   assert.equal(M.load(h.records('A')[0].state).nodes.get('a:claude:t3').title, 'Later', 'in the new window\'s first snapshot');
 });
 
+test('Titles: a provider\'s own index names a hooked session once; it makes no session and leaves other providers alone', () => {
+  const h = harness();
+  h.win('A', [P], 'all');
+  h.hook('t4', P, start);
+  h.clear();
+  const titles = new Map([['t4', 'Run sleep command'], ['t9', 'Not known here']]);
+  h.core.setTitles('claude', titles, 2000);
+  assert.deepEqual(h.records('A').map(e => e.ev + ' ' + e.title), ['session.info Run sleep command']);
+  assert.equal(h.core.models.get('all').nodes.get('a:claude:t4').title, 'Run sleep command');
+  assert.equal(h.core.session('claude:t9'), undefined, 'an index line is not a session');
+  h.clear();
+  h.core.setTitles('claude', titles, 3000);
+  h.core.setTitles('codex', new Map([['t4', 'Other']]), 4000);
+  assert.deepEqual(h.records('A'), [], 'the same title again, or another provider\'s: nothing');
+});
+
 test('Titles: a title that is not a string or is too long is ignored; every event made passes validate', () => {
   const h = harness();
   h.win('A', [P], 'all');

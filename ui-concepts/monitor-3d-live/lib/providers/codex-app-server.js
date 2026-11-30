@@ -168,7 +168,8 @@ async function liveCodexSessions({ executable, env = process.env, run = appServe
       const flags = Array.isArray(thread.status.activeFlags) ? thread.status.activeFlags : [];
       const permission = flags.includes('waitingOnApproval');
       const question = flags.includes('waitingOnUserInput');
-      return [{ agent: 'codex', session: thread.id, cwd: thread.cwd,
+      const title = typeof thread.name === 'string' ? cleanText(thread.name, 80) : '';
+      return [{ agent: 'codex', session: thread.id, cwd: thread.cwd, ...(title && { title }),
         status: permission || question ? 'waiting' : status === 'active' ? 'busy' : 'idle',
         ...(permission && { waitingFor: 'permission' }) }];
     });

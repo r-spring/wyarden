@@ -334,6 +334,16 @@ function createHubCore(options = {}) {
       hubEvent(s, t, 'session.end', 'hub:gone', { reason: 'gone' });
     }
   };
+  /** Tab titles a provider keeps apart from its live list (Codex's session index), for sessions already known. */
+  core.setTitles = function setTitles(agent, titles, time) {
+    const t = Number.isFinite(time) ? time : now();
+    for (const s of [...sessions.values()]) {
+      const title = s.agent === agent && !s.ended ? titles.get(s.session) : undefined;
+      if (typeof title !== 'string' || !title || title.length > TITLE_MAX || title === s.title) continue;
+      s.title = title;
+      hubEvent(s, t, 'session.info', agent + ':session-index', { title });
+    }
+  };
   /** The 30-minute silence rule, for sessions no process id watches. Run from the discovery timer. */
   core.sweep = function sweep(time) {
     const t = Number.isFinite(time) ? time : now();
