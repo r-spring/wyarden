@@ -1156,6 +1156,8 @@ for (const id of IDS) {
         const { view, drawn, frame } = sceneIn(look);
         if (selected) { view.setSelected(selected); frame(); }
         for (const c of drawnColours(drawn)) if (!allowed.has(c)) out.add(c);
+        // Drawn through its own space: a space that throws on a theme's colours is refused, and the look falls to the floors.
+        assert.deepEqual([view.spaceInfo.id, view.spaceInfo.error], [E.spaceId(LOOKS[id]), ''], what + (selected ? ', selected' : ''));
       }
       assert.deepEqual([...out], [], what + ': drawn in colours the theme does not hold');
     }

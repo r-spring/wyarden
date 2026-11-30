@@ -97,6 +97,10 @@ function startHub(options = {}) {
       for (const k of ['claudeConfigDirs', 'liveClaudeSessions']) if (!off.includes(k)) off.push(k);
     }
     const discoveryOn = !!(deps.claudeConfigDirs && deps.liveClaudeSessions);
+    // The process list is this machine's own, and no option points it elsewhere: a hub that is given its
+    // sources (a test) reads it only when given a reader too.
+    let heldSessions = options.deps ? options.deps.heldSessions : undefined;
+    if (!options.deps) { try { heldSessions = require('./procs.js').heldSessions; } catch { off.push('heldSessions'); } }
     const schedule = (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref(); return () => clearTimeout(timer); };
 
     let normaliser = null;
@@ -209,6 +213,16 @@ function startHub(options = {}) {
           }
           core.setLiveSessions(list, t, 'claude');
         } catch (error) { log('warn', 'discovery failed: ' + className(error)); }
+      }
+      if (typeof heldSessions === 'function') {
+        try {
+          const held = heldSessions();
+          for (const provider of ['grok', 'antigravity']) {
+            const list = (Array.isArray(held) ? held : []).filter(item => item && item.agent === provider);
+            for (const item of list) if (typeof item.cwd === 'string' && !item.root) { try { item.root = contract.rootInfo(item.cwd); } catch { /* no root */ } }
+            core.setLiveSessions(list, t, provider);
+          }
+        } catch (error) { log('warn', 'the process list failed: ' + className(error)); }
       }
       if (!Array.isArray(options.providerAdapters) && !codexLookup && t >= nextCodexLookup) {
         const codexDirs = collectors.dirsFor('codex', { home: userHome, env });
@@ -416,7 +430,7 @@ function startHub(options = {}) {
           }
           pending.peers.delete(conn);
           if (pending.claimed === conn) {
-            const expected = pending.action === 'workspace' ? ['workspace'] : pending.action === 'focus' ? ['terminal', 'panel'] : ['opened', 'revealed'];
+            const expected = pending.action === 'workspace' ? ['workspace'] : pending.action === 'focus' ? ['terminal', 'panel', 'workspace'] : ['opened', 'revealed'];
             pending.finish(expected.includes(body.result) ? body.result : 'failed');
           } else if (!pending.peers.size) pending.finish();
           return json(res, 200, {}, nonce);

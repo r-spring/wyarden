@@ -21,7 +21,7 @@ const MAX_SESSIONS = 500;           // sessions remembered; the least recently a
 const MAX_DUPES = 500;              // duplicate keys remembered per session
 const MAX_TAILS = 24;
 const MAX_FOLDERS = 64;             // folders one window may name
-const RANK = { 'sessions-file': 1, 'codex:app-server': 1, transcript: 2, hook: 3 };
+const RANK = { 'sessions-file': 1, 'codex:app-server': 1, process: 1, transcript: 2, hook: 3 };
 const COUNTING = /^(session|turn|wait)\./;       // the events that can change a chip's counts
 const STATUSES = new Set(['busy', 'idle', 'waiting']);
 const TITLE_MAX = 120;              // a session's tab title, as the list gives it
@@ -279,10 +279,14 @@ function createHubCore(options = {}) {
 
   /* ---------- the CLI's own list of live sessions ---------- */
 
+  // Claude Code: its session files. Codex: its app-server's threads. Grok Build and Antigravity: the sessions
+  // whose own files a process of theirs holds open (lib/procs.js), so one that is open but idle is known too.
+
   core.setLiveSessions = function setLiveSessions(list, time, provider) {
     if (!Array.isArray(list)) return;
     const t = Number.isFinite(time) ? time : now();
-    const source = provider === 'codex' ? 'codex:app-server' : 'sessions-file';
+    const byProcess = provider === 'grok' || provider === 'antigravity';
+    const source = provider === 'codex' ? 'codex:app-server' : byProcess ? 'process' : 'sessions-file';
     const named = new Set();
     for (const item of list) {
       if (!item || typeof item !== 'object' || !contract.isSessionId(item.session)) continue;
@@ -306,7 +310,7 @@ function createHubCore(options = {}) {
       better(s, source);
       const before = s.status;
       s.waitingFor = typeof item.waitingFor === 'string' ? item.waitingFor.slice(0, 200) : undefined;
-      const discovered = provider === 'codex' && !s.hookSeen;
+      const discovered = (provider === 'codex' || byProcess) && !s.hookSeen;
       if (discovered) s.lastAt = t;
       if (fresh || (discovered && s.ended)) {
         s.status = status; s.title = title;
@@ -331,6 +335,8 @@ function createHubCore(options = {}) {
       if ((provider && s.agent !== provider) || s.ended || named.has(s.key)) continue;
       if (s.pid == null && !(provider === 'codex' && s.best === source && !s.hookSeen)) continue;
       if (++s.misses < goneAfter) continue;
+      // No process holds its file now. One its hooks have spoken for may only have closed the file: the silence rule decides again.
+      if (byProcess && s.hookSeen) { s.pid = null; continue; }
       hubEvent(s, t, 'session.end', 'hub:gone', { reason: 'gone' });
     }
   };
@@ -648,6 +654,7 @@ function createHubCore(options = {}) {
       if (!s.ended) { if (s.owners.length) shown++; else hidden++; }
       if (s.best === 'hook') sources.hook++; else if (s.best === 'transcript') sources.transcript++; else if (s.best === 'sessions-file') sources.sessionsFile++;
       else if (s.best === 'codex:app-server') sources.codexAppServer = (sources.codexAppServer || 0) + 1;
+      else if (s.best === 'process') sources.process = (sources.process || 0) + 1;
     }
     return {
       epoch, upMs: now() - started, role: info.role, windows: windows.size, workspaces: workspaces.size,

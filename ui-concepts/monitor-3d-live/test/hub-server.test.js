@@ -412,7 +412,7 @@ test('the action relay: two peers claim, exactly one is granted, its result reac
   // A request's path is the hash of its exact body, as hub-client sends it.
   const relay = body => { const text = JSON.stringify(body); return control(s, 'POST', contract.actionPath(text), text).then(r => JSON.parse(r.body)); };
   const ask = () => relay({ window: 'A', action: 'focus', target: { id: 'a:claude:s1' } });
-  const asked = id => Promise.all([B, C].map(w => w.waitFor(m => m.type === 'action' && m.id !== id, 3000, 'an action')));
+  const asked = (...ids) => Promise.all([B, C].map(w => w.waitFor(m => m.type === 'action' && !ids.includes(m.id), 3000, 'an action')));
 
   const answer = ask();
   const [toB, toC] = await asked();
@@ -425,8 +425,19 @@ test('the action relay: two peers claim, exactly one is granted, its result reac
   await relay({ window: winner, id: toB.id, result: 'terminal' });
   assert.deepEqual(await answer, { result: 'terminal' });
 
+  // A granted peer that showed nothing of the session, but came forward, says so; a result that is not one fails.
+  for (const [result, reaches] of [['workspace', 'workspace'], ['invented', 'failed']]) {
+    const seen = [B, C].flatMap(w => w.messages.filter(m => m.type === 'action').map(m => m.id));
+    const round = ask();
+    const [mid] = await asked(...seen);
+    assert.deepEqual(await relay({ window: 'B', id: mid.id, claim: true }), { granted: true });
+    await relay({ window: 'C', id: mid.id });
+    await relay({ window: 'B', id: mid.id, result });
+    assert.deepEqual(await round, { result: reaches });
+  }
+
   const again = ask();
-  const [next] = await asked(toB.id);
+  const [next] = await asked(...[B, C].flatMap(w => w.messages.filter(m => m.type === 'action').map(m => m.id)));
   assert.deepEqual(await relay({ window: 'B', id: next.id, claim: true }), { granted: true });
   B.close();
   assert.deepEqual(await again, { result: 'failed' });

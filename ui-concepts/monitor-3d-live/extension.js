@@ -71,11 +71,17 @@ function activate(context) {
   const view = new MonitorView(vscode, context, {
     client, folders, collectors: () => collectorsNow, log: message => log('view', message),
     // For a double-click on a session: its own file, then its process's ancestors, read only then.
-    session: key => key.startsWith('claude:') ? discover.liveClaudeSessions(discover.claudeConfigDirs()).find(s => s.key === key) || null : null,
+    // Claude Code's own file names the process. The other tools have none: theirs is the process holding the session's file open.
+    session: key => {
+      if (key.startsWith('claude:')) return discover.liveClaudeSessions(discover.claudeConfigDirs()).find(s => s.key === key) || null;
+      const at = key.indexOf(':'), pid = procs.holder(key.slice(0, at), key.slice(at + 1));
+      return pid ? { pid } : null;
+    },
     // For the thinking of a selected Codex, Grok Build or Antigravity session: its record in that tool's own folder.
     record: (agent, id) => thinkingRecords.recordOf(agent, id),
     ancestors: pid => procs.ancestors(pid),
     hostPid: process.pid,
+    showCommand: () => vscode.workspace.getConfiguration('wyardenMonitor').get('showSessionCommand', ''),
     focusWindow: async () => {
       try { await vscode.commands.executeCommand('workbench.action.switchToMainWindow'); }
       catch { /* Older editors may have no auxiliary-window command. */ }

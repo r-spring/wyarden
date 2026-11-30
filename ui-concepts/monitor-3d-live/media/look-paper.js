@@ -198,12 +198,12 @@
       const barLines = (Z, beats) => { for (let m = 1; 4 * m <= beats - 1; m++) { const x = X0 + BEAT * 4 * m - BEAT / 2; bars.push([[x, 0, Z], [x, 0, Z + 88]]); } };
       const name = (col, Z) => {
         const a = agents.get(col), s = a && typeof a.space === 'string' ? a.space.trim() : '';
-        if (s) texts.push({ text: cut(s), at: [-36, 0, Z + 44], alpha: 1, size: 11, align: 'right' });
+        if (s) texts.push({ text: cut(s), at: [-36, 0, Z + 44], color: input.palette.caption, alpha: 1, size: 11, align: 'right' });      // the caption's colour: in another theme the line's is a pale rule
       };
       // The percussion staff at the head: one line, its clef of two strokes, its double bar.
       thin.push([[-20, 0, Z_MCP], [R, 0, Z_MCP]]); finalBar(Z_MCP - 11, Z_MCP + 11);
       clef.push([[2, 0, Z_MCP - 11], [2, 0, Z_MCP + 11]], [[8, 0, Z_MCP - 11], [8, 0, Z_MCP + 11]]);
-      texts.push({ text: 'MCP servers', at: [-36, 0, Z_MCP], alpha: 1, size: 11, align: 'right' });
+      texts.push({ text: 'MCP servers', at: [-36, 0, Z_MCP], color: input.palette.caption, alpha: 1, size: 11, align: 'right' });
 
       if (one) {
         // One staff: the part in systems of WRAP beats down the page; the double bar on the last system.

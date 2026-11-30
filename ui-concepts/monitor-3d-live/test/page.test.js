@@ -79,7 +79,7 @@ describe('the live page in a headless browser', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'media', 'page.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
     assert.doesNotMatch(source, /<style|\sstyle\s*=|\son[a-z]+\s*=/i);
     const tags = source.match(/<script\b[^>]*>/g) || [];
-    assert.equal(tags.length, 27);          // 8 shared scripts, and one for each of the 19 looks
+    assert.equal(tags.length, 27);          // 6 of the page, looks.js, themes.js, and one for each of the 19 looks
     for (const tag of tags) assert.match(tag, /^<script nonce="\{\{nonce\}\}" src="\{\{base\}\}\/[a-z-]+\.js">$/);
     for (const tag of source.match(/<link\b[^>]*>/g) || []) assert.match(tag, /href="\{\{base\}\}\/[a-z-]+\.css"/);
     assert.ok(source.includes('content="{{csp}}"'));

@@ -166,6 +166,66 @@ function readLinux(pid, read = readText) {
   return table;
 }
 
+/* ---------- Linux: the sessions whose own files a tool's process holds open ---------- */
+
+/**
+ * Codex, Grok Build and Antigravity keep no file that names a session's process, as Claude Code does. Each
+ * keeps a file of the session open while the session is open, and the file's name holds the session id:
+ *   Codex        <home>/sessions/YYYY/MM/DD/rollout-<19 characters of time>-<id>.jsonl
+ *   Grok Build   <home>/sessions/<folder>/<id>/<any file, at any depth>
+ *   Antigravity  <root>/conversations/<id>.db while a turn runs, and <root>/presence/<id>.lock for as long
+ *                as the conversation is open, a turn or not
+ * All were seen on 29 November 2026: a Codex panel's app-server with two threads' files, a Grok card
+ * with its events.jsonl, an Antigravity panel with a working conversation's .db and an idle one's lock.
+ * Each `id` gives the session id a file's path holds, or ''.
+ */
+const SESSION = /^[A-Za-z0-9_-]{1,128}$/;
+const between = (f, before, after) => {
+  const at = f.lastIndexOf(before);
+  if (at < 0 || !f.endsWith(after)) return '';
+  const id = f.slice(at + before.length, f.length - after.length);
+  return SESSION.test(id) ? id : '';
+};
+const HELD = {
+  codex: { comm: c => c.startsWith('codex'), id: f => { const n = path.posix.basename(f); const id = n.slice(28, -6); return /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-/.test(n) && n.endsWith('.jsonl') && SESSION.test(id) ? id : ''; } },
+  // The session's folder is the second step below `sessions`; a file may sit deeper (its terminal's logs).
+  grok: { comm: c => c.startsWith('grok'), id: f => { const at = f.indexOf('/sessions/'), steps = at < 0 ? [] : f.slice(at + 10).split('/'); return steps.length >= 3 && SESSION.test(steps[1]) ? steps[1] : ''; } },
+  antigravity: { comm: c => c === 'agy', id: f => between(f, '/conversations/', '.db') || between(f, '/presence/', '.lock') }
+};
+const toolOf = comm => Object.keys(HELD).find(agent => HELD[agent].comm(comm));
+/**
+ * [{agent, session, pid, cwd}] for each session a Codex, Grok Build or Antigravity process holds a file of,
+ * one entry a session (its lowest process id); [] with no /proc. `cwd` is the process's own folder, or
+ * undefined. Only names are read (comm, and where cwd and each open file point): no file is opened.
+ * About 10 ms on a desktop with 500 processes.
+ * shortcut: Linux only, so on Windows these sessions are known only from their hooks and their terminals are not found; upgrade with a handle query there.
+ */
+function heldSessions(procDir = '/proc') {
+  let pids;
+  try { pids = fs.readdirSync(procDir).filter(n => /^[1-9]\d*$/.test(n)).map(Number).sort((x, y) => x - y); } catch { return []; }
+  const out = [], seen = new Set();
+  for (const pid of pids) {
+    const dir = path.posix.join(procDir, String(pid));
+    const comm = readText(dir + '/comm');
+    const agent = comm ? toolOf(comm.trim()) : undefined;
+    if (!agent) continue;
+    let fds, cwd;
+    try { fds = fs.readdirSync(dir + '/fd'); } catch { continue; }       // ended, or another user's
+    try { cwd = fs.readlinkSync(dir + '/cwd'); } catch { cwd = undefined; }
+    for (const fd of fds) {
+      let file;
+      try { file = fs.readlinkSync(dir + '/fd/' + fd); } catch { continue; }   // closed during the scan
+      const session = HELD[agent].id(file);
+      if (!session || seen.has(agent + ':' + session)) continue;
+      seen.add(agent + ':' + session);
+      out.push({ agent, session, pid, cwd });
+    }
+  }
+  return out;
+}
+/** The process that holds a file of session `id` of that tool open, or undefined. */
+const holder = (agent, id, procDir) => heldSessions(procDir).find(s => s.agent === agent && s.session === id)?.pid;
+
 /* ---------- the one call the extension makes ---------- */
 
 const unknown = pid => ({ chain: isPid(pid) ? [pid] : [], known: false });
@@ -199,5 +259,5 @@ async function ancestors(pid, options) {
   }
 }
 
-// The last four are exported for the tests only; the extension calls `ancestors`.
-module.exports = { ancestors, walk, MAX_DEPTH, parseWindows, parseStat, readLinux, powershellCall };
+// The last four are exported for the tests only; the extension calls `ancestors` and `holder`, the hub `heldSessions`.
+module.exports = { ancestors, holder, heldSessions, walk, MAX_DEPTH, parseWindows, parseStat, readLinux, powershellCall };

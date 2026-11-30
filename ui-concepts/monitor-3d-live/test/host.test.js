@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const C = require('../lib/contract.js');
-const { MonitorView, VIEW_TYPE, policy, fillTemplate, validScope, SCOPE_KEY } = require('../lib/view.js');
+const { MonitorView, VIEW_TYPE, policy, fillTemplate, validScope, SCOPE_KEY, THEMES_SETTING, checkThemeEdit } = require('../lib/view.js');
 const actions = require('../lib/actions.js');
 
 const temp = t => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wym-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir; };
@@ -295,6 +295,62 @@ test('the page is told the editor\'s light or dark', t => {
     vscode.window.activeColorTheme.kind = kind; panel.posted.length = 0; view.sendLook();
     assert.deepEqual([panel.posted[0].type, panel.posted[0].kind, panel.posted[0].look], ['look', said, undefined]);
   }
+});
+
+/** The editor's settings for one key, the user's own (global) value, and the commands it was asked to run. */
+function withSettings(vscode, value) {
+  const calls = [], store = { value };
+  vscode.ConfigurationTarget = { Global: 1, Workspace: 2 };
+  vscode.workspace = Object.assign({}, vscode.workspace, {
+    getConfiguration: () => ({
+      get: (key, fallback) => (key === THEMES_SETTING && store.value !== undefined ? store.value : fallback),
+      inspect: key => (key === THEMES_SETTING ? { globalValue: store.value } : undefined),
+      update: async (key, next, target) => { calls.push(['update', key, next, target]); store.value = next; }
+    })
+  });
+  const run = vscode.commands && vscode.commands.executeCommand;
+  vscode.commands = Object.assign({}, vscode.commands, {
+    executeCommand: async (...args) => (/^workbench\.action\.openSettings/.test(args[0]) ? void calls.push(args) : run && run(...args))
+  });
+  return { calls, store };
+}
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('the page is sent the owner\'s themes setting when it is ready, and again when asked', t => {
+  const { vscode, view } = makeView(t);
+  const { store } = withSettings(vscode, { nexus: { bg: '#000000' } });
+  view.show();
+  const panel = vscode.panels[0];
+  say(panel, { v: 1, type: 'ready' });
+  assert.deepEqual(panel.posted.find(m => m.type === 'themes'), { v: 1, type: 'themes', themes: { nexus: { bg: '#000000' } } });
+  store.value = undefined; panel.posted.length = 0; view.sendThemes();
+  assert.deepEqual(panel.posted, [{ v: 1, type: 'themes', themes: null }], 'no setting: null');
+});
+
+test('"Edit colours…" puts the theme\'s colours into the user setting only when it has none for that theme, and opens the settings file there', async t => {
+  const { vscode, view } = makeView(t);
+  const { calls, store } = withSettings(vscode, { paper: { bg: '#ffffff' } });
+  view.show();
+  const panel = vscode.panels[0];
+  say(panel, { v: 1, type: 'ready' });
+  const open = ['workbench.action.openSettingsJson', { revealSetting: { key: THEMES_SETTING, edit: true } }];
+  say(panel, { v: 1, type: 'theme-edit', theme: 'nexus', colours: { name: 'NEXUS', bg: '#040b12' } });
+  await settle();
+  assert.deepEqual(calls, [['update', THEMES_SETTING, { paper: { bg: '#ffffff' }, nexus: { name: 'NEXUS', bg: '#040b12' } }, 1], open]);
+  // The owner's own colours are never overwritten: the second time it only opens the file.
+  calls.length = 0;
+  say(panel, { v: 1, type: 'theme-edit', theme: 'nexus', colours: { bg: '#999999' } });
+  await settle();
+  assert.deepEqual(calls, [open]);
+  assert.equal(store.value.nexus.bg, '#040b12');
+  // Nothing else is taken: a bad id, colours that are not an object, too much, another version.
+  calls.length = 0;
+  for (const bad of [{ theme: 'Bad Id', colours: {} }, { theme: '__proto__', colours: {} }, { theme: 'x', colours: [] }, { theme: 'x', colours: 'red' }, { theme: 'x', colours: { a: 'b'.repeat(20000) } }])
+    say(panel, Object.assign({ v: 1, type: 'theme-edit' }, bad));
+  say(panel, { v: 2, type: 'theme-edit', theme: 'x', colours: {} });
+  await settle();
+  assert.deepEqual(calls, []);
+  assert.equal(checkThemeEdit({ theme: 'my-dusk', colours: { bg: '#101010' } }).theme, 'my-dusk');
 });
 
 test('a request to act must have the right shape', () => {
@@ -741,6 +797,119 @@ test('focus: the terminals are waited for 1500 ms and no longer; what answered b
   await flush();
   assert.equal(outcome, 'elsewhere');
   assert.deepEqual(stuck.calls, [info('panelElsewhere')]);
+});
+
+/* ---------- focus: Codex's chat tab, and the other tools across windows ---------- */
+
+const CODEX = { action: 'focus', target: { class: 'agent', id: 'a:codex:' + SID }, member: undefined };
+const codexAnswer = extra => ({ kind: 'session', agent: 'codex', session: SID, cwd: '/home/example/proj', root: null, pid: null, ...extra });
+/** A window whose second tab group holds a Codex chat tab for thread `id`, beside a text file and a webview. */
+function withCodexTab(vscode, id) {
+  const uri = { scheme: 'openai-codex', path: '/local/' + id, value: 'openai-codex://route/local/' + id };
+  vscode.window.tabGroups.all[0].tabs = [{ input: { uri: { scheme: 'file', path: '/local/' + id } } }, { input: { viewType: 'example.webview' } }];
+  vscode.window.tabGroups.all[1].tabs = [{ input: { uri, viewType: 'chatgpt.conversationEditor' } }];
+  return uri;
+}
+
+test('focus: an open Codex chat tab of the thread is shown in its own group, with no process looked for', async () => {
+  const vscode = fakeVscode({ terminals: [] });
+  const opened = [];
+  const real = vscode.commands.executeCommand;
+  vscode.commands.executeCommand = async (name, ...args) => { if (name === 'vscode.openWith') opened.push(args); return real(name, ...args); };
+  const uri = withCodexTab(vscode, SID);
+  const deps = focusDeps({ answer: codexAnswer() });
+  assert.equal(await actions.focus(vscode, deps, CODEX), 'panel');
+  assert.deepEqual(opened, [[uri, 'chatgpt.conversationEditor', { viewColumn: 2, preview: false }]]);
+  assert.deepEqual(deps.asked.session, [], 'the tab names the thread; no process is needed');
+  assert.deepEqual(vscode.calls, [['executeCommand', 'vscode.openWith', uri.value]]);
+});
+
+test('focus: a Codex tab of another thread is not this one; then the process decides, as for any session', async () => {
+  const vscode = fakeVscode({ terminals: [{ name: 'codex', pid: SHELL }] });
+  withCodexTab(vscode, SID.replace('f0c5', 'f0c6'));
+  const deps = focusDeps({ answer: codexAnswer(), entry: { pid: PID }, tree: { chain: [PID, SHELL, 1], known: true } });
+  assert.equal(await actions.focus(vscode, deps, CODEX), 'terminal');
+  assert.deepEqual(deps.asked.session, ['codex:' + SID]);
+  assert.deepEqual(vscode.calls, [['terminal.show', 'codex']]);
+});
+
+test('focus: a window asked by another shows the Codex tab only once its claim is granted', async () => {
+  for (const granted of [true, false]) {
+    const vscode = fakeVscode({ terminals: [] });
+    withCodexTab(vscode, SID);
+    const order = [];
+    const deps = { ...focusDeps({ answer: codexAnswer({ ownsWorkspace: true }) }), claim: async () => { order.push('claim'); return granted; }, focusWindow: async () => { order.push('window'); } };
+    assert.equal(await actions.focus(vscode, deps, CODEX), granted ? 'panel' : 'nothing');
+    assert.deepEqual(order, granted ? ['claim', 'window'] : ['claim']);
+    assert.equal(vscode.calls.length, granted ? 1 : 0);
+  }
+});
+
+test('focus: a session of any tool in another window\'s workspace is passed to that window first', async () => {
+  for (const agent of ['claude', 'codex', 'grok', 'antigravity']) {
+    const vscode = fakeVscode({ terminals: [] });
+    const asked = [];
+    const deps = { ...focusDeps({ answer: codexAnswer({ agent, ownsWorkspace: false }) }), elsewhere: async (action, target) => { asked.push([action, target]); return 'panel'; } };
+    const id = 'a:' + agent + ':' + SID;
+    assert.equal(await actions.focus(vscode, deps, { action: 'focus', target: { class: 'agent', id } }), 'panel', agent);
+    assert.deepEqual(asked, [['focus', { id }]], agent + ': the owning window is asked for the session, not only for its window');
+    assert.deepEqual(vscode.calls, []);
+  }
+});
+
+/* ---------- focus: the owner's command for sessions another extension shows ---------- */
+
+/** A Grok session of this window's workspace that has no process, terminal or tab; `over` sets the command and what it answers. */
+async function runShow(over = {}) {
+  // `in`, not a default: undefined is one of the answers, and one of the names, under test.
+  const named = 'named' in over ? over.named : 'example.showSession', answer = 'answer' in over ? over.answer : true;
+  const { commands = ['example.showSession'], claim, agent = 'grok' } = over;
+  const vscode = fakeVscode({ terminals: [], commands });
+  const ran = [], order = [];
+  const real = vscode.commands.executeCommand;
+  vscode.commands.executeCommand = async (name, ...args) => {
+    if (name !== 'example.showSession') return real(name, ...args);
+    ran.push(args); order.push('command');
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  const deps = { ...focusDeps({ answer: codexAnswer({ agent, ownsWorkspace: true }), entry: null }), showCommand: () => named, focusWindow: async () => { order.push('window'); } };
+  if (claim !== undefined) deps.claim = async () => { order.push('claim'); return claim; };
+  const outcome = await actions.focus(vscode, deps, { action: 'focus', target: { class: 'agent', id: 'a:' + agent + ':' + SID } });
+  return { outcome, ran, order };
+}
+
+test('focus: with nothing of its own to show, the owning window runs the owner\'s command with the session; true is shown, anything else is the window', async () => {
+  let got = await runShow();
+  assert.equal(got.outcome, 'panel');
+  assert.deepEqual(got.ran, [[{ agent: 'grok', session: SID, cwd: '/home/example/proj' }]]);
+  assert.deepEqual(got.order, ['window', 'command'], 'the window comes forward first');
+  for (const answer of [false, undefined, 'yes', 1, new Error('invented')]) {
+    got = await runShow({ answer });
+    assert.equal(got.outcome, 'workspace', String(answer));
+    assert.equal(got.ran.length, 1);
+  }
+});
+
+test('focus: the owner\'s command runs only when it is named, has a command\'s shape and is in this window', async () => {
+  for (const over of [{ named: '' }, { named: undefined }, { named: 'not a command' }, { named: 'example.showSession', commands: ['example.other'] }]) {
+    const got = await runShow(over);
+    assert.equal(got.outcome, 'workspace');
+    assert.deepEqual(got.ran, [], JSON.stringify(over));
+    assert.deepEqual(got.order, ['window']);
+  }
+});
+
+test('focus: a window asked by another runs the owner\'s command only once its claim is granted, and answers for the window when nothing was shown', async () => {
+  let got = await runShow({ claim: true });
+  assert.equal(got.outcome, 'panel');
+  assert.deepEqual(got.order, ['claim', 'window', 'command']);
+  got = await runShow({ claim: true, answer: false });
+  assert.equal(got.outcome, 'workspace');
+  got = await runShow({ claim: false });
+  assert.equal(got.outcome, 'nothing');
+  assert.deepEqual(got.order, ['claim']);
+  assert.deepEqual(got.ran, []);
 });
 
 test('focus: no list of terminals at all is an empty list', async () => {

@@ -333,3 +333,43 @@ test('real processes: a grandchild, its parent and this test, nearest first', {
     assert.equal(r.start, field22);
   }
 });
+
+/* ---------- heldSessions: the sessions whose own files a tool's process holds open ---------- */
+
+test('heldSessions: each session a Codex, Grok Build or Antigravity process holds a file of, by whole id; another program, or another file, is none', { skip: process.platform === 'win32' }, t => {
+  const { heldSessions, holder } = require('../lib/procs.js');
+  const os = require('node:os'), path = require('node:path');
+  const proc = fs.mkdtempSync(path.join(os.tmpdir(), 'wyarden-proc-'));
+  t.after(() => fs.rmSync(proc, { recursive: true, force: true }));
+  const ID = '01a2292e-b744-7680-b5c4-1c1be3c3aef8', TWO = '32cdd33e-a0df-4f8e-b9f8-440ef2831bf4', TAIL = 'b744-7680-b5c4-1c1be3c3aef8';
+  const add = (pid, comm, files, cwd) => {
+    fs.mkdirSync(path.join(proc, String(pid), 'fd'), { recursive: true });
+    fs.writeFileSync(path.join(proc, String(pid), 'comm'), comm + '\n');
+    if (cwd) fs.symlinkSync(cwd, path.join(proc, String(pid), 'cwd'));
+    files.forEach((file, i) => fs.symlinkSync(file, path.join(proc, String(pid), 'fd', String(i))));   // dangling: only the name is read
+  };
+  const rollout = '/home/example/.codex/sessions/2026/11/29/rollout-2026-11-29T14-20-57-' + ID + '.jsonl';
+  const grokDir = '/home/example/.grok/sessions/%2Fhome%2Fexample/' + ID;
+  add(300, 'codex', ['/dev/null', rollout], '/home/example/a');
+  add(200, 'codex', [rollout], '/home/example/b');
+  add(400, 'tail', [rollout], '/home/example');                                  // not Codex
+  // A file deeper in the session's folder is the same session, not one named after its own folder.
+  add(500, 'grok-1.0.92-lin', ['/home/example/.grok/logs/unified.jsonl', grokDir + '/terminal/call-1.log', grokDir + '/events.jsonl'], '/home/example/proj');
+  // Antigravity: a working conversation's database (and its -wal, which is not one), an idle one's lock, and files that name none.
+  add(600, 'agy', ['/home/example/.gemini/antigravity/conversations/' + ID + '.db', '/home/example/.gemini/antigravity/conversations/' + ID + '.db-wal',
+    '/home/example/.gemini/antigravity/presence/' + TWO + '.lock', '/home/example/.gemini/antigravity/conversation_summaries.db', '/home/example/.gemini/antigravity/log/cli.log']);
+  add(700, 'agy', ['/home/example/.gemini/antigravity/presence/' + TWO + '.lock'], '/home/example/late');
+  fs.mkdirSync(path.join(proc, 'self'));                                         // not a process id
+  assert.deepEqual(heldSessions(proc), [
+    { agent: 'codex', session: ID, pid: 200, cwd: '/home/example/b' },
+    { agent: 'grok', session: ID, pid: 500, cwd: '/home/example/proj' },
+    { agent: 'antigravity', session: ID, pid: 600, cwd: undefined },
+    { agent: 'antigravity', session: TWO, pid: 600, cwd: undefined }
+  ]);
+  assert.equal(holder('codex', ID, proc), 200);
+  assert.equal(holder('codex', TAIL, proc), undefined, 'the end of another thread\'s id is not that thread');
+  assert.equal(holder('grok', 'terminal', proc), undefined);
+  assert.equal(holder('antigravity', TWO, proc), 600);
+  assert.equal(holder('claude', ID, proc), undefined);
+  assert.deepEqual(heldSessions(path.join(proc, 'none')), []);
+});

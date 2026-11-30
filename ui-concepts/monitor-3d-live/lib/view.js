@@ -216,10 +216,10 @@ class MonitorView {
   }
 
   actionDeps() {
-    const { client, folders, session, ancestors, hostPid, focusWindow } = this.deps;
+    const { client, folders, session, ancestors, hostPid, focusWindow, showCommand } = this.deps;
     return {
       resolve: target => client.resolve(target), folders: () => folders().map(f => f.path),
-      session: session || (() => null), ancestors, hostPid, focusWindow,
+      session: session || (() => null), ancestors, hostPid, focusWindow, showCommand,
       viewColumn: this.vscode.ViewColumn.One,
       elsewhere: client.act && ((action, target) => client.act(action, target))
     };

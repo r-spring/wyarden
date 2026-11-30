@@ -2,7 +2,7 @@
   "name": "wyarden-monitor-3d",
   "displayName": "Wyarden 3D Monitor",
   "description": "Watch live Claude Code, Codex, Grok Build and Antigravity activity across your open editor windows.",
-  "version": "0.4.1",
+  "version": "0.5.4",
   "publisher": "r-spring",
   "icon": "media/wyarden-icon.png",
   "license": "GPL-3.0-only",
@@ -11,9 +11,12 @@
     "url": "https://github.com/r-spring/wyarden.git",
     "directory": "ui-concepts/monitor-3d-live"
   },
-  "homepage": "https://github.com/r-spring/wyarden#readme",
+  "homepage": "https://wyarden.com",
   "bugs": {
     "url": "https://github.com/r-spring/wyarden/issues"
+  },
+  "sponsor": {
+    "url": "https://github.com/sponsors/r-spring"
   },
   "categories": [
     "Visualization",
@@ -21,11 +24,21 @@
   ],
   "keywords": [
     "coding agents",
+    "ai agents",
     "claude code",
+    "codex",
+    "grok",
+    "antigravity",
+    "subagents",
+    "mcp",
     "monitor",
     "3d",
-    "mcp"
+    "visualization"
   ],
+  "galleryBanner": {
+    "color": "#040b12",
+    "theme": "dark"
+  },
   "engines": {
     "vscode": "^1.88.0"
   },
@@ -128,6 +141,12 @@
     "configuration": {
       "title": "Wyarden 3D Monitor",
       "properties": {
+        "wyardenMonitor.showSessionCommand": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "A command of another extension that can show a session. When a double-click on an agent finds no terminal or tab for it, the window that owns the agent's folder runs this command with `{ agent, session, cwd }`; the command answers `true` when it showed the session. Empty: no command is run."
+        },
         "wyardenMonitor.themes": {
           "type": "object",
           "scope": "application",

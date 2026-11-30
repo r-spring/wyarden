@@ -3,6 +3,22 @@
 ## Unreleased
 
 - Four looks, each a space of its own. Abacus is a counting frame: drag slides the rods, the wheel steps from rod to rod, and selecting pivots onto a bead. Apiary is a honeycomb: drag looks across the comb, the wheel widens the lens, and selecting focuses a cell. Loom is a warp of cloth: drag pans along it, the wheel zooms, and selecting steps behind an agent. Switchboard is a jack bay: drag slides the strips, the wheel flies up and down the cords, and selecting aims at a jack. Each is its own theme.
+
+## 0.5.4
+
+[Download and release notes](https://github.com/r-spring/wyarden/releases/tag/v0.5.4)
+
+- 0.5.4: on Linux, an open Grok Build or Antigravity session shows in the monitor while it is idle, and after an editor window was reloaded. Before, these two were known only from their hooks, so a session that was open but had not just acted was missing. The hub now also lists the sessions whose own files a Grok Build or Antigravity process holds open, every 3 seconds while a monitor is open. A session found this way stays until its process lets go of the file, not until 30 minutes of silence.
+
+## 0.5.3
+
+Every entry from here down to 0.1.4 is in this release. [Download and release notes](https://github.com/r-spring/wyarden/releases/tag/v0.5.3)
+
+- 0.5.3: the build released on GitHub. It is the same monitor as 0.5.2 under a new number; nothing behaves differently.
+- 0.5.2: a new setting, `wyardenMonitor.showSessionCommand`, names a command of another extension that can show a session Wyarden cannot, such as one a board runs on its own card. When a double-click finds no terminal or tab, the window that owns the agent's folder runs that command with `{ agent, session, cwd }`. It is empty by default and only your user settings can set it.
+- 0.5.2: a double-click on a Codex, Grok Build or Antigravity agent now shows its session, as it did for Claude Code, also when the agent is in another editor window. An open Codex chat tab is shown, and a session of any of the three that runs in an editor terminal has that terminal shown (Linux: found from the process that holds the session's own file open). Before, these agents only brought their window forward. Grok Build and Antigravity have no tab for one session, so outside a terminal they still only bring the window forward.
+- 0.5.1: the VSIX carries what an extension gallery shows beside the listing: links to the source, the issues and wyarden.com, a banner colour, and this changelog. The README has pictures of the 0.5 monitor. Nothing in the monitor behaves differently.
+- 0.5.0: looks and colours are chosen apart. **Look** picks the layout and shapes (15 looks); **Theme** beside it picks the colours (16 themes), and any look can wear any theme. Each look offers its three best themes first and remembers your pick; until you pick, it follows the editor's light or dark theme. **Edit colours…** copies a theme's colours into the new user setting `wyardenMonitor.themes` and opens it, so you can change any colour or add themes of your own. The duplicate looks are gone: NEXUS mock-up and Glasshouse mock-up were removed, Glasshouse is now a theme on NEXUS, and the looks once named for their colours are named for their layout (Glass Tower, Board, Score, Arena, Star Chart). The header no longer says "Working mock-up".
 - 0.4.1: pointing at a Codex agent shows its tab's title, as it already did for Claude Code. Wyarden reads the title from Codex's own `session_index.jsonl`, so it works without Codex's shared app server. Pointing at any agent also shows the call it is making now, or the last one it made and whether it failed.
 - 0.4.0: each kind of tool call has its own shape and colour in every look: read, edit, search, run a command, web, start a subagent, ask you and MCP resource. Any other tool keeps the look's own shape. The legend lists them under **Tools**. A failed tool or MCP server has a small cross inside it. Select it, or its agent, to see **Failed calls**: when each call failed, which tool, the files it touched and why (error, denied or interrupted). The monitor never keeps a call's output, so the error message itself is not shown.
 - 0.4.0: a **3D Monitor** sidebar, with its own activity bar icon, lists the monitor's commands; click a row to run it, or right-click any row for all of them. Hovering over **3D Monitor** in the status bar shows the same commands as links. VS Code lets an extension give a status bar item no right-click menu, so the hover stands in for one.

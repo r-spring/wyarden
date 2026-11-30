@@ -46,7 +46,7 @@
     id: 'paper-dark',
     name: 'Star Chart',
     themeName: 'Paper dark',                // its palette, as a theme any look can wear (themes.js)
-    themes: ['orbital', 'event-horizon'], // with its own, the three themes it offers first
+    themes: ['orbital', 'paper'], // with its own, the three themes it offers first
     theme: 'dark',
     // One ink for five classes: told apart by shape only, like an engraving.
     claims: {},
