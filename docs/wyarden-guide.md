@@ -1,22 +1,22 @@
 # Wyarden user guide
 
-Wyarden 0.5.4 shows live Claude Code, Codex, Grok Build, and Antigravity sessions. A session's working directory determines which workspace chip it appears under. **All open** shows the sessions across connected editor windows.
+Wyarden 0.5.5 shows live Claude Code, Codex, Grok Build, and Antigravity sessions. A session's working directory determines which workspace chip it appears under. **All open** shows the sessions across connected editor windows.
 
 ## Install and check the download
 
-For the four-provider source build, run `node ui-concepts/monitor-3d-live/tools/pack.js` from the repository root. The packer writes `wyarden-monitor-3d-0.5.4.vsix` in `ui-concepts/monitor-3d-live/dist/`. In the Command Palette, choose **Extensions: Install from VSIX…** and select that file. After an update, reload each connected window once its active work is finished. Published previews list their own version, supported providers, and downloads. [Release downloads](https://github.com/r-spring/wyarden/releases)
+For the four-provider source build, run `node ui-concepts/monitor-3d-live/tools/pack.js` from the repository root. The packer writes `wyarden-monitor-3d-0.5.5.vsix` in `ui-concepts/monitor-3d-live/dist/`. In the Command Palette, choose **Extensions: Install from VSIX…** and select that file. After an update, reload each connected window once its active work is finished. Published previews list their own version, supported providers, and downloads. [Release downloads](https://github.com/r-spring/wyarden/releases)
 
-You can also install the 0.5.4 build from a shell in the directory containing the VSIX.
+You can also install the 0.5.5 build from a shell in the directory containing the VSIX.
 
 ```sh
-code --install-extension wyarden-monitor-3d-0.5.4.vsix
-codium --install-extension wyarden-monitor-3d-0.5.4.vsix
+code --install-extension wyarden-monitor-3d-0.5.5.vsix
+codium --install-extension wyarden-monitor-3d-0.5.5.vsix
 ```
 
 Use the command for your editor. Install the extension in each editor profile whose windows you want Wyarden to see. On Windows, the following command prints the local build's SHA-256. For a published VSIX, compare its hash with the checksum supplied for that version.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\wyarden-monitor-3d-0.5.4.vsix
+Get-FileHash -Algorithm SHA256 -LiteralPath .\wyarden-monitor-3d-0.5.5.vsix
 ```
 
 For a release that supplies `SHA256SUMS`, run this command in the download directory.
@@ -46,7 +46,7 @@ Run **Wyarden 3D Monitor: Choose Workspace** if you prefer a list. A chip repres
 ## Read and navigate the scene
 
 - In NEXUS, an agent is an icosahedron and a subagent is a dodecahedron. Other looks draw them in their own shapes, and the legend shows which. The workspace name appears on the tile beneath the agent. Point to an agent to see its session title and the call it is making now, or the last one it made.
-- In NEXUS the view arranges each session's activity in a column, with its tools, MCP servers, and resources on floors. Each of the other 14 looks arranges the scene its own way: a street map, a tower, a page of music, a wall chart, and so on. In every look, lines show calls between nodes. As more elements arrive, floor tiles extend and the other looks add rows of elements to their layouts.
+- In NEXUS the view arranges each session's activity in a column, with its tools, MCP servers, and resources on floors. Each of the other 18 looks arranges the scene its own way: a street map, a tower, a page of music, a wall chart, and so on. In every look, lines show calls between nodes. As more elements arrive, floor tiles extend and the other looks add rows of elements to their layouts.
 - Click a resource to follow its access feed. Each row shows the observed time, operation, member and source grade, plus the tool, caller and result when available. The newest 50 accesses stay visible even when the resource is idle. For a workspace folder or URL host, the feed includes other sessions in the current scope that accessed the same group. Double-click any element for expanded details. Press **Ctrl+Enter** on a file to open it beside the monitor. For a grouped set of files Wyarden offers a picker. It asks before opening a URL in your browser.
 - Since 0.1.7, select a Claude Code agent to see the thinking its session has done, newest first, in the **Thinking** section under its details. It stays current while the agent is selected. In the 14 transcripts measured, most thinking left only a count. In six probe sessions, Claude Code wrote thinking text only when the session was started with the hidden `--thinking-display summarized` flag. For a session that has thought without that flag, the section counts the thoughts and says no text was recorded. A subagent's thinking is not shown.
 - Since 0.2.1, select a Codex, Grok Build, or Antigravity agent to see its reasoning in the same **Thinking** section. Wyarden reads it from that tool's own record of the session. What you see depends on the tool:
@@ -55,7 +55,7 @@ Run **Wyarden 3D Monitor: Choose Workspace** if you prefer a list. A chip repres
   - If the section says the record was not found, Wyarden keeps looking for it. A Codex thread whose history Codex has moved into its own database, and Codex running inside WSL, have no record Wyarden can read.
 - If a Codex turn ends before its tool reports a result, the inspector shows **end not observed** and clears the open call. A later result updates that same call.
 - Double-click an agent or press **Ctrl+Enter** to activate the connected editor window for its closest matching workspace. There it also shows the session's terminal (any of the four tools), Claude Code's chat panel, or an open Codex chat tab, when it can identify that exact session. A subagent takes you to its parent session’s workspace.
-- Use **Look** in the bar to change how the scene is laid out, and **Theme** beside it to change its colours; any look can wear any theme (since 0.5.0). Each look but NEXUS arranges the scene its own way and moves the view its own way: dragging, the wheel, and selecting do what suits that look, and the two view buttons beside **Frame all** carry that look's names. NEXUS keeps the floors and columns. The look's name opens a list of 19 looks (Abacus, Apiary, Loom and Switchboard among them), the theme's name a list of 20 themes; **‹** and **›** step through each, and **‹** and **›** step through it. The theme list shows the look's three best themes first. Until you pick a theme for a look, it wears the first of those that matches the editor's light or dark theme; after that the tab keeps your choice for that look. New sessions are framed automatically until you move the camera.
+- Use **Look** in the bar to change how the scene is laid out, and **Theme** beside it to change its colours; any look can wear any theme (since 0.5.0). Each look but NEXUS arranges the scene its own way and moves the view its own way: dragging, the wheel, and selecting do what suits that look, and the two view buttons beside **Frame all** carry that look's names. NEXUS keeps the floors and columns. The look's name opens a list of 19 looks (Abacus, Apiary, Loom and Switchboard among them), the theme's name a list of 20 themes; **‹** and **›** step through each. The theme list shows the look's three best themes first. Until you pick a theme for a look, it wears the first of those that matches the editor's light or dark theme; after that the tab keeps your choice for that look. New sessions are framed automatically until you move the camera.
 - To change a theme's colours, choose **Edit colours…** under the theme list. Wyarden copies that theme's colours into your user settings (`wyardenMonitor.themes`) and opens settings.json there; each value has a colour picker, and the monitor changes as soon as you save. Add an entry under a new name, with `"base"` naming a shipped theme, to make a theme of your own. Delete an entry to get the shipped colours back. Anything the monitor cannot use is listed under the theme list.
 
 ## Optional collectors

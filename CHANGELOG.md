@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-- Four looks, each a space of its own. Abacus is a counting frame: drag slides the rods, the wheel steps from rod to rod, and selecting pivots onto a bead. Apiary is a honeycomb: drag looks across the comb, the wheel widens the lens, and selecting focuses a cell. Loom is a warp of cloth: drag pans along it, the wheel zooms, and selecting steps behind an agent. Switchboard is a jack bay: drag slides the strips, the wheel flies up and down the cords, and selecting aims at a jack. Each is its own theme.
+## 0.5.5
+
+[Download and release notes](https://github.com/r-spring/wyarden/releases/tag/v0.5.5)
+
+- 0.5.5: four looks, each a space of its own. Abacus is a counting frame: drag slides the rods, the wheel steps from rod to rod, and selecting pivots onto a bead. Apiary is a honeycomb: drag looks across the comb, the wheel widens the lens, and selecting focuses a cell. Loom is a warp of cloth: drag pans along it, the wheel zooms, and selecting steps behind an agent. Switchboard is a jack bay: drag slides the strips, the wheel flies up and down the cords, and selecting aims at a jack. Each is its own theme.
 
 ## 0.5.4
 
