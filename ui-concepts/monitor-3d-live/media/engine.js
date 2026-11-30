@@ -30,10 +30,25 @@
   const FLOORS = Object.freeze({ id: 'floors', camera: Object.freeze({ start: Object.freeze({ yaw: CAMERA.yaw, pitch: CAMERA.pitch }) }) });
   const WORDS = Object.freeze({ label: 18, title: 90, help: 600 });
   const PHI = (1 + Math.sqrt(5)) / 2;
-  /* What each provider's agent is called in the scene. An agent and its subagents take their provider's colour
-     (the look's palette.provider); the name says the same in words, so the colour is never the only sign. */
+  /* What each provider is called in the legend and the inspector. An agent and its subagents take their provider's
+     colour (the look's palette.provider); in the scene an agent is named by its model, which says the same in words. */
   const PROVIDERS = { claude: 'Claude', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity' };
   const TITLE_SHOWN = 56;      // characters of a session's title shown under its agent when it is pointed at
+  const TITLE_RESTING = 30;    // characters of it shown once zoomed in to ZOOMED.title
+  /* Captions by zoom (the owner, 30 November 2026): how large a node is drawn (its scale, px per unit) decides how much
+     is written. Zoomed out, each session's header alone (its model and effort); a little closer, its title under that;
+     closer still, its state, and the names of tools, files and servers. A look's own words (scenery text, a space's
+     labels) come in with the titles. The selected and the pointed-at node are always written in full. */
+  const ZOOMED = Object.freeze({ title: .8, detail: 1.3, names: 1.3, nameDetail: 2 });
+
+  /** A model id as people say it: "claude-opus-5-5" is "Opus 5.5", "claude-haiku-4-5-20251001" "Haiku 4.5", "gpt-6.2-astra"
+      "GPT 6.2 Astra", "gemini-4-carbon-high" "Gemini 4 Carbon High". '' for no id. The vendor's prefix goes only where
+      the model's own name follows it (claude-), since "GPT" and "Grok" are the model's name. */
+  function modelName(id) {
+    if (typeof id !== 'string' || !id.trim()) return '';
+    const words = id.trim().replace(/^claude-/i, '').replace(/-\d{8}$/, '').replace(/(\d)-(?=\d)/g, '$1.').split(/[-_\s]+/);
+    return words.filter(Boolean).map(w => (/^gpt$/i.test(w) ? 'GPT' : w[0].toUpperCase() + w.slice(1))).join(' ');
+  }
 
   /* ---------- geometry ---------- */
 
@@ -1358,17 +1373,21 @@
       return mesh;
     }
     captionOf(n, full) {
-      // An agent is named by what it is: its provider. Its folder's name is a code more often than a word (a card's
-      // worktree), so it is left to the inspector; the tile it stands on names its workspace, and its tab's title
-      // shows under it when it is pointed at.
-      const name = n.cls === 'agent' ? PROVIDERS[this.providerOf(n)] || n.label : full ? n.label : n.short || n.label;
-      const text = this.look.caption(name || ''), max = full ? 64 : 22;
+      // An agent is named by its model and effort, never its provider. Before either is known, by its tab's title, else
+      // its folder's name. The title shows under the model once zoomed in.
+      const name = n.cls === 'agent' ? this.headerOf(n) || this.titleOf(n, TITLE_RESTING) || n.root || 'session' : full ? n.label : n.short || n.label;
+      const text = this.look.caption(name || ''), max = full ? 64 : n.cls === 'agent' ? 40 : 22;
       return text.length > max ? text.slice(0, max - 1) + '…' : text;
     }
-    /** The title of an agent's tab, as written, cut to fit. '' when there is none. */
-    titleOf(n) {
+    /** An agent's model and effort, as "Opus 5.5 · xhigh". '' while its model is not known. */
+    headerOf(n) {
+      const model = modelName(n.model), effort = typeof n.effort === 'string' ? n.effort.trim() : '';
+      return model ? model + (effort ? ' · ' + effort : '') : '';
+    }
+    /** The title of an agent's tab, as written, cut to `max` characters. '' when there is none. */
+    titleOf(n, max = TITLE_SHOWN) {
       const text = n.cls === 'agent' && typeof n.title === 'string' ? n.title.trim() : '';
-      return text.length > TITLE_SHOWN ? text.slice(0, TITLE_SHOWN - 1) + '…' : text;
+      return text.length > max ? text.slice(0, max - 1) + '…' : text;
     }
     /** What an agent is at: its newest open call, or else its last call and whether it failed. '' before its first call. */
     doingOf(n) {
