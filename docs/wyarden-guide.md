@@ -1,22 +1,22 @@
 # Wyarden user guide
 
-Wyarden 0.5.2 shows live Claude Code, Codex, Grok Build, and Antigravity sessions. A session's working directory determines which workspace chip it appears under. **All open** shows the sessions across connected editor windows.
+Wyarden 0.5.4 shows live Claude Code, Codex, Grok Build, and Antigravity sessions. A session's working directory determines which workspace chip it appears under. **All open** shows the sessions across connected editor windows.
 
 ## Install and check the download
 
-For the four-provider source build, run `node ui-concepts/monitor-3d-live/tools/pack.js` from the repository root. The packer writes `wyarden-monitor-3d-0.5.2.vsix` in `ui-concepts/monitor-3d-live/dist/`. In the Command Palette, choose **Extensions: Install from VSIX…** and select that file. After an update, reload each connected window once its active work is finished. Published previews list their own version, supported providers, and downloads. [Release downloads](https://github.com/r-spring/wyarden/releases)
+For the four-provider source build, run `node ui-concepts/monitor-3d-live/tools/pack.js` from the repository root. The packer writes `wyarden-monitor-3d-0.5.4.vsix` in `ui-concepts/monitor-3d-live/dist/`. In the Command Palette, choose **Extensions: Install from VSIX…** and select that file. After an update, reload each connected window once its active work is finished. Published previews list their own version, supported providers, and downloads. [Release downloads](https://github.com/r-spring/wyarden/releases)
 
-You can also install the 0.5.2 build from a shell in the directory containing the VSIX.
+You can also install the 0.5.4 build from a shell in the directory containing the VSIX.
 
 ```sh
-code --install-extension wyarden-monitor-3d-0.5.2.vsix
-codium --install-extension wyarden-monitor-3d-0.5.2.vsix
+code --install-extension wyarden-monitor-3d-0.5.4.vsix
+codium --install-extension wyarden-monitor-3d-0.5.4.vsix
 ```
 
 Use the command for your editor. Install the extension in each editor profile whose windows you want Wyarden to see. On Windows, the following command prints the local build's SHA-256. For a published VSIX, compare its hash with the checksum supplied for that version.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\wyarden-monitor-3d-0.5.2.vsix
+Get-FileHash -Algorithm SHA256 -LiteralPath .\wyarden-monitor-3d-0.5.4.vsix
 ```
 
 For a release that supplies `SHA256SUMS`, run this command in the download directory.
@@ -40,8 +40,8 @@ Run **Wyarden 3D Monitor: Choose Workspace** if you prefer a list. A chip repres
 | Claude Code launched in a separate terminal | The same workspace chip, provided Wyarden can read its session files and its working directory matches the open folder. |
 | Claude Code in WSL, SSH, or a container | The editor environment where the session runs. Each environment has its own session files and hub. |
 | Codex | The matching workspace and **All open**. Wyarden can discover loaded threads through an available local app server. Approved hooks report new calls from CLI sessions. |
-| Grok Build | The matching workspace and **All open** after the first supported event from a session with the Wyarden hooks loaded. |
-| Antigravity | The matching workspace and **All open** after its command hook reports a conversation or tool step. |
+| Grok Build | The matching workspace and **All open** after the first supported event from a session with the Wyarden hooks loaded. On Linux an open session shows before that, and while it is idle, under the folder its process runs in. |
+| Antigravity | The matching workspace and **All open** after its command hook reports a conversation or tool step. On Linux an open conversation shows before that, and while it is idle, under the folder its process runs in. |
 
 ## Read and navigate the scene
 

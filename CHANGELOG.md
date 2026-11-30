@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.5.4
+
+[Download and release notes](https://github.com/r-spring/wyarden/releases/tag/v0.5.4)
+
+- 0.5.4: on Linux, an open Grok Build or Antigravity session shows in the monitor while it is idle, and after an editor window was reloaded. Before, these two were known only from their hooks, so a session that was open but had not just acted was missing. The hub now also lists the sessions whose own files a Grok Build or Antigravity process holds open, every 3 seconds while a monitor is open. A session found this way stays until its process lets go of the file, not until 30 minutes of silence.
+
+## 0.5.3
+
+Every entry from here down to 0.1.4 is in this release. [Download and release notes](https://github.com/r-spring/wyarden/releases/tag/v0.5.3)
+
+- 0.5.3: the build released on GitHub. It is the same monitor as 0.5.2 under a new number; nothing behaves differently.
 - 0.5.2: a new setting, `wyardenMonitor.showSessionCommand`, names a command of another extension that can show a session Wyarden cannot, such as one a board runs on its own card. When a double-click finds no terminal or tab, the window that owns the agent's folder runs that command with `{ agent, session, cwd }`. It is empty by default and only your user settings can set it.
 - 0.5.2: a double-click on a Codex, Grok Build or Antigravity agent now shows its session, as it did for Claude Code, also when the agent is in another editor window. An open Codex chat tab is shown, and a session of any of the three that runs in an editor terminal has that terminal shown (Linux: found from the process that holds the session's own file open). Before, these agents only brought their window forward. Grok Build and Antigravity have no tab for one session, so outside a terminal they still only bring the window forward.
 - 0.5.1: the VSIX carries what an extension gallery shows beside the listing: links to the source, the issues and wyarden.com, a banner colour, and this changelog. The README has pictures of the 0.5 monitor. Nothing in the monitor behaves differently.
