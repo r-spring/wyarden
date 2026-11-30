@@ -65,7 +65,9 @@
 
   const look = {
     id: 'orbital',
-    name: 'Orbital Mechanics',
+    name: 'Orbital',
+    themeName: 'Orbital',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['synapse', 'paper-dark'],   // with its own, the three themes it offers first
     theme: 'dark',
     // Faithful to the original, which draws every node in one of two colours: it claims neither rule.
     claims: {},
@@ -86,6 +88,11 @@
       ground: { shape: 'round', at: [.5, .5], stops: [[0, '#111e35'], [.75, '#02040c']] },
       // The source's engine.js line 75: a node's label is in the node's own colour (the selected one in the text colour).
       captionNode: true,
+      // The scenery's own colours (the source's environment()), most used first; the scenery reads them from the palette
+      // it is handed, so a theme recolours them: 0 the star, its rays and the inner rings; 1 the star field; 2 the
+      // names; 3 the corona's path and the outer belt; 4 the middle rings; 5 the outer rings; 6 the spin axes and the
+      // second belt; 7 the orbit paths; 8 the floors' fourth ring.
+      decor: ['#caadff', '#8a82b5', '#887aa7', '#d1a782', '#bf9ffc', '#d3a274', '#a99ad0', '#638fa6', '#a786d9'],
       fill: .06, solid: .55, floorFill: .02, floorLine: .3, post: .25, captionBack: 0, captionHalo: .85
     },
     page: {
@@ -116,15 +123,15 @@
      * orbit rings round the middle of the floors and the same star field, as in the source.
      */
     backdrop(scene) {
-      const an = scene.anchors || {};
+      const an = scene.anchors || {}, pal = this.palette;
       if (Array.isArray(an.star) && Array.isArray(an.rim)) {
         const s = an.star, R = Math.hypot(an.rim[0] - s[0], an.rim[1] - s[1], an.rim[2] - s[2]) || 380, dim = [], bright = [];
         for (let i = 0; i < 180; i++) {
           const a = i * 2.399963, r = (1.05 + (i % 7) * .09) * R, y = s[1] - 450 + (i * 47) % 900;
           (i % 5 === 0 ? bright : dim).push([s[0] + Math.cos(a) * r, y, s[2] + Math.sin(a) * r]);
         }
-        const items = [{ dots: dim, color: '#8a82b5', alpha: .35, size: 1 }, { dots: bright, color: '#8a82b5', alpha: .7, size: 1.4 }];
-        if (Array.isArray(an.belt)) items.push({ text: 'OUTER BELT', at: an.belt.slice(), color: '#887aa7', alpha: .7, size: 8, align: 'center' });
+        const items = [{ dots: dim, color: E.decor(pal, 1), alpha: .35, size: 1 }, { dots: bright, color: E.decor(pal, 1), alpha: .7, size: 1.4 }];
+        if (Array.isArray(an.belt)) items.push({ text: 'OUTER BELT', at: an.belt.slice(), color: E.decor(pal, 2), alpha: .7, size: 8, align: 'center' });
         return items;
       }
       const { min, max } = scene.bounds;
@@ -132,19 +139,19 @@
       const R = Math.max(380, Math.hypot(max[0] - min[0], max[2] - min[2]) / 2 + 120), k = R / 390;   // the source's outer belt is 390
       const low = [c[0], c[1] - 55 * k, c[2]];
       const items = [
-        // [radius, tilt, turn, colour, alpha] from the source's environment(), radii in its units.
-        [66, 1.05, 0, '#caadff', .2], [105, .8, 0, '#a99ad0', .15], [205, .12, .2, '#bf9ffc', .28], [215, .2, -.3, '#a786d9', .12],
-        [316, .18, 0, '#d3a274', .2], [390, .18, 0, '#d1a782', .16]
-      ].map(([r, tilt, turn, color, alpha]) => ({ lines: [orbit(c, r * k, tilt, turn, r < 150 ? 48 : 96)], color, alpha, width: .8 }));
-      items.push({ lines: [orbit(low, 340 * k, .13, 0, 96)], color: '#638fa6', alpha: .2, width: .8 });
+        // [radius, tilt, turn, decor colour, alpha] from the source's environment(), radii in its units.
+        [66, 1.05, 0, 0, .2], [105, .8, 0, 6, .15], [205, .12, .2, 4, .28], [215, .2, -.3, 8, .12],
+        [316, .18, 0, 5, .2], [390, .18, 0, 3, .16]
+      ].map(([r, tilt, turn, i, alpha]) => ({ lines: [orbit(c, r * k, tilt, turn, r < 150 ? 48 : 96)], color: E.decor(pal, i), alpha, width: .8 }));
+      items.push({ lines: [orbit(low, 340 * k, .13, 0, 96)], color: E.decor(pal, 7), alpha: .2, width: .8 });
       // The source's star field: golden-angle scatter outside the rings, each fifth star brighter.
       const dim = [], bright = [];
       for (let i = 0; i < 180; i++) {
         const a = i * 2.399963, r = (1.05 + (i % 7) * .09) * R, y = c[1] - 260 + (i * 47) % 900;
         (i % 5 === 0 ? bright : dim).push([c[0] + Math.cos(a) * r, y, c[2] + Math.sin(a) * r]);
       }
-      items.push({ dots: dim, color: '#8a82b5', alpha: .35, size: 1 }, { dots: bright, color: '#8a82b5', alpha: .7, size: 1.4 });
-      items.push({ text: 'OUTER BELT', at: [c[0], c[1] - 30 * k, c[2] - 390 * k], color: '#887aa7', alpha: .7, size: 8, align: 'center' });
+      items.push({ dots: dim, color: E.decor(pal, 1), alpha: .35, size: 1 }, { dots: bright, color: E.decor(pal, 1), alpha: .7, size: 1.4 });
+      items.push({ text: 'OUTER BELT', at: [c[0], c[1] - 30 * k, c[2] - 390 * k], color: E.decor(pal, 2), alpha: .7, size: 8, align: 'center' });
       return items;
     }
   };
@@ -225,7 +232,7 @@
 
     layout(input) {
       const { model, selected, isolated, separated, heightOf } = input, q = separated ? WIDE : 1;
-      const G = E.groups(model), places = new Map();
+      const G = E.groups(model), places = new Map(), D = i => E.decor(input.palette, i);     // the scenery's colours: see palette.decor
       // Every column that holds a standing node (a column left with only a stale "+N" pile too), and what is framed.
       const held = G.sessions.map(g => g.col).filter(c => SYS[c]);
       const framed = isolated == null ? held : held.includes(isolated) ? [isolated] : [];
@@ -252,17 +259,17 @@
       const rays = [];
       for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; rays.push([[42 * Math.cos(a), 0, 42 * Math.sin(a)], [60 * Math.cos(a), 0, 60 * Math.sin(a)]]); }
       const scenery = [
-        { lines: up3.map(up => K.circle([0, 0, 0], 34, 12, up)), color: '#caadff', alpha: .5, width: .8 },
-        { lines: rays, color: '#caadff', alpha: .35, width: .8 },
-        { lines: [K.circle([0, 0, 0], RHO, 36)], color: '#d1a782', alpha: .16, width: .8 }
+        { lines: up3.map(up => K.circle([0, 0, 0], 34, 12, up)), color: D(0), alpha: .5, width: .8 },
+        { lines: rays, color: D(0), alpha: .35, width: .8 },
+        { lines: [K.circle([0, 0, 0], RHO, 36)], color: D(3), alpha: .16, width: .8 }
       ];
       if (shown.length) scenery.push(
-        { lines: shown.map(s => K.circle(s.P, R1 * q, 20, s.n)), color: '#caadff', alpha: .2, width: .8 },
-        { lines: shown.map(s => K.circle(s.P, R2 * q, 28, s.n)), color: '#bf9ffc', alpha: .28, width: .8 },
-        { lines: shown.map(s => K.circle(s.P, R3 * q, 32, s.n)), color: '#d3a274', alpha: .2, width: .8 },
-        { lines: shown.map(s => [add(s.P, s.n, -60), add(s.P, s.n, 60)]), color: '#a99ad0', alpha: .15, width: .8 },
-        { lines: shown.map(s => K.circle([0, s.y, 0], s.D, 24 + 2 * s.c)), color: '#638fa6', alpha: .2, width: .8 });
-      scenery.push({ text: 'MCP SERVERS', at: [0, 62, 0], color: '#887aa7', alpha: .7, size: 8, align: 'center' });
+        { lines: shown.map(s => K.circle(s.P, R1 * q, 20, s.n)), color: D(0), alpha: .2, width: .8 },
+        { lines: shown.map(s => K.circle(s.P, R2 * q, 28, s.n)), color: D(4), alpha: .28, width: .8 },
+        { lines: shown.map(s => K.circle(s.P, R3 * q, 32, s.n)), color: D(5), alpha: .2, width: .8 },
+        { lines: shown.map(s => [add(s.P, s.n, -60), add(s.P, s.n, 60)]), color: D(6), alpha: .15, width: .8 },
+        { lines: shown.map(s => K.circle([0, s.y, 0], s.D, 24 + 2 * s.c)), color: D(7), alpha: .2, width: .8 });
+      scenery.push({ text: 'MCP SERVERS', at: [0, 62, 0], color: D(2), alpha: .7, size: 8, align: 'center' });
       for (const g of G.sessions) {
         const s = SYS[g.col];
         if (!s || !framed.includes(g.col) || !g.agent || !g.space) continue;
@@ -274,7 +281,7 @@
       if (chosen && chosen.col >= 0 && SYS[chosen.col]) {
         const s = SYS[chosen.col];
         [['SUBAGENTS', R1], ['TOOLS', R2], ['RESOURCES', R3]].forEach(([name, r]) =>
-          scenery.push({ text: name, at: add(onRing(s, r * q, s.phiF + Math.PI), s.n, 8), color: '#887aa7', alpha: .7, size: 7, align: 'center' }));
+          scenery.push({ text: name, at: add(onRing(s, r * q, s.phiF + Math.PI), s.n, 8), color: D(2), alpha: .7, size: 7, align: 'center' }));
       }
 
       // What is framed: the corona and every shown system's outer ring edge, above and below its plane, fitted point by

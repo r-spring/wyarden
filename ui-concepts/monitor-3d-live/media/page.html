@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  Wyarden 3D monitor, working mock-up: the page's markup, a template the extension host fills.
+  Wyarden 3D monitor: the page's markup, a template the extension host fills.
   It is ui-concepts/monitor-3d/index.html with the simulated-feed controls taken out and a workspace
   toolbar and a status line put in (docs/monitor-3d/05-working-mockup.md section 8.2).
   The host replaces three placeholders by plain text: the policy, the nonce and the address of the
@@ -19,16 +19,22 @@
 <a class="skip" href="#twin">Skip to the list of everything in the scene</a>
 
 <header class="bar">
-  <div class="brand"><strong>Monitor 3D</strong><span>Working mock-up. Live Claude Code sessions in the open workspaces. A click selects; nothing here edits.</span></div>
+  <div class="brand"><strong>Monitor 3D</strong><span>Live agent sessions in the open workspaces. A click selects; nothing here edits.</span></div>
   <div class="group" role="group" aria-label="Look">
     <span class="group-name">Look</span>
-    <!-- The look switcher: buttons only. looks.js fills the name and the list, one button for each look. -->
+    <!-- The look switcher (where things stand, and their shapes) and the theme switcher (the colours): buttons only.
+         looks.js fills each name and list. -->
     <span class="seg look-switch">
       <button type="button" id="look-prev" aria-label="Previous look" title="Previous look">‹</button><button type="button" id="look-name" aria-expanded="false" aria-controls="look-panel"></button><button type="button" id="look-next" aria-label="Next look" title="Next look">›</button>
+    </span>
+    <span class="group-name">Theme</span>
+    <span class="seg look-switch theme-switch">
+      <button type="button" id="theme-prev" aria-label="Previous theme" title="Previous theme">‹</button><button type="button" id="theme-name" aria-expanded="false" aria-controls="theme-panel"></button><button type="button" id="theme-next" aria-label="Next theme" title="Next theme">›</button>
     </span>
     <button type="button" id="motion" aria-pressed="false">Motion off</button>
   </div>
   <div id="look-panel" class="look-panel" role="group" aria-label="All looks" hidden></div>
+  <div id="theme-panel" class="look-panel" role="group" aria-label="All themes" hidden></div>
 </header>
 
 <div class="scopes">
@@ -78,23 +84,21 @@
 <script nonce="{{nonce}}" src="{{base}}/engine.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/looks.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/look-nexus.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-glasshouse.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-nexus-mockup.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-glasshouse-mockup.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-lattice.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-circuit-city.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-orbital.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/look-glasshouse-original.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-synapse.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-event-horizon.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-signal-terrain.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-editor-theme.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-battle-neon.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-paper.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-paper-dark.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/look-skyline.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-control-room.js"></script>
+<script nonce="{{nonce}}" src="{{base}}/look-circuit-city.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/look-signal-house.js"></script>
+<script nonce="{{nonce}}" src="{{base}}/look-editor-theme.js"></script>
+<script nonce="{{nonce}}" src="{{base}}/look-control-room.js"></script>
+<script nonce="{{nonce}}" src="{{base}}/look-paper.js"></script>
+<script nonce="{{nonce}}" src="{{base}}/look-battle-neon.js"></script>
+<script nonce="{{nonce}}" src="{{base}}/look-signal-terrain.js"></script>
+<script nonce="{{nonce}}" src="{{base}}/look-lattice.js"></script>
+<script nonce="{{nonce}}" src="{{base}}/look-orbital.js"></script>
+<script nonce="{{nonce}}" src="{{base}}/look-event-horizon.js"></script>
+<script nonce="{{nonce}}" src="{{base}}/look-synapse.js"></script>
+<script nonce="{{nonce}}" src="{{base}}/look-paper-dark.js"></script>
+<script nonce="{{nonce}}" src="{{base}}/themes.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/nav.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/host-feed.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/page.js"></script>

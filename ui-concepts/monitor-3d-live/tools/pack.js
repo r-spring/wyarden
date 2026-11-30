@@ -15,7 +15,7 @@ const zlib = require('node:zlib');
 
 const ROOT = path.resolve(__dirname, '..');
 const REPO = path.resolve(ROOT, '..', '..');
-/** What ships: the host's files, the page, and the two texts an editor shows. Tests and tools do not. */
+/** What ships: the host's files, the page, and the two texts an editor shows. Tests and tools do not. The repository's LICENSE and CHANGELOG.md are added in build(). */
 const SHIPPED = ['package.json', 'extension.js', 'README.md', 'lib', 'media'];
 const TYPES = { '.json': 'application/json', '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css', '.md': 'text/markdown', '.txt': 'text/plain', '.png': 'image/png', '.svg': 'image/svg+xml', '.vsixmanifest': 'text/xml' };
 
@@ -44,15 +44,24 @@ function manifest(pkg) {
     '      <Property Id="Microsoft.VisualStudio.Code.ExtensionPack" Value=""/>\n' +
     '      <Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="workspace"/>\n' +
     '      <Property Id="Microsoft.VisualStudio.Code.LocalizedLanguages" Value=""/>\n' +
-    '      <Property Id="Microsoft.VisualStudio.Services.Links.Source" Value="' + xml(pkg.repository.url) + '"/>\n' +
+    // What a gallery (the VS Code Marketplace, Open VSX) shows beside the listing: its links, its banner, its price.
+    ['Source', 'Getstarted', 'GitHub'].map(link => '      <Property Id="Microsoft.VisualStudio.Services.Links.' + link + '" Value="' + xml(pkg.repository.url) + '"/>\n').join('') +
+    (pkg.bugs && pkg.bugs.url ? '      <Property Id="Microsoft.VisualStudio.Services.Links.Support" Value="' + xml(pkg.bugs.url) + '"/>\n' : '') +
+    (pkg.homepage ? '      <Property Id="Microsoft.VisualStudio.Services.Links.Learn" Value="' + xml(pkg.homepage) + '"/>\n' : '') +
+    (pkg.galleryBanner ? '      <Property Id="Microsoft.VisualStudio.Services.Branding.Color" Value="' + xml(pkg.galleryBanner.color) + '"/>\n' +
+      '      <Property Id="Microsoft.VisualStudio.Services.Branding.Theme" Value="' + xml(pkg.galleryBanner.theme) + '"/>\n' : '') +
+    '      <Property Id="Microsoft.VisualStudio.Services.GitHubFlavoredMarkdown" Value="true"/>\n' +
+    '      <Property Id="Microsoft.VisualStudio.Services.Content.Pricing" Value="Free"/>\n' +
     '    </Properties>\n' +
     '    <License>extension/LICENSE.txt</License>\n' +
+    '    <Icon>extension/' + xml(pkg.icon) + '</Icon>\n' +
     '  </Metadata>\n' +
     '  <Installation>\n    <InstallationTarget Id="Microsoft.VisualStudio.Code"/>\n  </Installation>\n' +
     '  <Dependencies/>\n' +
     '  <Assets>\n' +
     '    <Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/>\n' +
     '    <Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true"/>\n' +
+    '    <Asset Type="Microsoft.VisualStudio.Services.Content.Changelog" Path="extension/CHANGELOG.md" Addressable="true"/>\n' +
     '    <Asset Type="Microsoft.VisualStudio.Services.Icons.Default" Path="extension/' + xml(pkg.icon) + '" Addressable="true"/>\n' +
     '    <Asset Type="Microsoft.VisualStudio.Services.Content.License" Path="extension/LICENSE.txt" Addressable="true"/>\n' +
     '  </Assets>\n' +
@@ -109,12 +118,13 @@ function zip(entries) {
 function build() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const names = SHIPPED.flatMap(filesUnder).map(name => name.split(path.sep).join('/'));
-  const license = path.join(REPO, 'LICENSE');
-  if (!fs.existsSync(license)) throw new Error('the repository\'s LICENSE was not found at ' + license);
+  const license = path.join(REPO, 'LICENSE'), changelog = path.join(REPO, 'CHANGELOG.md');
+  for (const file of [license, changelog]) if (!fs.existsSync(file)) throw new Error('the repository\'s ' + path.basename(file) + ' was not found at ' + file);
   const entries = [
     { name: 'extension.vsixmanifest', data: Buffer.from(manifest(pkg), 'utf8') },
     { name: '[Content_Types].xml', data: Buffer.from(contentTypes([...names, 'LICENSE.txt']), 'utf8') },
     { name: 'extension/LICENSE.txt', data: fs.readFileSync(license) },
+    { name: 'extension/CHANGELOG.md', data: fs.readFileSync(changelog) },
     ...names.map(name => ({ name: 'extension/' + name, data: fs.readFileSync(path.join(ROOT, name)) }))
   ];
   const out = path.join(ROOT, 'dist', pkg.name + '-' + pkg.version + '.vsix');

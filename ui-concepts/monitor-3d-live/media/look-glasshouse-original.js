@@ -21,8 +21,8 @@
  *   ground the original's two colours have a contrast of 4.1 and 2.2 to 1, under the 4.5 a caption must have
  *   (LOOKS.md), so palette.captionNode would change nothing and is left out.
  *
- * Kept apart from its two relatives (`glasshouse`, `glasshouse-mockup`): two colours only, the original's flat
- * chips (an agent is a three-step chip, not a solid or a tower with a mast), lift shafts, the salmon floor,
+ * Shown as "Glass Tower"; its colours are the theme "Daylight" (themes.js), apart from the Glasshouse theme: two colours
+ * only, and the salmon floor. The look keeps the original's flat chips (an agent is a three-step chip), lift shafts,
  * monospaced captions and a serif title.
  *
  * The look has a space of its own (LOOKS.md, "Spaces"): One tower. A storey is a session, counted from the bottom by
@@ -43,10 +43,14 @@
   // evidence + tools under the tools, coordination under the MCP servers, reasoning under the agents.
   const FLOOR = { resource: '#c56e53', tool: '#558e86', mcp: '#567e89', agent: '#287984' };
   const SHAFT = '#83a49f', CAR = '#4c9b91', PLUMB = '#87a5a2', SIGN = '#507b7c';      // lines 97-105
+  // The scenery draws only in the palette it is handed (a theme may recolour it): these four are palette.decor, the
+  // floors palette.floor, the mullions palette.line.
 
   const look = {
     id: 'glasshouse-original',
-    name: 'Glasshouse original',
+    name: 'Glass Tower',
+    themeName: 'Daylight',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['glasshouse', 'nexus'], // with its own, the three themes it offers first
     theme: 'light',
     // Two colours for five classes, as in the original, and a tool and a task share one box: it claims neither rule.
     claims: {},
@@ -69,6 +73,9 @@
       clash: O.alert,
       // worlds.css line 8, .glass .viewport: linear-gradient(#f5f7f1, #e5ede4): daylight from above.
       ground: { shape: 'straight', from: [.5, 0], to: [.5, 1], stops: [[0, '#f5f7f1'], [1, '#e5ede4']] },
+      // The scenery's own colours, most used first: the shafts, slab edges and doors; the signs, ticks and unlit
+      // buttons; the cars and lit buttons; the plumb line.
+      decor: [SHAFT, SIGN, CAR, PLUMB],
       // Flat chips over clear glass. The original's labels stood on a soft shadow of the background: a halo.
       fill: .24, solid: .9, floorFill: .035, floorLine: .42, post: .3, captionBack: 0, captionHalo: .9
     },
@@ -89,7 +96,7 @@
      * a piece and not the whole edge.
      */
     backdrop(scene) {
-      const { min, max } = scene.bounds, A = scene.anchors || {};
+      const { min, max } = scene.bounds, A = scene.anchors || {}, pal = this.palette;
       const ok = p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
       const foot = ok(A.foot) ? A.foot : [(min[0] + max[0]) / 2, min[1], (min[2] + max[2]) / 2];
       const corner = ok(A.corner) ? A.corner : [max[0], foot[1], max[2]];
@@ -99,10 +106,10 @@
       const mullions = [];
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) mullions.push(...upright(foot[0] + sx * cx, foot[2] + sz * cz));
       return [
-        { lines: mullions, color: look.palette.line, alpha: look.palette.post, width: 1 },
-        { lines: upright(foot[0] + cx + 30, foot[2]), color: PLUMB, alpha: .24, width: .8 },
+        { lines: mullions, color: pal.line, alpha: pal.post, width: 1 },
+        { lines: upright(foot[0] + cx + 30, foot[2]), color: E.decor(pal, 3), alpha: .24, width: .8 },
         // The building's name, above the back left of the roof (the original set it over the facade).
-        { text: 'THE GLASSHOUSE', at: [foot[0] - cx - 10, high + 30, foot[2] + cz], color: SIGN, alpha: .7, size: 11, align: 'right' }
+        { text: 'THE GLASSHOUSE', at: [foot[0] - cx - 10, high + 30, foot[2] + cz], color: E.decor(pal, 1), alpha: .7, size: 11, align: 'right' }
       ];
     },
     /** The original's chips (lines 112-118), set down on the floor: a three-step chip, a two-step chip, a flat box, a slab with a ring, plates. */
@@ -165,6 +172,10 @@
 
     layout(input) {
       const { model, selected, isolated, separated, palette } = input, one = isolated != null, s = separated ? 1.6 : 1;
+      // A floor's colour as the engine draws the floors (a theme may give none): palette.floor, else the class's.
+      const FLOOR = {};
+      for (const f of ['resource', 'tool', 'mcp', 'agent']) FLOOR[f] = (palette.floor && palette.floor[f]) || palette.cls[f];
+      const SHAFT = E.decor(palette, 0), SIGN = E.decor(palette, 1), CAR = E.decor(palette, 2);
 
       // The storeys: present sessions by arrival, then any column that still holds a pile without its session.
       const rank = new Map();

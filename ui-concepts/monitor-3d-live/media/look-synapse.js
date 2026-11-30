@@ -33,7 +33,9 @@
 
   // The original's palette (modes-glass-synapse.js line 161).
   const O = { bg: '#100817', panel: '#1c1026', text: '#eddbf4', muted: '#a087b3', primary: '#e59be3', secondary: '#8be0cf', alert: '#ff8b9d' };
-  // The strands' colours (lines 201, 207, 222, 224-226).
+  // The strands' colours (lines 201, 207, 222, 224-226). They are the palette's decor (the trunk last), and the space reads
+  // them from the palette it is handed, so a theme recolours the tree too. The trunk is not read from a state's colour:
+  // in another theme that would paint the tree in the colour of "done".
   const TRUNK = '#a78cc8', PINK = '#d7a4eb', ROOT = '#97b6ca', RING = '#a88dcc', LOW = '#9f81b3';
 
   /** The original's bead (line 136): a pointed top, a shorter point below, eight corners round its waist; set down on y. */
@@ -65,6 +67,8 @@
   const look = {
     id: 'synapse',
     name: 'Synapse',
+    themeName: 'Synapse',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['orbital', 'glasshouse'], // with its own, the three themes it offers first
     theme: 'dark',
     // Two colours for five classes, as in the original: it claims neither rule.
     claims: {},
@@ -90,6 +94,9 @@
       ground: { shape: 'round', at: [.45, .5], stops: [[0, '#2f103b'], [.75, O.bg]] },
       // The original's engine.js line 75: a node's label is in the node's own colour (the selected one in the text colour).
       captionNode: true,
+      // The tree's own colours, most used first: the tools' strands, the roots' blue strands, the vesicles and the gap's
+      // words, and the gap's membranes. The subagents' strands are the subagent's mint, the axons the trunk's ("done").
+      decor: [PINK, ROOT, LOW, RING, TRUNK],
       // Wireframe beads with a soft glow; the original's labels stood on a shadow of the ground: a halo.
       fill: .08, solid: .85, floorFill: 0, floorLine: .22, post: .16, captionBack: 0, captionHalo: .8
     },
@@ -142,7 +149,6 @@
   const LEAN = { S: -Math.PI / 3, T: 0, R: Math.PI / 3 };      // a branch's lean from "straight away from the gap"
   const PHASE = { S: .7, T: 2.1, R: 3.5 };                     // each branch's own still wave
   const BRANCH = { agent: 'S', tool: 'T', resource: 'R' };     // by floor: subagents and their pile are on the agents' floor
-  const STRAND = { S: O.secondary, T: PINK, R: ROOT };         // the roots keep the original's root blue
   const NAMED = { S: 'SUBAGENTS', T: 'TOOLS', R: 'RESOURCES' };
   // Half of each mesh's height at rest, from the look's own meshes: a bead is hung by its middle. Not the height the
   // engine tells (heightOf), which grows with a resource's use: its foot would then move on every touch.
@@ -180,7 +186,8 @@
     },
 
     layout(input) {
-      const { model, selected, isolated, separated } = input, grow = separated ? LONG : 1;
+      const { model, selected, isolated, separated, palette: pal } = input, grow = separated ? LONG : 1;
+      const STRAND = { S: pal.cls.subagent, T: E.decor(pal, 0), R: E.decor(pal, 1) };      // in its own theme the roots keep the original's root blue
       const places = new Map(), mids = new Map(), paths = new Map(), cells = new Map(), servers = [];
       const shown = n => isolated == null || n.col === isolated || n.col === -1;
       const cellOf = col => {
@@ -244,7 +251,7 @@
       let style = null;
       if (chosen && chosen.col < 0) {
         if (chosen.cls === 'mcp') {
-          lit.push(sel); style = { color: O.primary, alpha: .6, width: 1, dash: [3, 4] };
+          lit.push(sel); style = { color: pal.accent, alpha: .6, width: 1, dash: [3, 4] };
           for (const key of chosen.usedBy) {
             const s = model.sessions.get(key), cell = s ? cells.get(s.col) : null;
             if (!cell || !cell.used) continue;
@@ -255,7 +262,7 @@
       } else if (chosen) {
         const cell = cells.get(chosen.col);
         if (chosen.cls === 'agent') {
-          lit.push(...cell.ids); style = { color: O.text, alpha: .7, width: 1.5 };
+          lit.push(...cell.ids); style = { color: pal.ink, alpha: .7, width: 1.5 };
           if (cell.used) lines.push(axonOf(cell));
           for (const br of BRANCHES) {
             const b = cell.branch[br];
@@ -263,7 +270,7 @@
             for (const bead of b.beads) lines.push([b.axis[4 * (bead.j + 1)], bead.M]);
           }
         } else {
-          lit.push(sel); style = { color: O.text, alpha: .9, width: 1.8 };
+          lit.push(sel); style = { color: pal.ink, alpha: .9, width: 1.8 };
           if (cell.agent) lit.push(cell.agent.id);
           lines.push(paths.get(sel));
         }
@@ -283,14 +290,14 @@
         }
       }
       scenery.push(
-        { fill: [[[xL, -YC, 0], [xR, -YC, 0], [xR, YC, 0], [xL, YC, 0]]], color: TRUNK, alpha: .05 },
-        { lines: [[[xL, YC, 0], [xR, YC, 0]], [[xL, -YC, 0], [xR, -YC, 0]]], color: RING, alpha: .35, width: .9 },
-        { dots, color: LOW, alpha: .5, size: 1.2 });
-      if (axons.length) scenery.push({ lines: axons, color: TRUNK, alpha: .43, width: 1.15 });
+        { fill: [[[xL, -YC, 0], [xR, -YC, 0], [xR, YC, 0], [xL, YC, 0]]], color: E.decor(pal, 4), alpha: .05 },
+        { lines: [[[xL, YC, 0], [xR, YC, 0]], [[xL, -YC, 0], [xR, -YC, 0]]], color: E.decor(pal, 3), alpha: .35, width: .9 },
+        { dots, color: E.decor(pal, 2), alpha: .5, size: 1.2 });
+      if (axons.length) scenery.push({ lines: axons, color: E.decor(pal, 4), alpha: .43, width: 1.15 });
       for (const br of BRANCHES) if (axes[br].length) scenery.push({ lines: axes[br], color: STRAND[br], alpha: br === 'T' ? .45 : .42, width: 1.15 });
       for (const br of BRANCHES) if (twigs[br].length) scenery.push({ lines: twigs[br], color: STRAND[br], alpha: .22, width: .7 });
       if (lines.length) scenery.push(Object.assign({ lines }, style));
-      scenery.push({ text: 'MCP SERVERS · THE GAP', at: [xL - 8, 0, 0], color: LOW, alpha: .63, size: 8, align: 'right' });
+      scenery.push({ text: 'MCP SERVERS · THE GAP', at: [xL - 8, 0, 0], color: E.decor(pal, 2), alpha: .63, size: 8, align: 'right' });
       // The branches are named once, on the cell of the lowest shown column; each cell is named by its workspace.
       const named = [...cells.values()].filter(cell => cell.used).sort((a, b) => a.col - b.col);
       if (named.length) for (const br of BRANCHES) {

@@ -42,7 +42,9 @@
 
   const look = {
     id: 'paper',
-    name: 'Paper',
+    name: 'Score',
+    themeName: 'Paper',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['paper-dark', 'signal-house'], // with its own, the three themes it offers first
     theme: 'light',
     // One ink for five classes: told apart by shape only, like an engraving.
     claims: {},
@@ -68,19 +70,19 @@
         alone. On the score's page (scene.bounds is the space's box) it lies on the sheet at the head of the page,
         40 below the box's top; on the floors (a refused space, or the backdrop test) above the building's back. */
     backdrop(scene) {
-      const { min, max } = scene.bounds;
+      const { min, max } = scene.bounds, pal = this.palette;        // a theme's palette: the title in its ink, the rule in its line
       if (scene.floors && typeof scene.floors === 'object') {
         const top = Math.max(...['agent', 'mcp', 'tool', 'resource'].map(f => scene.floors[f]));
         const x0 = min[0] - 40, x1 = max[0] + 40, z = max[2] + 30, y = top + 105;
         return [
-          { text: 'Wyarden', at: [x0, y + 10, z], color: INK, alpha: 1, size: 40, align: 'left' },
-          { lines: [[[x0, y, z], [x1, y, z]]], color: INK, alpha: .9, width: .7 }
+          { text: 'Wyarden', at: [x0, y + 10, z], color: pal.ink, alpha: 1, size: 40, align: 'left' },
+          { lines: [[[x0, y, z], [x1, y, z]]], color: pal.line, alpha: .9, width: .7 }
         ];
       }
       const x0 = min[0], x1 = max[0], z = max[2] - 40;
       return [
-        { text: 'Wyarden', at: [x0, 0, z + 12], color: INK, alpha: 1, size: 40, align: 'left' },
-        { lines: [[[x0, 0, z], [x1, 0, z]]], color: INK, alpha: .9, width: .7 }
+        { text: 'Wyarden', at: [x0, 0, z + 12], color: pal.ink, alpha: 1, size: 40, align: 'left' },
+        { lines: [[[x0, 0, z], [x1, 0, z]]], color: pal.line, alpha: .9, width: .7 }
       ];
     },
     mesh(key) {
@@ -149,7 +151,7 @@
     walk: 'swap',
 
     layout(input) {
-      const { model, selected, isolated, separated } = input;
+      const { model, selected, isolated, separated } = input, QUIET = input.palette.muted;     // a theme's quiet text
       const BEAT = separated ? 88 : 44, MCP_STEP = separated ? 144 : 72, one = isolated != null;
       const shown = n => n.col < 0 || !one || n.col === isolated;
 
@@ -196,12 +198,12 @@
       const barLines = (Z, beats) => { for (let m = 1; 4 * m <= beats - 1; m++) { const x = X0 + BEAT * 4 * m - BEAT / 2; bars.push([[x, 0, Z], [x, 0, Z + 88]]); } };
       const name = (col, Z) => {
         const a = agents.get(col), s = a && typeof a.space === 'string' ? a.space.trim() : '';
-        if (s) texts.push({ text: cut(s), at: [-36, 0, Z + 44], alpha: 1, size: 11, align: 'right' });
+        if (s) texts.push({ text: cut(s), at: [-36, 0, Z + 44], color: input.palette.caption, alpha: 1, size: 11, align: 'right' });      // the caption's colour: in another theme the line's is a pale rule
       };
       // The percussion staff at the head: one line, its clef of two strokes, its double bar.
       thin.push([[-20, 0, Z_MCP], [R, 0, Z_MCP]]); finalBar(Z_MCP - 11, Z_MCP + 11);
       clef.push([[2, 0, Z_MCP - 11], [2, 0, Z_MCP + 11]], [[8, 0, Z_MCP - 11], [8, 0, Z_MCP + 11]]);
-      texts.push({ text: 'MCP servers', at: [-36, 0, Z_MCP], alpha: 1, size: 11, align: 'right' });
+      texts.push({ text: 'MCP servers', at: [-36, 0, Z_MCP], color: input.palette.caption, alpha: 1, size: 11, align: 'right' });
 
       if (one) {
         // One staff: the part in systems of WRAP beats down the page; the double bar on the last system.

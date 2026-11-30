@@ -2,7 +2,7 @@
   "name": "wyarden-monitor-3d",
   "displayName": "Wyarden 3D Monitor",
   "description": "Watch live Claude Code, Codex, Grok Build and Antigravity activity across your open editor windows.",
-  "version": "0.4.3",
+  "version": "0.5.1",
   "publisher": "r-spring",
   "icon": "media/wyarden-icon.png",
   "license": "GPL-3.0-only",
@@ -11,7 +11,7 @@
     "url": "https://github.com/r-spring/wyarden.git",
     "directory": "ui-concepts/monitor-3d-live"
   },
-  "homepage": "https://github.com/r-spring/wyarden#readme",
+  "homepage": "https://wyarden.com",
   "bugs": {
     "url": "https://github.com/r-spring/wyarden/issues"
   },
@@ -21,11 +21,21 @@
   ],
   "keywords": [
     "coding agents",
+    "ai agents",
     "claude code",
+    "codex",
+    "grok",
+    "antigravity",
+    "subagents",
+    "mcp",
     "monitor",
     "3d",
-    "mcp"
+    "visualization"
   ],
+  "galleryBanner": {
+    "color": "#040b12",
+    "theme": "dark"
+  },
   "engines": {
     "vscode": "^1.88.0"
   },
@@ -133,6 +143,267 @@
           "default": "",
           "scope": "application",
           "markdownDescription": "A command of another extension that can show a session. When a double-click on an agent finds no terminal or tab for it, the window that owns the agent's folder runs this command with `{ agent, session, cwd }`; the command answers `true` when it showed the session. Empty: no command is run."
+        },
+        "wyardenMonitor.themes": {
+          "type": "object",
+          "scope": "application",
+          "default": {},
+          "markdownDescription": "Your own theme colours. A key is a theme's id: a shipped theme's id (such as `nexus`, `paper` or `battle-neon`) changes that theme; a new id adds a theme, starting from `base`. **Edit colours…** in the monitor's theme list fills in the current theme's colours for you. Remove an entry to go back to the shipped colours.",
+          "propertyNames": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The name in the theme list. A new theme without one is named by its id."
+              },
+              "base": {
+                "type": "string",
+                "description": "For a new theme: the shipped theme it starts from (its id, such as \"nexus\" or \"paper\"). The colours you set here replace that theme's."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "dark",
+                  "light"
+                ],
+                "description": "Dark or light: the colour scheme of the page round the scene, and which themes a look offers first in a light or dark editor."
+              },
+              "bg": {
+                "type": "string",
+                "format": "color-hex",
+                "description": "The scene's background."
+              },
+              "panel": {
+                "type": "string",
+                "format": "color-hex",
+                "description": "The background of the bar, the list, the inspector and the legend."
+              },
+              "line": {
+                "type": "string",
+                "format": "color-hex",
+                "description": "Borders and rules."
+              },
+              "ink": {
+                "type": "string",
+                "format": "color-hex",
+                "description": "The strongest text, and the outline of the selected shape."
+              },
+              "caption": {
+                "type": "string",
+                "format": "color-hex",
+                "description": "Ordinary text, and a caption in the scene."
+              },
+              "muted": {
+                "type": "string",
+                "format": "color-hex",
+                "description": "Quiet text."
+              },
+              "accent": {
+                "type": "string",
+                "format": "color-hex",
+                "description": "A pressed button, the focus ring, the selected row."
+              },
+              "clash": {
+                "type": "string",
+                "format": "color-hex",
+                "description": "The arc between two sessions that wrote one file."
+              },
+              "outline": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "color-hex",
+                "description": "One colour for every shape's edges. null takes it away."
+              },
+              "cls": {
+                "type": "object",
+                "description": "Each class's colour: its shapes, its floor, its calls.",
+                "additionalProperties": false,
+                "properties": {
+                  "agent": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "agent"
+                  },
+                  "subagent": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "subagent"
+                  },
+                  "tool": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "tool"
+                  },
+                  "mcp": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "mcp"
+                  },
+                  "resource": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "resource"
+                  }
+                }
+              },
+              "provider": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Each provider's colour for its agents and subagents. null: they take their class's colour.",
+                "additionalProperties": false,
+                "properties": {
+                  "claude": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "claude"
+                  },
+                  "codex": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "codex"
+                  },
+                  "grok": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "grok"
+                  },
+                  "antigravity": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "antigravity"
+                  }
+                }
+              },
+              "floor": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "A floor's colour, where it is not its class's.",
+                "additionalProperties": false,
+                "properties": {
+                  "agent": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "agent"
+                  },
+                  "mcp": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "mcp"
+                  },
+                  "tool": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "tool"
+                  },
+                  "resource": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "resource"
+                  }
+                }
+              },
+              "state": {
+                "type": "object",
+                "description": "The colour of each state's mark.",
+                "additionalProperties": false,
+                "properties": {
+                  "needs": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "needs"
+                  },
+                  "failed": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "failed"
+                  },
+                  "working": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "working"
+                  },
+                  "unclear": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "unclear"
+                  },
+                  "idle": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "idle"
+                  },
+                  "done": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "done"
+                  }
+                }
+              },
+              "decor": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "minItems": 1,
+                "maxItems": 12,
+                "items": {
+                  "type": "string",
+                  "format": "color-hex"
+                },
+                "description": "Up to 12 colours a look draws its own scenery in (rings, streets, signs). Absent: the accent, line, quiet and caption colours."
+              },
+              "ground": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "A gradient in place of the flat background: { \"shape\": \"round\" or \"straight\", \"stops\": [[0, \"#…\"], [1, \"#…\"]] }. null takes it away."
+              },
+              "captionNode": {
+                "type": "boolean",
+                "description": "true: a caption's first line takes its node's colour where it can be read."
+              },
+              "titleColor": {
+                "type": "string",
+                "description": "The colour of \"Monitor 3D\" in the bar."
+              },
+              "titleShadow": {
+                "type": "string",
+                "description": "A text-shadow on \"Monitor 3D\", for a glow."
+              },
+              "panelInk": {
+                "type": "string",
+                "description": "Strong text on a panel, where panels and stage differ."
+              },
+              "panelText": {
+                "type": "string",
+                "description": "Ordinary text on a panel."
+              },
+              "panelMuted": {
+                "type": "string",
+                "description": "Quiet text on a panel."
+              },
+              "panelLine": {
+                "type": "string",
+                "description": "Borders on a panel."
+              },
+              "panelAccent": {
+                "type": "string",
+                "description": "Pressed and focused on a panel."
+              }
+            }
+          }
         }
       }
     }

@@ -101,7 +101,9 @@
 
   const look = {
     id: 'editor-theme',
-    name: 'Editor theme',
+    name: 'Board',
+    themeName: 'Editor colours',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['nexus', 'paper'],      // with its own, the three themes it offers first
     theme: start.theme,
     // Five classes in five chart colours with NEXUS's five silhouettes; the board's four provider colours.
     claims: { classes: true, providers: true },

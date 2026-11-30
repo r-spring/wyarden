@@ -50,7 +50,6 @@
   const RF = 760;             // what the starting view frames
   const RN = 738;             // the workspaces' names: outside the servers' ports (710), and above the page's readout when at 6 o'clock
   const ZM = 150;             // ring 0 is this far behind the mouth
-  const AMBER = '#c68f50', GREY = '#5b8d99', BROWN = '#8e7551', CYAN = '#9de2e9';
   const RAIL = { tool: 0, agent: 1, resource: 2 };      // by floor: a session's three rails; subagents and their pile are on the agents' floor
   const RANKED = new Set(['subagent', 'tool', 'resource', 'stack']);
   const NUMBERS = { 0: '0', 1: '1–2', 2: '3–6', 3: '7–14', 4: '15–30', 6: '63–126', 8: '255+' };      // how many other things were used since
@@ -61,6 +60,8 @@
   const look = {
     id: 'event-horizon',
     name: 'Event Horizon',
+    themeName: 'Event Horizon',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['orbital', 'paper'],    // with its own, the three themes it offers first
     theme: 'dark',
     // Neither rule: the original draws every node with the one clock mesh, in one of two colours.
     claims: {},
@@ -103,6 +104,9 @@
       ground: { shape: 'round', at: [.5, .4], stops: [[0, '#1a1a1d'], [.8, '#05080d']] },
       // The original's engine.js line 75: a node's label is in the node's own colour (the selected one in the text colour).
       captionNode: true,
+      // The tunnel's own colours, most used first: its amber rings, the brown of its long lines, seams and spokes, and
+      // the grey-cyan of the rings' twins. Its cyan is the subagent's (cls.subagent) and its words the accent.
+      decor: ['#c68f50', '#8e7551', '#5b8d99'],
       // Wireframe, as the original drew it. captionHalo: its labels had a shadow of the background (blur 4).
       fill: 0, solid: 0, floorFill: 0, floorLine: .35, post: .3, captionBack: 0, captionHalo: .8
     },
@@ -123,6 +127,7 @@
     /** In the tunnel (the space names its mouth): the still mouth alone, the lip, the ring of the present and its words.
         On the floors: the tunnel of rings, standing still, its axis along the monitor's first view. */
     backdrop(scene) {
+      const pal = this.palette, AMBER = E.decor(pal, 0), BROWN = E.decor(pal, 1), GREY = E.decor(pal, 2), CYAN = pal.cls.subagent;
       const mouth = scene.anchors && scene.anchors.mouth;
       if (Array.isArray(mouth) && mouth.length === 3 && mouth.every(Number.isFinite)) {
         const round = (r, n) => E.strokes.ring(mouth, r, n), at = z => [mouth[0], mouth[1], mouth[2] + z];      // 12 o'clock is +z
@@ -131,7 +136,7 @@
           { lines: [round(618, 72)], color: CYAN, alpha: .8, width: .8 },
           { lines: [round(626, 72)], color: CYAN, alpha: .16, width: .8 },
           { text: 'PRESENT', at: at(640), color: CYAN, alpha: .8, size: 11, align: 'center' },
-          { text: 'USED SINCE', at: at(575), color: '#f6bf77', alpha: .7, size: 9, align: 'center' }
+          { text: 'USED SINCE', at: at(575), color: pal.accent, alpha: .7, size: 9, align: 'center' }
         ];
       }
       const { min, max } = scene.bounds;
@@ -157,17 +162,17 @@
       }
       for (let i = 0; i < 24; i++) { const a = i * .71, z = (i * 97) % 1600 - 800; streaks.push([at(z, a, 286), at(z + 15, a + .018, 286)]); }
       return [
-        { lines: far, color: '#c68f50', alpha: .1, width: .8 },
-        { lines: mid, color: '#c68f50', alpha: .2, width: .8 },
-        { lines: near, color: '#c68f50', alpha: .34, width: .8 },
-        { lines: grey, color: '#5b8d99', alpha: .14, width: .8 },
-        { lines: long, color: '#8e7551', alpha: .16, width: .7 },
-        { lines: streaks, color: '#9de2e9', alpha: .3, width: .5 },
-        { lines: [ring(0, 299, 72)], color: '#9de2e9', alpha: .8, width: .8 },
-        { lines: [ring(0, 307, 72)], color: '#9de2e9', alpha: .16, width: .8 },
-        { text: 'PRESENT', at: at(0, Math.PI / 2, 280), color: '#9de2e9', alpha: .8, size: 11, align: 'center' },
-        { text: 'PAST ←', at: at(0, Math.PI, 325), color: '#f6bf77', alpha: .7, size: 10, align: 'right' },
-        { text: '→ CONSEQUENCE', at: at(0, 0, 325), color: '#f6bf77', alpha: .7, size: 10, align: 'left' }
+        { lines: far, color: AMBER, alpha: .1, width: .8 },
+        { lines: mid, color: AMBER, alpha: .2, width: .8 },
+        { lines: near, color: AMBER, alpha: .34, width: .8 },
+        { lines: grey, color: GREY, alpha: .14, width: .8 },
+        { lines: long, color: BROWN, alpha: .16, width: .7 },
+        { lines: streaks, color: CYAN, alpha: .3, width: .5 },
+        { lines: [ring(0, 299, 72)], color: CYAN, alpha: .8, width: .8 },
+        { lines: [ring(0, 307, 72)], color: CYAN, alpha: .16, width: .8 },
+        { text: 'PRESENT', at: at(0, Math.PI / 2, 280), color: CYAN, alpha: .8, size: 11, align: 'center' },
+        { text: 'PAST ←', at: at(0, Math.PI, 325), color: pal.accent, alpha: .7, size: 10, align: 'right' },
+        { text: '→ CONSEQUENCE', at: at(0, 0, 325), color: pal.accent, alpha: .7, size: 10, align: 'left' }
       ];
     }
   };
@@ -210,6 +215,7 @@
     layout(input) {
       const { model, selected, isolated, separated, palette } = input, one = isolated != null;
       const Z = separated ? 320 : 200, depthOf = ring => ZM + ring * Z;
+      const AMBER = E.decor(palette, 0), BROWN = E.decor(palette, 1), GREY = E.decor(palette, 2), CYAN = palette.cls.subagent;      // the theme's
       const shown = n => !one || n.col === isolated || n.col === -1;
       let top = -1;
       for (const n of model.nodes.values()) if (!n.folded && n.col > top) top = n.col;
@@ -286,7 +292,7 @@
         { dots: marks[0], color: palette.cls.tool, alpha: .35, size: 1.2 },
         { dots: marks[1], color: palette.cls.subagent, alpha: .35, size: 1.2 },
         { dots: marks[2], color: palette.cls.resource, alpha: .35, size: 1.2 });
-      for (let b = 0; b <= deepest; b++) if (NUMBERS[b]) scenery.push({ text: NUMBERS[b], at: [0, -depthOf(b), RW + 6], color: '#f6bf77', alpha: .7, size: 9, align: 'center' });
+      for (let b = 0; b <= deepest; b++) if (NUMBERS[b]) scenery.push({ text: NUMBERS[b], at: [0, -depthOf(b), RW + 6], color: palette.accent, alpha: .7, size: 9, align: 'center' });
       for (const name of names) scenery.push(name);
 
       return {

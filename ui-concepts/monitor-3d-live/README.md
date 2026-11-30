@@ -1,8 +1,12 @@
 # Wyarden 3D Monitor
 
-A live 3D view of Claude Code, Codex, Grok Build and Antigravity activity in your open workspaces.
+A live 3D view of Claude Code, Codex, Grok Build and Antigravity activity in your open workspaces. [wyarden.com](https://wyarden.com) has more pictures and the first steps.
 
-- **What it shows.** Each live session has one column in NEXUS and Glasshouse, and a place of its own in every other look (see **Looks**). The view shows subagents, tool calls, files, folders, addresses and MCP servers when the provider reports them. A call is a line from its start to its end.
+![The monitor: four agents, one from each provider, with lines to the tools they are calling and the files they touch](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/monitor.png)
+
+The pictures here show invented demo sessions.
+
+- **What it shows.** Each live session has one column in NEXUS, and a place of its own in every other look (see **Looks and themes**). The view shows subagents, tool calls, files, folders, addresses and MCP servers when the provider reports them. A call is a line from its start to its end.
 - **How to read it:** an agent is an icosahedron and a subagent a dodecahedron, both in their provider's colour: Claude orange, Codex blue, Antigravity purple, Grok green. The tile an agent stands on carries the name of its workspace. Point at an agent to see the title of its tab under its name. Select a Claude Code, Codex, Grok Build or Antigravity agent to read the thinking its session has done, under **Thinking** below the inspector (Claude Code since 0.1.7; the other three since 0.2.1). Captions have no background, so they hide nothing.
 - **Which sessions.** A provider session belongs to an open workspace that contains its working directory. Wyarden reads Claude Code session files and can discover loaded Codex threads through an available local Codex app server. Grok Build and Antigravity appear when their hooks report activity. Sessions launched in external terminals can also appear.
 - **A workspace is a window.** One chip for each open editor window, named as the window is titled. A window that holds several folders (a workspace file) is still one chip.
@@ -10,7 +14,7 @@ A live 3D view of Claude Code, Codex, Grok Build and Antigravity activity in you
 
 ## Use it
 
-1. Install the downloaded VSIX in each editor you use with **Extensions: Install from VSIX…**. For a source build, run `node ui-concepts/monitor-3d-live/tools/pack.js` from the repository root.
+1. Install **Wyarden 3D Monitor** from the Extensions view of each editor you use: it is on the VS Code Marketplace and on Open VSX as `r-spring.wyarden-monitor-3d`. Or download the VSIX from the [releases](https://github.com/r-spring/wyarden/releases) and use **Extensions: Install from VSIX…**. For a source build, run `node ui-concepts/monitor-3d-live/tools/pack.js` from the repository root.
 2. Open the project folder that contains your agent's working directory. Add its worktree as a workspace folder if that worktree lives elsewhere.
 3. Click **3D Monitor** in the status bar or run **Wyarden 3D Monitor: Open**. Pick a workspace chip or choose **All open**, then wait a few seconds for Wyarden to find the sessions already running there.
 
@@ -43,15 +47,31 @@ Click a node to select it. Click a resource for its live access feed. Double-cli
 - **Its Claude Code chat panel** when the session's process can be confirmed in that editor.
 - The status bar shows “3D Monitor: looking for the session…” during the lookup. Sessions without a discoverable terminal or panel still take you to their connected workspace.
 
-Use the look switcher, view buttons and keyboard controls in the monitor. The list offers the same nodes to screen readers. A session that starts is framed into view until you move the camera yourself.
+Use the look and theme switchers, view buttons and keyboard controls in the monitor. The list offers the same nodes to screen readers. A session that starts is framed into view until you move the camera yourself.
 
-## Looks
+## What you can see
 
-The monitor has 18 looks (since 0.2.0). A look sets colours, shapes, lettering and a still backdrop. Since 0.3.0, 16 of the 18 also carry a space of their own: where things stand, how a call is drawn, how the view moves, and what the two view buttons are called and do. Switching to one of them takes the view to its start. NEXUS and Glasshouse have no space: they keep the floors and columns, and switching between those two moves nothing. A state is never a colour: it is a mark beside the shape and a word in its caption.
+A failed tool or MCP server carries a small cross. Select it, or its agent, for **Failed calls**: when each call failed, which tool, the files it touched and why.
 
-- **To switch:** the bar at the top says **Look**, then three buttons. The look's name opens the list of all 18, in four groups; click one, or use the arrow keys and Enter. Escape closes the list. **‹** and **›** step to the previous and the next look.
-- **Until you choose,** the editor's theme picks: `nexus` in a dark theme, `glasshouse` in a light one. Once you choose, the tab keeps your look, also after a reload.
-- **More:** [LOOKS.md](LOOKS.md) is how to write a look.
+![The Bash tool selected, with a cross, and its one failed call listed in the inspector](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/failed-calls.png)
+
+Select an agent to read the thinking its session has done, newest first.
+
+![The Claude agent selected, with three recorded thoughts under Thinking](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/thinking.png)
+
+## Looks and themes
+
+![The 15 looks on the same four sessions](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/looks.jpg)
+
+![The theme list open over the Skyline look, each theme with a strip of its colours](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/themes.png)
+
+Since 0.5.0 a look and its colours are chosen apart. A **look** is where things stand and what shape they are: 15 of them, in three groups (buildings, boards and maps, rings and webs). A **theme** is the colours: 16 of them, and any look can wear any theme. NEXUS keeps the floors and columns; every other look has a space of its own (how a call is drawn, how the view moves, and what the two view buttons are called and do), and switching to one takes the view to its start. A state is never a colour: it is a mark beside the shape and a word in its caption.
+
+- **Look:** the bar says **Look**, then three buttons. The name opens the list; click one, or use the arrow keys and Enter. Escape closes it. **‹** and **›** step to the previous and the next look.
+- **Theme:** the same three buttons beside it. The list shows the look's three best themes first, then all the others, each with a strip of its colours. Your pick is kept for that look, also after a reload. Until you pick, a look wears the first of its three that matches the editor's light or dark theme (NEXUS wears Glasshouse in a light editor). **Editor colours** takes the editor's own.
+- **Your own colours:** **Edit colours…** under the theme list copies the current theme's colours into your settings (`wyardenMonitor.themes`) and opens settings.json there, with a colour picker on each value. Save and the monitor changes at once. A new key adds a theme of your own, starting from `base`; remove an entry to go back to the shipped colours. The setting is a user setting only: a workspace's settings cannot change it.
+- **Since 0.5.0** the old mock-up looks are gone or renamed: NEXUS mock-up and Glasshouse mock-up were removed, Glasshouse is now a theme on NEXUS, and the looks once named for their colours are named for their layout (Glass Tower, Board, Score, Arena, Star Chart).
+- **More:** [LOOKS.md](LOOKS.md) is how to write a look or a theme.
 
 ## What it does on your machine
 

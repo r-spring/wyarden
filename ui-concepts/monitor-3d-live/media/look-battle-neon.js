@@ -42,7 +42,9 @@
 
   const look = {
     id: 'battle-neon',
-    name: 'Battle neon',
+    name: 'Arena',
+    themeName: 'Battle neon',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['circuit-city', 'control-room'], // with its own, the three themes it offers first
     theme: 'dark',
     // One neon for each provider. Not the classes rule: a tool's lighter orange cannot be told from Claude's neon at a glance.
     claims: { providers: true },
@@ -68,15 +70,16 @@
       labelSpacing: '0.04em', labelCase: 'uppercase', radius: '3px'
     },
     /** The popup's border round the scene's box (the arena's, or the floors' in the backdrop test), flat under it: its glow
-        (orange 14 px, blue 28 px) and its 3 px orange line. It reads scene.bounds only; scene.anchors is not needed. */
+        (orange 14 px, blue 28 px) and its 3 px orange line. It reads scene.bounds only; scene.anchors is not needed. The
+        orange is the palette's line and the blue its accent, read from the look it is called on, so a theme recolours it. */
     backdrop(scene) {
-      const { min, max } = scene.bounds, pad = 60, y = min[1] - 6;
+      const { min, max } = scene.bounds, pad = 60, y = min[1] - 6, pal = this.palette;
       const x0 = min[0] - pad, x1 = max[0] + pad, z0 = min[2] - pad, z1 = max[2] + pad;
       const frame = [[[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], [x0, y, z0]]];
       return [
-        { lines: frame, color: NEON.codex, alpha: .14, width: 6 },
-        { lines: frame, color: NEON.claude, alpha: .3, width: 5 },
-        { lines: frame, color: NEON.claude, alpha: .95, width: 2.2 }
+        { lines: frame, color: pal.accent, alpha: .14, width: 6 },
+        { lines: frame, color: pal.line, alpha: .3, width: 5 },
+        { lines: frame, color: pal.line, alpha: .95, width: 2.2 }
       ];
     },
     /** NEXUS's silhouettes: twenty-sided, small twelve-sided, cube, hexagon, flat sheet, three rings, flat triangle, pile. */
@@ -141,6 +144,8 @@
 
     layout(input) {
       const { model, selected, isolated, separated, palette: pal, heightOf } = input;
+      // A provider's post in its provider's colour; a theme with no provider colours gives every post the agents' colour.
+      const neonOf = p => (pal.provider && pal.provider[KINDS[p]]) || pal.cls.agent;
       const KINDS = M.AGENT_KINDS, N = KINDS.length, R = separated ? 640 : 400, POST_R = R - 70;
       const U = [], Sd = [], O = [0, 0, 0];
       for (let p = 0; p < N; p++) {                                            // out toward the corner, and its right hand
@@ -196,7 +201,7 @@
         { lines: ropes, color: pal.line, alpha: pal.post, width: 1 }
       ];
       for (const p of posts) {                                                 // a 40 x 40 post, notches 48 x 48 at each doubling
-        const c = postAt(p), h = postHeight(C[p]), neon = pal.provider[KINDS[p]];
+        const c = postAt(p), h = postHeight(C[p]), neon = neonOf(p);
         const sq = (half, y) => [[c[0] - half, y, c[2] - half], [c[0] + half, y, c[2] - half], [c[0] + half, y, c[2] + half], [c[0] - half, y, c[2] + half], [c[0] - half, y, c[2] - half]];
         const lines = [sq(20, 0), sq(20, h)];
         for (const [dx, dz] of [[-20, -20], [20, -20], [20, 20], [-20, 20]]) lines.push([[c[0] + dx, 0, c[2] + dz], [c[0] + dx, h, c[2] + dz]]);
@@ -204,7 +209,7 @@
         scenery.push({ lines, color: neon, alpha: .16, width: 6 },             // the glow: a wider, fainter line under it
                      { lines, color: neon, alpha: .95, width: 2.4 });
       }
-      scenery.push({ lines: [K.circle(O, PIT, 48)], color: NEON.claude, alpha: .45, width: 1 });   // no state's colour
+      scenery.push({ lines: [K.circle(O, PIT, 48)], color: pal.line, alpha: .45, width: 1 });   // no state's colour: the ring's
       const marks = new Map(), rankLines = [];
       for (const c of camps.values()) {
         if (!shown(c.s.col)) continue;
@@ -217,10 +222,10 @@
           rankLines.push(zig);
         }
       }
-      for (const [p, lines] of marks) scenery.push({ lines, color: pal.provider[KINDS[p]], alpha: .35, width: 1 });
-      if (rankLines.length) scenery.push({ lines: rankLines, color: NEON.codex, alpha: .18, width: .8 });   // no state's colour
+      for (const [p, lines] of marks) scenery.push({ lines, color: neonOf(p), alpha: .35, width: 1 });
+      if (rankLines.length) scenery.push({ lines: rankLines, color: pal.muted, alpha: .18, width: .8 });   // no state's colour: the quieter blue
       if (isolated == null) for (let p = 0; p < N; p++)
-        if (!used[p]) scenery.push({ dots: [on(p, O, R, 0)], color: pal.provider[KINDS[p]], alpha: .5, size: 3 });
+        if (!used[p]) scenery.push({ dots: [on(p, O, R, 0)], color: neonOf(p), alpha: .5, size: 3 });
       const middle = id => { const a = places.get(id).at; return [a[0], a[1] + heightOf(id) / 2, a[2]]; };
       const glow = [];
       for (const arc of model.arcs.values()) {
@@ -231,7 +236,7 @@
       for (const p of posts) {
         const c = postAt(p);
         scenery.push({ text: KINDS[p].toUpperCase() + ' ' + C[p], at: [c[0], postHeight(C[p]) + 14, c[2]],
-          color: pal.provider[KINDS[p]], alpha: .95, size: 12, align: 'center' });
+          color: neonOf(p), alpha: .95, size: 12, align: 'center' });
       }
       scenery.push({ text: 'MCP SERVERS', at: [0, 0, -178], color: pal.cls.mcp, size: 10, align: 'center' });
       for (const c of camps.values()) {                                        // the workspace's name behind each fan

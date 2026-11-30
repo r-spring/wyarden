@@ -45,6 +45,8 @@
   const look = {
     id: 'circuit-city',
     name: 'Circuit City',
+    themeName: 'Circuit City',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['battle-neon', 'skyline'], // with its own, the three themes it offers first
     theme: 'dark',
     // Faithful to the original, which draws every node in one of two colours: it claims neither rule.
     claims: {},
@@ -68,6 +70,10 @@
       ground: { shape: 'round', at: [.5, .75], stops: [[0, '#103143'], [.75, C.bg]] },
       // The source's engine.js line 75: a node's label is in the node's own colour (the selected one in the text colour).
       captionNode: true,
+      // The streets' own colours, most used first: the kerbs, fences and district outlines; the blueprint grid, the
+      // lanes and the empty shops' dots; the lettering on the ground; the twin ring road. The space and the backdrop
+      // read them from the palette they are handed, so a theme recolours the streets too.
+      decor: ['#40c4da', '#2f7d9c', '#5a9bac', '#54c8e1'],
       fill: .06, solid: .6, floorFill: .03, floorLine: .4, post: .35, captionBack: 0, captionHalo: .85
     },
     page: {
@@ -96,42 +102,43 @@
         or a space that was refused), the blueprint under the floors. The same every time. */
     backdrop(scene) {
       const corner = scene.anchors && scene.anchors.corner;
-      return corner && Number.isFinite(corner[0]) && corner[0] > 0 ? streetsBackdrop(corner[0] / 2) : floorsBackdrop(scene);
+      return corner && Number.isFinite(corner[0]) && corner[0] > 0 ? streetsBackdrop(corner[0] / 2, this.palette) : floorsBackdrop(scene, this.palette);
     }
   };
 
   const rect = (ax, az, bx, bz, h) => [[ax, h, az], [bx, h, az], [bx, h, bz], [ax, h, bz], [ax, h, az]];
 
   /** The blueprint under the floors: a street grid, a twin ring road, an outline and a label round each
-      column's district, and a low skyline at the back. Built from where the floors are. */
-  function floorsBackdrop(scene) {
+      column's district, and a low skyline at the back. Built from where the floors are, in the colours of `pal`. */
+  function floorsBackdrop(scene, pal) {
     const { min, max } = scene.bounds, y = -4, step = 50, major = 200, margin = 160;
+    const KERB = E.decor(pal, 0), PLAN = E.decor(pal, 1), PLATE = E.decor(pal, 2), ROAD = E.decor(pal, 3);
     const x0 = Math.floor((min[0] - margin) / step) * step, x1 = Math.ceil((max[0] + margin) / step) * step;
     const z0 = Math.floor((min[2] - margin) / step) * step, z1 = Math.ceil((max[2] + margin) / step) * step;
     const minor = [], strong = [];
     for (let x = x0; x <= x1; x += step) (x % major === 0 ? strong : minor).push([[x, y, z0], [x, y, z1]]);
     for (let z = z0; z <= z1; z += step) (z % major === 0 ? strong : minor).push([[x0, y, z], [x1, y, z]]);
     const items = [
-      { lines: minor, color: '#2f7d9c', alpha: .16, width: .6 },
-      { lines: strong, color: '#2f7d9c', alpha: .34, width: .6 },
-      { lines: [rect(min[0] - 70, min[2] - 70, max[0] + 70, max[2] + 70, -2)], color: '#54c8e1', alpha: .4, width: .8 },
-      { lines: [rect(min[0] - 86, min[2] - 86, max[0] + 86, max[2] + 86, -2)], color: '#54c8e1', alpha: .15, width: .8 }
+      { lines: minor, color: PLAN, alpha: .16, width: .6 },
+      { lines: strong, color: PLAN, alpha: .34, width: .6 },
+      { lines: [rect(min[0] - 70, min[2] - 70, max[0] + 70, max[2] + 70, -2)], color: ROAD, alpha: .4, width: .8 },
+      { lines: [rect(min[0] - 86, min[2] - 86, max[0] + 86, max[2] + 86, -2)], color: ROAD, alpha: .15, width: .8 }
     ];
     const districts = [];
     let n = 0;
     for (const col of scene.columns || []) {
       const h = col.half * 1.18;
       districts.push(rect(col.x - h, col.z - h, col.x + h, col.z + h, -1));
-      if (!col.dock) items.push({ text: 'DISTRICT ' + String(++n).padStart(2, '0'), at: [col.x + h, -1, col.z - h - 16], color: '#5a9bac', alpha: .7, size: 8, align: 'right' });
+      if (!col.dock) items.push({ text: 'DISTRICT ' + String(++n).padStart(2, '0'), at: [col.x + h, -1, col.z - h - 16], color: PLATE, alpha: .7, size: 8, align: 'right' });
     }
-    if (districts.length) items.push({ lines: districts, color: '#40c4da', alpha: .36, width: .8 });
+    if (districts.length) items.push({ lines: districts, color: KERB, alpha: .36, width: .8 });
     // The low skyline at the back: outlined blocks of varied height, as in the source.
     const sky = [], back = max[2] + 140, count = Math.max(8, Math.round((x1 - x0) / 80));
     for (let i = 0; i < count; i++) {
       const x = x0 + 40 + i * (x1 - x0 - 80) / Math.max(1, count - 1), height = 20 + (i * 19) % 51 * 1.6, w = 15, d = 18;
       sky.push(rect(x - w, back - d, x + w, back + d, height), [[x - w, y, back - d], [x - w, height, back - d]], [[x + w, y, back + d], [x + w, height, back + d]], [[x + w, y, back - d], [x + w, height, back - d]]);
     }
-    items.push({ lines: sky, color: '#2f7d9c', alpha: .2, width: .6 });
+    items.push({ lines: sky, color: PLAN, alpha: .2, width: .6 });
     return items;
   }
 
@@ -150,7 +157,6 @@
   const LOTS = [[0, 0, 'z+'], [1, 0, 'z+'], [2, 0, 'z+'], [3, 0, 'z+'], [0, 1, 'x+'], [3, 1, 'x-'], [0, 2, 'x+'], [3, 2, 'x-'],
     [0, 3, 'z-'], [1, 3, 'z-'], [2, 3, 'z-'], [3, 3, 'z-']];
   const SUB_K = [0, 1, 2, 3, 5, 6, 7, 8];          // a subagent's slot, as its place in the two rows beside the tower
-  const KERB = '#40c4da', PLAN = '#2f7d9c', PLATE = '#5a9bac', ROAD = '#54c8e1';
   const Y_TRACE = 3, Y_BRIDGE = 130;
   const sign = v => (v > 0 ? 1 : v < 0 ? -1 : 0);
   const sumOf = text => { let n = 0; for (let i = 0; i < text.length; i++) n += text.charCodeAt(i); return n; };
@@ -200,7 +206,8 @@
     },
 
     layout(input) {
-      const { model, selected, isolated, separated } = input, { W, P, SQ } = metrics(separated);
+      const { model, selected, isolated, separated, palette } = input, { W, P, SQ } = metrics(separated);
+      const KERB = E.decor(palette, 0), PLAN = E.decor(palette, 1), PLATE = E.decor(palette, 2);      // the theme's (palette.decor)
       const shown = n => isolated == null || n.col === isolated || n.col === DOCK;
       const lots = LOTS.map((_, c) => lotOf(c, P));
       // A lot is drawn used when a session holds its column and "One block" does not hide it.
@@ -412,8 +419,9 @@
   }
 
   /** The city's still streets at pitch P: the blueprint grid, the twin ring road, the street centre lines and the low
-      skyline on all four sides, outside the ring road. Nothing in it follows the data. */
-  function streetsBackdrop(P) {
+      skyline on all four sides, outside the ring road, in the colours of `pal`. Nothing in it follows the data. */
+  function streetsBackdrop(P, pal) {
+    const PLAN = E.decor(pal, 1), ROAD = E.decor(pal, 3);
     const W = P - LOT, R1 = 2 * P + W / 2, E0 = Math.ceil((R1 + 160) / 50) * 50, y = -4, minor = [], strong = [];
     for (let v = -E0; v <= E0; v += 50) {
       const into = v % 200 === 0 ? strong : minor;

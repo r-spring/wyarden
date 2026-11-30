@@ -1,8 +1,9 @@
 # How to write a look
 
-**What a look is:** one file, `media/look-<id>.js`, that puts one object on `MonitorLooks`. It says how the scene and the page are drawn, and it may say where each thing stands: a space of its own (see "Spaces"). A look without a space stands on the floors, as NEXUS and Glasshouse do; since 0.3.0 every other look carries a space, and the looks test fails one that does not. A look is never told a state or a time, and it adds no control.
+**What a look is:** one file, `media/look-<id>.js`, that puts one object on `MonitorLooks`. It says where each thing stands (a space of its own, see "Spaces"), what shape it is, and how the scene is lettered. A look without a space stands on the floors, as NEXUS does; every other look carries a space, and the looks test fails one that does not. A look is never told a state or a time, and it adds no control.
+**What a theme is:** the colours. A look's palette is also a theme, under the look's id, that every other look can wear; the owner picks a look and a theme apart (see "Themes"). So a look must draw every colour from the palette it is handed, never from a constant.
 **What you change:** your own `media/look-<id>.js`. Nothing else: the list, the switcher, the script tags and the tests already know your id.
-**Done when:** `node --test ui-concepts/monitor-3d-live/test/looks.test.js` no longer counts your look as "to do" and fails nothing (a look other than NEXUS and Glasshouse fails without a space of its own).
+**Done when:** `node --test ui-concepts/monitor-3d-live/test/looks.test.js` no longer counts your look as "to do" and fails nothing (a look other than NEXUS fails without a space of its own, and one that draws a colour its theme does not hold fails in every other theme).
 
 ## The file
 
@@ -15,9 +16,11 @@ Replace the whole stub by this, and leave out `stub`. Keep the first and last li
   const S = E.shapes;
 
   const look = {
-    id: 'circuit-city',                 // the file's id; the switcher shows the name in media/looks.js
+    id: 'circuit-city',                 // the file's id, and its own theme's id; the switcher shows the name in media/looks.js
     name: 'Circuit City',
-    theme: 'dark',                      // 'dark' or 'light': the browser's own colour scheme (scroll bars)
+    themeName: 'Circuit City',          // the name of this palette in the theme list
+    themes: ['battle-neon', 'skyline'], // two more themes this look offers first, beside its own (see "Themes")
+    theme: 'dark',                      // 'dark' or 'light': the browser's own colour scheme (scroll bars), and its theme's kind
     claims: {},                         // see "What a look claims"
     font: "Consolas, monospace",        // captions in the scene, the figures under it, the inspector's lists
     lineWidth: 1.2,                     // a shape's edges, 0.5 to 4
@@ -32,7 +35,7 @@ Replace the whole stub by this, and leave out `stub`. Keep the first and last li
 })(typeof window === 'undefined' ? globalThis : window);
 ```
 
-The two built mock-up looks, `look-nexus-mockup.js` and `look-glasshouse-mockup.js`, are complete small examples. `test/fixtures/looks/look-every-knob.js` uses every knob below at once (it is a test's look, not a pretty one).
+`look-nexus.js` is a complete small example (it stands on the floors); `look-synapse.js` is one with a space. `test/fixtures/looks/look-every-knob.js` uses every knob below at once (it is a test's look, not a pretty one).
 
 ## The palette (all required unless marked)
 
@@ -57,6 +60,7 @@ The two built mock-up looks, `look-nexus-mockup.js` and `look-glasshouse-mockup.
 | `captionBack`, `captionHalo` | 0 to 1: a plate behind a caption; a thin outline of the background's colour round its letters. Use one of the two. |
 | `ground` (optional) | The scene's background as one still gradient, round or straight, in place of the flat `bg`. See below. |
 | `captionNode` (optional) | `true`: the first line of a caption is in its node's colour, where that can be read. See below. |
+| `decor` (optional) | 1 to 12 colours that the look's own scenery and backdrop are drawn in (rings, streets, signs, contours), most used first. Read them with `E.decor(pal, i)`: a theme with fewer gives its `accent`, `line`, `muted` and `caption` in their place. Put a colour here only when it is none of the roles above. |
 
 A colour is any CSS colour.
 
@@ -89,7 +93,7 @@ The `tool` mesh is drawn only for a tool whose kind of call is not one of the en
 
 - **Build with `E.shapes`:** `box(w, h, d, y)`, `prism(sides, radius, h, y, turn)`, `pyramid(sides, radius, h, y, turn)`, `octahedron(radius, y)`, `icosahedron(radius, y)`, `dodecahedron(radius, y)`, `ring(radius, count, plane, y)` with plane `'xz'`, `'xy'` or `'zy'`, `path(vertices, closed)`, `polygon(vertices)`, `merge(...meshes)`.
 - **A mesh stays in its own slot:** it stands on y = 0, is centred on x = 0 and z = 0, reaches at most 31 from the centre (a resource 17, because it grows with use), and is at most 80 tall.
-- **Its icon shows it whole.** The legend and the inspector draw each mesh as a small icon. A mesh the usual view holds is drawn in it; a taller one is seen from farther back until all of it fits. So give a mesh the height its original has, up to 80. One exception: a mesh about 42 to 45 tall keeps the usual view and loses its tip, at most 6 % of the icon's size, because that is how the NEXUS mock-up's agent has always been drawn.
+- **Its icon shows it whole.** The legend and the inspector draw each mesh as a small icon. A mesh the usual view holds is drawn in it; a taller one is seen from farther back until all of it fits. So give a mesh the height its original has, up to 80. One exception: a mesh about 42 to 45 tall keeps the usual view and loses its tip, at most 6 % of the icon's size, because that is how the NEXUS mock-up's agent (a look until 0.5.0) was always drawn.
 - **A mesh is small:** at most 120 corners and 120 lines. The frame budget is measured with meshes of this size.
 - **Filled as drawn (optional `faces`):** a mesh is filled by the hull of its outline. Give it `faces: [[i, j, k, ...], ...]` and those polygons are filled instead, so a flat mark may be a cross or a star. `faces: []` fills nothing (two heavy strokes). `S.polygon(corners)` makes a flat filled shape. A merge that holds any `faces` is filled by the faces alone.
 
@@ -235,7 +239,7 @@ Each item is drawn as one path. All five kinds:
 - **Limits, for all of a layout's scenery:** `E.SCENERY`: 3,000 segments, 1,600 corners, 600 dots, 40 texts, 48 labels, and 40 paths (items of lines, fill or dots). What is over a limit is not drawn and is counted in `view.spaceInfo.over`, as is a point that is not three finite numbers. The test refuses both.
 - **It follows the data.** Scenery is rebuilt with every ask, so a strand may run to a real node, and a row may be lit by the selection.
 - **Never the background:** no full-width rectangle and no gradient. The test allows one fill of the whole scene, the look's ground.
-- **A colour is the look's own.** Absent, `palette.line`. Never use a colour to say a state.
+- **A colour comes from the palette handed in** (`input.palette`): one of its roles, or `E.decor(input.palette, i)`. Absent, `palette.line`. Never a colour written in the file, which no theme could change, and never a state's colour for scenery, which in another theme would say a state. A backdrop does the same with `this.palette`, so it is a method, not an arrow function.
 
 ### Routes
 
@@ -355,6 +359,17 @@ When a look is chosen whose space differs from the one shown (by the owner or by
 
 A space is refused as a whole, never node by node, when: `layout` throws or returns no object; `places` is not a `Map`; a node that needs a place has none; a place's `at`, `up`, `forward`, `face` or `side` is wrong; `box`, `fit`, `center`, `axis`, `view`, `near`, `lit`, `anchors` or `route` is not as the tables say. The look is then drawn on the floors, and `view.spaceInfo.error` says `'<space id>: <reason>'`; `view.spaceInfo.id` is then `'floors'`. It is not asked again until something changes, so a broken space costs nothing in a frame.
 
+## Themes
+
+A theme is a set of colours that any look can wear: `media/themes.js`. The page has two switchers, Look and Theme.
+
+- **Where themes come from.** Each look's palette is one, named by `look.themeName`. `OWN` in themes.js holds the shipped themes no look wears first (Glasshouse). The owner's setting `wyardenMonitor.themes` changes a shipped theme or adds one (`withOwn`).
+- **What a theme sets:** the palette's colour keys (`COLOURS`: `bg` to `decor`, with `provider`, `ground`, `outline` and `captionNode`), light or dark, and the page's colour variables (`PAGE_COLOURS`: `titleColor`, `titleShadow`, the five `panel…`). Everything else stays the look's: its shapes, space, fonts, line width, `fill`, `solid` and the other numbers. A look's glow shows on a dark theme only.
+- **A look's three.** `look.themes` names two themes beside the look's own; the theme list shows the three first, under "For <look>". Until the owner picks a theme for a look, it wears the first of its three that matches the editor's light or dark (a theme that reads the editor's colours matches both), else the first. The owner's pick is kept for that look alone.
+- **The owner's own colours.** "Edit colours…" in the theme list asks the host to copy the current theme's colours into the user setting (only when it has none for that theme yet) and opens settings.json there. A shipped theme's id changes that theme (marked "edited"); a new id makes a theme from `base`. Anything that is not a valid colour of a known key is left out and named under the list. The manifest declares the setting with `scope: "application"`, so a workspace's settings cannot set it.
+- **A new shipped theme:** a look's palette is one already. For one that no look wears first, add it to `OWN` and to `ORDER`, and keep its colours `#rgb`, `#rrggbb` or `#rrggbbaa` (the settings file offers a colour picker for those).
+- **The test holds every look in every theme to the look rules** (it is complete, and keeps what it claims), and fails a colour drawn that the theme does not hold. In its own theme a look must draw exactly what it drew before.
+
 ## What a look claims
 
 `claims` tells the test which of the monitor's two rules your look keeps. A faithful original may keep neither.
@@ -379,6 +394,6 @@ Run it from the repository's top folder. It needs Edge or Chrome; the browser is
 node --test ui-concepts/monitor-3d-live/test/looks.test.js
 ```
 
-- **The test** checks every built look: it is complete; it keeps what it claims; it shows every node, open call and clash that NEXUS shows; its space is pure, inside its limits and really the one it was drawn in; in its starting view every node is on screen, also just after it was switched to; no two nodes stand on one spot, and Isolate shows its session and the servers; its backdrop is still and inside the limits; its background is one fill and its ground can be drawn; a caption has its node's colour only where it reaches the floor; a real click on its button shows it with 0 frames at rest and no script error; its picture differs from every other look's; it keeps to the size rule; a frame at about 200 nodes is inside the budget. It leaves a picture of the page in `ui-concepts/monitor-3d-live/.scratch/looks/<id>.png`, which git ignores.
+- **The test** checks every built look: it is complete; in every theme it is complete and draws only that theme's colours, and in its own it draws what it always drew; it keeps what it claims; it shows every node, open call and clash that NEXUS shows; its space is pure, inside its limits and really the one it was drawn in; in its starting view every node is on screen, also just after it was switched to; no two nodes stand on one spot, and Isolate shows its session and the servers; its backdrop is still and inside the limits; its background is one fill and its ground can be drawn; a caption has its node's colour only where it reaches the floor; a real click on its button shows it with 0 frames at rest and no script error; its picture differs from every other look's; it keeps to the size rule; a frame at about 200 nodes is inside the budget. It leaves a picture of the page in `ui-concepts/monitor-3d-live/.scratch/looks/<id>.png`, which git ignores.
 - **The whole suite** is `node --test "ui-concepts/monitor-3d-live/test/*.test.js"`.
 - **To see it yourself,** run the test and open your look's picture in `.scratch/looks/`.

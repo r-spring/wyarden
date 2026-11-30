@@ -1,4 +1,5 @@
-// The looks (LOOKS.md): the list of 18, the switcher, and what every built look must keep to.
+// The looks (LOOKS.md): the list of 15, the switcher, and what every built look must keep to; and the themes (themes.js),
+// which any look can wear.
 //
 // A look that is still a stub is reported as a test marked "to do", so the suite passes while stubs
 // remain and its summary line counts them. A look counts as built when its file no longer says
@@ -18,6 +19,7 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const MEDIA = path.join(ROOT, 'media');
 const R = require('../media/looks.js');
+const TH = require('../media/themes.js');
 const E = require('../media/engine.js');
 const M = require('../media/model.js');
 const L = require('../media/layout.js');
@@ -44,8 +46,8 @@ const STUBS_ALLOWED = true;
    "to do"; the run sets it to false at its end, and from then on a look without a space fails the suite. */
 const SPACES_PENDING = false;
 
-const IDS = ['nexus', 'glasshouse', 'nexus-mockup', 'glasshouse-mockup', 'lattice', 'circuit-city', 'orbital', 'glasshouse-original', 'synapse',
-  'event-horizon', 'signal-terrain', 'editor-theme', 'battle-neon', 'paper', 'paper-dark', 'skyline', 'control-room', 'signal-house'];
+const IDS = ['nexus', 'glasshouse-original', 'skyline', 'circuit-city', 'signal-house', 'editor-theme', 'control-room', 'paper', 'battle-neon',
+  'signal-terrain', 'lattice', 'orbital', 'event-horizon', 'synapse', 'paper-dark'];
 const LOOKS = {};
 for (const id of IDS) LOOKS[id] = require('../media/look-' + id + '.js');
 const BUILT = IDS.filter(id => !LOOKS[id].stub), STUBS = IDS.filter(id => LOOKS[id].stub);
@@ -144,9 +146,9 @@ const meshSignature = mesh => JSON.stringify([mesh.vertices.map(v => v.map(n => 
 
 /* ---------- the list ---------- */
 
-test('the 18 looks: the registry, the page\'s script tags and the look files name the same ids in the same order', () => {
+test('the 15 looks: the registry, the page\'s script tags and the look files name the same ids in the same order', () => {
   assert.deepEqual(R.ids(), IDS, 'media/looks.js');
-  assert.equal(new Set(R.LIST.map(e => e.name)).size, 18, 'no two looks share a name');
+  assert.equal(new Set(R.LIST.map(e => e.name)).size, IDS.length, 'no two looks share a name');
   // The groups are runs: the switcher shows each once, in the list's order.
   assert.deepEqual([...new Set(R.LIST.map(e => e.group))], R.GROUPS);
   assert.deepEqual(R.GROUPS.flatMap(g => R.LIST.filter(e => e.group === g).map(e => e.id)), IDS, 'grouping does not reorder the list');
@@ -155,7 +157,7 @@ test('the 18 looks: the registry, the page\'s script tags and the look files nam
   const files = (html.match(/<script\b[^>]*>/g) || []).map(tag => (/src="\{\{base\}\}\/([a-z-]+\.js)"/.exec(tag) || [])[1]);
   assert.deepEqual(files.filter(f => /^look-/.test(f)), IDS.map(id => 'look-' + id + '.js'));
   assert.ok(files.indexOf('engine.js') < files.indexOf('looks.js') && files.indexOf('looks.js') < files.indexOf('look-nexus.js'), 'engine.js, then looks.js, then the looks');
-  assert.ok(files.indexOf('look-signal-house.js') < files.indexOf('page.js'), 'every look loads before the page');
+  assert.ok(files.indexOf('look-' + IDS[IDS.length - 1] + '.js') < files.indexOf('themes.js') && files.indexOf('themes.js') < files.indexOf('page.js'), 'every look, then themes.js, then the page');
   // A look file for each id and no other, and each gives a look of that id.
   const onDisk = fs.readdirSync(MEDIA).filter(f => /^look-.*\.js$/.test(f)).sort();
   assert.deepEqual(onDisk, IDS.map(id => 'look-' + id + '.js').sort());
@@ -182,7 +184,7 @@ test('the host\'s HTML (lib/view.js) has a script tag with the page\'s nonce for
 });
 
 test('built and not built: ' + BUILT.length + ' looks are built, ' + STUBS.length + ' are stubs', () => {
-  for (const id of ['nexus', 'glasshouse', 'nexus-mockup', 'glasshouse-mockup']) assert.ok(BUILT.includes(id), id + ' is built');
+  assert.ok(BUILT.includes('nexus'), 'nexus is built');
   if (!STUBS_ALLOWED) assert.deepEqual(STUBS, [], 'stubs are no longer allowed: every look must be built');
 });
 
@@ -198,9 +200,9 @@ for (const id of STUBS) {
   });
 }
 
-/* A look whose space is missing passes every test below, because the floors show every node. So each of the 16 looks
-   that are to have a space of their own is listed here, and is reported as "to do" until it has one. */
-for (const id of IDS.filter(id => id !== 'nexus' && id !== 'glasshouse')) {
+/* A look whose space is missing passes every test below, because the floors show every node. So each look but NEXUS,
+   which stands on the floors, is listed here, and is reported as "to do" until it has one. */
+for (const id of IDS.filter(id => id !== 'nexus')) {
   const missing = E.spaceId(LOOKS[id]) === 'floors';
   test('look ' + id + ': it has a space of its own', { todo: SPACES_PENDING && missing ? 'no space yet: drawn on the floors' : false }, () => {
     assert.notEqual(E.spaceId(LOOKS[id]), 'floors', id + ' has no space of its own (look.space, LOOKS.md "Spaces")');
@@ -876,10 +878,12 @@ test('the contract: an icon shows the whole of any mesh the contract allows, and
   E.drawIcon(rec, { mesh: () => limits['a mast 80 tall'], palette: { fill: .1 } }, 'agent', '#fff', 22);
   assert.ok(points.length > 20 && points.every(p => p[0] >= 0 && p[0] <= 22 && p[1] >= 0 && p[1] <= 22), 'drawn inside the icon: ' + points.length + ' points');
   // The looks that must not change: every one of their meshes keeps the camera the icon always had, exactly.
-  for (const id of ['nexus', 'glasshouse', 'nexus-mockup', 'glasshouse-mockup']) for (const key of MESH_KEYS) for (const size of SIZES_PX)
-    assert.deepEqual(E.iconCamera(LOOKS[id].mesh(key), size), usual, id + ': the icon of ' + key + ' at ' + size + ' px');
-  // The slack: the NEXUS mock-up's agent has always left its icon by its tip, 4.7 % of the icon's size, and keeps the camera it had.
-  assert.ok(over(LOOKS['nexus-mockup'].mesh('agent'), usual, 22, 0) > 1 && over(LOOKS['nexus-mockup'].mesh('agent'), usual, 22, 0) < 22 * E.ICON.slack);
+  for (const key of MESH_KEYS) for (const size of SIZES_PX)
+    assert.deepEqual(E.iconCamera(LOOKS.nexus.mesh(key), size), usual, 'nexus: the icon of ' + key + ' at ' + size + ' px');
+  // The slack: a mesh about 44 tall (the NEXUS mock-up's octahedron agent, a look until 0.5.0) leaves its icon by its tip,
+  // 4.7 % of the icon's size, and keeps the camera it had.
+  const tall = S.octahedron(22);
+  assert.ok(over(tall, usual, 22, 0) > 1 && over(tall, usual, 22, 0) < 22 * E.ICON.slack);
   // Every built look: no icon leaves its box by more than that slack.
   for (const id of BUILT) for (const key of MESH_KEYS) for (const size of SIZES_PX) {
     const mesh = LOOKS[id].mesh(key), out = over(mesh, E.iconCamera(mesh, size), size, 0);
@@ -1097,6 +1101,125 @@ test('a look\'s samples are sets of the editor\'s variables', () => {
   assert.deepEqual(problems(look), []);
 });
 
+/* ---------- the themes (themes.js): colours any look can wear ---------- */
+
+const THEMES = TH.shipped(LOOKS);
+/** Every colour a palette and its page variables hold, lower case, with the engine's own tool colours and each decor slot. */
+function coloursOf(look) {
+  const out = new Set(), add = v => { if (typeof v === 'string') out.add(v.toLowerCase()); else if (v && typeof v === 'object') for (const x of Object.values(v)) add(x); };
+  for (const key of TH.COLOURS) add(look.palette[key]);
+  for (const key of TH.PAGE_COLOURS) add(look.page && look.page[key]);
+  for (const kind of Object.values(E.TOOL_KINDS)) add(kind.color);
+  for (let i = 0; i < 12; i++) add(E.decor(look.palette, i));
+  return out;
+}
+/** Every colour a drawing asked the canvas for. */
+const drawnColours = drawn => [...drawn.strokes, ...drawn.fills, ...drawn.texts, ...drawn.rects].map(d => d.color)
+  .concat(drawn.gradients.flatMap(g => g.stops.map(stop => stop[1]))).filter(c => typeof c === 'string').map(c => c.toLowerCase());
+
+test('the themes: each look\'s own colours and Glasshouse, in the list\'s order, each named, light or dark, and all hex', () => {
+  assert.deepEqual([...THEMES.keys()], TH.ORDER, 'themes.js ORDER names every shipped theme once');
+  assert.deepEqual([...THEMES.keys()].sort(), IDS.concat('glasshouse').sort(), 'one theme for each look, and Glasshouse');
+  const names = [...THEMES.values()].map(t => t.name);
+  assert.equal(new Set(names).size, names.length, 'no two themes share a name: ' + names.join(', '));
+  for (const t of THEMES.values()) {
+    assert.ok(t.kind === 'dark' || t.kind === 'light', t.id);
+    assert.ok(t.name && t.name.length <= 14, t.id + ': a short name for the bar: ' + t.name);
+    // "Edit colours…" writes these into settings.json, where the manifest offers a colour picker for each: hex only.
+    const seed = TH.seed(t), hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+    const walk = (v, at) => { if (typeof v === 'string') assert.match(v, hex, t.id + ': ' + at); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, at + '.' + k); };
+    for (const [key, value] of Object.entries(seed)) if (!['name', 'kind', 'captionNode', 'titleShadow', 'ground'].includes(key)) walk(value, key);
+  }
+});
+
+for (const id of IDS) {
+  test('look ' + id + ': its three themes exist and differ, its own first; in its own theme it draws exactly what it always drew', () => {
+    const look = LOOKS[id];
+    assert.ok(typeof look.themeName === 'string' && look.themeName.trim(), id + ': themeName');
+    assert.ok(Array.isArray(look.themes) && look.themes.length === 2, id + ': look.themes names two more themes');
+    for (const t of look.themes) assert.ok(THEMES.has(t) && t !== id, id + ': ' + t);
+    assert.deepEqual(TH.presets(look, THEMES), [id, ...look.themes]);
+    assert.equal(new Set(TH.presets(look, THEMES)).size, 3);
+    const own = TH.apply(look, THEMES.get(id));
+    assert.equal(JSON.stringify(sceneIn(own).drawn), JSON.stringify(sceneIn(look).drawn), id + ' in its own theme');      // JSON: a gradient carries a function
+  });
+
+  test('look ' + id + ': every theme makes a complete look, and every colour it draws comes from that theme', () => {
+    for (const theme of THEMES.values()) {
+      const look = TH.apply(LOOKS[id], theme), what = id + ' in ' + theme.id;
+      assert.deepEqual(problems(look), [], what);
+      assert.equal(look.claims.providers, !!look.palette.provider, what + ': claims.providers');
+      if (look.claims.classes) assert.equal(new Set(M.CLASSES.map(c => look.palette.cls[c].toLowerCase())).size, 5, what + ': claims a colour for each class');
+      assert.equal(look.glow, !!LOOKS[id].glow && theme.kind === 'dark', what + ': a glow on a dark theme only');
+      const allowed = coloursOf(look), out = new Set();
+      for (const selected of ['', FIXED.SELECTED]) {
+        const { view, drawn, frame } = sceneIn(look);
+        if (selected) { view.setSelected(selected); frame(); }
+        for (const c of drawnColours(drawn)) if (!allowed.has(c)) out.add(c);
+        // Drawn through its own space: a space that throws on a theme's colours is refused, and the look falls to the floors.
+        assert.deepEqual([view.spaceInfo.id, view.spaceInfo.error], [E.spaceId(LOOKS[id]), ''], what + (selected ? ', selected' : ''));
+      }
+      assert.deepEqual([...out], [], what + ': drawn in colours the theme does not hold');
+    }
+  });
+}
+
+test('a look wears the owner\'s pick for it, else the first of its three that suits the editor, else its first', () => {
+  const pick = (id, picked, kind) => TH.chosen(LOOKS[id], THEMES, picked, kind);
+  assert.deepEqual([pick('nexus', undefined, 'dark'), pick('nexus', undefined, 'light')], ['nexus', 'glasshouse'], 'NEXUS as the host\'s rule always had it');
+  assert.equal(pick('nexus', 'paper', 'dark'), 'paper', 'the owner\'s pick, also one not among the three');
+  assert.equal(pick('nexus', 'no-such-theme', 'light'), 'glasshouse');
+  assert.equal(pick('nexus', '__proto__', 'dark'), 'nexus');
+  assert.equal(pick('editor-theme', undefined, 'light'), 'editor-theme', 'a theme that reads the editor suits either');
+  assert.equal(pick('battle-neon', undefined, 'light'), 'battle-neon', 'none of the three is light: the first');
+  for (const id of IDS) for (const kind of ['dark', 'light']) assert.ok(TH.presets(LOOKS[id], THEMES).includes(pick(id, undefined, kind)), id + ' ' + kind);
+});
+
+test('the owner\'s setting: a shipped theme changed, a new one from a base, null takes a key away, and anything else is left out and named', () => {
+  assert.equal(TH.withOwn(THEMES, null).themes.size, THEMES.size);
+  assert.deepEqual(TH.withOwn(THEMES, [1]).problems, ['wyardenMonitor.themes must be an object of themes']);
+  const { themes, problems: wrong } = TH.withOwn(THEMES, {
+    nexus: { accent: '#ff0000', cls: { tool: '#00ff00' }, provider: null, titleColor: '#123456' },
+    'my-dusk': { name: 'Dusk', base: 'paper', kind: 'dark', bg: '#101010', decor: ['#202020'] },
+    'no-base': { base: 'no-such-theme', ink: 'rgb(1, 2, 3)' },
+    'Bad Id': { bg: '#000' }, broken: 'red',
+    paper: { bg: 'url(x)', fill: .5, cls: { tool: '#fff', robot: '#fff' }, decor: new Array(13).fill('#fff'), ground: { shape: 'spiral' }, kind: 'grey', titleShadow: '0 0 4px red; x: y' }
+  });
+  const nexus = themes.get('nexus');
+  assert.deepEqual([nexus.name, nexus.edited, nexus.own, nexus.palette.accent, nexus.palette.cls.tool, nexus.palette.cls.agent, nexus.palette.provider, nexus.page.titleColor],
+    ['NEXUS', true, false, '#ff0000', '#00ff00', THEMES.get('nexus').palette.cls.agent, undefined, '#123456']);
+  assert.equal(TH.apply(LOOKS.nexus, nexus).claims.providers, false, 'without provider colours the agents take their class\'s');
+  const dusk = themes.get('my-dusk'), paper = THEMES.get('paper');
+  assert.deepEqual([dusk.name, dusk.own, dusk.kind, dusk.palette.bg, dusk.palette.ink, dusk.palette.decor], ['Dusk', true, 'dark', '#101010', paper.palette.ink, ['#202020']]);
+  assert.deepEqual([themes.get('no-base').name, themes.get('no-base').palette.ink, themes.get('no-base').palette.bg], ['no-base', 'rgb(1, 2, 3)', THEMES.get('nexus').palette.bg], 'an unknown base is NEXUS');
+  assert.ok(!themes.has('Bad Id') && !themes.has('broken'));
+  assert.deepEqual(themes.get('paper').palette, Object.assign({}, paper.palette, { cls: Object.assign({}, paper.palette.cls, { tool: '#fff' }) }), 'only the one valid colour is taken');
+  for (const said of ['"Bad Id"', 'broken: must be an object', 'paper: bg must be a colour', 'paper: fill is not a theme key', 'paper: cls.robot', 'paper: decor must be 1 to 12 colours', 'paper: ground', 'paper: kind', 'paper: titleShadow'])
+    assert.ok(wrong.some(p => p.includes(said)), 'named: ' + said + ' in ' + JSON.stringify(wrong));
+  // Each changed theme still makes a complete look.
+  for (const t of themes.values()) assert.deepEqual(problems(TH.apply(LOOKS.lattice, t)), [], t.id);
+  // The editor's colours first, then the owner's over them.
+  const editor = TH.withOwn(THEMES, { 'editor-theme': { accent: '#abcdef' } }).themes.get('editor-theme');
+  const read = (name, fallback) => (name === '--vscode-editor-background' ? '#ffffff' : fallback);
+  const worn = TH.apply(LOOKS.nexus, editor, read);
+  assert.deepEqual([worn.theme, worn.palette.bg, worn.palette.accent], ['light', '#ffffff', '#abcdef']);
+});
+
+test('"Edit colours…" seeds the setting with a theme\'s colours, and the setting gives that theme back unchanged', () => {
+  for (const t of THEMES.values()) {
+    const seed = JSON.parse(JSON.stringify(TH.seed(t))), back = TH.withOwn(THEMES, { [t.id]: seed });
+    assert.deepEqual(back.problems, [], t.id);
+    if (typeof t.fromPage === 'function') { assert.deepEqual(seed, {}, t.id + ': a theme that reads the editor keeps doing so'); continue; }
+    const again = back.themes.get(t.id);
+    assert.deepEqual([again.name, again.kind, again.palette, again.page], [t.name, t.kind, t.palette, t.page], t.id);
+  }
+  // The manifest's schema names every key the setting may hold, so settings.json suggests them all.
+  const schema = require('../package.json').contributes.configuration.properties['wyardenMonitor.themes'];
+  assert.equal(schema.scope, 'application', 'a workspace cannot set it');
+  assert.deepEqual(Object.keys(schema.additionalProperties.properties).sort(), ['name', 'base', 'kind', ...TH.COLOURS, ...TH.PAGE_COLOURS].sort());
+  for (const [group, keys] of Object.entries(TH.GROUP_KEYS)) assert.deepEqual(Object.keys(schema.additionalProperties.properties[group].properties), keys, group);
+});
+
 /* ---------- in the browser ---------- */
 
 const browser = findBrowser();
@@ -1156,7 +1279,7 @@ const DRAWN_TWICE = `(() => {
 })()`;
 const centre = selector => `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
   return { x, y, w: r.width, h: r.height, inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, onTop: e.contains(document.elementFromPoint(x, y)) }; })()`;
-const LOOK_STATE = `({ look: document.documentElement.dataset.look, state: Monitor3D.state.look, chosen: Monitor3D.state.lookChosen, pressed: [...document.querySelectorAll('button[data-look][aria-pressed="true"]')].map(b => b.dataset.look),
+const LOOK_STATE = `({ look: document.documentElement.dataset.look, state: Monitor3D.state.look, theme: document.documentElement.dataset.theme, themeName: document.querySelector('#theme-name .look-label').textContent, pressed: [...document.querySelectorAll('button[data-look][aria-pressed="true"]')].map(b => b.dataset.look),
   name: document.querySelector('#look-name .look-label').textContent, tag: !document.querySelector('#look-name .look-tag').hidden, open: !document.getElementById('look-panel').hidden, focus: document.activeElement && (document.activeElement.id || document.activeElement.dataset.look || document.activeElement.tagName) })`;
 const FRAME_MS = `(() => { const v = Monitor3D.view, out = []; for (let i = 0; i < 5; i++) v.draw(new Set(['input'])); for (let i = 0; i < 41; i++) { v.draw(new Set(['input'])); out.push(v.stats.ms); } return out; })()`;
 const median = list => { const s = list.slice().sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
@@ -1197,7 +1320,7 @@ describe('the looks in a headless browser', () => {
     assert.deepEqual(await h.eval('__m.csp'), [], what + ': the policy');
   };
 
-  it('the switcher is built from the list: 18 buttons in order, grouped, stubs marked "not built", and buttons only', T, async () => {
+  it('the switcher is built from the list: a button for each look in order, grouped, stubs marked "not built", and buttons only', T, async () => {
     await openScene();
     const page = await h.eval(`({
       registered: Object.keys(MonitorLooks),
@@ -1238,7 +1361,8 @@ describe('the looks in a headless browser', () => {
       const s = await h.eval(LOOK_STATE);
       assert.equal(s.look, id, 'document.documentElement.dataset.look');
       assert.deepEqual(s.pressed, [id], 'its button alone is pressed');
-      assert.deepEqual([s.state, s.chosen, s.name, s.tag, s.open], [id, true, R.entry(id).name, false, false]);
+      assert.deepEqual([s.state, s.name, s.tag, s.open], [id, R.entry(id).name, false, false]);
+      assert.equal(s.theme, TH.chosen(LOOKS[id], THEMES, undefined, 'dark'), id + ': in its theme for a dark editor');
       const a = await h.counters(); await sleep(3000); const b = await h.counters();
       assert.equal(b[0] - a[0], 0, 'frames drawn at rest');
       assert.equal(b[1] - a[1], 0, 'animation frames asked for at rest');
@@ -1302,18 +1426,18 @@ describe('the looks in a headless browser', () => {
         assert.ok(fits.left >= 0 && fits.right <= size.width);
       }
       assert.equal(await h.eval('document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight'), true, 'the page does not scroll');
-      // Next from the last look is the first; previous from the first is the last; 18 steps come back.
+      // Next from the last look is the first; previous from the first is the last; a step for each look comes back.
       await clickOn('#look-next');
       assert.equal((await h.eval(LOOK_STATE)).look, IDS[0]);
       await clickOn('#look-prev');
-      assert.equal((await h.eval(LOOK_STATE)).look, IDS[17]);
+      assert.equal((await h.eval(LOOK_STATE)).look, IDS[IDS.length - 1]);
       const seen = [];
-      for (let i = 0; i < 18; i++) { await clickOn('#look-next'); seen.push((await h.eval(LOOK_STATE)).look); }
+      for (let i = 0; i < IDS.length; i++) { await clickOn('#look-next'); seen.push((await h.eval(LOOK_STATE)).look); }
       assert.deepEqual(seen, IDS, 'next goes through the list in order');
       // A press outside the open list closes it, and chooses nothing.
       await clickOn('#look-name');
       await clickOn('#status');
-      assert.deepEqual([(await h.eval(LOOK_STATE)).open, (await h.eval(LOOK_STATE)).look], [false, IDS[17]]);
+      assert.deepEqual([(await h.eval(LOOK_STATE)).open, (await h.eval(LOOK_STATE)).look], [false, IDS[IDS.length - 1]]);
       if (process.env.WYARDEN_PAGE_SHOTS || size.width === 800) { await clickOn('#look-name'); await h.screenshot(path.join(SHOTS, 'switcher-' + size.width + 'x' + size.height + '.png')); }
       await noErrors('the switcher at ' + size.width);
     });
@@ -1332,15 +1456,15 @@ describe('the looks in a headless browser', () => {
     await h.key('ArrowLeft', 'ArrowLeft', 37);
     assert.equal((await h.eval(LOOK_STATE)).focus, IDS[2]);
     await h.key('End', 'End', 35);
-    assert.equal((await h.eval(LOOK_STATE)).focus, IDS[17]);
+    assert.equal((await h.eval(LOOK_STATE)).focus, IDS[IDS.length - 1]);
     await h.key('Home', 'Home', 36); await h.key('ArrowLeft', 'ArrowLeft', 37);
-    assert.equal((await h.eval(LOOK_STATE)).focus, IDS[17], 'the arrows go round');
+    assert.equal((await h.eval(LOOK_STATE)).focus, IDS[IDS.length - 1], 'the arrows go round');
     assert.equal((await h.eval(LOOK_STATE)).look, 'nexus', 'moving the focus chooses nothing');
     await h.key('Home', 'Home', 36); await h.key('ArrowRight', 'ArrowRight', 39); await h.key('ArrowRight', 'ArrowRight', 39);
     await enter();
     await sleep(150);
     s = await h.eval(LOOK_STATE);
-    assert.deepEqual([s.look, s.pressed, s.open, s.focus, s.chosen], [IDS[2], [IDS[2]], false, 'look-name', true], 'Enter chooses, closes the list and puts the focus back on the name');
+    assert.deepEqual([s.look, s.pressed, s.open, s.focus], [IDS[2], [IDS[2]], false, 'look-name'], 'Enter chooses, closes the list and puts the focus back on the name');
     // Escape closes without choosing; the arrows beside the name are ordinary buttons.
     await h.key('ArrowDown', 'ArrowDown', 40);
     await sleep(100);
@@ -1361,33 +1485,101 @@ describe('the looks in a headless browser', () => {
     const stubbed = STUBS.includes(IDS[4]), named = R.entry(IDS[4]).name;
     assert.equal(s.tag, stubbed, IDS[4] + (stubbed ? ' is a stub: it is marked' : ' is built: it is not marked'));
     assert.equal(await h.eval('document.getElementById("look-name").getAttribute("aria-label")'), 'Look: ' + named + (stubbed ? ', not built' : '') + '. Choose a look');
-    assert.equal(await h.eval('document.getElementById("live").textContent'), 'Look: ' + named + (stubbed ? ', not built yet' : '') + '.');
+    assert.equal(await h.eval('document.getElementById("live").textContent'), 'Look: ' + named + (stubbed ? ', not built yet' : '') + ', in ' + THEMES.get(s.theme).name + '.');
     await noErrors('the switcher by keyboard');
   });
 
-  it('the host\'s rule: the editor\'s theme picks NEXUS or Glasshouse until a look is chosen; the choice is saved and comes back', T, async () => {
-    await openScene();
-    await h.deliver({ v: 1, type: 'look', look: 'glasshouse' });
-    assert.deepEqual([(await h.eval(LOOK_STATE)).look, (await h.eval(LOOK_STATE)).chosen], ['glasshouse', false]);
-    await h.deliver({ v: 1, type: 'look', look: 'nexus' });
-    assert.equal((await h.eval(LOOK_STATE)).look, 'nexus');
-    // "Next look" is a choice, as a button of the list is.
-    await clickOn('#look-next'); await clickOn('#look-next');
-    assert.deepEqual([(await h.eval(LOOK_STATE)).look, (await h.eval(LOOK_STATE)).chosen], ['nexus-mockup', true]);
-    for (const look of ['glasshouse', 'nexus', 'circuit-city', 'toString']) await h.deliver({ v: 1, type: 'look', look });
-    assert.equal((await h.eval(LOOK_STATE)).look, 'nexus-mockup', 'the owner\'s choice stays when the theme changes');
+  it('the theme switcher: the look\'s three first, then the rest; a pick is the look\'s own, saved, and outlives the editor\'s light or dark', T, async () => {
+    await openScene({ width: 800, height: 600 });
+    const panel = `({ groups: [...document.querySelectorAll('#theme-panel .look-group')].map(g => ({ name: g.getAttribute('aria-label'), ids: [...g.querySelectorAll('button[data-theme]')].map(b => b.dataset.theme) })),
+      swatches: [...document.querySelectorAll('#theme-panel button[data-theme] .swatch')].map(x => x.children.length), edit: !!document.getElementById('theme-edit'),
+      problems: (document.querySelector('#theme-panel .theme-problems') || {}).textContent || '' })`;
+    let p = await h.eval(panel);
+    assert.deepEqual(p.groups.map(g => g.name), ['For NEXUS', 'More themes'], 'no group of the owner\'s own while there are none');
+    assert.deepEqual(p.groups[0].ids, TH.presets(LOOKS.nexus, THEMES));
+    assert.deepEqual(p.groups.flatMap(g => g.ids).sort(), [...THEMES.keys()].sort(), 'every theme, once');
+    assert.ok(p.swatches.length === THEMES.size && p.swatches.every(n => n === 5) && p.edit, 'a strip of colours on each, and "Edit colours…"');
+    // The editor's light or dark picks among the look's three until the owner picks.
+    await h.deliver({ v: 1, type: 'look', kind: 'light' });
+    assert.deepEqual([(await h.eval(LOOK_STATE)).theme, (await h.eval(LOOK_STATE)).themeName], ['glasshouse', 'Glasshouse']);
+    assert.equal(await h.eval('Monitor3D.view.look.palette.bg'), THEMES.get('glasshouse').palette.bg, 'the scene is drawn in it');
+    await h.deliver({ v: 1, type: 'look', kind: 'dark' });
+    assert.equal((await h.eval(LOOK_STATE)).theme, 'nexus');
+    // A pick by pointer, a theme that is not among the three.
+    await clickOn('#theme-name');
+    await clickOn('#theme-panel button[data-theme="battle-neon"]');
+    let s = await h.eval(LOOK_STATE);
+    assert.deepEqual([s.look, s.theme, s.themeName], ['nexus', 'battle-neon', 'Battle neon']);
+    assert.equal(await h.eval('Monitor3D.view.look.palette.bg'), THEMES.get('battle-neon').palette.bg);
+    assert.equal(await h.eval('getComputedStyle(document.body).backgroundColor'), 'rgb(11, 11, 20)', 'the page round the scene too');
+    assert.equal(await h.eval('document.getElementById("live").textContent'), 'Theme: Battle neon.');
+    await h.deliver({ v: 1, type: 'look', kind: 'light' });
+    assert.equal((await h.eval(LOOK_STATE)).theme, 'battle-neon', 'the owner\'s pick wins over the editor');
+    // Another look comes in its own theme; back on NEXUS the pick is still there. Previous and next go through the list.
+    await clickOn('#look-next');
+    s = await h.eval(LOOK_STATE);
+    assert.deepEqual([s.look, s.theme], [IDS[1], TH.chosen(LOOKS[IDS[1]], THEMES, undefined, 'light')]);
+    p = await h.eval(panel);
+    assert.equal(p.groups[0].name, 'For ' + R.entry(IDS[1]).name, 'the first group follows the look');
+    await clickOn('#theme-next');
+    const order = p.groups.flatMap(g => g.ids);
+    assert.equal((await h.eval(LOOK_STATE)).theme, order[(order.indexOf(s.theme) + 1) % order.length], 'next is the next in the list');
+    await clickOn('#look-prev');
+    assert.deepEqual([(await h.eval(LOOK_STATE)).look, (await h.eval(LOOK_STATE)).theme], ['nexus', 'battle-neon']);
     const saved = (await h.eval('window.__states')).pop();
-    assert.deepEqual([saved.look, saved.lookChosen], ['nexus-mockup', true]);
+    assert.deepEqual([saved.look, saved.themes.nexus, saved.kind], ['nexus', 'battle-neon', 'light']);
     await openScene(undefined, saved);
-    await h.deliver({ v: 1, type: 'look', look: 'glasshouse' });
-    const s = await h.eval(LOOK_STATE);
-    assert.deepEqual([s.look, s.pressed, s.name, s.chosen], ['nexus-mockup', ['nexus-mockup'], 'NEXUS mock-up', true], 'after a reload');
+    s = await h.eval(LOOK_STATE);
+    assert.deepEqual([s.look, s.theme, s.pressed], ['nexus', 'battle-neon', ['nexus']], 'after a reload');
+    assert.equal(await h.eval('document.querySelector("#theme-panel [data-theme=battle-neon]").getAttribute("aria-pressed")'), 'true');
     // Every look of the list comes back from the saved state, a stub as well as a built one.
-    for (const id of [IDS[15], STUBS[0], BUILT[BUILT.length - 1]].filter(Boolean)) {
-      await openScene(undefined, { v: 1, look: id, lookChosen: true });
+    for (const id of [IDS[IDS.length - 1], STUBS[0], BUILT[BUILT.length - 1]].filter(Boolean)) {
+      await openScene(undefined, { v: 1, look: id });
       assert.deepEqual([(await h.eval(LOOK_STATE)).look, (await h.eval(LOOK_STATE)).tag], [id, STUBS.includes(id)], id + ' from the saved state');
     }
-    await noErrors('the host\'s rule');
+    await noErrors('the theme switcher');
+  });
+
+  it('the owner\'s own themes: the host\'s setting adds and changes themes at once; "Edit colours…" asks the host to open it', T, async () => {
+    await openScene({ width: 800, height: 600 });
+    await h.deliver({ v: 1, type: 'themes', themes: { nexus: { bg: '#102030' }, 'my-dusk': { name: 'Dusk', base: 'paper', bg: '#101010', kind: 'dark' }, 'Bad Id': {}, paper: { bg: 'url(x)' } } });
+    await sleep(200);
+    assert.equal(await h.eval('Monitor3D.view.look.palette.bg'), '#102030', 'the theme shown is changed at once');
+    await clickOn('#theme-name');
+    const groups = await h.eval(`[...document.querySelectorAll('#theme-panel .look-group')].map(g => [g.getAttribute('aria-label'), [...g.querySelectorAll('button[data-theme]')].map(b => b.dataset.theme + (b.querySelector('.look-tag') ? ':' + b.querySelector('.look-tag').textContent : ''))])`);
+    assert.deepEqual(groups.map(g => g[0]), ['For NEXUS', 'More themes', 'Your themes']);
+    assert.equal(groups[0][1][0], 'nexus:edited', 'a changed shipped theme is marked');
+    assert.deepEqual(groups[2][1], ['my-dusk']);
+    const problems = await h.eval(`document.querySelector('#theme-panel .theme-problems').textContent`);
+    assert.match(problems, /^Left out of your themes setting: "Bad Id": .*paper: bg must be a colour\.$/);
+    await clickOn('#theme-panel button[data-theme="my-dusk"]');
+    assert.deepEqual([(await h.eval(LOOK_STATE)).theme, (await h.eval(LOOK_STATE)).themeName, await h.eval('Monitor3D.view.look.palette.bg')], ['my-dusk', 'Dusk', '#101010']);
+    // "Edit colours…": the page sends the theme's colours; the host writes them only where the setting has none.
+    await clickOn('#theme-name');
+    await clickOn('#theme-edit');
+    const sent = (await h.posted()).filter(m => m.type === 'theme-edit');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].theme, 'my-dusk');
+    assert.deepEqual([sent[0].colours.name, sent[0].colours.bg, sent[0].colours.kind], ['Dusk', '#101010', 'dark']);
+    assert.equal((await h.eval(LOOK_STATE)).open, false, 'the list closes');
+    // The setting is emptied: the owner's theme is gone, so the look falls back on its three.
+    await h.deliver({ v: 1, type: 'themes', themes: null });
+    await sleep(200);
+    assert.deepEqual([(await h.eval(LOOK_STATE)).theme, await h.eval('Monitor3D.view.look.palette.bg')], ['nexus', THEMES.get('nexus').palette.bg]);
+    await noErrors('the owner\'s themes');
+  });
+
+  it('every theme\'s name is shown in full in the bar, at 800 and at 560 wide', T, async () => {
+    for (const width of [800, 560]) {
+      await openScene({ width, height: 600 });
+      for (const id of THEMES.keys()) {
+        await h.eval(`Monitor3D.chooseTheme(${JSON.stringify(id)})`);
+        const fits = await h.eval(`(() => { const l = document.querySelector('#theme-name .look-label'), b = document.getElementById('theme-name').getBoundingClientRect(); return { cut: l.scrollWidth > l.clientWidth, right: b.right, bar: document.querySelector('.bar').getBoundingClientRect().height }; })()`);
+        assert.ok(!fits.cut && fits.right <= width, id + ' at ' + width + ': ' + JSON.stringify(fits));
+      }
+      assert.equal(await h.eval('document.documentElement.scrollWidth <= innerWidth'), true, 'the page does not scroll sideways at ' + width);
+    }
+    await noErrors('theme names');
   });
 
   it('a look\'s lettering and panel variables are set while it is shown and cleared when another is; the scene keeps its size', T, async () => {
@@ -1440,22 +1632,22 @@ describe('the looks in a headless browser', () => {
     await h.eval(KNOBS_SOURCE);
     await h.eval('Monitor3D.chooseLook("every-knob")');
     await sleep(300);
-    const read = '[MonitorLooks["every-knob"].palette.bg, document.documentElement.style.getPropertyValue("--bg"), MonitorLooks["every-knob"].palette.ink, document.documentElement.style.getPropertyValue("--ink"), Monitor3D.state.lookChosen]';
-    assert.deepEqual(await h.eval(read), ['#f4efe6', '#f4efe6', '#1b1b1b', '#1b1b1b', true], 'no editor variables: the fixed fall-backs');
+    const read = '[Monitor3D.view.look.palette.bg, document.documentElement.style.getPropertyValue("--bg"), Monitor3D.view.look.palette.ink, document.documentElement.style.getPropertyValue("--ink"), Monitor3D.state.look]';
+    assert.deepEqual(await h.eval(read), ['#f4efe6', '#f4efe6', '#1b1b1b', '#1b1b1b', 'every-knob'], 'no editor variables: the fixed fall-backs');
     const corner = `(() => { const d = Monitor3D.view.ctx.getImageData(2, 2, 1, 1).data; return [d[0], d[1], d[2]]; })()`;
     assert.deepEqual(await h.eval(corner), [0xf4, 0xef, 0xe6]);
     // The editor changes its theme: VS Code rewrites the variables on <html>. The page notices by itself.
     let before = await h.counters();
     await h.eval('document.documentElement.style.setProperty("--vscode-editor-background", "#123456"); document.documentElement.style.setProperty("--vscode-editor-foreground", "#fedcba")');
     await sleep(400);
-    assert.deepEqual(await h.eval(read), ['#123456', '#123456', '#fedcba', '#fedcba', true]);
+    assert.deepEqual(await h.eval(read), ['#123456', '#123456', '#fedcba', '#fedcba', 'every-knob']);
     assert.deepEqual(await h.eval(corner), [0x12, 0x34, 0x56], 'the scene is drawn again in the new colour');
     let after = await h.counters();
     assert.ok(after[0] - before[0] >= 1 && after[0] - before[0] <= 2, 'one frame for the change (two at most): ' + (after[0] - before[0]));
     // The host's own word that the theme changed does the same, and never changes the look the owner chose.
     await h.eval('window.__probe = MonitorLooks["every-knob"].fromPage; MonitorLooks["every-knob"].fromPage = function (read) { window.__reads = (window.__reads || 0) + 1; return window.__probe.call(this, read); }');
-    await h.deliver({ v: 1, type: 'look', look: 'glasshouse' });
-    assert.equal(await h.eval('window.__reads'), 1, 'a "look" message makes the look read the page again');
+    await h.deliver({ v: 1, type: 'look', kind: 'light' });
+    assert.ok(await h.eval('window.__reads') >= 1, 'a "look" message makes the look read the page again');
     assert.equal((await h.eval(LOOK_STATE)).look, 'every-knob');
     // At rest nothing reads and nothing draws: not the page's own writes to <html>, not a class on <body>.
     before = await h.counters();
@@ -1465,12 +1657,12 @@ describe('the looks in a headless browser', () => {
     assert.equal(after[0] - before[0], 0, 'frames after changes that are not the look\'s colours');
     assert.equal(after[1] - before[1], 0, 'animation frames asked for');
     assert.ok(await h.eval('window.__reads') >= 2, 'the look did look at the page, and found the same colours');
-    // In a look that does not read the page, a change of theme costs nothing at all.
-    await h.eval('Monitor3D.chooseLook("nexus")');
+    // In a look and a theme that do not read the page, a change of the editor's theme costs nothing at all.
+    await h.eval('Monitor3D.chooseLook("nexus"); Monitor3D.chooseTheme("nexus")');
     await sleep(300);
     before = await h.counters();
     await h.eval('document.documentElement.style.setProperty("--vscode-editor-background", "#abcdef"); document.body.className = "vscode-light"');
-    await h.deliver({ v: 1, type: 'look', look: 'glasshouse' });
+    await h.deliver({ v: 1, type: 'look', kind: 'light' });
     await sleep(1000);
     after = await h.counters();
     assert.deepEqual([after[0] - before[0], after[1] - before[1], (await h.eval(LOOK_STATE)).look], [0, 0, 'nexus']);

@@ -44,7 +44,9 @@
 
   const look = {
     id: 'paper-dark',
-    name: 'Paper dark',
+    name: 'Star Chart',
+    themeName: 'Paper dark',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['orbital', 'paper'], // with its own, the three themes it offers first
     theme: 'dark',
     // One ink for five classes: told apart by shape only, like an engraving.
     claims: {},
@@ -70,11 +72,11 @@
         is framed. In the star chart the plate draws its own head (scenery), so the backdrop draws nothing there. */
     backdrop(scene) {
       if (scene.anchors && scene.anchors.plate) return [];
-      const { min, max } = scene.bounds;
+      const { min, max } = scene.bounds, pal = this.palette;        // a theme's palette: the title in its ink, the rule in its line
       const x0 = min[0] - 40, x1 = max[0] + 40, z = max[2] + 30, y = max[1] + 45;
       return [
-        { text: 'Wyarden', at: [x0, y + 10, z], color: INK, alpha: 1, size: 40, align: 'left' },
-        { lines: [[[x0, y, z], [x1, y, z]]], color: INK, alpha: .9, width: .7 }
+        { text: 'Wyarden', at: [x0, y + 10, z], color: pal.ink, alpha: 1, size: 40, align: 'left' },
+        { lines: [[[x0, y, z], [x1, y, z]]], color: pal.line, alpha: .9, width: .7 }
       ];
     },
     mesh(key) {
@@ -194,7 +196,9 @@
       zoom: [0, 0],                          // the eye stands at the dome's centre
       select: 'focus'                        // the owner's selection turns the head to the star
     },
-    layout({ model, selected, isolated, separated, heightOf }) {
+    layout({ model, selected, isolated, separated, heightOf, palette }) {
+      // A theme's palette: the plate's lines and stars in its line, its words in its ink, the servers' name in its quiet text.
+      const LINE = palette.line, INK = palette.ink, QUIET = palette.muted;
       const SEP = separated ? SPREAD : 1, iso = isolated != null;
       const IX = iso ? MID[isolated % 6] * PU : 0, IY = iso ? -PV * Math.floor(isolated / 6) : 0;
       const places = new Map(), chart = new Map(), mid = new Map(), slotOf = new Map(), agents = [], cols = new Set(), standing = new Set();
@@ -253,14 +257,14 @@
         field.push(world(p[0], p[1]));
       }
       const scenery = [
-        { lines: NET, color: INK, alpha: .10, width: .5 },
-        { lines: SKY, color: INK, alpha: .45, width: .7 },
-        { lines: borders, color: INK, alpha: .35, width: .6, dash: [3, 4] },
-        { lines: figure, color: INK, alpha: .30, width: .6 },
-        { lines: rays, color: INK, alpha: .85, width: .9 },
-        { lines: [arc], color: INK, alpha: .40, width: .6, dash: [2, 5] },
-        { lines: [chartLine(s => [all[0] + (all[1] - all[0]) * s, SEP * 480], 8)], color: INK, alpha: .90, width: .7 },
-        { dots: field, color: INK, alpha: .30, size: .6 },
+        { lines: NET, color: LINE, alpha: .10, width: .5 },
+        { lines: SKY, color: LINE, alpha: .45, width: .7 },
+        { lines: borders, color: LINE, alpha: .35, width: .6, dash: [3, 4] },
+        { lines: figure, color: LINE, alpha: .30, width: .6 },
+        { lines: rays, color: LINE, alpha: .85, width: .9 },
+        { lines: [arc], color: LINE, alpha: .40, width: .6, dash: [2, 5] },
+        { lines: [chartLine(s => [all[0] + (all[1] - all[0]) * s, SEP * 480], 8)], color: LINE, alpha: .90, width: .7 },
+        { dots: field, color: LINE, alpha: .30, size: .6 },
         { text: 'Wyarden', at: world(all[0], SEP * 492), color: INK, alpha: 1, size: 40, align: 'left' },
         { text: 'MCP servers', at: world(SEP * (-340 + IX), SEP * (342 + IY)), color: QUIET, alpha: .9, size: 11, align: 'right' },
         ...names

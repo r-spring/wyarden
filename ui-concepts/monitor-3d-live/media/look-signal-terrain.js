@@ -44,10 +44,15 @@
     const mountain = 90 * Math.exp(-((x + 60) ** 2 + (z + 80) ** 2) / 55000), ridge = 55 * Math.exp(-((x - 290) ** 2 + (z + 40) ** 2) / 24000);
     return mountain + ridge + 19 * Math.sin(x * .009 + z * .004) + 12 * Math.cos(z * .013) - 42 + Math.sin(x * .003) * 3;
   }
+  // The land's own colours: the height field's low, middle and high ground and its contours. They are palette.decor, and
+  // the scenery and the backdrop read them back from the palette they are handed, so a theme recolours the land.
+  const LOW = '#4c7c70', MID = '#a6bc7e', HIGH = '#d9bc78', CONTOUR = '#d4c88e';
 
   const look = {
     id: 'signal-terrain',
     name: 'Signal Terrain',
+    themeName: 'Signal Terrain',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['paper', 'event-horizon'], // with its own, the three themes it offers first
     theme: 'dark',
     // Neither rule: the original draws every node with the one beacon, in one of two colours.
     claims: {},
@@ -86,6 +91,9 @@
       clash: '#ff785e',
       // worlds.css .terrain .viewport: radial-gradient(ellipse at 50% 60%, #133c32, #07191a 80%).
       ground: { shape: 'round', at: [.5, .6], stops: [[0, '#133c32'], [.8, '#07191a']] },
+      // The land's colours, most used first: the low ground and the plain, the contours, the middle ground and the words
+      // on the land, the high ground and the pass's words.
+      decor: [LOW, CONTOUR, MID, HIGH, '#a3bc89'],          // the last: the region names' green
       // The original's engine.js line 75: a node's label is in the node's own colour (the selected one in the text colour).
       captionNode: true,
       // Wireframe, as the original drew it. captionHalo: its labels had a shadow of the background (blur 4).
@@ -107,9 +115,13 @@
     },
     /** On the terrain (the space names its pass) the land is the space's own scenery, and nothing is drawn here.
         On the floors: the fixed landscape, the height field as a wire grid in three colours, its contours, three
-        landform names and a north arrow, still, under the lowest floor and growing with the floors. */
+        landform names and a north arrow, still, under the lowest floor and growing with the floors. Its colours come from
+        the look it is called on: the land's from decor, the original's gold as the secondary class colour (a subagent's)
+        and its region green as decor 4: never a state's colour, which in another theme would make the land say a state. */
     backdrop(scene) {
       if (scene.anchors && scene.anchors.pass) return [];
+      const pal = this.palette, LOW = E.decor(pal, 0), CONTOUR = E.decor(pal, 1), MID = E.decor(pal, 2), HIGH = E.decor(pal, 3);
+      const GOLD = pal.cls.subagent, GREEN = E.decor(pal, 4);
       const { min, max } = scene.bounds, cx = (min[0] + max[0]) / 2, cz = (min[2] + max[2]) / 2;
       // The source's field is 990 square round a scene some 600 across; here it grows with the floors.
       const k = Math.max(1, (Math.max(max[0] - min[0], max[2] - min[2]) + 400) / 990);
@@ -133,15 +145,15 @@
       // The north arrow, moved in from the field's corner (-450, -400) so it stays on the monitor's stage.
       const ax = -400, az = -180, tip = P(ax, az - 25, 0);
       return [
-        { lines: low, color: '#4c7c70', alpha: .24, width: .65 },
-        { lines: mid, color: '#a6bc7e', alpha: .24, width: .65 },
-        { lines: high, color: '#d9bc78', alpha: .24, width: .65 },
-        { lines: contours, color: '#d4c88e', alpha: .28, width: .9 },
-        { lines: [[P(ax, az + 25, 0), tip], [P(ax - 8, az - 10, 0), tip, P(ax + 8, az - 10, 0)]], color: '#e0b96e', alpha: .8, width: 1 },
-        { text: 'N', at: P(ax, az - 45, 8), color: '#e0b96e', alpha: .8, size: 12, align: 'center' },
-        name('CONTEXT RESERVE', -300, -260, 10, '#a3bc89', .75),
-        name('DELIVERY RIDGE', 305, 10, 8, '#e0b96e', .7),
-        name('CAPABILITY BASIN', -10, 340, 9, '#a3bc89', .7)
+        { lines: low, color: LOW, alpha: .24, width: .65 },
+        { lines: mid, color: MID, alpha: .24, width: .65 },
+        { lines: high, color: HIGH, alpha: .24, width: .65 },
+        { lines: contours, color: CONTOUR, alpha: .28, width: .9 },
+        { lines: [[P(ax, az + 25, 0), tip], [P(ax - 8, az - 10, 0), tip, P(ax + 8, az - 10, 0)]], color: GOLD, alpha: .8, width: 1 },
+        { text: 'N', at: P(ax, az - 45, 8), color: GOLD, alpha: .8, size: 12, align: 'center' },
+        name('CONTEXT RESERVE', -300, -260, 10, GREEN, .75),
+        name('DELIVERY RIDGE', 305, 10, 8, GOLD, .7),
+        name('CAPABILITY BASIN', -10, 340, 9, GREEN, .7)
       ];
     }
   };
@@ -154,10 +166,6 @@
    * the folded nodes' sum for a "+N". R is 2.5 under Separate. Isolate brings the one session's ridge to k = 0.
    */
   const G = 64, SPUR = 288, SOUTH = 144, D0 = 96, PASS_X = -288, STEP = 20, LEVELS = 12;
-  const LOW = '#4c7c70', MID = '#a6bc7e', HIGH = '#d9bc78', CONTOUR = '#d4c88e';
-  // The original's gold and region green are, as written, two of the marks' colours: the scenery takes the nearest
-  // colours of the land itself, so no scenery colour is a state's.
-  const GOLD = HIGH, NAME = MID;
   const BAND = { agent: 0, tool: 1, resource: 2 };
   const CONTOUR_BUDGET = 560, INTERVALS = [1, 2, 3, 4, 6, 12];
 
@@ -217,6 +225,10 @@
       const shown = col => col === -1 || !one || col === isolated;
       const spur = col => { const south = col % 2 !== 0, k = col === isolated ? 0 : Math.floor(col / 2); return { s: south ? -1 : 1, xs: SPUR * k + (south ? SOUTH : 0) }; };
       const heightFor = n => STEP * R * levelOf(useOf(model, n));
+      // The land's colours, from the palette handed in (its decor). The original's gold and region green are, as written,
+      // two of the marks' colours: the scenery takes the nearest colours of the land itself, so no scenery colour is a state's.
+      const LOW = E.decor(palette, 0), CONTOUR = E.decor(palette, 1), MID = E.decor(palette, 2), HIGH = E.decor(palette, 3);
+      const GOLD = HIGH, NAME = MID;
 
       // Places, and each region's lattice of spot heights.
       const places = new Map(), regions = new Map(), dock = new Array(9).fill(null);

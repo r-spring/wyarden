@@ -1,13 +1,15 @@
-/* Monitor 3D mock-up: the NEXUS lattice look. Dark wireframe with a soft glow; the default.
+/* Wyarden 3D monitor: the NEXUS look, the default. Wireframe shapes on the stacked floors (layout.js: it has no space of
+ * its own), with a soft glow on a dark theme. Its own colours are the NEXUS theme; in a light editor it wears the
+ * Glasshouse theme (themes.js), which was a look of its own until 0.5.0 and drew the same floors.
  *
  * Palette and the octahedron, cube and ring meshes are adapted from Entridir
  * (the Entridir repository, GPL v3), commit 63197c31,
  * nexus-3d/ui-concepts/nexus-lattice-29d4d1/scene.js and style.css.
  * Changed: one mesh and one colour for each of the five classes, and no colour that stands for a state.
- * Changed for the working mock-up, at the owner's word: an agent is an icosahedron and a subagent a
+ * Changed at the owner's word: an agent is an icosahedron and a subagent a
  * dodecahedron, both in their provider's colour; and a caption has no plate behind it.
  *
- * A look is palette, meshes and caption style. It has no say in where a node stands.
+ * A look is palette, meshes and caption style. This one has no say in where a node stands.
  */
 (function (root) {
   'use strict';
@@ -15,7 +17,9 @@
 
   const look = {
     id: 'nexus',
-    name: 'NEXUS lattice',
+    name: 'NEXUS',
+    themeName: 'NEXUS',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['glasshouse', 'editor-theme'], // with its own, the three themes it offers first
     theme: 'dark',
     // What the looks test holds this look to: five silhouettes and five colours, one for each class; one hue for each provider.
     claims: { classes: true, providers: true },

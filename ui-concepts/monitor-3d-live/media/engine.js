@@ -2027,7 +2027,11 @@
     }
   }
 
-  const api = { View, Redraw, project, arch, hull, inHull, overlap, shapes, strokes, seeded, BACKDROP, backdropScene, compileBackdrop, drawBadge, drawIcon,
+  /** A theme's scenery colour i (0 to 11): what a look draws its own rings, rules, streets and signs in (themes.js, `decor`).
+      Where the theme has fewer, its accent, line, quiet text and caption colours stand in, in that order. */
+  const decor = (pal, i) => (Array.isArray(pal.decor) && pal.decor[i]) || [pal.accent, pal.line, pal.muted, pal.caption][i % 4];
+
+  const api = { View, Redraw, project, arch, hull, inHull, overlap, shapes, strokes, seeded, decor, BACKDROP, backdropScene, compileBackdrop, drawBadge, drawIcon,
     SCENERY, EMPTY_BOX, FLOORS, WORDS, spaceOf, spaceId, askSpace, compileScenery, basis, faceBasis, groups, spaceKit, projectSpace, wordsOf,
     GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, luminance, contrast, captionColor, ICON, iconCamera, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, PROVIDERS, TOOL_KINDS, TITLE_SHOWN };
   if (inNode) module.exports = api; else root.MonitorEngine = api;
