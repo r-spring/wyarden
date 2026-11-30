@@ -741,6 +741,64 @@ test('focus: the terminals are waited for 1500 ms and no longer; what answered b
   assert.deepEqual(stuck.calls, [info('panelElsewhere')]);
 });
 
+/* ---------- focus: Codex's chat tab, and the other tools across windows ---------- */
+
+const CODEX = { action: 'focus', target: { class: 'agent', id: 'a:codex:' + SID }, member: undefined };
+const codexAnswer = extra => ({ kind: 'session', agent: 'codex', session: SID, cwd: '/home/example/proj', root: null, pid: null, ...extra });
+/** A window whose second tab group holds a Codex chat tab for thread `id`, beside a text file and a webview. */
+function withCodexTab(vscode, id) {
+  const uri = { scheme: 'openai-codex', path: '/local/' + id, value: 'openai-codex://route/local/' + id };
+  vscode.window.tabGroups.all[0].tabs = [{ input: { uri: { scheme: 'file', path: '/local/' + id } } }, { input: { viewType: 'example.webview' } }];
+  vscode.window.tabGroups.all[1].tabs = [{ input: { uri, viewType: 'chatgpt.conversationEditor' } }];
+  return uri;
+}
+
+test('focus: an open Codex chat tab of the thread is shown in its own group, with no process looked for', async () => {
+  const vscode = fakeVscode({ terminals: [] });
+  const opened = [];
+  const real = vscode.commands.executeCommand;
+  vscode.commands.executeCommand = async (name, ...args) => { if (name === 'vscode.openWith') opened.push(args); return real(name, ...args); };
+  const uri = withCodexTab(vscode, SID);
+  const deps = focusDeps({ answer: codexAnswer() });
+  assert.equal(await actions.focus(vscode, deps, CODEX), 'panel');
+  assert.deepEqual(opened, [[uri, 'chatgpt.conversationEditor', { viewColumn: 2, preview: false }]]);
+  assert.deepEqual(deps.asked.session, [], 'the tab names the thread; no process is needed');
+  assert.deepEqual(vscode.calls, [['executeCommand', 'vscode.openWith', uri.value]]);
+});
+
+test('focus: a Codex tab of another thread is not this one; then the process decides, as for any session', async () => {
+  const vscode = fakeVscode({ terminals: [{ name: 'codex', pid: SHELL }] });
+  withCodexTab(vscode, SID.replace('f0c5', 'f0c6'));
+  const deps = focusDeps({ answer: codexAnswer(), entry: { pid: PID }, tree: { chain: [PID, SHELL, 1], known: true } });
+  assert.equal(await actions.focus(vscode, deps, CODEX), 'terminal');
+  assert.deepEqual(deps.asked.session, ['codex:' + SID]);
+  assert.deepEqual(vscode.calls, [['terminal.show', 'codex']]);
+});
+
+test('focus: a window asked by another shows the Codex tab only once its claim is granted', async () => {
+  for (const granted of [true, false]) {
+    const vscode = fakeVscode({ terminals: [] });
+    withCodexTab(vscode, SID);
+    const order = [];
+    const deps = { ...focusDeps({ answer: codexAnswer({ ownsWorkspace: true }) }), claim: async () => { order.push('claim'); return granted; }, focusWindow: async () => { order.push('window'); } };
+    assert.equal(await actions.focus(vscode, deps, CODEX), granted ? 'panel' : 'nothing');
+    assert.deepEqual(order, granted ? ['claim', 'window'] : ['claim']);
+    assert.equal(vscode.calls.length, granted ? 1 : 0);
+  }
+});
+
+test('focus: a session of any tool in another window\'s workspace is passed to that window first', async () => {
+  for (const agent of ['claude', 'codex', 'grok', 'antigravity']) {
+    const vscode = fakeVscode({ terminals: [] });
+    const asked = [];
+    const deps = { ...focusDeps({ answer: codexAnswer({ agent, ownsWorkspace: false }) }), elsewhere: async (action, target) => { asked.push([action, target]); return 'panel'; } };
+    const id = 'a:' + agent + ':' + SID;
+    assert.equal(await actions.focus(vscode, deps, { action: 'focus', target: { class: 'agent', id } }), 'panel', agent);
+    assert.deepEqual(asked, [['focus', { id }]], agent + ': the owning window is asked for the session, not only for its window');
+    assert.deepEqual(vscode.calls, []);
+  }
+});
+
 test('focus: no list of terminals at all is an empty list', async () => {
   let got = await runFocus({ answers: { terminals: undefined } });
   assert.equal(got.outcome, 'panel');

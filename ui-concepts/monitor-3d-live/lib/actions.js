@@ -5,8 +5,9 @@
  * command. Nothing here starts, stops or changes a session, and nothing is written.
  *
  * `open` opens a file or an address, or reveals a folder. `focus` only shows a session that already
- * runs in this window: its terminal, or Claude Code's chat panel. For any other session it shows one
- * message and runs nothing, because the chat panel's command would start a second copy of it.
+ * runs in this window: its terminal, Claude Code's chat panel, or a Codex chat tab that is already open.
+ * For any other session it shows one message and runs nothing, because the chat panel's command would
+ * start a second copy of it.
  *
  * `vscode` is passed in, so the checks below can be tested against a stand-in.
  */
@@ -152,7 +153,7 @@ async function focus(vscode, deps, request) {
       }
       if (deps.claim && !deps.workspaceOnly) return 'nothing';
     }
-    if (!deps.claim && agent === 'claude') {
+    if (!deps.claim) {
       const shown = await forward();
       if (shown) return shown;
     }
@@ -171,6 +172,15 @@ async function focus(vscode, deps, request) {
 }
 
 async function revealSession(vscode, deps, agent, session, info, forward) {
+  // Codex's chat tab names its thread, so an open one is found without the process. Showing it starts nothing.
+  const tab = agent === 'codex' ? codexTab(vscode, session) : null;
+  if (tab) {
+    if (deps.claim && !await deps.claim()) return 'nothing';
+    await deps.focusWindow?.();
+    // In the tab's own group, so the open tab is shown and no second one is made.
+    await vscode.commands.executeCommand('vscode.openWith', tab.uri, tab.viewType, { viewColumn: tab.viewColumn, preview: false });
+    return 'panel';
+  }
   // The session's own file names its process. The hub's pid is not used: only the file also says where the
   // session runs and when its process started, and those must describe the same process as the pid.
   let file;
@@ -232,6 +242,22 @@ async function revealSession(vscode, deps, agent, session, info, forward) {
   if (holds(deps.hostPid)) { info('this session runs in this window, but not in a terminal or chat panel that can be shown from here.'); return 'unshown'; }
   info('this session\'s terminal is not in this window. It runs in another window, or outside the editor.');
   return 'elsewhere';
+}
+
+/**
+ * This window's open Codex chat tab for thread `session`: {uri, viewType, viewColumn}, or null. Codex's
+ * editor is a custom editor at `openai-codex://route/local/<thread id>` (Codex extension 26.51120).
+ */
+function codexTab(vscode, session) {
+  try {
+    for (const group of vscode.window.tabGroups?.all ?? []) {
+      for (const tab of group.tabs) {
+        const uri = tab.input?.uri, viewType = tab.input?.viewType;
+        if (uri && typeof viewType === 'string' && uri.scheme === 'openai-codex' && uri.path === '/local/' + session) return { uri, viewType, viewColumn: group.viewColumn };
+      }
+    }
+  } catch { /* a window with no tab list has no such tab */ }
+  return null;
 }
 
 /**

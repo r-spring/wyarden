@@ -166,6 +166,48 @@ function readLinux(pid, read = readText) {
   return table;
 }
 
+/* ---------- Linux: the process that holds a session's own file open ---------- */
+
+/**
+ * Codex, Grok Build and Antigravity keep no file that names a session's process, as Claude Code does. Each
+ * keeps a file of the session open while it runs, and the file's name holds the session id:
+ *   Codex        <home>/sessions/YYYY/MM/DD/rollout-<19 characters of time>-<id>.jsonl
+ *   Grok Build   <home>/sessions/<folder>/<id>/<any file>
+ *   Antigravity  <root>/conversations/<id>.db, or a file under <root>/brain/<id>/
+ * The Codex shape was seen on 29 November 2026 (a panel's app-server held two threads' files); the other two
+ * are as a board extension on this machine finds its own sessions, and were not seen live here.
+ */
+const HELD = {
+  codex: { comm: c => c.startsWith('codex'), file: (f, id) => { const n = path.posix.basename(f); return n.length === id.length + 34 && n.startsWith('rollout-') && n.endsWith('-' + id + '.jsonl'); } },
+  grok: { comm: c => c.startsWith('grok'), file: (f, id) => f.includes('/sessions/') && path.posix.basename(path.posix.dirname(f)) === id },
+  antigravity: { comm: c => c === 'agy', file: (f, id) => f.endsWith('/conversations/' + id + '.db') || f.includes('/brain/' + id + '/') }
+};
+/**
+ * The ids of the tool's processes that hold a file of session `id` open, lowest first; [] when there is none,
+ * or no /proc. Only names are read (comm, and where each open file points): no file is opened.
+ * shortcut: Linux only, so on Windows these three tools' terminals are not found; upgrade with a handle query there.
+ */
+function holders(agent, id, procDir = '/proc') {
+  const held = Object.hasOwn(HELD, agent) ? HELD[agent] : null;
+  if (!held || typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) return [];
+  let pids;
+  try { pids = fs.readdirSync(procDir).filter(n => /^[1-9]\d*$/.test(n)); } catch { return []; }
+  const out = [];
+  for (const pid of pids) {
+    const dir = path.posix.join(procDir, pid);
+    const comm = readText(dir + '/comm');
+    if (!comm || !held.comm(comm.trim())) continue;
+    let fds;
+    try { fds = fs.readdirSync(dir + '/fd'); } catch { continue; }       // ended, or another user's
+    for (const fd of fds) {
+      let file;
+      try { file = fs.readlinkSync(dir + '/fd/' + fd); } catch { continue; }   // closed during the scan
+      if (held.file(file, id)) { out.push(Number(pid)); break; }
+    }
+  }
+  return out.sort((a, b) => a - b);
+}
+
 /* ---------- the one call the extension makes ---------- */
 
 const unknown = pid => ({ chain: isPid(pid) ? [pid] : [], known: false });
@@ -199,5 +241,5 @@ async function ancestors(pid, options) {
   }
 }
 
-// The last four are exported for the tests only; the extension calls `ancestors`.
-module.exports = { ancestors, walk, MAX_DEPTH, parseWindows, parseStat, readLinux, powershellCall };
+// The last four are exported for the tests only; the extension calls `ancestors` and `holders`.
+module.exports = { ancestors, holders, walk, MAX_DEPTH, parseWindows, parseStat, readLinux, powershellCall };

@@ -1,22 +1,22 @@
 # Wyarden user guide
 
-Wyarden 0.4.1 shows live Claude Code, Codex, Grok Build, and Antigravity sessions. A session's working directory determines which workspace chip it appears under. **All open** shows the sessions across connected editor windows.
+Wyarden 0.4.2 shows live Claude Code, Codex, Grok Build, and Antigravity sessions. A session's working directory determines which workspace chip it appears under. **All open** shows the sessions across connected editor windows.
 
 ## Install and check the download
 
-For the four-provider source build, run `node ui-concepts/monitor-3d-live/tools/pack.js` from the repository root. The packer writes `wyarden-monitor-3d-0.4.1.vsix` in `ui-concepts/monitor-3d-live/dist/`. In the Command Palette, choose **Extensions: Install from VSIX…** and select that file. After an update, reload each connected window once its active work is finished. Published previews list their own version, supported providers, and downloads. [Release downloads](https://github.com/r-spring/wyarden/releases)
+For the four-provider source build, run `node ui-concepts/monitor-3d-live/tools/pack.js` from the repository root. The packer writes `wyarden-monitor-3d-0.4.2.vsix` in `ui-concepts/monitor-3d-live/dist/`. In the Command Palette, choose **Extensions: Install from VSIX…** and select that file. After an update, reload each connected window once its active work is finished. Published previews list their own version, supported providers, and downloads. [Release downloads](https://github.com/r-spring/wyarden/releases)
 
-You can also install the 0.4.1 build from a shell in the directory containing the VSIX.
+You can also install the 0.4.2 build from a shell in the directory containing the VSIX.
 
 ```sh
-code --install-extension wyarden-monitor-3d-0.4.1.vsix
-codium --install-extension wyarden-monitor-3d-0.4.1.vsix
+code --install-extension wyarden-monitor-3d-0.4.2.vsix
+codium --install-extension wyarden-monitor-3d-0.4.2.vsix
 ```
 
 Use the command for your editor. Install the extension in each editor profile whose windows you want Wyarden to see. On Windows, the following command prints the local build's SHA-256. For a published VSIX, compare its hash with the checksum supplied for that version.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\wyarden-monitor-3d-0.4.1.vsix
+Get-FileHash -Algorithm SHA256 -LiteralPath .\wyarden-monitor-3d-0.4.2.vsix
 ```
 
 For a release that supplies `SHA256SUMS`, run this command in the download directory.
@@ -54,7 +54,7 @@ Run **Wyarden 3D Monitor: Choose Workspace** if you prefer a list. A chip repres
   - **Grok Build** and **Antigravity** record thinking text for many model calls, not all of them. The section shows the ones with text. When it says there is no thinking text, the agent may still have reasoned.
   - If the section says the record was not found, Wyarden keeps looking for it. A Codex thread whose history Codex has moved into its own database, and Codex running inside WSL, have no record Wyarden can read.
 - If a Codex turn ends before its tool reports a result, the inspector shows **end not observed** and clears the open call. A later result updates that same call.
-- Double-click an agent or press **Ctrl+Enter** to activate the connected editor window for its closest matching workspace. Wyarden also reveals a Claude Code terminal or panel when it can identify that exact session there. A subagent takes you to its parent session’s workspace.
+- Double-click an agent or press **Ctrl+Enter** to activate the connected editor window for its closest matching workspace. There it also shows the session's terminal (any of the four tools), Claude Code's chat panel, or an open Codex chat tab, when it can identify that exact session. A subagent takes you to its parent session’s workspace.
 - Since 0.2.0, use **Look** in the bar to change the appearance. Since 0.3.0 each look but NEXUS and Glasshouse also arranges the scene its own way and moves the view its own way: dragging, the wheel, and selecting do what suits that look, and the two view buttons beside **Frame all** carry that look's names. NEXUS and Glasshouse keep the floors and columns. The look's name opens a list of 18 looks, and **‹** and **›** step through them. Until you choose one, the editor's theme picks **NEXUS** (dark) or **Glasshouse** (light); after that the tab keeps your choice. New sessions are framed automatically until you move the camera.
 
 ## Optional collectors
