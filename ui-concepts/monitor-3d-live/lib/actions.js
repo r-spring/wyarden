@@ -150,6 +150,16 @@ async function focus(vscode, deps, request) {
       if (!deps.workspaceOnly) {
         const result = await revealSession(vscode, deps, agent, session, () => {}, async () => null);
         if (result === 'terminal' || result === 'panel') return result;
+        // Another extension of this window may know how to show it (a board that runs the session on a card).
+        const command = await showCommand(vscode, deps);
+        if (command) {
+          if (deps.claim && !await deps.claim()) return 'nothing';
+          await deps.focusWindow();
+          let shown;
+          try { shown = await vscode.commands.executeCommand(command, { agent, session, ...(typeof found.cwd === 'string' && { cwd: found.cwd }) }); }
+          catch { shown = false; }
+          return shown === true ? 'panel' : 'workspace';   // the window is in front either way
+        }
       }
       if (deps.claim && !deps.workspaceOnly) return 'nothing';
     }
@@ -242,6 +252,19 @@ async function revealSession(vscode, deps, agent, session, info, forward) {
   if (holds(deps.hostPid)) { info('this session runs in this window, but not in a terminal or chat panel that can be shown from here.'); return 'unshown'; }
   info('this session\'s terminal is not in this window. It runs in another window, or outside the editor.');
   return 'elsewhere';
+}
+
+/**
+ * The command the owner named to show a session (the setting wyardenMonitor.showSessionCommand), when it has
+ * a command's shape and this window has it; else ''. It is called with {agent, session, cwd?} and answers
+ * true when it showed that session.
+ */
+async function showCommand(vscode, deps) {
+  let name;
+  try { name = deps.showCommand?.(); } catch { name = ''; }
+  if (typeof name !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(name)) return '';
+  const commands = await vscode.commands.getCommands(true);
+  return Array.isArray(commands) && commands.includes(name) ? name : '';
 }
 
 /**

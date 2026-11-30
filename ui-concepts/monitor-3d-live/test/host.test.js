@@ -799,6 +799,61 @@ test('focus: a session of any tool in another window\'s workspace is passed to t
   }
 });
 
+/* ---------- focus: the owner's command for sessions another extension shows ---------- */
+
+/** A Grok session of this window's workspace that has no process, terminal or tab; `over` sets the command and what it answers. */
+async function runShow(over = {}) {
+  // `in`, not a default: undefined is one of the answers, and one of the names, under test.
+  const named = 'named' in over ? over.named : 'example.showSession', answer = 'answer' in over ? over.answer : true;
+  const { commands = ['example.showSession'], claim, agent = 'grok' } = over;
+  const vscode = fakeVscode({ terminals: [], commands });
+  const ran = [], order = [];
+  const real = vscode.commands.executeCommand;
+  vscode.commands.executeCommand = async (name, ...args) => {
+    if (name !== 'example.showSession') return real(name, ...args);
+    ran.push(args); order.push('command');
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  const deps = { ...focusDeps({ answer: codexAnswer({ agent, ownsWorkspace: true }), entry: null }), showCommand: () => named, focusWindow: async () => { order.push('window'); } };
+  if (claim !== undefined) deps.claim = async () => { order.push('claim'); return claim; };
+  const outcome = await actions.focus(vscode, deps, { action: 'focus', target: { class: 'agent', id: 'a:' + agent + ':' + SID } });
+  return { outcome, ran, order };
+}
+
+test('focus: with nothing of its own to show, the owning window runs the owner\'s command with the session; true is shown, anything else is the window', async () => {
+  let got = await runShow();
+  assert.equal(got.outcome, 'panel');
+  assert.deepEqual(got.ran, [[{ agent: 'grok', session: SID, cwd: '/home/example/proj' }]]);
+  assert.deepEqual(got.order, ['window', 'command'], 'the window comes forward first');
+  for (const answer of [false, undefined, 'yes', 1, new Error('invented')]) {
+    got = await runShow({ answer });
+    assert.equal(got.outcome, 'workspace', String(answer));
+    assert.equal(got.ran.length, 1);
+  }
+});
+
+test('focus: the owner\'s command runs only when it is named, has a command\'s shape and is in this window', async () => {
+  for (const over of [{ named: '' }, { named: undefined }, { named: 'not a command' }, { named: 'example.showSession', commands: ['example.other'] }]) {
+    const got = await runShow(over);
+    assert.equal(got.outcome, 'workspace');
+    assert.deepEqual(got.ran, [], JSON.stringify(over));
+    assert.deepEqual(got.order, ['window']);
+  }
+});
+
+test('focus: a window asked by another runs the owner\'s command only once its claim is granted, and answers for the window when nothing was shown', async () => {
+  let got = await runShow({ claim: true });
+  assert.equal(got.outcome, 'panel');
+  assert.deepEqual(got.order, ['claim', 'window', 'command']);
+  got = await runShow({ claim: true, answer: false });
+  assert.equal(got.outcome, 'workspace');
+  got = await runShow({ claim: false });
+  assert.equal(got.outcome, 'nothing');
+  assert.deepEqual(got.order, ['claim']);
+  assert.deepEqual(got.ran, []);
+});
+
 test('focus: no list of terminals at all is an empty list', async () => {
   let got = await runFocus({ answers: { terminals: undefined } });
   assert.equal(got.outcome, 'panel');

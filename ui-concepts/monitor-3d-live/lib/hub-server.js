@@ -416,7 +416,7 @@ function startHub(options = {}) {
           }
           pending.peers.delete(conn);
           if (pending.claimed === conn) {
-            const expected = pending.action === 'workspace' ? ['workspace'] : pending.action === 'focus' ? ['terminal', 'panel'] : ['opened', 'revealed'];
+            const expected = pending.action === 'workspace' ? ['workspace'] : pending.action === 'focus' ? ['terminal', 'panel', 'workspace'] : ['opened', 'revealed'];
             pending.finish(expected.includes(body.result) ? body.result : 'failed');
           } else if (!pending.peers.size) pending.finish();
           return json(res, 200, {}, nonce);

@@ -81,6 +81,7 @@ function activate(context) {
     record: (agent, id) => thinkingRecords.recordOf(agent, id),
     ancestors: pid => procs.ancestors(pid),
     hostPid: process.pid,
+    showCommand: () => vscode.workspace.getConfiguration('wyardenMonitor').get('showSessionCommand', ''),
     focusWindow: async () => {
       try { await vscode.commands.executeCommand('workbench.action.switchToMainWindow'); }
       catch { /* Older editors may have no auxiliary-window command. */ }

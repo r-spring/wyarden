@@ -124,6 +124,17 @@
           "group": "3_status@1"
         }
       ]
+    },
+    "configuration": {
+      "title": "Wyarden 3D Monitor",
+      "properties": {
+        "wyardenMonitor.showSessionCommand": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "A command of another extension that can show a session. When a double-click on an agent finds no terminal or tab for it, the window that owns the agent's folder runs this command with `{ agent, session, cwd }`; the command answers `true` when it showed the session. Empty: no command is run."
+        }
+      }
     }
   },
   "scripts": {
