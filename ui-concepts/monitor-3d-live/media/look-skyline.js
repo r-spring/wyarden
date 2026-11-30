@@ -22,7 +22,8 @@
  *   the slab is the ground's colour with an ink outline. A shape has one
  *   fill, so the original's solid roof over tinted glass walls is one even tint, at .6.
  * - The backdrop is the street in front of the lots: two kerbs and the dashed centre line, in faint ink. Nothing moves.
- * - Scenery is drawn in the page ink #16262a, not the outline ink #1d2b2e, which is also the mark of failed.
+ * - Scenery is drawn in the palette's ink (the page ink #16262a), not its outline (the outline ink #1d2b2e), which is
+ *   also the mark of failed. Both it and the backdrop read the palette they are handed, so a theme recolours them.
  *
  * The look has a space of its own (LOOKS.md, "Spaces"): "Skyline", one street seen side-on. Each session is a tower
  * on its own lot, built of its things a storey each: resources at the foot, tools above, subagents above them, and the
@@ -40,7 +41,6 @@
     teal: '#1f7a84', ink: '#1d2b2e',
     amber: '#eda100', red: '#e34948', blue: '#2a78d6', green: '#1baf7a', violet: '#7b61d9', idle: '#b5b4ac', clash: '#d03b3b'
   };
-  const INK = O.text;                                // scenery's ink: the outline ink is also failed's mark
 
   /** A square tower with a pointed roof: the original's tower with its pyramid roof. */
   const tower = (side, h, roof) => S.merge(S.box(side, h, side), S.pyramid(4, side / Math.SQRT2, roof, h, Math.PI / 4));
@@ -48,6 +48,8 @@
   const look = {
     id: 'skyline',
     name: 'Skyline',
+    themeName: 'Skyline',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['signal-house', 'control-room'], // with its own, the three themes it offers first
     theme: 'light',
     // Five colours, one for each class, and five silhouettes.
     claims: { classes: true },
@@ -92,14 +94,15 @@
       throw new Error('Skyline look: no mesh for "' + key + '"');
     },
     /** The street in front of the lots, from the space's box (and its two ends when the space gives them): two kerbs
-     *  and the dashed centre line. Still: it reads nothing but `scene`. */
+     *  and the dashed centre line, in the ink of the look it is called on (not the outline: that is failed's mark).
+     *  Still: it reads nothing but `scene` and its palette. */
     backdrop(scene) {
-      const { min, max } = scene.bounds, a = scene.anchors || {};
+      const { min, max } = scene.bounds, a = scene.anchors || {}, ink = this.palette.ink;
       const xw = a.west ? a.west[0] : min[0] - 44, xe = a.east ? a.east[0] : max[0] + 44, z0 = min[2];
       const run = z => [[xw, 0, z], [xe, 0, z]];
       return [
-        { lines: [run(z0), run(z0 + 120)], color: INK, alpha: .22, width: 1 },
-        { lines: [run(z0 + 60)], color: INK, alpha: .14, width: 1, dash: [6, 6] }
+        { lines: [run(z0), run(z0 + 120)], color: ink, alpha: .22, width: 1 },
+        { lines: [run(z0 + 60)], color: ink, alpha: .14, width: 1, dash: [6, 6] }
       ];
     }
   };
@@ -166,7 +169,7 @@
     },
 
     layout(input) {
-      const { model, selected, isolated, separated, heightOf } = input, pal = input.palette || look.palette;
+      const { model, selected, isolated, separated, heightOf, palette: pal } = input;
       const d = dims(!!separated), iso = isolated != null;
       const shown = n => !iso || n.col === isolated || n.col === DOCK;
 

@@ -3,6 +3,8 @@
  * One webview panel per window. This file builds its HTML from media/page.html, sets the content
  * security policy, and carries messages both ways: records, workspaces and hub state to the page;
  * the chosen scope, a selection and a request to open something, or to show a session, from the page.
+ * It also tells the page the editor's light or dark and the owner's setting wyardenMonitor.themes, and opens that
+ * setting when the page asks ("Edit colours…").
  * The selected session's thinking goes to this page only (lib/thinking-watch.js).
  *
  * A hidden tab has no page (VS Code destroys it), so while the tab is hidden the window asks the
@@ -24,6 +26,21 @@ const LEGACY_VIEW_TYPE = 'wyardenMonitor.view';
 const VIEW_TYPE = 'wyardenMonitor.window';
 const SCOPE_KEY = 'wyardenMonitor.scope';
 const HUB_STATES = ['connecting', 'up', 'blocked', 'stopped'];
+const THEMES_SETTING = 'wyardenMonitor.themes';
+const THEME_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/**
+ * "Edit colours…" from the page: { theme: an id, colours: plain data }, or null. The colours only seed the owner's own
+ * setting, and the page checks every value again when it reads the setting back (media/themes.js withOwn).
+ */
+function checkThemeEdit(message) {
+  if (typeof message.theme !== 'string' || !THEME_ID.test(message.theme)) return null;
+  const colours = message.colours;
+  if (!colours || typeof colours !== 'object' || Array.isArray(colours)) return null;
+  let text;
+  try { text = JSON.stringify(colours); } catch { return null; }
+  return text.length <= 16384 ? { theme: message.theme, colours: JSON.parse(text) } : null;
+}
 
 /**
  * The page's policy: only the scripts and the stylesheet that carry this page's nonce, nothing from
@@ -162,8 +179,13 @@ class MonitorView {
     if (message.type === 'ready') {
       this.thinking.stop();               // a page that loaded again asks again for what it selects
       this.ready = true;
-      this.sendLook(); this.sendHub(); this.sendWorkspaces();
+      this.sendLook(); this.sendThemes(); this.sendHub(); this.sendWorkspaces();
       this.deps.client.update({ scope: this.wanted(), snapshot: true });
+    } else if (message.type === 'theme-edit') {
+      const request = checkThemeEdit(message);
+      if (request) this.editTheme(request).catch(error => {
+        void this.vscode.window.showWarningMessage('3D Monitor: the theme setting could not be opened (' + error.message + ').');
+      });
     } else if (message.type === 'scope') {
       this.setScope(message.scope);
     } else if (message.type === 'thinking') {
@@ -266,10 +288,25 @@ class MonitorView {
   sendHub() {
     this.post({ type: 'hub', state: this.hubState, role: this.deps.client.role || 'client', collectors: this.deps.collectors() });
   }
+  /** The editor's light or dark: until the owner picks a theme for a look, it picks among the look's three. */
   sendLook() {
     const kind = this.vscode.window.activeColorTheme.kind, K = this.vscode.ColorThemeKind;
-    this.post({ type: 'look', look: kind === K.Light || kind === K.HighContrastLight ? 'glasshouse' : 'nexus' });
+    this.post({ type: 'look', kind: kind === K.Light || kind === K.HighContrastLight ? 'light' : 'dark' });
+  }
+  /** The owner's own themes (the user setting; the manifest keeps it out of a workspace's settings). */
+  sendThemes() {
+    const config = this.vscode.workspace && typeof this.vscode.workspace.getConfiguration === 'function' ? this.vscode.workspace.getConfiguration() : null;
+    this.post({ type: 'themes', themes: config ? config.get(THEMES_SETTING, null) : null });
+  }
+  /** Put a theme's colours into the setting when it has no entry for that theme yet, then open the settings file there. */
+  async editTheme({ theme, colours }) {
+    const config = this.vscode.workspace.getConfiguration();
+    const mine = (config.inspect(THEMES_SETTING) || {}).globalValue;
+    const all = mine && typeof mine === 'object' && !Array.isArray(mine) ? mine : {};
+    if (!Object.prototype.hasOwnProperty.call(all, theme)) await config.update(THEMES_SETTING, Object.assign({}, all, { [theme]: colours }), this.vscode.ConfigurationTarget.Global);
+    try { await this.vscode.commands.executeCommand('workbench.action.openSettingsJson', { revealSetting: { key: THEMES_SETTING, edit: true } }); }
+    catch { await this.vscode.commands.executeCommand('workbench.action.openSettingsJson'); }      // an editor that takes no argument
   }
 }
 
-module.exports = { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, SCOPE_KEY, policy, fillTemplate, validScope };
+module.exports = { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, SCOPE_KEY, THEMES_SETTING, policy, fillTemplate, validScope, checkThemeEdit };

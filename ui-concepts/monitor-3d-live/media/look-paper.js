@@ -42,7 +42,9 @@
 
   const look = {
     id: 'paper',
-    name: 'Paper',
+    name: 'Score',
+    themeName: 'Paper',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['paper-dark', 'signal-house'], // with its own, the three themes it offers first
     theme: 'light',
     // One ink for five classes: told apart by shape only, like an engraving.
     claims: {},
@@ -68,19 +70,19 @@
         alone. On the score's page (scene.bounds is the space's box) it lies on the sheet at the head of the page,
         40 below the box's top; on the floors (a refused space, or the backdrop test) above the building's back. */
     backdrop(scene) {
-      const { min, max } = scene.bounds;
+      const { min, max } = scene.bounds, pal = this.palette;        // a theme's palette: the title in its ink, the rule in its line
       if (scene.floors && typeof scene.floors === 'object') {
         const top = Math.max(...['agent', 'mcp', 'tool', 'resource'].map(f => scene.floors[f]));
         const x0 = min[0] - 40, x1 = max[0] + 40, z = max[2] + 30, y = top + 105;
         return [
-          { text: 'Wyarden', at: [x0, y + 10, z], color: INK, alpha: 1, size: 40, align: 'left' },
-          { lines: [[[x0, y, z], [x1, y, z]]], color: INK, alpha: .9, width: .7 }
+          { text: 'Wyarden', at: [x0, y + 10, z], color: pal.ink, alpha: 1, size: 40, align: 'left' },
+          { lines: [[[x0, y, z], [x1, y, z]]], color: pal.line, alpha: .9, width: .7 }
         ];
       }
       const x0 = min[0], x1 = max[0], z = max[2] - 40;
       return [
-        { text: 'Wyarden', at: [x0, 0, z + 12], color: INK, alpha: 1, size: 40, align: 'left' },
-        { lines: [[[x0, 0, z], [x1, 0, z]]], color: INK, alpha: .9, width: .7 }
+        { text: 'Wyarden', at: [x0, 0, z + 12], color: pal.ink, alpha: 1, size: 40, align: 'left' },
+        { lines: [[[x0, 0, z], [x1, 0, z]]], color: pal.line, alpha: .9, width: .7 }
       ];
     },
     mesh(key) {
@@ -149,7 +151,7 @@
     walk: 'swap',
 
     layout(input) {
-      const { model, selected, isolated, separated } = input;
+      const { model, selected, isolated, separated } = input, QUIET = input.palette.muted;     // a theme's quiet text
       const BEAT = separated ? 88 : 44, MCP_STEP = separated ? 144 : 72, one = isolated != null;
       const shown = n => n.col < 0 || !one || n.col === isolated;
 

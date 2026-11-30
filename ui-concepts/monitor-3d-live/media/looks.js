@@ -1,10 +1,11 @@
 /* Wyarden 3D monitor: the looks. Which looks there are, what a look may set on the page around the
  * scene, and the switcher that chooses one. LOOKS.md (beside media/) is the guide to writing a look.
  *
- * A look is one file, look-<id>.js, which puts one object on `MonitorLooks`. This file names the 18
- * ids, in the order of docs/looks/README.md; docs/looks/looks.json holds the same list with each
- * look's source. A look that is not built yet is a stub: `stub(id)` gives the NEXUS look under that
- * id, marked `stub: true`, so the page loads and the switcher says "not built".
+ * A look is one file, look-<id>.js, which puts one object on `MonitorLooks`: where things stand and what shape they
+ * are. Its colours are a theme (themes.js), which any other look can wear too; a look's id is also its own theme's id,
+ * so a look file named for its colours (look-paper.js) holds the layout named here (Score). This file names the 15
+ * ids, grouped by the kind of place each draws. A look that is not built yet is a stub: `stub(id)` gives the NEXUS look
+ * under that id, marked `stub: true`, so the page loads and the switcher says "not built".
  *
  * Nothing here draws the scene (engine.js does) and nothing here says where a thing stands: a look's own
  * space does (look.space, LOOKS.md "Spaces"), and layout.js for a look that has none.
@@ -13,26 +14,23 @@
   'use strict';
   const inNode = typeof module !== 'undefined' && module.exports;
 
-  const GROUPS = ['Monitor', 'Original mock-ups', 'Board and landing page', 'From Entridir'];
+  const GROUPS = ['Buildings', 'Boards and maps', 'Rings and webs'];
   const LIST = [
     { id: 'nexus', name: 'NEXUS', group: GROUPS[0] },
-    { id: 'glasshouse', name: 'Glasshouse', group: GROUPS[0] },
-    { id: 'nexus-mockup', name: 'NEXUS mock-up', group: GROUPS[0] },
-    { id: 'glasshouse-mockup', name: 'Glasshouse mock-up', group: GROUPS[0] },
-    { id: 'lattice', name: 'Lattice original', group: GROUPS[1] },
-    { id: 'circuit-city', name: 'Circuit City', group: GROUPS[1] },
-    { id: 'orbital', name: 'Orbital Mechanics', group: GROUPS[1] },
-    { id: 'glasshouse-original', name: 'Glasshouse original', group: GROUPS[1] },
-    { id: 'synapse', name: 'Synapse', group: GROUPS[1] },
-    { id: 'event-horizon', name: 'Event Horizon', group: GROUPS[1] },
+    { id: 'glasshouse-original', name: 'Glass Tower', group: GROUPS[0] },
+    { id: 'skyline', name: 'Skyline', group: GROUPS[0] },
+    { id: 'circuit-city', name: 'Circuit City', group: GROUPS[0] },
+    { id: 'signal-house', name: 'Signal House', group: GROUPS[0] },
+    { id: 'editor-theme', name: 'Board', group: GROUPS[1] },
+    { id: 'control-room', name: 'Control Room', group: GROUPS[1] },
+    { id: 'paper', name: 'Score', group: GROUPS[1] },
+    { id: 'battle-neon', name: 'Arena', group: GROUPS[1] },
     { id: 'signal-terrain', name: 'Signal Terrain', group: GROUPS[1] },
-    { id: 'editor-theme', name: 'Editor theme', group: GROUPS[2] },
-    { id: 'battle-neon', name: 'Battle neon', group: GROUPS[2] },
-    { id: 'paper', name: 'Paper', group: GROUPS[2] },
-    { id: 'paper-dark', name: 'Paper dark', group: GROUPS[2] },
-    { id: 'skyline', name: 'Skyline', group: GROUPS[3] },
-    { id: 'control-room', name: 'Control Room', group: GROUPS[3] },
-    { id: 'signal-house', name: 'Signal House', group: GROUPS[3] }
+    { id: 'lattice', name: 'Lattice', group: GROUPS[2] },
+    { id: 'orbital', name: 'Orbital', group: GROUPS[2] },
+    { id: 'event-horizon', name: 'Event Horizon', group: GROUPS[2] },
+    { id: 'synapse', name: 'Synapse', group: GROUPS[2] },
+    { id: 'paper-dark', name: 'Star Chart', group: GROUPS[2] }
   ];
   const ids = () => LIST.map(entry => entry.id);
   const entry = id => LIST.find(e => e.id === id) || null;
@@ -119,41 +117,55 @@
     return observer;
   }
 
-  /* ---------- the switcher: buttons only ---------- */
+  /* ---------- the switchers: buttons only ---------- */
 
   /**
-   * Fills the look switcher of page.html: "previous look", the current look's name (which opens the
-   * list), "next look", and in the list one button for each look, grouped as LIST groups them.
-   *   options.looks        the registered looks, by id (MonitorLooks)
-   *   options.current()    the id of the look shown now
-   *   options.choose(id)   the owner chose a look
-   * Returns { show(id), close(), open() }: `show` names the look in the bar after it was applied.
+   * One switcher of page.html: "previous", the current one's name (which opens the list), "next", and in the list one
+   * button for each choice, grouped. The look switcher and the theme switcher are both this one.
+   *   spec.key        'look' or 'theme': the elements are #<key>-prev, #<key>-name, #<key>-next and #<key>-panel, and
+   *                   each button in the list carries data-<key>
+   *   spec.groups()   [{ name, items: [{ id, name, tag, label, title, swatch, data }] }], asked again by rebuild()
+   *   spec.describe(id)  { text, tag, aria, title } for the name in the bar
+   *   spec.footer()   optional: elements after the groups, rebuilt with them
+   *   spec.current(), spec.choose(id)
+   * Returns { show(id), rebuild(), open(), close(), isOpen }.
    */
-  function switcher(doc, options) {
-    const $ = id => doc.getElementById(id), looks = options.looks || {};
-    const prev = $('look-prev'), next = $('look-next'), name = $('look-name'), panel = $('look-panel');
+  function picker(doc, spec) {
+    const $ = id => doc.getElementById(id), key = spec.key;
+    const prev = $(key + '-prev'), next = $(key + '-next'), name = $(key + '-name'), panel = $(key + '-panel');
     const el = (tag, cls, text) => { const node = doc.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
-    const has = id => Object.prototype.hasOwnProperty.call(looks, id);
-    const usable = () => ids().filter(has);
-    const buttons = () => [...panel.querySelectorAll('button[data-look]:not(:disabled)')];
-    const label = el('span', 'look-label'), tag = el('span', 'look-tag', 'not built'), caret = el('span', 'look-caret', '▾');
+    const buttons = () => [...panel.querySelectorAll('button[data-' + key + ']:not(:disabled)')];
+    const label = el('span', 'look-label'), tag = el('span', 'look-tag'), caret = el('span', 'look-caret', '▾');
     caret.setAttribute('aria-hidden', 'true'); tag.hidden = true;
     name.replaceChildren(label, tag, caret);
 
-    const parts = [];
-    for (const group of GROUPS) {
-      const box = el('div', 'look-group'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', group);
-      box.append(el('span', 'group-name', group));
-      for (const e of LIST.filter(x => x.group === group)) {
-        const b = el('button'); b.type = 'button'; b.dataset.look = e.id; b.setAttribute('aria-pressed', 'false'); b.tabIndex = -1;
-        b.append(el('span', 'look-label', e.name));
-        if (!has(e.id)) { b.disabled = true; b.dataset.missing = 'true'; b.append(el('span', 'look-tag', 'missing')); b.setAttribute('aria-label', e.name + ', missing'); }
-        else if (looks[e.id].stub) { b.dataset.stub = 'true'; b.append(el('span', 'look-tag', 'not built')); b.setAttribute('aria-label', e.name + ', not built'); b.title = e.name + ' is not built yet. Until it is, it is drawn like NEXUS.'; }
-        box.append(b);
+    function rebuild() {
+      const parts = [];
+      for (const group of spec.groups()) {
+        if (!group.items.length) continue;
+        const box = el('div', 'look-group'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', group.name);
+        box.append(el('span', 'group-name', group.name));
+        for (const it of group.items) {
+          const b = el('button'); b.type = 'button'; b.dataset[key] = it.id; b.setAttribute('aria-pressed', String(it.id === spec.current())); b.tabIndex = -1;
+          if (it.swatch) {
+            const strip = el('span', 'swatch'); strip.setAttribute('aria-hidden', 'true');
+            for (const colour of it.swatch) { const dot = el('span'); dot.style.background = colour; strip.append(dot); }      // CSSOM: allowed by the page's policy
+            b.append(strip);
+          }
+          b.append(el('span', 'look-label', it.name));
+          if (it.tag) b.append(el('span', 'look-tag', it.tag));
+          if (it.label) b.setAttribute('aria-label', it.label);
+          if (it.title) b.title = it.title;
+          if (it.disabled) b.disabled = true;
+          Object.assign(b.dataset, it.data || {});
+          box.append(b);
+        }
+        parts.push(box);
       }
-      parts.push(box);
+      if (spec.footer) parts.push(...spec.footer());
+      panel.replaceChildren(...parts);
+      if (isOpen) rove(buttons().find(b => b.dataset[key] === spec.current()) || buttons()[0]);
     }
-    panel.replaceChildren(...parts);
 
     let isOpen = false;
     const outside = e => { if (!panel.contains(e.target) && !name.contains(e.target)) close(false); };
@@ -162,7 +174,7 @@
       if (isOpen) return;
       isOpen = true; panel.hidden = false; name.setAttribute('aria-expanded', 'true');
       doc.addEventListener('pointerdown', outside, true);
-      const at = buttons().find(b => b.dataset.look === options.current()) || buttons()[0];
+      const at = buttons().find(b => b.dataset[key] === spec.current()) || buttons()[0];
       if (at) { rove(at); at.focus(); }
     }
     function close(refocus) {
@@ -172,17 +184,17 @@
       if (refocus) name.focus();
     }
     function step(by) {
-      const list = usable(), at = list.indexOf(options.current());
-      if (list.length) options.choose(list[((at < 0 ? 0 : at + by) + list.length) % list.length]);
+      const list = buttons().map(b => b.dataset[key]), at = list.indexOf(spec.current());
+      if (list.length) spec.choose(list[((at < 0 ? 0 : at + by) + list.length) % list.length]);
     }
     function show(id) {
-      const e = entry(id), look = has(id) ? looks[id] : null, text = e ? e.name : id, stubbed = !!(look && look.stub);
-      if (label.textContent !== text) label.textContent = text;
-      tag.hidden = !stubbed;
-      name.setAttribute('aria-label', 'Look: ' + text + (stubbed ? ', not built' : '') + '. Choose a look');
-      name.title = 'Look: ' + text + (stubbed ? ' (not built: drawn like NEXUS)' : '') + '. Opens the list of looks.';
-      for (const b of panel.querySelectorAll('button[data-look]')) b.setAttribute('aria-pressed', String(b.dataset.look === id));
-      rove(buttons().find(b => b.dataset.look === id) || buttons()[0]);
+      const d = spec.describe(id);
+      if (label.textContent !== d.text) label.textContent = d.text;
+      tag.hidden = !d.tag; tag.textContent = d.tag || '';
+      name.setAttribute('aria-label', d.aria);
+      name.title = d.title;
+      for (const b of panel.querySelectorAll('button[data-' + key + ']')) b.setAttribute('aria-pressed', String(b.dataset[key] === id));
+      rove(buttons().find(b => b.dataset[key] === id) || buttons()[0]);
     }
 
     prev.addEventListener('click', () => step(-1));
@@ -193,9 +205,9 @@
       else if (e.key === 'Escape' && isOpen) { e.preventDefault(); close(true); }
     });
     panel.addEventListener('click', e => {
-      const b = e.target.closest ? e.target.closest('button[data-look]') : null;
-      if (!b || b.disabled || !has(b.dataset.look)) return;
-      options.choose(b.dataset.look);
+      const b = e.target.closest ? e.target.closest('button[data-' + key + ']') : null;
+      if (!b || b.disabled) return;
+      spec.choose(b.dataset[key]);
       close(true);
     });
     panel.addEventListener('keydown', e => {
@@ -209,9 +221,81 @@
     // Tab leaves the list: it closes behind the focus.
     panel.addEventListener('focusout', e => { if (isOpen && e.relatedTarget && !panel.contains(e.relatedTarget) && !name.contains(e.relatedTarget)) close(false); });
 
-    return { show, open, close: () => close(false), get isOpen() { return isOpen; } };
+    rebuild();
+    return { show, rebuild, open, close: () => close(false), get isOpen() { return isOpen; } };
   }
 
-  const api = { GROUPS, LIST, PAGE, ids, entry, stub, reader, refresh, signature, applyPage, swatchBack, watchTheme, switcher };
+  /**
+   * The look switcher: one button for each look, grouped as LIST groups them. A look that is not registered is shown
+   * and disabled ("missing"); a stub is marked "not built".
+   *   options.looks        the registered looks, by id (MonitorLooks)
+   *   options.current()    the id of the look shown now
+   *   options.choose(id)   the owner chose a look
+   */
+  function switcher(doc, options) {
+    const looks = options.looks || {}, has = id => Object.prototype.hasOwnProperty.call(looks, id);
+    return picker(doc, {
+      key: 'look', current: options.current,
+      choose: id => { if (has(id)) options.choose(id); },
+      groups: () => GROUPS.map(group => ({
+        name: group,
+        items: LIST.filter(e => e.group === group).map(e => !has(e.id) ? { id: e.id, name: e.name, tag: 'missing', label: e.name + ', missing', disabled: true, data: { missing: 'true' } }
+          : looks[e.id].stub ? { id: e.id, name: e.name, tag: 'not built', label: e.name + ', not built', title: e.name + ' is not built yet. Until it is, it is drawn like NEXUS.', data: { stub: 'true' } }
+          : { id: e.id, name: e.name })
+      })),
+      describe: id => {
+        const e = entry(id), text = e ? e.name : id, stubbed = !!(has(id) && looks[id].stub);
+        return { text, tag: stubbed ? 'not built' : '', aria: 'Look: ' + text + (stubbed ? ', not built' : '') + '. Choose a look',
+          title: 'Look: ' + text + (stubbed ? ' (not built: drawn like NEXUS)' : '') + '. Opens the list of looks.' };
+      }
+    });
+  }
+
+  /**
+   * The theme switcher: the current look's three themes first, then every other theme, then the owner's own; each
+   * with a strip of its colours. Under the lists, "Edit colours…" and what was wrong in the owner's setting.
+   *   options.themes()     the themes now (themes.js withOwn): a Map by id
+   *   options.presets()    the current look's three theme ids
+   *   options.lookName()   the current look's name, for the first group's heading
+   *   options.problems()   what is wrong in the owner's setting: a list of short texts
+   *   options.current(), options.choose(id), options.edit()   the owner pressed "Edit colours…"
+   */
+  function themeSwitcher(doc, options) {
+    const item = t => ({ id: t.id, name: t.name, tag: t.edited ? 'edited' : '', label: t.name + (t.edited ? ', edited' : '') + ', ' + t.kind,
+      swatch: [t.palette.bg, t.palette.accent, t.palette.cls.agent, t.palette.cls.tool, t.palette.cls.mcp] });
+    return picker(doc, {
+      key: 'theme', current: options.current,
+      choose: id => { if (options.themes().has(id)) options.choose(id); },
+      groups: () => {
+        const all = options.themes(), first = options.presets();
+        const rest = [...all.values()].filter(t => !first.includes(t.id));
+        return [
+          { name: 'For ' + options.lookName(), items: first.map(id => item(all.get(id))) },
+          { name: 'More themes', items: rest.filter(t => !t.own).map(item) },
+          { name: 'Your themes', items: rest.filter(t => t.own).map(item) }
+        ];
+      },
+      footer: () => {
+        const row = doc.createElement('div'); row.className = 'theme-foot';
+        const edit = doc.createElement('button'); edit.type = 'button'; edit.id = 'theme-edit'; edit.textContent = 'Edit colours…';
+        edit.title = 'Opens your settings with this theme\'s colours, to change them. Your changes show here as soon as the file is saved.';
+        edit.addEventListener('click', () => options.edit());
+        row.append(edit);
+        const problems = options.problems();
+        if (problems.length) {
+          const note = doc.createElement('p'); note.className = 'theme-problems';
+          note.textContent = 'Left out of your themes setting: ' + problems.slice(0, 3).join('; ') + (problems.length > 3 ? '; and ' + (problems.length - 3) + ' more.' : '.');
+          row.append(note);
+        }
+        return [row];
+      },
+      describe: id => {
+        const t = options.themes().get(id), text = t ? t.name : id;
+        return { text, tag: '', aria: 'Theme: ' + text + '. Choose a theme', title: 'Theme: ' + text + '. Opens the list of themes.' };
+      }
+    });
+  }
+
+  const api = { GROUPS, LIST, PAGE, ids, entry, stub, reader, refresh, signature, applyPage, swatchBack, watchTheme, switcher, themeSwitcher };
   if (inNode) module.exports = api; else root.MonitorLookRegistry = api;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -1,4 +1,4 @@
-/* Wyarden 3D monitor, working mock-up: the page around the canvas. Every colour is a variable that
+/* Wyarden 3D monitor: the page around the canvas. Every colour is a variable that
    the look sets (page.js copies the look's palette here), so this file has no look of its own.
    A look may also set the lettering and panel variables listed in looks.js (PAGE): each is used here
    with a fall-back, which is what the page had before there were such variables.
@@ -51,8 +51,9 @@ button:disabled { opacity: .5; cursor: default; }
 /* The look switcher: previous, the current look's name (it opens the list), next. Fixed widths, so a
    long name or another font never moves the buttons beside it. */
 .look-switch { min-width: 0; }
-#look-prev, #look-next { flex: none; width: 26px; padding: 2px 0; }
-#look-name { flex: 0 1 210px; width: 210px; min-width: 0; display: inline-flex; align-items: center; gap: 6px; text-align: left; white-space: nowrap; }
+#look-prev, #look-next, #theme-prev, #theme-next { flex: none; width: 26px; padding: 2px 0; }
+#look-name, #theme-name { flex: 0 1 170px; width: 170px; min-width: 0; display: inline-flex; align-items: center; gap: 6px; text-align: left; white-space: nowrap; }
+#theme-name { flex-basis: 150px; width: 150px; }
 .look-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .look-tag { flex: none; padding: 0 5px; border: 1px dashed var(--muted); border-radius: 8px; font-size: 10px; line-height: 14px; color: var(--muted); white-space: nowrap; }
 .look-caret { flex: none; color: var(--muted); }
@@ -63,6 +64,11 @@ button:disabled { opacity: .5; cursor: default; }
 .look-group .group-name { flex: 0 0 100%; }
 .look-panel button { display: inline-flex; align-items: center; gap: 6px; }
 .look-panel button[data-stub], .look-panel button[data-missing] { border-style: dashed; color: var(--muted); }
+/* A theme's colours, beside its name in the list: its ground, its accent and three class colours. */
+.swatch { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: 2px; overflow: hidden; }
+.swatch span { width: 7px; height: 12px; }
+.theme-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-top: 6px; border-top: 1px solid var(--line); }
+.theme-problems { flex: 1 1 260px; font-size: 11px; color: var(--muted); }
 
 /* The workspace chips: a filter on what is shown. Many workspaces wrap to a second row and then scroll. */
 .scopes { flex: none; display: flex; align-items: center; gap: 4px 10px; padding: 3px 12px; border-bottom: 1px solid var(--line); background: var(--panel); min-width: 0; }
@@ -161,6 +167,9 @@ canvas#scene:focus-visible { outline-offset: -3px; }
   .side { border-left: 0; border-top: 1px solid var(--line); }
   #legend { display: none; }
   .bar { gap: 4px 10px; padding: 4px 8px; }
+  .bar .group > .group-name { display: none; }
+  #look-name { flex-basis: 160px; width: 160px; }
+  #theme-name { flex-basis: 150px; width: 150px; }
   .scopes { padding: 3px 8px; }
 }
 @media (min-width: 1101px) { #list-toggle { display: none; } }

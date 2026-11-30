@@ -480,33 +480,31 @@ describe('the live page in a headless browser', () => {
     if (process.env.WYARDEN_PAGE_SHOTS) await h.screenshot(path.join(path.resolve(process.env.WYARDEN_PAGE_SHOTS), 'page-800x600.png'));
   });
 
-  it('14. the look follows the host until the owner presses a look button', T, async () => {
+  it('14. a look\'s theme follows the editor\'s light or dark until the owner picks one for that look', T, async () => {
     await h.open();
-    await h.deliver({ v: 1, type: 'look', look: 'glasshouse' });
-    assert.equal(await h.eval('Monitor3D.state.look'), 'glasshouse');
-    assert.equal(await h.eval('document.querySelector("[data-look=glasshouse]").getAttribute("aria-pressed")'), 'true');
-    await h.deliver({ v: 1, type: 'look', look: 'nexus' });
-    assert.equal(await h.eval('Monitor3D.state.look'), 'nexus');
-    await h.deliver({ v: 1, type: 'look', look: 'glasshouse' });
-    await h.eval('document.getElementById("look-name").click()');          // the look buttons are in the list that the look's name opens
-    const at = await h.eval(`(() => { const r = document.querySelector('[data-look=nexus]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const theme = 'document.documentElement.dataset.theme';
+    await h.deliver({ v: 1, type: 'look', kind: 'light' });
+    assert.deepEqual([await h.eval('Monitor3D.state.look'), await h.eval(theme)], ['nexus', 'glasshouse'], 'NEXUS in a light editor');
+    assert.equal(await h.eval('document.querySelector("[data-theme=glasshouse]").getAttribute("aria-pressed")'), 'true');
+    await h.deliver({ v: 1, type: 'look', kind: 'dark' });
+    assert.equal(await h.eval(theme), 'nexus');
+    await h.deliver({ v: 1, type: 'look', kind: 'light' });
+    await h.eval('document.getElementById("theme-name").click()');          // the theme buttons are in the list that the theme's name opens
+    const at = await h.eval(`(() => { const r = document.querySelector('[data-theme=nexus]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await h.click(at.x, at.y);
     await sleep(100);
-    assert.equal(await h.eval('Monitor3D.state.look'), 'nexus');
-    await h.deliver({ v: 1, type: 'look', look: 'glasshouse' });
-    assert.equal(await h.eval('Monitor3D.state.look'), 'nexus', 'the owner\'s choice wins');
-    await h.deliver({ v: 1, type: 'look', look: 'no-such-look' });
+    assert.equal(await h.eval(theme), 'nexus');
+    await h.deliver({ v: 1, type: 'look', kind: 'light' });
+    assert.equal(await h.eval(theme), 'nexus', 'the owner\'s choice wins');
+    for (const kind of ['no-such-kind', '__proto__', 'toString', 7]) await h.deliver({ v: 1, type: 'look', kind });
+    assert.equal(await h.eval(theme), 'nexus');
     assert.deepEqual(h.errors, []);
     // A name every object answers to is not a look: it must neither be taken now nor be saved for the next load.
-    await h.open();
-    for (const name of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) await h.deliver({ v: 1, type: 'look', look: name });
-    await sleep(100);
-    assert.equal(await h.eval('Monitor3D.state.look'), 'nexus');
+    await h.open({ state: { v: 1, look: 'constructor', themes: { constructor: 'nexus', nexus: '__proto__' } } });
+    await sleep(300);
+    assert.deepEqual([await h.eval('Monitor3D.state.look'), await h.eval(theme)], ['nexus', 'nexus'], 'a saved look or theme of that kind is ignored');
     assert.deepEqual(h.errors, []);
     assert.deepEqual(await h.eval('__m.errors'), []);
-    await h.open({ state: { v: 1, look: 'constructor', lookChosen: true } });
-    await sleep(300);
-    assert.equal(await h.eval('Monitor3D.state.look'), 'nexus', 'a saved look of that kind is ignored');
     assert.deepEqual((await h.posted()).filter(m => m.type === 'ready'), [{ v: 1, type: 'ready' }], 'and the page still starts');
   });
 
@@ -515,7 +513,7 @@ describe('the live page in a headless browser', () => {
     const scene = S.scene({ agents: 4 });
     await h.deliver(scene.message);
     await sleep(500);
-    for (const selector of ['#look-name', '[data-look=glasshouse]', '#spread']) {
+    for (const selector of ['#theme-name', '[data-theme=glasshouse]', '#spread']) {
       const at = await h.eval(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
       await h.click(at.x, at.y);
       await sleep(150);
@@ -527,17 +525,17 @@ describe('the live page in a headless browser', () => {
     const states = await h.eval('window.__states');
     assert.ok(states.length > 0, 'the page saved its state');
     const saved = states[states.length - 1];
-    assert.equal(saved.look, 'glasshouse');
+    assert.deepEqual([saved.look, saved.themes], ['nexus', { nexus: 'glasshouse' }]);
     assert.equal(saved.spread, true);
     assert.equal(saved.selected, tool.id);
 
     await h.open({ state: saved });
-    assert.equal(await h.eval('Monitor3D.state.look'), 'glasshouse', 'the look before any snapshot');
-    await h.deliver({ v: 1, type: 'look', look: 'nexus' });
+    assert.equal(await h.eval('document.documentElement.dataset.theme'), 'glasshouse', 'the theme before any snapshot');
+    await h.deliver({ v: 1, type: 'look', kind: 'dark' });
     await h.deliver(scene.message);
     await sleep(400);
-    assert.equal(await h.eval('Monitor3D.state.look'), 'glasshouse', 'the owner\'s look still wins');
-    assert.equal(await h.eval('document.querySelector("[data-look=glasshouse]").getAttribute("aria-pressed")'), 'true');
+    assert.equal(await h.eval('document.documentElement.dataset.theme'), 'glasshouse', 'the owner\'s theme still wins');
+    assert.equal(await h.eval('document.querySelector("[data-theme=glasshouse]").getAttribute("aria-pressed")'), 'true');
     assert.equal(await h.eval('document.getElementById("spread").getAttribute("aria-pressed")'), 'true');
     assert.equal(await h.eval('Monitor3D.view.spread'), L.SPREAD);
     assert.equal(await h.eval('Monitor3D.state.selected'), tool.id);
@@ -797,8 +795,8 @@ describe('the live page in a headless browser', () => {
     const scene = S.scene({ agents: 4 });
     await h.deliver(scene.message);
     await sleep(500);
-    for (const look of ['nexus', 'glasshouse']) {
-      await h.deliver({ v: 1, type: 'look', look });
+    for (const [kind, look] of [['dark', 'nexus'], ['light', 'glasshouse']]) {
+      await h.deliver({ v: 1, type: 'look', kind });
       await sleep(150);
       const legend = await h.eval(`(() => {
         const heads = [...document.querySelectorAll('#legend-body h3')], at = heads.findIndex(x => /^Providers/.test(x.textContent));
@@ -825,11 +823,12 @@ describe('the live page in a headless browser', () => {
     await h.deliver(scene.message);
     await sleep(700);
     const expected = [...scene.model.sessions.values()].map(s => scene.model.nodes.get(s.agentId).space);
-    for (const look of ['nexus', 'glasshouse']) {
-      await h.deliver({ v: 1, type: 'look', look });
+    for (const [kind, look] of [['dark', 'nexus'], ['light', 'glasshouse']]) {
+      await h.deliver({ v: 1, type: 'look', kind });
       await sleep(300);
       const tiles = await h.eval('Monitor3D.view.tileLabels');
-      assert.deepEqual(tiles.map(t => t.text).sort(), expected.map(s => (look === 'nexus' ? s.toUpperCase() : s)).sort(), look);
+      // The look's lettering (NEXUS's capitals) stays in every theme: a theme is colours only.
+      assert.deepEqual(tiles.map(t => t.text).sort(), expected.map(s => s.toUpperCase()).sort(), look);
       const clash = await h.eval(`(() => {
         const t = Monitor3D.view.tileLabels, c = Monitor3D.view.labels, meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
         let n = 0; for (let i = 0; i < t.length; i++) { for (let j = i + 1; j < t.length; j++) if (meets(t[i], t[j])) n++; for (const b of c) if (meets(t[i], b)) n++; } return n;
@@ -968,14 +967,14 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(h.errors, []);
   });
 
-  it('screenshots of both looks at 1280 x 720, with 4 agents and three workspace chips', T, async () => {
+  it('screenshots of NEXUS in both its themes at 1280 x 720, with 4 agents and three workspace chips', T, async () => {
     const wanted = process.env.WYARDEN_PAGE_SHOTS, dir = wanted ? path.resolve(wanted) : fs.mkdtempSync(path.join(os.tmpdir(), 'wym-shots-'));
     fs.mkdirSync(dir, { recursive: true });
     try {
       const files = [];
-      for (const look of ['nexus', 'glasshouse']) {
+      for (const [kind, look] of [['dark', 'nexus'], ['light', 'glasshouse']]) {
         await h.open({ width: 1280, height: 720 });
-        await h.deliver({ v: 1, type: 'look', look });
+        await h.deliver({ v: 1, type: 'look', kind });
         await h.deliver(S.hub('up', 'hub', { state: 'missing', folders: 2, installed: 0 }));
         await h.deliver(S.workspaces({ scope: K.shop, here: [K.shop], hidden: 1 }));
         await h.deliver(S.scene({ agents: 4 }).message);

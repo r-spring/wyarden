@@ -39,7 +39,9 @@
 
   const look = {
     id: 'lattice',
-    name: 'Lattice original',
+    name: 'Lattice',
+    themeName: 'Lattice',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['event-horizon', 'glasshouse'], // with its own, the three themes it offers first
     theme: 'dark',
     // Neither rule: as in the original, a subagent is the agent's octahedron made smaller, and an MCP server and a
     // resource share the ring, told apart by size and colour. Every class has its own colour; no provider has one.
@@ -84,6 +86,9 @@
       ground: { shape: 'round', at: [.5, .75], stops: [[0, '#0b2630'], [.45, '#06111c'], [.95, '#030910']] },
       // scene.js line 77: a node's label is in the node's own colour (the selected one in white).
       captionNode: true,
+      // The disc's own colours, most used first: the ground grid's and the spokes' dark teal, the hub's outer ring, and
+      // the names lying on the ground. The hub's two inner rings are the accent's cyan.
+      decor: ['#174251', '#28566b', '#527e90'],
       // Wireframe through and through: nothing filled and nothing hidden, as the original drew it.
       // captionHalo: the original's labels had a dark shadow (#020910, blur 4) round their letters.
       fill: 0, solid: 0, floorFill: 0, floorLine: .4, post: .45, captionBack: 0, captionHalo: .8
@@ -105,13 +110,13 @@
     /** On the disc (the space names its hub): the original's three rings at the hub, at their own radii, and nothing else.
         On the floors: a grid every 50 with every fourth line stronger, three rings round the centre, four zone names. */
     backdrop(scene) {
-      const hub = scene.anchors && scene.anchors.hub;
+      const pal = this.palette, hub = scene.anchors && scene.anchors.hub;
       if (Array.isArray(hub) && hub.length === 3 && hub.every(Number.isFinite)) {
         const round = r => E.strokes.ring(hub, r, 64);
         return [
-          { lines: [round(92)], color: '#61e5f5', alpha: .3, width: .7 },
-          { lines: [round(100)], color: '#61e5f5', alpha: .12, width: .7 },
-          { lines: [round(260)], color: '#28566b', alpha: .18, width: .7 }
+          { lines: [round(92)], color: pal.accent, alpha: .3, width: .7 },
+          { lines: [round(100)], color: pal.accent, alpha: .12, width: .7 },
+          { lines: [round(260)], color: E.decor(pal, 1), alpha: .18, width: .7 }
         ];
       }
       const { min, max } = scene.bounds, y = min[1] - 18;
@@ -123,13 +128,13 @@
       // The original's rings are 92, 100 and 260 round a scene some 900 wide; here they grow with the floors.
       const k = Math.max(1, Math.min(2.2, (max[0] - min[0]) / 900)), at = [cx, y + 1, cz];
       const ring = r => E.strokes.ring(at, r * k, 64);
-      const zone = (text, x, z, align) => ({ text, at: [x, y + 5, z], color: '#527e90', alpha: .45, size: 9, align: align || 'center' });
+      const zone = (text, x, z, align) => ({ text, at: [x, y + 5, z], color: E.decor(pal, 2), alpha: .45, size: 9, align: align || 'center' });
       return [
-        { lines: faint, color: '#174251', alpha: .18, width: .5 },
-        { lines: strong, color: '#174251', alpha: .38, width: .5 },
-        { lines: [ring(92)], color: '#61e5f5', alpha: .3, width: .7 },
-        { lines: [ring(100)], color: '#61e5f5', alpha: .12, width: .7 },
-        { lines: [ring(260)], color: '#28566b', alpha: .18, width: .7 },
+        { lines: faint, color: E.decor(pal, 0), alpha: .18, width: .5 },
+        { lines: strong, color: E.decor(pal, 0), alpha: .38, width: .5 },
+        { lines: [ring(92)], color: pal.accent, alpha: .3, width: .7 },
+        { lines: [ring(100)], color: pal.accent, alpha: .12, width: .7 },
+        { lines: [ring(260)], color: E.decor(pal, 1), alpha: .18, width: .7 },
         zone('CONTEXT / INPUT', min[0] - 130, cz),
         zone('TOOLS / CAPABILITIES', min[0] + 230, min[2] - 70),
         zone('ISOLATED WORKTREES', max[0] + 30, cz - 40, 'right'),
@@ -228,7 +233,7 @@
         scenery.push({ lines: [K.circle([0, 0, 0], R.rim, 96)], color: rimColor, alpha: .4, width: .7 });
         const spokes = [];
         for (let i = 0; i < 12; i++) spokes.push([P(HUB, i * 30, 0), P(R.rim, i * 30, 0)]);
-        scenery.push({ lines: spokes, color: '#174251', alpha: .38, width: .5 });
+        scenery.push({ lines: spokes, color: E.decor(palette, 0), alpha: .38, width: .5 });
         for (const key of BANDS) {
           const cells = [];
           for (const col of cols) { const c = phiC(col); cells.push(span(R[key] - 31, c - 15, c + 15), span(R[key] + 31, c - 15, c + 15)); }
@@ -239,7 +244,7 @@
       } else {
         const ribs = [];
         for (let slot = 0; slot < 9; slot++) ribs.push([P(HUB, fanAt + (slot - 4) * 15, 0), P(R.rim, fanAt + (slot - 4) * 15, 0)]);
-        scenery.push({ lines: ribs, color: '#174251', alpha: .38, width: .5 });
+        scenery.push({ lines: ribs, color: E.decor(palette, 0), alpha: .38, width: .5 });
         for (const key of BANDS) scenery.push({ lines: [span(R[key], fanAt - 60, fanAt + 60)], color: band[key], alpha: .4, width: .7 });
         scenery.push({ lines: [span(R.rim, fanAt - 60, fanAt + 60)], color: rimColor, alpha: .4, width: .7 });
         for (let slot = 0; slot < 9; slot++) for (const key of [...BANDS, 'rim']) dots.push(P(R[key], fanAt + (slot - 4) * 15, 0));
@@ -249,7 +254,7 @@
       // The ring names: on the back spoke of the disc, and on the fan's first rib beside it.
       const names = one ? fanAt - 68 : RINGS;
       for (const [text, r] of [['AGENTS', R.agent], ['TOOLS / CAPABILITIES', R.tool], ['RESOURCES / CONTEXT', R.resource], ['MCP SERVERS / BOUNDARY', R.rim - 50]]) {
-        scenery.push({ text, at: P(r, names, 0), color: '#527e90', alpha: .45, size: 9, align: 'center' });
+        scenery.push({ text, at: P(r, names, 0), color: E.decor(palette, 2), alpha: .45, size: 9, align: 'center' });
       }
       for (const g of E.groups(model).sessions) {
         if (!g.space || !cols.has(g.col)) continue;

@@ -157,7 +157,7 @@ describe('the thinking section in a headless browser', () => {
     assert.deepEqual(await h.eval("(() => { const s = getComputedStyle(document.querySelector('#thinking .thought-text')); return [s.whiteSpace, s.overflowWrap]; })()"), ['pre-wrap', 'anywhere']);
     // The inspector is redrawn while the agent changes; the section is not part of it and stays.
     await h.eval(`Monitor3D.select(${JSON.stringify(id)}, 'model')`);
-    await h.deliver({ v: 1, type: 'look', look: 'glasshouse' });
+    await h.deliver({ v: 1, type: 'look', kind: 'light' });
     assert.deepEqual((await h.eval(SECTION)).items.length, 4, 'a redrawn inspector leaves the section alone');
     assert.deepEqual(await h.eval('__m.errors'), []);
     assert.deepEqual(h.errors, []);

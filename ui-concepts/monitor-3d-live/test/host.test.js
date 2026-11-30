@@ -165,16 +165,18 @@ test('nothing is sent to a page that has not said it is ready', t => {
   assert.deepEqual(client.updates, [], 'and the hub is asked for nothing');
 });
 
-test('ready: the page gets the look, hub state, workspaces and a snapshot of all open workspaces', t => {
+test('ready: the page gets the editor\'s light or dark, the owner\'s themes, hub state, workspaces and a snapshot of all open workspaces', t => {
   const { vscode, view, client } = makeView(t);
   view.setHubState('up');
   view.fromHub({ type: 'workspaces', list: [{ key: 'aaaaaaaaaaaa', name: 'proj', apps: ['Example Editor'], windows: 1, sessions: 2, needs: 0 }], hidden: 1, scope: 'all' });
   view.show();
   const panel = vscode.panels[0];
   say(panel, { v: 1, type: 'ready' });
-  assert.deepEqual(panel.posted.map(m => m.type), ['look', 'hub', 'workspaces']);
+  assert.deepEqual(panel.posted.map(m => m.type), ['look', 'themes', 'hub', 'workspaces']);
   assert.ok(panel.posted.every(m => m.v === 1));
-  assert.equal(panel.posted[0].look, 'nexus');
+  assert.equal(panel.posted[0].kind, 'dark');
+  assert.deepEqual(panel.posted[1], { v: 1, type: 'themes', themes: null }, 'an editor with no settings API sends no themes');
+  panel.posted.splice(1, 1);
   assert.deepEqual(panel.posted[1], { v: 1, type: 'hub', state: 'up', role: 'hub', collectors: { claude: { state: 'missing', folders: 2, installed: 0 } } });
   assert.deepEqual(panel.posted[2].here, [C.wsKey('/home/example/proj')]);
   assert.equal(panel.posted[2].hidden, 1);
@@ -284,14 +286,14 @@ test('a hub that went away takes its workspace list with it; one that came back 
   assert.equal(view.hubState, 'connecting', 'an unknown state reads as connecting');
 });
 
-test('the look follows the theme kind', t => {
+test('the page is told the editor\'s light or dark', t => {
   const { vscode, view } = makeView(t);
   view.show();
   const panel = vscode.panels[0];
   say(panel, { v: 1, type: 'ready' });
-  for (const [kind, look] of [[1, 'glasshouse'], [4, 'glasshouse'], [2, 'nexus'], [3, 'nexus']]) {
+  for (const [kind, said] of [[1, 'light'], [4, 'light'], [2, 'dark'], [3, 'dark']]) {
     vscode.window.activeColorTheme.kind = kind; panel.posted.length = 0; view.sendLook();
-    assert.equal(panel.posted[0].look, look);
+    assert.deepEqual([panel.posted[0].type, panel.posted[0].kind, panel.posted[0].look], ['look', said, undefined]);
   }
 });
 

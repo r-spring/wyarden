@@ -56,6 +56,7 @@ function fakeVscode(folders, answer, workspaceFile) {
       workspaceFile: workspaceFile ? uri('file', workspaceFile) : undefined,
       workspaceFolders: folders.map(f => ({ uri: uri('file', f), name: path.basename(f) })),
       onDidChangeWorkspaceFolders: () => ({ dispose() {} }),
+      onDidChangeConfiguration: () => ({ dispose() {} }),
       registerTextDocumentContentProvider: (scheme, provider) => { v.providers.set(scheme, provider); return { dispose() {} }; }
     },
     window: {

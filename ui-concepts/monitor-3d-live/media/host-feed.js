@@ -1,4 +1,4 @@
-/* Wyarden 3D monitor, working mock-up: the seam between the extension host and the page.
+/* Wyarden 3D monitor: the seam between the extension host and the page.
  *
  * The mock-up's page took its events from a simulator through one function, subscribe(onEvent).
  * This file stands where the simulator stood (docs/monitor-3d/04-wiring-plan.md section 5.1): it
@@ -11,7 +11,8 @@
  *     feed.onDrop = (key, why, scope) => {};          // {ctl: "drop"}
  *     feed.onWorkspaces = message => {};              // {type: "workspaces"}
  *     feed.onHub = message => {};                     // {type: "hub"}
- *     feed.onLook = look => {};                       // {type: "look"}
+ *     feed.onKind = kind => {};                       // {type: "look", kind}: the editor's 'dark' or 'light'
+ *     feed.onThemes = setting => {};                  // {type: "themes"}: the owner's setting wyardenMonitor.themes; themes.js checks it
  *     feed.onThinking = message => {};                // {type: "thinking"}: the selected session's; page.js checks its shape
  *     feed.post({type: "scope", scope});              // v: 1 is added
  *     feed.start();                                   // sends {v: 1, type: "ready"} once
@@ -31,7 +32,7 @@
     let started = false, listening = false;
 
     const feed = {
-      onSnapshot: null, onDrop: null, onWorkspaces: null, onHub: null, onLook: null, onThinking: null,
+      onSnapshot: null, onDrop: null, onWorkspaces: null, onHub: null, onKind: null, onThemes: null, onThinking: null,
       errors: 0, lastError: '', received: 0, ignored: 0,
       subscribe(onEvent) { listeners.add(onEvent); return () => listeners.delete(onEvent); },
       post(message) { api.postMessage(Object.assign({}, message, { v: VERSION })); },
@@ -78,7 +79,9 @@
       } else if (m.type === 'hub') {
         call(feed.onHub, [m]);
       } else if (m.type === 'look') {
-        if (typeof m.look === 'string') call(feed.onLook, [m.look]); else feed.ignored++;
+        if (m.kind === 'dark' || m.kind === 'light') call(feed.onKind, [m.kind]); else feed.ignored++;
+      } else if (m.type === 'themes') {
+        call(feed.onThemes, [m.themes === undefined ? null : m.themes]);
       } else if (m.type === 'thinking') {
         call(feed.onThinking, [m]);
       } else feed.ignored++;

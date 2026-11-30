@@ -47,6 +47,8 @@
   // style.css line 3: on the slate side panel, and the page's other named colours.
   const ON_SLATE = { strong: '#ffffff', text: '#e5ece7', quiet: '#8ea49c', rule: '#405258', orange: '#fa9b79', box: '#70837e' };
   const ERROR = '#a53d29', DOTS = '#b7c4b5';
+  // The plan draws only in the palette it is handed (a theme may recolour it): the page's colours by their roles, and
+  // the slate box, the salmon and the dots as palette.decor.
   const SERIF = "Georgia, 'Times New Roman', serif";
   const SANS = "'Inter', 'Segoe UI', Arial, sans-serif";
   const MONO = "'SFMono-Regular', Consolas, 'Liberation Mono', monospace";
@@ -62,6 +64,8 @@
   const look = {
     id: 'signal-house',
     name: 'Signal House',
+    themeName: 'Signal House',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['paper', 'skyline'],    // with its own, the three themes it offers first
     theme: 'light',
     claims: { classes: true },
     font: MONO,                         // .eyebrow, .label, .badge: the page's labels are monospaced
@@ -73,6 +77,9 @@
       cls: { agent: C.orange, subagent: C.ink, tool: C.green, mcp: C.blue, resource: C.muted },
       state: { needs: C.orange, failed: ERROR, working: C.blue, unclear: C.muted, idle: C.muted, done: C.green },
       clash: ERROR,
+      // The plan's own colours, most used first: the brand's box (furniture, door swings, the porch's spots, the
+      // mark's frame), the slate panel's salmon (the mat, the empty chairs, the line back to the desk), the dots.
+      decor: [ON_SLATE.box, ON_SLATE.orange, DOTS],
       // Flat cards: filled in the class's colour over the white of the page's cards, edges in the same colour.
       fill: .42, solid: .96, floorFill: .03, floorLine: .45, post: .22, captionBack: 0, captionHalo: .9
     },
@@ -93,7 +100,7 @@
      * given, `scene.anchors` alone, so it is still and the same on the floors' scene (where it has no room names).
      */
     backdrop(scene) {
-      const { min, max } = scene.bounds, a = scene.anchors || {}, m = 60;
+      const { min, max } = scene.bounds, a = scene.anchors || {}, m = 60, pal = this.palette;
       const x0 = min[0] - m, x1 = max[0] + m, z0 = min[2] - m, z1 = max[2] + m, y = min[1] - 2;
       // A fixed number of dots whatever the plan's size: 27 by 17, so never over the limit.
       const dots = [], NX = 26, NZ = 16;
@@ -107,16 +114,16 @@
       const cross = [[P(cx - lean, cz - half), P(cx + lean, cz + half)], [P(cx + lean, cz - half), P(cx - lean, cz + half)],
         [P(cx - 12.5 * k, cz + 3 * k), P(cx + 12.5 * k, cz + 3 * k)]];
       const items = [
-        { dots, color: DOTS, alpha: 1, size: 1.4 },
-        { lines: [[[x0, y, z0], [x1, y, z0]], [[x0, y, z1], [x1, y, z1]]], color: C.line, alpha: 1, width: 1 },
-        { lines: [frame], color: ON_SLATE.box, alpha: 1, width: 1 },
-        { lines: cross, color: C.orange, alpha: 1, width: 1.2 },
-        { text: 'SIGNAL HOUSE', at: [bx + 55, y, bz + 35], color: C.ink, alpha: 1, size: 20, align: 'left' },
-        { text: 'YOUR WORK, IN VIEW', at: [bx + 55, y, bz + 9], color: C.muted, alpha: 1, size: 10, align: 'left' }
+        { dots, color: E.decor(pal, 2), alpha: 1, size: 1.4 },
+        { lines: [[[x0, y, z0], [x1, y, z0]], [[x0, y, z1], [x1, y, z1]]], color: pal.line, alpha: 1, width: 1 },
+        { lines: [frame], color: E.decor(pal, 0), alpha: 1, width: 1 },
+        { lines: cross, color: pal.accent, alpha: 1, width: 1.2 },
+        { text: 'SIGNAL HOUSE', at: [bx + 55, y, bz + 35], color: pal.ink, alpha: 1, size: 20, align: 'left' },
+        { text: 'YOUR WORK, IN VIEW', at: [bx + 55, y, bz + 9], color: pal.muted, alpha: 1, size: 10, align: 'left' }
       ];
       // The rooms' names, right-aligned outside the west wall, each only where the space names its room.
       for (const [key, name] of [['porch', 'PORCH'], ['hall', 'HALL'], ['workshop', 'WORKSHOP'], ['library', 'LIBRARY'], ['yard', 'YARD']])
-        if (Array.isArray(a[key])) items.push({ text: name, at: [a[key][0], y, a[key][2]], color: C.muted, alpha: 1, size: 10, align: 'right' });
+        if (Array.isArray(a[key])) items.push({ text: name, at: [a[key][0], y, a[key][2]], color: pal.muted, alpha: 1, size: 10, align: 'right' });
       return items;
     },
     mesh(key) {
@@ -176,7 +183,8 @@
     },
 
     layout(input) {
-      const { model, selected, isolated, separated } = input, iso = isolated != null;
+      const { model, selected, isolated, separated } = input, iso = isolated != null, pal = input.palette;
+      const BOX = E.decor(pal, 0), SALMON = E.decor(pal, 1);
       const G = separated ? 120 : 0, LANE = iso ? 90 : BAY;
       const shown = n => !iso || n.col === isolated || n.col === DOCK;
       const bay = col => (iso ? 0 : col);
@@ -298,23 +306,23 @@
         }
       }
       for (let i = 0; i < (iso ? 1 : bays.length); i++) spots.push(q(i));
-      waiting.forEach((_, i) => ranks.push({ text: String(i + 1), at: [q(i)[0] - 32, 0, q(i)[2]], color: C.ink, alpha: 1, size: 10, align: 'center' }));
+      waiting.forEach((_, i) => ranks.push({ text: String(i + 1), at: [q(i)[0] - 32, 0, q(i)[2]], color: pal.ink, alpha: 1, size: 10, align: 'center' }));
       const porch = [[[-105, 0, -G], [-105, 0, -110 - G], [Math.max(east, q(spots.length - 1)[0] + 45), 0, -110 - G], [Math.max(east, q(spots.length - 1)[0] + 45), 0, -G]],
         [[-105, 0, zB + G + 115], [X1, 0, zB + G + 115]]];
       const mat = [rect(DOOR_X - 25, -G - 20, DOOR_X + 25, -G)];
 
       const scenery = [];
       const push = item => { if ((item.lines || item.fill || item.dots).length) scenery.push(item); };
-      push({ fill: floors, color: C.ink, alpha: .03 });
-      push({ fill: mat, color: ON_SLATE.orange, alpha: .15 });
-      push({ lines: furniture, color: ON_SLATE.box, alpha: .45, width: .7 });
-      push({ lines: lit, color: ON_SLATE.box, alpha: 1, width: .7 });
-      push({ lines: walls, color: C.ink, alpha: .8, width: 1.6 });
-      push({ lines: swings, color: ON_SLATE.box, alpha: .7, width: .8 });
-      push({ lines: porch, color: C.line, alpha: 1, width: 1 });
-      push({ lines: chairs, color: ON_SLATE.orange, alpha: .5, width: 1 });
-      push({ lines: list, color: ON_SLATE.orange, alpha: .6, width: .8, dash: [1, 4] });
-      push({ dots: spots, color: ON_SLATE.box, alpha: 1, size: 1.2 });
+      push({ fill: floors, color: pal.ink, alpha: .03 });
+      push({ fill: mat, color: SALMON, alpha: .15 });
+      push({ lines: furniture, color: BOX, alpha: .45, width: .7 });
+      push({ lines: lit, color: BOX, alpha: 1, width: .7 });
+      push({ lines: walls, color: pal.ink, alpha: .8, width: 1.6 });
+      push({ lines: swings, color: BOX, alpha: .7, width: .8 });
+      push({ lines: porch, color: pal.line, alpha: 1, width: 1 });
+      push({ lines: chairs, color: SALMON, alpha: .5, width: 1 });
+      push({ lines: list, color: SALMON, alpha: .6, width: .8, dash: [1, 4] });
+      push({ dots: spots, color: BOX, alpha: 1, size: 1.2 });
       scenery.push(...ranks);
       // The bay names: each session's workspace over its rug, cut to the bay.
       for (const n of standing) if (n.cls === 'agent' && n.col !== DOCK && typeof n.space === 'string' && n.space.trim()) {

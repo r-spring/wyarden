@@ -1,4 +1,4 @@
-/* Wyarden 3D monitor, working mock-up: the page. It joins the host's feed, the model and the view,
+/* Wyarden 3D monitor: the page. It joins the host's feed, the model and the view,
  * and fills the workspace chips, the status line, the inspector, the legend and the list twin.
  *
  * Started from ui-concepts/monitor-3d/app.js. Changed (docs/monitor-3d/05-working-mockup.md 8.2):
@@ -10,8 +10,10 @@
  *     it: nothing is started or changed); a click tells the host what was selected, and on the agent of
  *     a Claude Code, Codex, Grok Build or Antigravity session also asks the host for that session's
  *     thinking; a click changes nothing;
- *   - the camera, the look, the pressed view buttons and the selection survive a reload through
- *     the webview's state, because VS Code destroys a hidden tab's page;
+ *   - the camera, the look and each look's theme, the pressed view buttons and the selection survive a
+ *     reload through the webview's state, because VS Code destroys a hidden tab's page;
+ *   - a look is drawn in a theme (themes.js): the look's three themes, every other theme, and the owner's own from
+ *     the setting wyardenMonitor.themes, which the host sends; "Edit colours…" asks the host to open that setting;
  *   - a selected session's thinking, which this window's host reads from its transcript or record, is
  *     shown under the inspector as text, and is never saved, posted back or said aloud.
  *
@@ -23,7 +25,8 @@
 (function () {
   'use strict';
   const L = window.MonitorLayout, M = window.MonitorModel, E = window.MonitorEngine, N = window.MonitorNav, LOOKS = window.MonitorLooks, H = window.MonitorHostFeed;
-  const K = window.MonitorLookRegistry;      // looks.js: the list of looks, what a look may set on the page, the switcher
+  const K = window.MonitorLookRegistry;      // looks.js: the list of looks, what a look may set on the page, the switchers
+  const T = window.MonitorThemes;            // themes.js: the colours a look is drawn in
   const $ = id => document.getElementById(id);
   const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
@@ -34,7 +37,10 @@
   const api = window.acquireVsCodeApi();
   const saved = readSaved(api.getState());
   const state = {
-    look: saved.look || 'nexus', lookChosen: saved.lookChosen,        // the host's theme decides until the owner presses a look button
+    look: saved.look || 'nexus',
+    themes: saved.themes,                                               // the owner's theme for each look, by look id
+    kind: saved.kind || 'dark',                                         // the editor's light or dark, from the host: picks a look's theme until the owner does
+    own: null, problems: [],                                            // the owner's setting wyardenMonitor.themes, and what was left out of it
     selected: '', expanded: '', owner: '', memo: {}, attention: '',
     scope: null, snapshots: 0,                                          // the scope the scene shows, from the last snapshot
     workspaces: null, hub: null, pending: '', pendingTimer: null,
@@ -45,7 +51,17 @@
   let model = M.create();
   const feed = H.create(api);
   const canvas = $('scene'), twin = $('twin'), chips = $('chips');
-  const view = new E.View(canvas, { model, look: LOOKS[state.look], onSelect: id => select(id, 'scene'), onFrame, onKey });
+  const SHIPPED = T.shipped(LOOKS);
+  let themes = SHIPPED;                      // the shipped themes with the owner's laid over them
+  /** The id of the theme the look `id` is drawn in now. A look registered after the page loaded (the tests' own) brings its theme then. */
+  const themeOf = id => {
+    if (!SHIPPED.has(id) && !LOOKS[id].stub) { SHIPPED.set(id, T.fromLook(LOOKS[id])); themes = T.withOwn(SHIPPED, state.own).themes; }
+    return T.chosen(LOOKS[id], themes, state.themes[id], state.kind);
+  };
+  /** The look `id` in its theme, with the page's variables read: what the view draws and the panels show. */
+  const dressed = id => { const theme = themeOf(id); return T.apply(LOOKS[id], themes.get(theme), K.reader(document)); };      // themeOf first: it may add a theme
+  let applied = dressed(state.look);
+  const view = new E.View(canvas, { model, look: applied, onSelect: id => select(id, 'scene'), onFrame, onKey });
 
   /* ---------- the one way in: the host's records ---------- */
 
@@ -112,9 +128,15 @@
     renderStatus();
     if (selected?.cls === 'agent' && collectorState(selected.kind)?.state !== last) renderInspector();
   };
-  // The host says this when the page loads and when the editor's theme changes. Until the owner chooses a look the theme
-  // picks one; after that the look stays, and one that reads its colours from the page reads them again (refreshLook).
-  feed.onLook = look => { if (!state.lookChosen && isLook(look) && look !== state.look) { state.look = look; applyLook(); save(); } else refreshLook(); };
+  // The host says this when the page loads and when the editor's theme changes: light or dark. Until the owner picks a
+  // theme for a look, it picks among that look's three; a theme that reads the editor's colours reads them again.
+  feed.onKind = kind => { state.kind = kind; save(); refreshLook(); };
+  // The owner's setting wyardenMonitor.themes, when the page loads and each time it changes.
+  feed.onThemes = setting => {
+    const own = T.withOwn(SHIPPED, setting);
+    themes = own.themes; state.own = setting; state.problems = own.problems;
+    themeSwitcher.rebuild(); refreshLook();
+  };
 
   /* ---------- selection ---------- */
 
@@ -193,18 +215,18 @@
   function icon(key, color, size) {
     const c = el('canvas'); c.width = c.height = size * 2; c.style.width = c.style.height = size + 'px';
     const ctx = c.getContext('2d'); ctx.scale(2, 2);
-    E.drawIcon(ctx, LOOKS[state.look], key, color, size);
+    E.drawIcon(ctx, applied, key, color, size);
     c.setAttribute('aria-hidden', 'true');
     return backed(c);
   }
   /** A swatch on a panel. Where the look's panels have their own ink, it stands on the stage's colour (looks.js, swatchBack). */
   function backed(c) {
-    const back = K.swatchBack(LOOKS[state.look]);
+    const back = K.swatchBack(applied);
     if (back) { c.style.background = back; c.style.borderRadius = '3px'; }
     return c;
   }
   function badge(status, size) {
-    const c = el('canvas'), look = LOOKS[state.look]; c.width = c.height = size * 2; c.style.width = c.style.height = size + 'px';
+    const c = el('canvas'), look = applied; c.width = c.height = size * 2; c.style.width = c.style.height = size + 'px';
     const ctx = c.getContext('2d'); ctx.scale(2, 2);
     E.drawBadge(ctx, M.STATES[status].shape, size / 2, size / 2, size * .3, look.palette.state[status], K.swatchBack(look) || look.palette.panel);
     c.setAttribute('aria-hidden', 'true');
@@ -432,7 +454,7 @@
     return backed(c);
   }
   function buildLegend() {
-    const look = LOOKS[state.look], pal = look.palette, body = $('legend-body');
+    const look = applied, pal = look.palette, body = $('legend-body');
     const item = (mark, name, key) => { const row = el('div', 'legend-item'), text = el('span', '', name); if (key) { countOf[key] = el('i', '', ''); text.append(' ', countOf[key]); } row.append(mark, text); return row; };
     const line = (color, dash, extra) => sample(ctx => { ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.6; ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(2, 7); ctx.lineTo(32, 7); ctx.stroke(); ctx.setLineDash([]); if (extra) extra(ctx); });
     // An agent's and a subagent's colour is its provider's, so their shapes are shown here in a neutral colour,
@@ -713,14 +735,18 @@
     keepClear();        // a longer name makes the overlay wider, and no ResizeObserver sees that
   }
   function press(selector, test) { for (const b of document.querySelectorAll(selector)) b.setAttribute('aria-pressed', String(test(b))); }
-  function applyLook() {
-    const look = K.refresh(LOOKS[state.look], document), pal = look.palette, root = document.documentElement.style;      // refresh: look.fromPage, when it has one
+  /** Show the look state.look in its theme. `look` is that, already worked out (refreshLook), or absent. */
+  function applyLook(look = dressed(state.look)) {
+    applied = look;
+    const pal = look.palette, root = document.documentElement.style;
     for (const [name, value] of [['--bg', pal.bg], ['--panel', pal.panel], ['--line', pal.line], ['--ink', pal.ink], ['--text', pal.caption], ['--muted', pal.muted], ['--accent', pal.accent], ['--needs', pal.state.needs], ['--font', look.font]]) root.setProperty(name, value);
     K.applyPage(look, root);                // the look's lettering and panel variables; those it does not set are cleared
     document.documentElement.style.colorScheme = look.theme;
     document.documentElement.dataset.look = state.look;
+    document.documentElement.dataset.theme = look.themeId;
     press('[data-look]', b => b.dataset.look === state.look);
     switcher.show(state.look);
+    themeSwitcher.rebuild(); themeSwitcher.show(look.themeId);
     state.lookSignature = K.signature(look);
     const changed = view.setLook(look); buildLegend(); renderInspector();
     // The space's own words, when the look is drawn through its space; a look without one, or one whose space was refused, has the floors'.
@@ -740,19 +766,33 @@
     saved.camera = null; saved.savedCamera = null; saved.isolated = null;
     frameAll(true);
   }
-  /** The owner chose a look: a button of the list, or "previous" or "next". From then on the editor's theme no longer picks one. */
+  /** The owner chose a look: a button of the list, or "previous" or "next". It comes in its theme: the one the owner
+      picked for it before, else the one of its three that suits the editor. */
   function chooseLook(id) {
     if (!isLook(id)) return;
-    state.look = id; state.lookChosen = true;
+    state.look = id;
     applyLook(); save();
-    $('live').textContent = 'Look: ' + (K.entry(id) || LOOKS[id]).name + (LOOKS[id].stub ? ', not built yet' : '') + '.';
+    $('live').textContent = 'Look: ' + (K.entry(id) || LOOKS[id]).name + (LOOKS[id].stub ? ', not built yet' : '') + ', in ' + applied.themeName + '.';
   }
-  /** The editor's theme changed under the page: a look that takes its colours from the page takes them again. Any other
-      look, and one whose colours come out the same, is left alone: nothing is applied and no frame is drawn. */
+  /** The owner chose a theme for the look shown: it stays that look's theme, whatever the editor's theme does. */
+  function chooseTheme(id) {
+    if (!themes.has(id)) return;
+    state.themes[state.look] = id;
+    applyLook(); save();
+    $('live').textContent = 'Theme: ' + applied.themeName + '.';
+  }
+  /** "Edit colours…": the host puts this theme's colours into the setting, when it has none for it yet, and opens it. */
+  function editTheme() {
+    const t = themes.get(applied.themeId);
+    feed.post({ type: 'theme-edit', theme: t.id, colours: T.seed(t) });
+    themeSwitcher.close();
+    $('live').textContent = 'Opening your settings for ' + t.name + '.';
+  }
+  /** The editor's theme or the owner's setting changed: the look is worked out again, and applied only when it differs
+      (another theme, or other colours or lettering). Otherwise nothing is applied and no frame is drawn. */
   function refreshLook() {
-    const look = LOOKS[state.look];
-    if (typeof look.fromPage !== 'function') return;
-    if (K.signature(K.refresh(look, document)) !== state.lookSignature) applyLook();
+    const next = dressed(state.look);
+    if (next.themeId !== applied.themeId || K.signature(next) !== state.lookSignature) applyLook(next);
   }
   function setIsolated(on) {
     const n = model.nodes.get(state.selected);
@@ -777,6 +817,10 @@
   }
 
   const switcher = K.switcher(document, { looks: LOOKS, current: () => state.look, choose: chooseLook });      // one button for each look, built from the list
+  const themeSwitcher = K.themeSwitcher(document, {
+    themes: () => themes, presets: () => T.presets(LOOKS[state.look], themes), lookName: () => (K.entry(state.look) || LOOKS[state.look]).name,
+    problems: () => state.problems, current: () => applied.themeId, choose: chooseTheme, edit: editTheme
+  });
   $('motion').addEventListener('click', () => { setMotion(!view.motion); save(); });
   if (reducedMotion) { $('motion').disabled = true; $('motion').textContent = 'Motion off (system setting)'; }
   $('frame').addEventListener('click', () => { if (view.isolated == null) frameAll(false); else view.frame([view.isolated]); });
@@ -792,11 +836,14 @@
   /* ---------- state across reloads: VS Code destroys a hidden tab's page ---------- */
 
   function readSaved(s) {
-    const out = { look: '', lookChosen: false, camera: null, savedCamera: null, isolated: null, spread: false, motion: false, list: false, selected: '', scope: null, follow: false };
+    const out = { look: '', themes: {}, kind: '', camera: null, savedCamera: null, isolated: null, spread: false, motion: false, list: false, selected: '', scope: null, follow: false };
     if (!s || typeof s !== 'object' || s.v !== 1) return out;
     const camera = c => (c && Number.isFinite(c.yaw) && Number.isFinite(c.pitch) && Number.isFinite(c.distance) && Array.isArray(c.target) && c.target.length === 3 && c.target.every(Number.isFinite)
       ? Object.assign({ yaw: c.yaw, pitch: c.pitch, distance: c.distance, target: c.target.slice() }, Number.isFinite(c.lens) && c.lens > 0 ? { lens: c.lens } : {}) : null);
-    if (isLook(s.look)) { out.look = s.look; out.lookChosen = s.lookChosen === true; }
+    if (isLook(s.look)) out.look = s.look;
+    // A theme by look: only for a look this page has, and a theme id of the right form (the owner's own come later).
+    if (s.themes && typeof s.themes === 'object') for (const [look, theme] of Object.entries(s.themes)) if (isLook(look) && typeof theme === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(theme)) out.themes[look] = theme;
+    if (s.kind === 'dark' || s.kind === 'light') out.kind = s.kind;
     out.camera = camera(s.camera); out.savedCamera = camera(s.savedCamera);
     out.isolated = Number.isInteger(s.isolated) ? s.isolated : null;
     out.spread = s.spread === true; out.motion = s.motion === true; out.list = s.list === true;
@@ -811,7 +858,7 @@
     // The camera's fields, by hand: its four, and a lens only where a space gave it one (an optional field of v 1).
     const kept = cam => Object.assign({ yaw: cam.yaw, pitch: cam.pitch, distance: cam.distance, target: cam.target.slice() }, cam.lens === undefined ? {} : { lens: cam.lens });
     const s = {
-      v: 1, look: state.look, lookChosen: state.lookChosen,
+      v: 1, look: state.look, themes: state.themes, kind: state.kind,
       camera: kept(c),
       savedCamera: b ? kept(b) : null,
       isolated: view.isolated, spread: view.spread !== 1, motion: view.motion, list: document.body.classList.contains('show-list'),
@@ -853,5 +900,5 @@
   K.watchTheme(document, refreshLook);
   feed.start();
 
-  window.Monitor3D = { view, feed, state, select, chooseLook, get model() { return model; } };      // for the measuring script and the tests
+  window.Monitor3D = { view, feed, state, select, chooseLook, chooseTheme, get themes() { return themes; }, get model() { return model; } };      // for the measuring script and the tests
 })();

@@ -7,7 +7,10 @@ const assert = require('node:assert/strict');
 
 const M = require('../media/model.js');
 const E = require('../media/engine.js');
-const LOOKS = { nexus: require('../media/look-nexus.js'), glasshouse: require('../media/look-glasshouse.js') };
+const T = require('../media/themes.js');
+const NEXUS = require('../media/look-nexus.js');
+// The floors in their two themes: NEXUS's own colours, and Glasshouse's (which was a look of its own until 0.5.0).
+const LOOKS = { nexus: NEXUS, glasshouse: T.apply(NEXUS, Object.assign({ id: 'glasshouse', page: {} }, T.OWN.glasshouse)) };
 
 /** A canvas that draws nothing and remembers every text and every filled rectangle, with the colour and font in force. */
 function fakeCanvas() {

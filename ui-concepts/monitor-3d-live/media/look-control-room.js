@@ -25,6 +25,9 @@
  *   left out.
  * - The ruling, the bars, the word MCP, the row names and the column headings are the space's scenery, worked out
  *   again with the data. The backdrop is only the wall's outer frame, from the box it is told. Nothing moves at rest.
+ *   Both take their colours from the palette they are handed, so a theme recolours them: the rules its line, a bar,
+ *   tick or dot its class's colour (amber the agent's, green the tool's, grey the resource's, blue the MCP server's),
+ *   the words its muted and caption colours.
  * - Flat marks stand in the xy plane, and the wall never turns, so every mark faces the viewer.
  *
  * A look is palette, meshes, lettering and its space. Where a node stands is said by look.space, from the model
@@ -52,6 +55,8 @@
   const look = {
     id: 'control-room',
     name: 'Control Room',
+    themeName: 'Control Room',                // its palette, as a theme any look can wear (themes.js)
+    themes: ['editor-theme', 'battle-neon'], // with its own, the three themes it offers first
     theme: 'dark',
     // Five colours, one for each class, and five silhouettes.
     claims: { classes: true },
@@ -94,7 +99,7 @@
       const b = scene && scene.bounds;
       if (!b || !Array.isArray(b.min) || !Array.isArray(b.max)) return [];
       const [x0, y0, z] = b.min, [x1, y1] = b.max;
-      return [{ lines: [[[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], [x0, y0, z]]], color: O.rule, alpha: .9, width: 1 }];
+      return [{ lines: [[[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], [x0, y0, z]]], color: this.palette.line, alpha: .9, width: 1 }];
     }
   };
 
@@ -135,7 +140,7 @@
     },
 
     layout(input) {
-      const { model, selected, isolated, separated, heightOf } = input;
+      const { model, selected, isolated, separated, heightOf, palette: pal } = input;
       const s = separated ? 1.6 : 1, one = isolated != null;
       const Xof = col => (col < 0 ? 0 : one ? 200 : 200 * (col + 1));
       const shown = col => col < 0 || !one || col === isolated;
@@ -217,9 +222,9 @@
       }
 
       // The words: MCP and the headings, the FOLDED row, then row names by need, at most 40 texts in all.
-      const texts = [{ text: 'MCP', at: [0, HEAD_Y, 0], color: O.blue, alpha: 1, size: 11, align: 'center' }];
-      for (const c of sessionCols) { const t = nameOf.get(c); if (t) texts.push({ text: cut(t, 12), at: [Xof(c), HEAD_Y, 0], color: O.muted, alpha: 1, size: 11, align: 'center' }); }
-      texts.push({ text: '+N FOLDED', at: [NAME_R, -15, 0], color: O.muted, alpha: 1, size: 10, align: 'right' });
+      const texts = [{ text: 'MCP', at: [0, HEAD_Y, 0], color: pal.cls.mcp, alpha: 1, size: 11, align: 'center' }];
+      for (const c of sessionCols) { const t = nameOf.get(c); if (t) texts.push({ text: cut(t, 12), at: [Xof(c), HEAD_Y, 0], color: pal.muted, alpha: 1, size: 11, align: 'center' }); }
+      texts.push({ text: '+N FOLDED', at: [NAME_R, -15, 0], color: pal.muted, alpha: 1, size: 10, align: 'right' });
       const seen = new Map();
       for (const r of wall) seen.set(r.text, (seen.get(r.text) || 0) + 1);
       const label = r => {
@@ -238,16 +243,17 @@
       for (const r of order) {
         if (texts.length >= TEXTS) break;
         named.add(r);
-        texts.push({ text: label(r), at: [NAME_R, r.mid, 0], color: r === selRow ? O.white : O.muted, alpha: 1, size: 11, align: 'right' });
+        texts.push({ text: label(r), at: [NAME_R, r.mid, 0], color: r === selRow ? pal.caption : pal.muted, alpha: 1, size: 11, align: 'right' });
       }
       for (const r of wall) if (!named.has(r)) unnamed.push([-120, r.mid, 0]);
 
       const scenery = [];
       const lines = (l, color, alpha, width) => { if (l.length) scenery.push({ lines: l, color, alpha, width }); };
       const disc = (d, color, alpha, size) => { if (d.length) scenery.push({ dots: d, color, alpha, size }); };
-      lines(rules, O.rule, .9, 1); lines(toolTicks, O.green, .95, 3); lines(resTicks, O.grey, .95, 3);
-      lines(amber, O.amber, .95, 3); lines(blue, O.blue, .95, 3); lines(selLines, O.muted, 1, 1.6);
-      disc(foldTool, O.green, .45, 2.4); disc(foldRes, O.grey, .45, 2.4); disc(used, O.blue, .9, 3); disc(unnamed, O.muted, .7, 2);
+      const C = pal.cls;
+      lines(rules, pal.line, .9, 1); lines(toolTicks, C.tool, .95, 3); lines(resTicks, C.resource, .95, 3);
+      lines(amber, C.agent, .95, 3); lines(blue, C.mcp, .95, 3); lines(selLines, pal.muted, 1, 1.6);
+      disc(foldTool, C.tool, .45, 2.4); disc(foldRes, C.resource, .45, 2.4); disc(used, C.mcp, .9, 3); disc(unnamed, pal.muted, .7, 2);
       scenery.push(...texts);
 
       // Lit: the selected mark's row and column (a server's or the dock pile's: the dock column).
