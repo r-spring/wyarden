@@ -1,7 +1,8 @@
 /* Wyarden 3D monitor: the Loom look. Original to this file: a warp on a loom.
- * Each session is one vertical thread. Its agent is the heddle at the top, and its tools, files
- * and addresses are the heddles below. A call is a weft shot across the cloth. The MCP servers
- * sit on the cloth beam above the warp. Nothing is taken from Entridir.
+ * Each session is one warp thread running back through the cloth. Its agent is the heddle at the
+ * top, and its tools, files and addresses are the heddles on the bands below, stepped back along
+ * the thread. A call is a weft shot across the cloth. The MCP servers sit on the cloth beam above
+ * the warp. Nothing is taken from Entridir.
  *
  * Drag pans the cloth. Selecting an agent puts the eye behind that thread, looking through the cloth.
  */
@@ -48,12 +49,14 @@
     }
   };
 
-  function rowOf(n) {
-    if (n.cls === 'agent') return 0;
-    if (n.cls === 'subagent') return 1 + n.slot;
-    if (n.cls === 'tool') return 11 + n.slot;
-    if (n.cls === 'resource') return 21 + n.slot;
-    return 32 + (FLOOR[n.floor] || 0);
+  /* Three bands of heddles, one class each. A slot steps back along the warp, so a long
+   * session stays a short cloth: the fitted view stays near enough for captions. */
+  function bandOf(n) {
+    if (n.cls === 'agent') return 3;
+    if (n.cls === 'subagent') return 2;
+    if (n.cls === 'tool') return 1;
+    if (n.cls === 'resource') return 0;
+    return 2 - (FLOOR[n.floor] || 0);
   }
 
   look.space = {
@@ -72,35 +75,40 @@
     },
     layout(input) {
       const { model, selected, isolated, separated, palette } = input;
-      const g = 72 * (separated ? 1.6 : 1), pitch = 200 * (separated ? 1.6 : 1), one = isolated != null;
+      const g = 78 * (separated ? 1.6 : 1), pitch = 210 * (separated ? 1.6 : 1), one = isolated != null;
       const shown = n => !n.folded && (!one || n.col === isolated || n.col === -1);
-      const places = new Map(), pts = [], threads = [], names = new Map();
-      let top = 40;
+      const places = new Map(), pts = [], threads = [], sheds = [], names = new Map();
       for (const n of model.nodes.values()) {
         if (n.cls === 'agent' && typeof n.space === 'string' && n.space.trim()) names.set(n.col, n.space.trim());
         if (!shown(n)) continue;
         let at;
-        if (n.col < 0) at = [(n.slot - 4) * g, 40 + 38 * g + (n.cls === 'stack' ? g : 0), 140];
-        else at = [80 + n.col * pitch, 40 + rowOf(n) * g, (n.col % 3) * 36];
+        if (n.col < 0) at = [(n.slot - 4) * g, 40 + 4 * g + (n.cls === 'stack' ? g : 0), 0];
+        else {
+          const along = n.cls === 'agent' ? 0 : n.cls === 'stack' ? 10 : n.slot + 1;
+          at = [80 + n.col * pitch, 40 + bandOf(n) * g, along * g];
+        }
         places.set(n.id, { at: at });
         pts.push(at);
-        if (n.cls === 'agent') {
-          threads.push([[at[0], -20, at[2]], [at[0], 40 + 34 * g, at[2]]]);
-          top = Math.max(top, 40 + 34 * g);
-        }
+        if (n.cls === 'agent') threads.push([[at[0], at[1], -g], [at[0], at[1], 11 * g]]);
       }
       const box = bounds(pts, 80);
       const mid = [0, 1, 2].map(i => (box.min[i] + box.max[i]) / 2);
-      const beam = threads.length ? [[[threads[0][0][0] - 30, top, 0], [threads[threads.length - 1][0][0] + 30, top, 0]]] : [];
-      const texts = [{ text: 'cloth beam', at: [mid[0], 40 + 39 * g, 140], color: palette.muted, alpha: 1, size: 11, align: 'center' }];
+      const beamY = 40 + 4 * g;
+      const beam = threads.length ? [[[threads[0][0][0] - 40, beamY, 0], [threads[threads.length - 1][0][0] + 40, beamY, 0]]] : [];
+      for (const band of [0, 1, 2]) {
+        if (!threads.length) break;
+        sheds.push([[threads[0][0][0], 40 + band * g, 0], [threads[threads.length - 1][0][0], 40 + band * g, 0]]);
+      }
+      const texts = [{ text: 'cloth beam', at: [mid[0], beamY + 28, 0], color: palette.muted, alpha: 1, size: 11, align: 'center' }];
       for (const [col, name] of names) {
         if (one && col !== isolated) continue;
         if (texts.length >= 16) break;
-        texts.push({ text: name.length > 16 ? name.slice(0, 15) + '\u2026' : name, at: [80 + col * pitch, 40 + 35.2 * g, (col % 3) * 36], color: palette.caption, alpha: 1, size: 11, align: 'center' });
+        texts.push({ text: name.length > 16 ? name.slice(0, 15) + '\u2026' : name, at: [80 + col * pitch, 40 + 3 * g, -1.4 * g], color: palette.caption, alpha: 1, size: 11, align: 'center' });
       }
       const scenery = [];
       if (threads.length) scenery.push({ lines: threads, color: E.decor(palette, 1), alpha: .45, width: 1.2 });
       if (beam.length) scenery.push({ lines: beam, color: E.decor(palette, 0), alpha: .9, width: 2.2 });
+      if (sheds.length) scenery.push({ lines: sheds, color: E.decor(palette, 2), alpha: .35, width: 1 });
       scenery.push(...texts);
       const out = {
         places, box, scenery, center: [mid[0], mid[1], mid[2] + 560],
