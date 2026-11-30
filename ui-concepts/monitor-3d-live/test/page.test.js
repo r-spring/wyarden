@@ -237,8 +237,6 @@ describe('the live page in a headless browser', () => {
     await sleep(200);
     assert.deepEqual(await h.posted(), [{ v: 1, type: 'act', action: 'open', target: { class: 'resource', id: file.id } }]);
     assert.equal(await h.eval('Monitor3D.view.isolated'), null, 'Ctrl+Enter does not isolate');
-    const actions = await h.eval("[...document.querySelectorAll('#inspector .actions b')].map(b => b.textContent)");
-    assert.ok(actions.includes('Ctrl+Enter: open it in the editor'), actions.join(' | '));
 
     await h.eval(`Monitor3D.select(${JSON.stringify(agent.id)}, 'model')`);
     await h.eval("document.getElementById('scene').focus()");
@@ -355,7 +353,7 @@ describe('the live page in a headless browser', () => {
 
     await h.deliver(S.hub('blocked', 'client', { state: 'installed', folders: 3, installed: 3 }));
     assert.match(await h.eval(text('#status')), /^Hub: another program holds its port\./);
-    assert.equal(await h.eval(visible('#status')), true);
+    assert.equal(await h.eval("getComputedStyle(document.getElementById('status').parentElement).clipPath"), 'inset(50%)', 'said to a screen reader, never shown: the page has no status line');
   });
 
   it('reports native collector availability and Codex approval in the page and the selected session', T, async () => {
@@ -388,25 +386,8 @@ describe('the live page in a headless browser', () => {
     await sleep(200);
     assert.equal(await h.eval('document.querySelectorAll("input, select, textarea, form, [contenteditable]").length'), 0);
     assert.equal(await h.eval('document.querySelectorAll("#inspector button, #inspector a").length'), 0, 'the inspector has labels, not controls');
-    // A session's "In VS Code" section: its heading, its hint, and one label with its text for each thing that is wired or not.
-    const wired = await h.eval(`(() => {
-      const heads = [...document.querySelectorAll('#inspector h3')].filter(e => e.textContent === 'In VS Code');
-      const hint = heads[0] && heads[0].nextElementSibling, list = hint && hint.nextElementSibling;
-      if (!list) return { heads: heads.length };
-      return {
-        heads: heads.length, hint: hint.tagName + '.' + hint.className + ': ' + hint.textContent, list: list.tagName + '.' + list.className,
-        rows: [...list.children].map(li => [...li.children].map(e => e.tagName + ': ' + e.textContent)),
-        shown: [heads[0], hint, list].every(e => e.getClientRects().length > 0)
-      };
-    })()`);
-    assert.deepEqual(wired, {
-      heads: 1, hint: 'P.hint: What is wired now. These are labels, not controls.', list: 'UL.actions',
-      rows: [
-        ['B: Double-click, or Ctrl+Enter: activate its workspace', 'SPAN: Shows its terminal or chat panel when the exact session can be identified.'],
-        ['B: A click selects it', 'SPAN: This window reads its thinking from the session\'s transcript and shows it under Thinking. Nothing else is done.']
-      ],
-      shown: true
-    }, 'a session\'s "In VS Code" section says what is wired now, as text');
+    // The inspector has no "In VS Code" section (the owner, 30 November 2026: it can go for good).
+    assert.equal(await h.eval("[...document.querySelectorAll('#inspector h3')].filter(e => e.textContent === 'In VS Code').length + document.querySelectorAll('#inspector .actions').length"), 0);
     const facts = await h.eval("[...document.querySelectorAll('#inspector .facts dt')].map(d => d.textContent + ': ' + d.nextElementSibling.textContent)");
     assert.ok(facts.some(f => /^Folder: /.test(f)), facts.join(' | '));
     assert.ok(facts.some(f => /^Session id: /.test(f)), facts.join(' | '));
@@ -465,7 +446,7 @@ describe('the live page in a headless browser', () => {
       const hit = [...bar.querySelectorAll('.chip')].filter(c => { const r = c.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; return x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight && c.contains(document.elementFromPoint(x, y)) && y > bar.getBoundingClientRect().bottom; }).length;
       const inner = bar.getBoundingClientRect(), half = [...bar.querySelectorAll('.chip')].filter(c => { const r = c.getBoundingClientRect(); const top = Math.max(r.top, inner.top + bar.clientTop), bottom = Math.min(r.bottom, inner.top + bar.clientTop + bar.clientHeight); return bottom > top + 0.5 && bottom - top < r.height - 0.5; }).length;
       return { canvas: rect(document.getElementById('scene')), toolbar: rect(bar), chips: shown, outsideButOnTop: hit, halfShown: half, scrolls: bar.scrollHeight > bar.clientHeight, overflow: getComputedStyle(bar).overflowY,
-        status: rect(document.getElementById('status')), width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight };
+        width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight };
     })()`);
     const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     assert.equal(box.chips.length, 9);
@@ -476,7 +457,6 @@ describe('the live page in a headless browser', () => {
     if (box.scrolls) assert.equal(box.overflow, 'auto', 'the chips that do not fit can be scrolled to');
     assert.ok(box.width <= 800 && box.height <= 600, 'the page scrolls: ' + box.width + ' x ' + box.height);
     assert.ok(box.canvas.bottom - box.canvas.top >= 300, 'the scene keeps its height: ' + (box.canvas.bottom - box.canvas.top));
-    assert.ok(box.status.bottom <= 600 && box.status.top >= box.canvas.bottom, 'the status line is under the scene and in view');
     if (process.env.WYARDEN_PAGE_SHOTS) await h.screenshot(path.join(path.resolve(process.env.WYARDEN_PAGE_SHOTS), 'page-800x600.png'));
   });
 
@@ -757,7 +737,7 @@ describe('the live page in a headless browser', () => {
     measured.titleOnPointer = { framesOn: b[0] - a[0] };
   });
 
-  it('21. an agent\'s caption is its provider\'s name, the folder\'s code is not drawn, and two providers have two colours', T, async () => {
+  it('21. an agent\'s caption is its model and effort, never its provider; the folder\'s code is not drawn, and two providers have two colours', T, async () => {
     await h.open();
     const scene = S.scene({ agents: 4 });
     await h.deliver(scene.message);
@@ -768,8 +748,8 @@ describe('the live page in a headless browser', () => {
     const texts = (await h.eval('window.__drawn.texts')).map(t => t.text);
     const agents = await h.eval(`Monitor3D.view.labels.filter(l => Monitor3D.model.nodes.get(l.id).cls === 'agent').map(l => [Monitor3D.model.nodes.get(l.id).kind, l.lines[0]])`);
     assert.ok(agents.length >= 2, 'agent captions: ' + agents.length);
-    for (const [kind, name] of agents) assert.equal(name, { claude: 'CLAUDE', codex: 'CODEX' }[kind], kind);
-    assert.ok(texts.includes('CLAUDE') && texts.includes('CODEX'), 'both providers are named');
+    for (const [kind, name] of agents) assert.equal(name, { claude: 'OPUS 5.5 · XHIGH', codex: 'GPT 6.2 ASTRA · MAX' }[kind], kind);
+    assert.ok(!texts.some(t => /^(CLAUDE|CODEX)$/i.test(t)), 'no provider is named in the scene: ' + texts.join(' | '));
     for (const code of S.FOLDERS) assert.ok(!texts.some(t => t.toLowerCase().includes(code)), 'the folder code ' + code + ' is not drawn');
     // The two providers' colours, as the look gives them, are on the canvas around each agent.
     const found = await h.eval(`(() => {
@@ -881,7 +861,6 @@ describe('the live page in a headless browser', () => {
     const focus = id => [{ v: 1, type: 'act', action: 'focus', target: { class: 'agent', id } }];
     const sessionAgent = id => scene.model.sessions.get(scene.model.nodes.get(id).owner).agentId;
     const keysTo = async id => { await h.eval(`document.getElementById(${JSON.stringify(id)}).focus()`); assert.equal(await h.eval('document.activeElement.id'), id, 'the keys go to #' + id); };
-    const actionRows = "[...document.querySelectorAll('#inspector .actions li')].map(li => [...li.children].map(e => e.textContent))";
 
     // A subagent asks to show the session that started it, named by that session's agent node (the host knows no subagent).
     const sub = [...scene.model.nodes.values()].find(n => n.cls === 'subagent' && !n.folded);
@@ -896,10 +875,6 @@ describe('the live page in a headless browser', () => {
     await sleep(200);
     assert.deepEqual(await h.posted(), focus(owner), 'Ctrl+Enter on a subagent asks to show its session, once');
     assert.equal(await h.eval('Monitor3D.view.isolated'), null, 'Ctrl+Enter does not isolate');
-    assert.deepEqual(await h.eval(actionRows), [
-      ['Double-click, or Ctrl+Enter: show its session', 'The terminal or chat panel of the session that started it, as for an agent.'],
-      ['A click selects it', 'The selection stays in this view. Nothing else happens.']
-    ], 'a subagent\'s "In VS Code" labels, the wired one first');
 
     const picked = await h.eval(findNode("n => n.cls === 'subagent'"));
     assert.ok(picked, 'a subagent to double-click');
@@ -923,7 +898,10 @@ describe('the live page in a headless browser', () => {
       ];
     })()`), [{ action: 'focus', class: 'agent', id: owner }, null, null, null, null]);
 
-    // The list: a double-click on an agent's row, then Ctrl+Enter with the focus on the list.
+    // The list: a double-click on an agent's row, then Ctrl+Enter with the focus on the list. It is folded away until "List" opens it.
+    assert.equal(await h.eval("getComputedStyle(document.querySelector('.twin-panel')).clipPath"), 'inset(50%)', 'the list starts folded away');
+    await h.eval("document.getElementById('list-toggle').click()");
+    await sleep(100);
     const agentId = [...scene.model.sessions.values()][0].agentId;
     const row = await h.eval(`(() => {
       const r = document.querySelector('#twin .twin-row[data-node=${JSON.stringify(agentId)}]');

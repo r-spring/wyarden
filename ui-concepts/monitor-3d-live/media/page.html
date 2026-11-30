@@ -61,7 +61,6 @@
       <button type="button" id="tidy">Tidy</button>
       <button type="button" id="list-toggle" aria-pressed="false">List</button>
     </div>
-    <div class="hud" id="hud" aria-hidden="true"></div>
     <p id="live" class="sr-only" role="status" aria-live="polite"></p>
   </section>
 
@@ -74,7 +73,9 @@
   </aside>
 </main>
 
-<footer class="status-bar">
+<!-- No status line on screen (the owner, 30 November 2026). The hub and the collectors are still said to a screen reader,
+     and the Status command prints them in the Output panel. -->
+<footer class="sr-only">
   <p id="status">Hub: starting…</p>
   <p id="status-live" class="sr-only" role="status" aria-live="polite"></p>
 </footer>

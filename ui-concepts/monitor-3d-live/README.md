@@ -7,7 +7,7 @@ A live 3D view of Claude Code, Codex, Grok Build and Antigravity activity in you
 The pictures here show invented demo sessions.
 
 - **What it shows.** Each live session has one column in NEXUS, and a place of its own in every other look (see **Looks and themes**). The view shows subagents, tool calls, files, folders, addresses and MCP servers when the provider reports them. A call is a line from its start to its end.
-- **How to read it:** an agent is an icosahedron and a subagent a dodecahedron, both in their provider's colour: Claude orange, Codex blue, Antigravity purple, Grok green. The tile an agent stands on carries the name of its workspace. Point at an agent to see the title of its tab under its name. Select a Claude Code, Codex, Grok Build or Antigravity agent to read the thinking its session has done, under **Thinking** below the inspector (Claude Code since 0.1.7; the other three since 0.2.1). Captions have no background, so they hide nothing.
+- **How to read it:** an agent is an icosahedron and a subagent a dodecahedron, both in their provider's colour: Claude orange, Codex blue, Antigravity purple, Grok green. Zoomed out, an agent is named only by its model and effort (since 0.6.0); zoom in for the start of its tab's title, then its state and the names of tools, files and servers. Point at an agent to see more of its title. Select a Claude Code, Codex, Grok Build or Antigravity agent to read the thinking its session has done, under **Thinking** below the inspector (Claude Code since 0.1.7; the other three since 0.2.1). Captions have no background, so they hide nothing.
 - **Which sessions.** A provider session belongs to an open workspace that contains its working directory. Wyarden reads Claude Code session files and can discover loaded Codex threads through an available local Codex app server. Grok Build and Antigravity appear when their hooks report activity; on Linux an open session of theirs that is idle appears too, found from the session file its process holds open. Sessions launched in external terminals can also appear.
 - **A workspace is a window.** One chip for each open editor window, named as the window is titled. A window that holds several folders (a workspace file) is still one chip.
 - **Which editors:** VS Code 1.88 and later, VSCodium and Code - OSS builds based on those versions, on Windows and Linux. One VSIX for all of them.
@@ -39,7 +39,7 @@ Run **Wyarden 3D Monitor: Set Up Collectors…** to see the changes for the prov
 | Wyarden 3D Monitor: Remove Collectors | Previews and removes Wyarden hooks. Restart affected providers to unload hooks. |
 | Wyarden 3D Monitor: Status | Prints each collector’s status and the hub’s figures to the Output panel. |
 
-Click a node to select it. Click a resource for its live access feed. Double-click an element to inspect its activity. Press Ctrl+Enter on a file to open it in the workspace editor. For groups with several files, pick the file first. A searched folder opens in the workspace Explorer. Wyarden asks before opening an address in the browser.
+Click a node to select it and read all of it in the inspector: a tool's calls, a resource's live access feed. Only an agent takes a double-click. Press Ctrl+Enter on a file to open it in the workspace editor. For groups with several files, pick the file first. A searched folder opens in the workspace Explorer. Wyarden asks before opening an address in the browser.
 
 **A double-click on an agent activates its workspace** (since 0.1.3; Ctrl+Enter does the same, and a subagent shows the session that started it):
 
@@ -47,7 +47,7 @@ Click a node to select it. Click a resource for its live access feed. Double-cli
 - **Its Claude Code chat panel** when the session's process can be confirmed in that editor.
 - The status bar shows “3D Monitor: looking for the session…” during the lookup. Sessions without a discoverable terminal or panel still take you to their connected workspace.
 
-Use the look and theme switchers, view buttons and keyboard controls in the monitor. The list offers the same nodes to screen readers. A session that starts is framed into view until you move the camera yourself.
+Use the look and theme switchers, view buttons and keyboard controls in the monitor. **List** opens the same nodes as text over the scene; it starts folded away, and screen readers always have it. A session that starts is framed into view until you move the camera yourself.
 
 ## What you can see
 

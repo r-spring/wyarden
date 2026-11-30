@@ -38,7 +38,8 @@
   /* Captions by zoom (the owner, 30 November 2026): how large a node is drawn (its scale, px per unit) decides how much
      is written. Zoomed out, each session's header alone (its model and effort); a little closer, its title under that;
      closer still, its state, and the names of tools, files and servers. A look's own words (scenery text, a space's
-     labels) come in with the titles. The selected and the pointed-at node are always written in full. */
+     labels) come in with the titles. The selected node is always named, in bold; the pointed-at one is written in full.
+     The inspector holds the rest. */
   const ZOOMED = Object.freeze({ title: .8, detail: 1.3, names: 1.3, nameDetail: 2 });
 
   /** A model id as people say it: "claude-opus-5-5" is "Opus 5.5", "claude-haiku-4-5-20251001" "Haiku 4.5", "gpt-6.2-astra"
@@ -1019,6 +1020,21 @@
       const W = this.activeWords(); if (W) return this.zoomBy(W, factor);           // and how near it comes
       this.camera.distance = Math.max(260, Math.min(14000, this.camera.distance * factor)); this.redraw.request('input');
     }
+    /** Zoom toward the point under the pointer, as a map does (the owner, 30 November 2026): the picture grows round
+        (x, y), so zooming in is also a way to reach any part of the scene. With no point, round the middle. */
+    zoomAt(factor, x, y) {
+      const c = this.camera, before = c.distance / (c.lens || 1);
+      this.zoom(factor);
+      const grew = before / (c.distance / (c.lens || 1));
+      if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(grew - 1) < 1e-9) return;
+      // Shift the target in the screen's own plane, so what was under the pointer stays under it.
+      const dx = (x - this.width / 2) * (1 - grew), dy = (y - this.height / 2) * (1 - grew);
+      const k = c.distance / (Math.min(this.width, this.height) * 1.28 * (c.lens || 1));
+      const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
+      const right = [cy, 0, -sy], up = [sy * sp, cp, cy * sp];
+      for (let i = 0; i < 3; i++) c.target[i] += (-dx * right[i] + dy * up[i]) * k;
+      this.redraw.request('input');
+    }
     pan(dx, dy) {
       const W = this.activeWords(); if (W) return this.panBy(W, dx, dy);            // and its lens
       const k = this.camera.distance / (Math.min(this.width, this.height) * 1.28), c = this.camera;
@@ -1214,9 +1230,10 @@
      * The wheel, by today's zoom factor (below 1 is nearer); `amount` is its logarithm when the caller has it exact.
      * Ctrl+wheel and the pinch do not come here: they always zoom (bind).
      */
-    wheelBy(factor, amount) {
+    wheelBy(factor, amount, x, y) {
       const W = this.activeWords(), S = this.builtNow();
-      if (!W || W.wheel === 'zoom' || W.wheel === 'lean' || W.wheel === 'widen' || ((W.wheel === 'fly' || W.wheel === 'step') && !(S && S.axis))) return this.zoom(factor);
+      if (W && W.wheel === 'lean') return this.zoom(factor);                          // its target is the lean's own
+      if (!W || W.wheel === 'zoom' || W.wheel === 'widen' || ((W.wheel === 'fly' || W.wheel === 'step') && !(S && S.axis))) return this.zoomAt(factor, x, y);
       const a = amount === undefined ? Math.log(factor) : amount;
       if (W.wheel === 'fly') this.alongAxis(S, -(a / .2) * S.axis.step);       // one notch is one step; the eye moves with the target
       else if (W.wheel === 'scroll') this.scrollBy(W, -(a / .2) * 60);         // one notch moves the page 60 px
@@ -1373,10 +1390,11 @@
       return mesh;
     }
     captionOf(n, full) {
-      // An agent is named by its model and effort, never its provider. Before either is known, by its tab's title, else
-      // its folder's name. The title shows under the model once zoomed in.
-      const name = n.cls === 'agent' ? this.headerOf(n) || this.titleOf(n, TITLE_RESTING) || n.root || 'session' : full ? n.label : n.short || n.label;
-      const text = this.look.caption(name || ''), max = full ? 64 : n.cls === 'agent' ? 40 : 22;
+      // An agent is named by its model and effort, never its provider. Until its model is known, by its tab's title, else
+      // "session" (its folder's name is a code more often than a word). The title shows under the model once zoomed in.
+      const header = n.cls === 'agent' ? this.headerOf(n) || (this.titleOf(n) ? '' : 'session') : '';
+      const name = n.cls === 'agent' ? header : full ? n.label : n.short || n.label;
+      const text = n.cls === 'agent' && !header ? this.titleOf(n, TITLE_RESTING) : this.look.caption(name || ''), max = full ? 64 : n.cls === 'agent' ? 40 : 22;
       return text.length > max ? text.slice(0, max - 1) + '…' : text;
     }
     /** An agent's model and effort, as "Opus 5.5 · xhigh". '' while its model is not known. */
@@ -1800,12 +1818,13 @@
         if (n.id === this.selected) priority = 0;
         else if (n.id === this.hover) priority = 1;
         else if (n.cls === 'agent') priority = 2 + rank / 10;
-        else if (n.cls === 'stack') { if (s >= .2) priority = 3; }
-        else if (n.status === 'needs' || n.status === 'failed') { if (s >= .3) priority = 4; }
-        else if (busy.has(n.id)) { if (s >= .3) priority = 5; }
-        else if (n.cls === 'mcp') { if (s >= .3) priority = 6; }
-        else if (f.near(n)) { if (s >= .3) priority = 6.5; }                                    /* space: 9 */
-        else if (s >= .62) priority = 7 + rank / 10;
+        else if (s < ZOOMED.names) priority = -1;                       // zoomed out: the sessions' headers alone
+        else if (n.cls === 'stack') priority = 3;
+        else if (n.status === 'needs' || n.status === 'failed') priority = 4;
+        else if (busy.has(n.id)) priority = 5;
+        else if (n.cls === 'mcp') priority = 6;
+        else if (f.near(n)) priority = 6.5;                                                      /* space: 9 */
+        else priority = 7 + rank / 10;
         if (priority >= 0) wanted.push({ item, priority });
       }
       wanted.sort((a, b) => a.priority - b.priority || a.item.c.depth - b.item.c.depth || (a.item.n.id < b.item.n.id ? -1 : 1));
@@ -1817,10 +1836,12 @@
         if (!focus && resting >= cap) { skipped++; continue; }
         // Each line: its text, its font and its colour. The first names the node; the last gives its state.
         const lines = [{ text: this.captionOf(n, focus), font: (focus ? 'bold ' : '') + px(focus ? 11 : 10) + look.font, color: focus ? pal.ink : captionColor(pal, item.v.color) }];
-        // The title of an agent's tab, under its name, only while the pointer is on the agent. It is shown as written.
-        const title = n.id === this.hover ? this.titleOf(n) : '';
-        if (title) lines.push({ text: title, font: px(10) + look.font, color: pal.ink, title: true });
-        if (n.cls !== 'stack' && (focus || (n.cls === 'agent' ? s >= .34 : s >= 1))) lines.push({ text: look.caption(this.detailOf(n)), font: px(9) + look.font, color: pal.muted });
+        // The title of an agent's tab, under its model, as written: its start once zoomed in, more of it while pointed at.
+        // Before the model is known the title is the header already.
+        const pointed = n.id === this.hover;
+        const title = n.cls !== 'agent' || !this.headerOf(n) ? '' : pointed ? this.titleOf(n) : s >= ZOOMED.title ? this.titleOf(n, TITLE_RESTING) : '';
+        if (title) lines.push({ text: title, font: px(10) + look.font, color: n.id === this.hover ? pal.ink : pal.caption, title: true });
+        if (n.cls !== 'stack' && (pointed || s >= (n.cls === 'agent' ? ZOOMED.detail : ZOOMED.nameDetail))) lines.push({ text: look.caption(this.detailOf(n)), font: px(9) + look.font, color: pal.muted });
         // And, still only while pointed at, the call it is making or the last one it made.
         const doing = n.id === this.hover ? this.doingOf(n) : '';
         if (doing) lines.push({ text: look.caption(doing), font: px(9) + look.font, color: pal.muted });
@@ -1896,7 +1917,7 @@
       for (const op of ops) {
         if (op.kind === 'text') {
           const q = projectSpace(op.at, c, w, h, flat);
-          if (!q) continue;
+          if (!q || q.scale < ZOOMED.title) continue;                 // a look's words come in with the titles
           ctx.globalAlpha = op.alpha; ctx.fillStyle = op.color; ctx.font = op.size + 'px ' + look.font; ctx.textAlign = op.align; ctx.textBaseline = 'alphabetic';
           ctx.fillText(op.text, q.x, q.y);
           continue;
@@ -1950,7 +1971,7 @@
       const ctx = this.ctx, look = this.look;
       for (const t of S.labels) {
         const at = P(t.at), name = t.kind === 'name';
-        if (!at) continue;
+        if (!at || at.scale < ZOOMED.title) continue;
         ctx.font = px(name ? 10 : 9) + look.font;
         let text = t.text;
         if (t.end) { const end = P(t.end); text = fit(text, end ? Math.max(24, Math.abs(end.x - at.x) - 8) : 0); }
@@ -2020,10 +2041,10 @@
       canvas.addEventListener('wheel', e => {
         e.preventDefault();
         // The wheel does what the space's wheel word says; with Ctrl (and so a trackpad's pinch) it always zooms.
-        const amount = Math.max(-100, Math.min(100, e.deltaY)) * .002;
+        const amount = Math.max(-100, Math.min(100, e.deltaY)) * .002, r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
         if (e.altKey) this.freeZoom(Math.exp(amount));
-        else if (e.ctrlKey) this.zoom(Math.exp(amount));
-        else this.wheelBy(Math.exp(amount), amount);
+        else if (e.ctrlKey) { const W = this.activeWords(); if (W && W.wheel === 'lean') this.zoom(Math.exp(amount)); else this.zoomAt(Math.exp(amount), x, y); }
+        else this.wheelBy(Math.exp(amount), amount, x, y);
       }, { passive: false });
       canvas.addEventListener('keydown', e => {
         if (this.onKey && this.onKey(e)) { e.preventDefault(); return; }
@@ -2052,6 +2073,6 @@
 
   const api = { View, Redraw, project, arch, hull, inHull, overlap, shapes, strokes, seeded, decor, BACKDROP, backdropScene, compileBackdrop, drawBadge, drawIcon,
     SCENERY, EMPTY_BOX, FLOORS, WORDS, spaceOf, spaceId, askSpace, compileScenery, basis, faceBasis, groups, spaceKit, projectSpace, wordsOf,
-    GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, luminance, contrast, captionColor, ICON, iconCamera, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, PROVIDERS, TOOL_KINDS, TITLE_SHOWN };
+    GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, luminance, contrast, captionColor, ICON, iconCamera, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, PROVIDERS, TOOL_KINDS, TITLE_SHOWN, TITLE_RESTING, ZOOMED, modelName };
   if (inNode) module.exports = api; else root.MonitorEngine = api;
 })(typeof window === 'undefined' ? globalThis : window);

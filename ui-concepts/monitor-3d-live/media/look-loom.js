@@ -4,6 +4,9 @@
  * the thread. A call is a weft shot across the cloth. The MCP servers sit on the cloth beam above
  * the warp. Nothing is taken from Entridir.
  *
+ * Its files, addresses and context lie on lanes of their own beside its thread, one lane for each kind, and
+ * are drawn at 60 % of the other heddles' size (the owner, 30 November 2026), so their names have room.
+ *
  * Drag pans the cloth. Selecting an agent puts the eye behind that thread, looking through the cloth.
  */
 (function (root) {
@@ -11,6 +14,8 @@
   const E = typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.MonitorEngine;
   const S = E.shapes;
   const FLOOR = { agent: 0, tool: 1, resource: 2 };
+  const LANE = { file: 1, url: 2, context: 3 };          // a resource's lane beside its thread, by kind
+  const SMALL = .6;
 
   const look = {
     id: 'loom',
@@ -40,9 +45,9 @@
         case 'subagent': return S.merge(S.box(6, 22, 6), S.ring(2.6, 8, 'xy', 10));
         case 'tool': return S.box(22, 5, 6);
         case 'mcp': return S.merge(S.box(18, 24, 4), S.path([[-6, 24, 0], [-6, 30, 0]]), S.path([[0, 24, 0], [0, 30, 0]]), S.path([[6, 24, 0], [6, 30, 0]]));
-        case 'resource.file': return S.prism(8, 7, 16);
-        case 'resource.url': return S.ring(8, 10, 'zy', 8);
-        case 'resource.context': return S.box(14, 3, 8);
+        case 'resource.file': return S.prism(8, 7 * SMALL, 16 * SMALL);
+        case 'resource.url': return S.ring(8 * SMALL, 10, 'zy', 8 * SMALL);
+        case 'resource.context': return S.box(14 * SMALL, 3 * SMALL, 8 * SMALL);
         case 'stack': return S.merge(S.box(16, 3, 6), S.box(16, 3, 6, 5), S.box(16, 3, 6, 10));
       }
       throw new Error('Loom look: no mesh for "' + key + '"');
@@ -75,17 +80,18 @@
     },
     layout(input) {
       const { model, selected, isolated, separated, palette } = input;
-      const g = 78 * (separated ? 1.6 : 1), pitch = 210 * (separated ? 1.6 : 1), one = isolated != null;
+      const g = 78 * (separated ? 1.6 : 1), pitch = 330 * (separated ? 1.6 : 1), lane = .75 * g, one = isolated != null;
       const shown = n => !n.folded && (!one || n.col === isolated || n.col === -1);
-      const places = new Map(), pts = [], threads = [], sheds = [], names = new Map();
+      const places = new Map(), pts = [], threads = [], sheds = [], names = new Map(), lanes = new Map();
       for (const n of model.nodes.values()) {
         if (n.cls === 'agent' && typeof n.space === 'string' && n.space.trim()) names.set(n.col, n.space.trim());
         if (!shown(n)) continue;
         let at;
         if (n.col < 0) at = [(n.slot - 4) * g, 40 + 4 * g + (n.cls === 'stack' ? g : 0), 0];
         else {
-          const along = n.cls === 'agent' ? 0 : n.cls === 'stack' ? 10 : n.slot + 1;
-          at = [80 + n.col * pitch, 40 + bandOf(n) * g, along * g];
+          const along = n.cls === 'agent' ? 0 : n.cls === 'stack' ? 10 : n.slot + 1, side = n.cls === 'resource' ? (LANE[n.kind] || 1) * lane : 0;
+          at = [80 + n.col * pitch + side, 40 + bandOf(n) * g, along * g];
+          if (side) lanes.set(at[0], Math.max(lanes.get(at[0]) || 0, at[2]));
         }
         places.set(n.id, { at: at });
         pts.push(at);
@@ -109,6 +115,7 @@
       if (threads.length) scenery.push({ lines: threads, color: E.decor(palette, 1), alpha: .45, width: 1.2 });
       if (beam.length) scenery.push({ lines: beam, color: E.decor(palette, 0), alpha: .9, width: 2.2 });
       if (sheds.length) scenery.push({ lines: sheds, color: E.decor(palette, 2), alpha: .35, width: 1 });
+      if (lanes.size) scenery.push({ lines: [...lanes].map(([x, far]) => [[x, 40, 0], [x, 40, far + g / 2]]), color: E.decor(palette, 1), alpha: .25, width: 1 });
       scenery.push(...texts);
       const out = {
         places, box, scenery, center: [mid[0], mid[1], mid[2] + 560],

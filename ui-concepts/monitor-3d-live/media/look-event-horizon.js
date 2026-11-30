@@ -197,18 +197,19 @@
     words: {
       isolate: { label: 'Own tunnel', title: 'One session takes the whole wall, its depth counted against itself, with the MCP servers' },
       separate: { label: 'Rings apart', title: 'The rings of the past stand farther apart: 320 from ring to ring instead of 200' },
-      help: 'Arrow keys move the selection: Left and Right through one kind of thing, slice after slice clockwise, Up ' +
-        'and Down between a session\'s agent, the MCP servers, its tools and its files. Page Up and Page Down step ' +
-        'through everything, Home and End jump to the ends, Escape clears the selection, Enter gives the session ' +
-        'its own tunnel, Ctrl+Enter opens a file or address. Selecting turns its slice to the right. A drag, or ' +
-        'Shift with Left or Right, rolls the tunnel; the wheel, plus and minus fly in and out. F goes back to the ' +
-        'mouth, R to the start. The list beside the scene holds the same items as text.'
+      help: 'Left and Right move through one kind of thing, slice after slice clockwise; Up and Down between a ' +
+        'session\'s agent, the MCP servers, its tools and its files. Page Up and Page Down step through everything, ' +
+        'Home and End jump to the ends, Escape clears the selection, Enter gives the session its own tunnel, ' +
+        'Ctrl+Enter opens a file or address. Selecting turns its slice to the right. A drag turns and tilts the ' +
+        'tunnel, Shift-drag or the right button pans, the wheel zooms toward the pointer. F goes back to the mouth, ' +
+        'R to the start.'
     },
     camera: {
       start: { yaw: 0, pitch: Math.PI / 2 },       // above the mouth, straight down the axis, roll 0
-      turn: 'free', tilt: 'locked',                // the roll goes all the way round; the view never leaves the axis
-      drag: 'roll', altDrag: 'none',               // a pan would take the view off the axis, and the roll would turn about the wrong line
-      wheel: 'fly',                                // the wheel, + and - fly along layout.axis; Ctrl+wheel and the pinch zoom
+      // Free to move round (the owner, 30 November 2026): a drag turns and tilts, a pan and the wheel go anywhere in the tunnel.
+      turn: 'free', tilt: [0.2, Math.PI / 2],
+      drag: 'turn', altDrag: 'pan',
+      wheel: 'zoom', zoom: [120, 16000],
       select: 'focus'                              // the owner's selection takes the view to layout.focus
     },
 

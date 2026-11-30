@@ -129,10 +129,9 @@ The `tool` mesh is drawn only for a tool whose kind of call is not one of the en
 
 **The scene keeps its size.** Use the fonts your original used; the rule below is all a font has to keep.
 
-- **At 1280 x 720 the scene has exactly the same size in every look.**
+- **The scene has exactly the same size in every look, at every size.** Since 0.6.1 there is no status line under it.
 - **The top bar and the workspace chips keep their height at every size.** A title above about 20px runs into the line under it.
-- **Below 1280 x 720 the status line may take more lines.** It is a sentence, and it is never cut: in a wide page font it wraps sooner (Cascadia Code: two lines at 800 x 600, where Segoe UI has one). The scene then gives exactly the height of those whole lines of text, and nothing else.
-- **When the test fails on size, its message names the look and the row:** the top bar, the workspace chips or the status line.
+- **When the test fails on size, its message names the look and the row:** the top bar or the workspace chips.
 
 **`fromPage(read)`.** Called each time the look is applied, and again when the editor's theme changes, also after the owner chose the look. `read(name, fallback)` gives a CSS variable of the page, or the fall-back when it is absent. Write into `this.palette` (and `this.page`, `this.theme`):
 
@@ -237,6 +236,7 @@ Each item is drawn as one path. All five kinds:
 | `{ label: 'name', at: p, end: p, kind, color }` | Placed as the floors' titles are: left-aligned under `at`, and left out where it meets a page overlay or an earlier label. Captions keep clear of it. `kind: 'name'` (default) passes through the look's `caption` and has the captions' colour; `'title'` is drawn as written, 9 px, in `color`. With `end`, it is cut to the room between the two points. |
 
 - **Limits, for all of a layout's scenery:** `E.SCENERY`: 3,000 segments, 1,600 corners, 600 dots, 40 texts, 48 labels, and 40 paths (items of lines, fill or dots). What is over a limit is not drawn and is counted in `view.spaceInfo.over`, as is a point that is not three finite numbers. The test refuses both.
+- **Words wait for the zoom.** A `text` or a `label` is drawn only where the scale at its point reaches `E.ZOOMED.title` (0.8 px a unit), as an agent's title is: zoomed out, the scene says only each session's model and effort. Node captions follow `E.ZOOMED` too (engine.js says which line comes at which scale).
 - **It follows the data.** Scenery is rebuilt with every ask, so a strand may run to a real node, and a row may be lit by the selection.
 - **Never the background:** no full-width rectangle and no gradient. The test allows one fill of the whole scene, the look's ground.
 - **A colour comes from the palette handed in** (`input.palette`): one of its roles, or `E.decor(input.palette, i)`. Absent, `palette.line`. Never a colour written in the file, which no theme could change, and never a state's colour for scenery, which in another theme would say a state. A backdrop does the same with `this.palette`, so it is a method, not an arrow function.

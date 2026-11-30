@@ -9,7 +9,7 @@
  *     or one of its subagents asks the host to show that session's terminal or chat panel (only to show
  *     it: nothing is started or changed); a click tells the host what was selected, and on the agent of
  *     a Claude Code, Codex, Grok Build or Antigravity session also asks the host for that session's
- *     thinking; a click changes nothing;
+ *     thinking; a click changes nothing, and gives the inspector's whole readout at once;
  *   - the camera, the look and each look's theme, the pressed view buttons and the selection survive a
  *     reload through the webview's state, because VS Code destroys a hidden tab's page;
  *   - a look is drawn in a theme (themes.js): the look's three themes, every other theme, and the owner's own from
@@ -18,7 +18,7 @@
  *     shown under the inspector as text, and is never saved, posted back or said aloud.
  *
  * Nothing here edits information: the chips choose what is shown, the other buttons change how it
- * is shown, a click or a key selects, and the "In VS Code" list is text. The page's own panels are
+ * is shown, and a click or a key selects. The page's own panels are
  * redrawn from a frame caused by data, so they change at most ten times a second and not at all when
  * nothing happens. No timer runs at rest.
  */
@@ -143,7 +143,8 @@
   function select(id, from) {
     const n = id ? model.nodes.get(id) : null, before = state.selected;
     state.selected = n ? id : '';
-    if (state.selected !== before) state.expanded = '';
+    // A click, in the scene or the list, gives the whole readout at once (the owner, 30 November 2026): no double-click.
+    if (state.selected !== before) state.expanded = from === 'scene' || from === 'twin' ? state.selected : '';
     state.owner = n ? (n.owner || '') : '';
     view.setSelected(state.selected);
     // The owner's own selection (in the scene, by keys, in the list) may move the view, as the look's space says
@@ -170,7 +171,7 @@
     select(next, 'model');
   }
   /** A double-click or Ctrl+Enter: a file group or a URL group is opened, a session (or a subagent's
-      session) is shown. nav.js decides which, so the "In VS Code" labels and this can never disagree. */
+      session) is shown. nav.js decides which. */
   function act(id) {
     const a = N.act(model.nodes.get(id), model);
     if (!a) return false;
@@ -255,9 +256,6 @@
       for (const item of list.items) ul.append(el('li', '', item));
       parts.push(el('h3', '', list.title), ul);
     }
-    const acts = el('ul', 'actions');
-    for (const a of d.actions) { const li = el('li'); li.append(el('b', '', a.label), el('span', '', a.detail)); acts.append(li); }
-    parts.push(el('h3', '', 'In VS Code'), el('p', 'hint', 'What is wired now. These are labels, not controls.'), acts);
     box.replaceChildren(...parts);
   }
 
@@ -684,21 +682,8 @@
 
   /* ---------- once per frame ---------- */
 
-  const hud = {};
-  function buildHud() {
-    const box = $('hud'), parts = [];
-    for (const [key, name] of [['frames', 'frames drawn'], ['ms', 'last frame, ms'], ['nodes', 'nodes'], ['links', 'open calls'], ['labels', 'captions'], ['events', 'events'], ['left', 'left out'], ['off', 'off screen']]) {
-      const span = el('span'); hud[key] = el('b', '', '0'); span.append(name + ' ', hud[key]); parts.push(span);
-    }
-    box.replaceChildren(...parts);
-  }
   function onFrame(stats, reasons) {
     if (reasons.has('data')) syncPanels();
-    hud.frames.textContent = stats.frames; hud.ms.textContent = stats.ms.toFixed(1); hud.nodes.textContent = stats.nodes; hud.links.textContent = stats.links;
-    hud.labels.textContent = stats.labels + (stats.skipped ? ' (+' + stats.skipped + ' on hover)' : '');
-    hud.events.textContent = model.counts.events + (model.counts.rejected ? ' (' + model.counts.rejected + ' rejected)' : '');
-    hud.left.textContent = model.overflow.size + ' sessions, ' + model.leftOut.arcs + ' clashes';
-    hud.off.textContent = stats.offscreen + (stats.offscreen ? ' (F frames all)' : '');
     if (reasons.has('input') || reasons.has('size')) save();        // the camera moves only by input
   }
   /** Bring the inspector, the list, the legend and the status line up to date with what changed in the model. */
@@ -812,7 +797,7 @@
   }
   function keepClear() {
     const base = canvas.getBoundingClientRect();
-    view.keepClear = [$('view-buttons'), $('hud')].map(box => { const r = box.getBoundingClientRect(); return { x: r.left - base.left - 4, y: r.top - base.top - 4, w: r.width + 8, h: r.height + 8 }; });
+    view.keepClear = [$('view-buttons')].map(box => { const r = box.getBoundingClientRect(); return { x: r.left - base.left - 4, y: r.top - base.top - 4, w: r.width + 8, h: r.height + 8 }; });
     document.documentElement.style.setProperty('--bar-height', document.querySelector('.scopes').getBoundingClientRect().bottom + 'px');
   }
 
@@ -885,7 +870,6 @@
 
   /* ---------- start ---------- */
 
-  buildHud();
   buildThinking();
   view.resize();
   applyLook();

@@ -314,7 +314,7 @@ for (const id of BUILT) {
 
   test('look ' + id + ': a state is a mark and a word, never a colour or a shape; and it shows every node, open call and clash that NEXUS shows', () => {
     const look = LOOKS[id], { view, drawn, model, frame } = sceneIn(look), base = sceneIn(LOOKS.nexus);
-    assert.ok(view.stats.nodes > 20 && view.labels.length > 4, 'the scene is drawn: ' + view.stats.nodes + ' nodes, ' + view.labels.length + ' captions');
+    assert.ok(view.stats.nodes > 20 && view.labels.length >= 4, 'the scene is drawn, each of its four sessions named: ' + view.stats.nodes + ' nodes, ' + view.labels.length + ' captions');
     // Same class (and for an agent the same provider), any state: the same mesh and the same colour.
     const seen = new Map();
     for (const n of model.nodes.values()) {
@@ -367,10 +367,11 @@ for (const id of BUILT) {
       }
     }
     assert.ok(drawn.strokes.length > 50);
-    // The state's name is a word in the caption of the selected node.
-    view.setSelected(FIXED.SELECTED); frame();
+    // The state's name is a word in the caption of the node pointed at, at any zoom (and in the inspector, for the selected one).
+    view.hover = FIXED.SELECTED; frame();
     const word = look.caption(M.STATES.needs.name);
-    assert.ok(drawn.texts.some(t => String(t.text).startsWith(word)), id + ': the selected agent\'s caption says "' + word + '"');
+    assert.ok(drawn.texts.some(t => String(t.text).startsWith(word)), id + ': the pointed-at agent\'s caption says "' + word + '"');
+    view.hover = ''; frame();
   });
 
   test('look ' + id + ': its backdrop is still, inside the limits, and asks for no clock; its colours have fixed fall-backs', () => {
@@ -421,7 +422,7 @@ for (const id of BUILT) {
     // The captions, with the agent that needs its owner selected.
     view.setSelected(FIXED.SELECTED); frame();
     const lines = firstLines(look, view, drawn);
-    assert.ok(lines.length > 4 && lines.every(line => typeof line.color === 'string'), 'every caption\'s first line was found: ' + JSON.stringify(lines.filter(line => !line.color)));
+    assert.ok(lines.length >= 4 && lines.every(line => typeof line.color === 'string'), 'every caption\'s first line was found: ' + JSON.stringify(lines.filter(line => !line.color)));
     assert.equal(lines.find(line => line.id === FIXED.SELECTED).color, pal.ink, 'the selected caption keeps the ink');
     let own = 0;
     for (const line of lines) {
@@ -767,10 +768,10 @@ test('the contract: every page variable is one CSS custom property that style.cs
 /* What the page's rows measure in one look at one window size (run in the page). */
 const ROWS = `(() => {
   const high = s => document.querySelector(s).getBoundingClientRect().height, status = document.getElementById('status');
-  return { scene: [Monitor3D.view.width, Monitor3D.view.height], bar: high('.bar'), chips: high('.scopes'), work: high('.work'), status: high('.status-bar'),
+  return { scene: [Monitor3D.view.width, Monitor3D.view.height], bar: high('.bar'), chips: high('.scopes'), work: high('.work'), status: high('footer'),
     line: parseFloat(getComputedStyle(status).lineHeight), text: status.getBoundingClientRect().height };
 })()`;
-const FIXED_ROWS = [['bar', 'the top bar (.bar)'], ['chips', 'the workspace chips (.scopes)']], STATUS_ROW = 'the status line (.status-bar)';
+const FIXED_ROWS = [['bar', 'the top bar (.bar)'], ['chips', 'the workspace chips (.scopes)']], STATUS_ROW = 'the status line (footer)';
 /* The sizes the rule is checked at. At 1280 x 720 the scene's size is exact. Below it the status line, which is a sentence
    and not a label, may take more or fewer lines in a look's page font than in the first look's: nothing of it is cut. */
 const SIZES = [{ width: 1280, height: 720, wrap: false }, { width: 800, height: 600, wrap: true }, { width: 560, height: 600, wrap: true }];
@@ -809,17 +810,17 @@ test('the size rule: the scene\'s size is exact at 1280 x 720; below it only the
   // The same difference at 1280 x 720 fails: there the size is exact.
   const exact = rule(wide, false, '1280 x 720');
   assert.equal(exact.length, 1);
-  assert.match(exact[0], /^lattice at 1280 x 720: the status line \(\.status-bar\) is 38\.88 px high \(2 lines of text\), and 22\.94 px in nexus \(1\): at this size the scene's size is exact/);
+  assert.match(exact[0], /^lattice at 1280 x 720: the status line \(footer\) is 38\.88 px high \(2 lines of text\), and 22\.94 px in nexus \(1\): at this size the scene's size is exact/);
   // Another row: the top bar grows, or the chips do. Each is named, with the look.
   assert.match(rule({ bar: 55, work: 487.0625, scene: [556, 487.0625] })[0], /^lattice at 800 x 600: the top bar \(\.bar\) is 55 px high, and 39 px in nexus/);
   assert.match(rule({ chips: 63, work: 475.0625, scene: [556, 475.0625] })[0], /^lattice at 800 x 600: the workspace chips \(\.scopes\) is 63 px high, and 35 px in nexus/);
   assert.match(rule({ scene: [540, 503.0625] })[0], /^lattice at 800 x 600: the scene is 540 px wide, and 556 px in nexus/);
   // The status line by less than a line (padding, another font size): not whole lines of its text.
-  assert.match(rule({ status: 30.9375, work: 495.0625, scene: [556, 495.0625], text: 15.9375 })[0], /the status line \(\.status-bar\) is 30\.94 px high .* whole lines of its text only \(a line is 15\.95 px\)/);
+  assert.match(rule({ status: 30.9375, work: 495.0625, scene: [556, 495.0625], text: 15.9375 })[0], /the status line \(footer\) is 30\.94 px high .* whole lines of its text only \(a line is 15\.95 px\)/);
   assert.match(rule({ status: 30.9375, work: 495.0625, scene: [556, 495.0625], text: 23.9375 })[0], /whole lines of its text only/);
   // Height that went nowhere a row accounts for.
   assert.match(rule({ work: 480, scene: [556, 480] })[0], /^lattice at 800 x 600: the scene and the panels are 480 px high .* a row other than the status line changed its height/);
-  assert.match(rule({ scene: [556, 470] })[0], /^lattice at 800 x 600: the scene is 470 px high in a main area of 503\.06 px.* the scene lost height that the status line \(\.status-bar\) did not take/);
+  assert.match(rule({ scene: [556, 470] })[0], /^lattice at 800 x 600: the scene is 470 px high in a main area of 503\.06 px.* the scene lost height that the status line \(footer\) did not take/);
   // The narrow layout: the scene has 68 % of the main area, so a line more of status text costs it 68 % of a line.
   const narrow = { scene: [560, 333.96875], bar: 35, chips: 35, work: 491.125, status: 38.875, line: 15.95, text: 31.875 };
   const three = Object.assign({}, narrow, { status: 54.8125, text: 47.8125, work: 475.1875, scene: [560, 475.1875 * .68] });
@@ -981,7 +982,8 @@ test('the contract: a caption in its node\'s colour: the first line at rest, nev
   const pal = KNOBS.palette, { view, drawn, model, frame } = sceneIn(KNOBS);
   const least = color => Math.min(...E.groundColors(pal).map(ground => E.contrast(color, ground)));
   assert.ok(least(pal.cls.tool) < 4.5 && least(pal.cls.agent) >= 4.5 && least(pal.cls.resource) >= 4.5 && least(pal.cls.mcp) >= 4.5, M.CLASSES.map(cls => cls + ' ' + least(pal.cls[cls]).toFixed(2)).join(', '));
-  view.setSelected(FIXED.SELECTED); frame();
+  view.setSelected(FIXED.SELECTED);
+  view.camera.distance /= 2; frame();                     // close enough that tools are named (E.ZOOMED)
   const lines = firstLines(KNOBS, view, drawn), by = {};
   for (const line of lines) {
     const n = model.nodes.get(line.id), cls = n.cls === 'stack' ? n.of : n.cls;
@@ -992,7 +994,7 @@ test('the contract: a caption in its node\'s colour: the first line at rest, nev
   assert.deepEqual([...by.agent.colors], [pal.cls.agent], 'an agent\'s caption is in its colour');
   assert.ok(by.agent.states.size >= 2, 'agents in ' + by.agent.states.size + ' states have the one colour: a state never colours a caption');
   assert.deepEqual([...by.tool.colors], [pal.caption], 'a tool\'s amber is under the floor: its caption keeps palette.caption');
-  assert.deepEqual([...by.mcp.colors], [pal.cls.mcp]);
+  if (by.mcp) assert.deepEqual([...by.mcp.colors], [pal.cls.mcp]);
   if (by.resource) assert.deepEqual([...by.resource.colors], [pal.cls.resource]);
   // The second line (the state's word) keeps palette.muted, and the workspace names on the tiles keep palette.caption.
   assert.ok(drawn.texts.some(t => t.color === pal.muted), 'a second line in palette.muted');
@@ -1374,7 +1376,7 @@ describe('the looks in a headless browser', () => {
       // Under a ground the comparison is with the gradient: were it not the one drawn, every pixel would count as drawn over it.
       if (LOOKS[id].palette.ground !== undefined) assert.ok(picture.drawn < .6, 'the ground is still most of the picture: ' + (picture.drawn * 100).toFixed(1) + ' % of the canvas is drawn over it');
       (measured.drawn = measured.drawn || {})[id] = +(picture.drawn * 100).toFixed(1);
-      assert.ok(picture.captions >= 6, 'captions: ' + picture.captions);
+      assert.ok(picture.captions >= 4, 'each of the four sessions is named: ' + picture.captions + ' captions');
       if (picture.backdrop) assert.deepEqual([picture.backdrop.over, picture.backdrop.error], [{}, ''], 'the backdrop is inside its limits');
       // Drawn again a minute later with nothing changed, it is the same drawing: nothing in a look depends on when it is drawn.
       const twice = await h.eval(DRAWN_TWICE);
@@ -1436,7 +1438,7 @@ describe('the looks in a headless browser', () => {
       assert.deepEqual(seen, IDS, 'next goes through the list in order');
       // A press outside the open list closes it, and chooses nothing.
       await clickOn('#look-name');
-      await clickOn('#status');
+      await clickOn('.brand');
       assert.deepEqual([(await h.eval(LOOK_STATE)).open, (await h.eval(LOOK_STATE)).look], [false, IDS[IDS.length - 1]]);
       if (process.env.WYARDEN_PAGE_SHOTS || size.width === 800) { await clickOn('#look-name'); await h.screenshot(path.join(SHOTS, 'switcher-' + size.width + 'x' + size.height + '.png')); }
       await noErrors('the switcher at ' + size.width);
@@ -1589,8 +1591,8 @@ describe('the looks in a headless browser', () => {
         title: [cs('.brand strong', 'font-style'), cs('.brand strong', 'font-size'), cs('.brand strong', 'text-transform'), cs('.brand strong', 'color'), cs('.brand strong', 'letter-spacing'), cs('.brand strong', 'font-weight')],
         titleFont: cs('.brand strong', 'font-family'), body: cs('body', 'font-family'), head: cs('.side h2', 'font-family'), label: [cs('.side h3', 'text-transform'), cs('.side h3', 'letter-spacing')],
         labelFont: cs('.side h3', 'font-family'), summary: cs('#legend summary', 'font-family'),
-        radius: [cs('#motion', 'border-radius'), cs('#hud', 'border-radius'), cs('#frame', 'border-radius')], shadow: cs('.brand strong', 'text-shadow') !== 'none',
-        panel: [cs('.side h2', 'color'), cs('#status', 'color'), cs('.bar', 'border-bottom-color'), cs('#motion', 'color'), cs('#frame', 'color'), cs('#hud b', 'color')], stageInk: cs('.stage', '--ink').trim(),
+        radius: [cs('#motion', 'border-radius'), cs('#tidy', 'border-radius'), cs('#frame', 'border-radius')], shadow: cs('.brand strong', 'text-shadow') !== 'none',
+        panel: [cs('.side h2', 'color'), cs('.hint', 'color'), cs('.bar', 'border-bottom-color'), cs('#motion', 'color'), cs('#frame', 'color'), cs('.twin-panel h2', 'color')], stageInk: cs('.stage', '--ink').trim(),
         swatch: getComputedStyle(document.querySelector('#legend-body canvas')).backgroundColor, text: document.querySelector('.brand strong').textContent };
     })()`;
     const plain = await h.eval(style);

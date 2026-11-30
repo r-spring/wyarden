@@ -13,6 +13,7 @@
  */
 'use strict';
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const contract = require('./contract.js');
@@ -101,6 +102,11 @@ function startHub(options = {}) {
     // sources (a test) reads it only when given a reader too.
     let heldSessions = options.deps ? options.deps.heldSessions : undefined;
     if (!options.deps) { try { heldSessions = require('./procs.js').heldSessions; } catch { off.push('heldSessions'); } }
+    // Each session's model and effort, from the tool's own record of it. Like the process list, a test's hub reads them only when given readers.
+    let factReaders = options.deps ? options.deps.factReaders : undefined;
+    if (!options.deps) {
+      try { factReaders = { readFacts: require('./session-facts.js').readFacts, recordOf: require('./thinking-records.js').recordOf }; } catch { off.push('factReaders'); }
+    }
     const schedule = (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref(); return () => clearTimeout(timer); };
 
     let normaliser = null;
@@ -248,6 +254,33 @@ function startHub(options = {}) {
           .finally(() => { codexLookup = null; });
       }
       try { core.sweep(t); } catch (error) { log('warn', 'the silence rule failed: ' + className(error)); }
+      if (factReaders && !factsRunning && t >= nextFacts) {
+        nextFacts = t + FACTS_EVERY_MS; factsRunning = true;
+        readFactsOnce().catch(() => { /* looked at again next time */ }).finally(() => { factsRunning = false; });
+      }
+    };
+    /* ---------- each session's model and effort: one record at a time, read again only when it changed ---------- */
+    const FACTS_EVERY_MS = 10000, RECORD_AGAIN_MS = 60000;
+    const records = new Map();              // session key -> { file, at (when it was looked for), stamp (size and time last read) }
+    let factsRunning = false, nextFacts = 0;
+    const readFactsOnce = async () => {
+      const targets = core.factTargets(), live = new Set(targets.map(x => x.key));
+      for (const key of [...records.keys()]) if (!live.has(key)) records.delete(key);
+      for (const x of targets) {
+        if (closing) return;
+        let r = records.get(x.key);
+        if (x.transcript) { if (!r || r.file !== x.transcript) records.set(x.key, r = { file: x.transcript, at: Date.now(), stamp: '' }); }
+        else if (!r || (!r.file && Date.now() - r.at >= RECORD_AGAIN_MS)) {
+          const found = await factReaders.recordOf(x.agent, x.session);
+          records.set(x.key, r = { file: found && found.file, at: Date.now(), stamp: '' });
+        }
+        if (!r.file) continue;
+        let stamp;
+        try { const st = await fs.promises.stat(r.file); stamp = st.size + ':' + st.mtimeMs; } catch { r.file = null; continue; }
+        if (stamp === r.stamp) continue;
+        r.stamp = stamp;
+        core.setFacts(x.key, await factReaders.readFacts(r.file, x.agent), Date.now());
+      }
     };
     const targetsNow = () => {
       try { return core.tailTargets(); } catch (error) { log('warn', 'tail targets failed: ' + className(error)); return []; }

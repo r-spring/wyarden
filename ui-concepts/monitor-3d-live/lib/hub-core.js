@@ -128,7 +128,7 @@ function createHubCore(options = {}) {
     while (sessions.size >= MAX_SESSIONS) evictOne();
     const s = {
       key, agent, session, cwd: null, cwdNorm: null, root: null, pid: null, status: undefined, waitingFor: undefined,
-      procStart: undefined, transcript: null, configDir: null, best: null, hookSeen: false, lastAt: t, owners: [],
+      procStart: undefined, transcript: null, configDir: null, best: null, hookSeen: false, lastAt: t, owners: [], model: '', effort: '',
       in: new Set(), dupes: new Set(), ended: false, cancelDrop: null, misses: 0
     };
     sessions.set(key, s);
@@ -176,9 +176,10 @@ function createHubCore(options = {}) {
     const names = s.owners.map(k => workspaces.get(k)).filter(Boolean).map(ws => ws.name).sort();
     return contract.cleanText(names.join(', '), TITLE_MAX);
   }
-  /** What a session.start carries: its root's name, its workspace's name, and, when the CLI has named it, its tab's title. */
+  /** What a session.start carries: its root's name, its workspace's name, and, when known, its tab's title, model and effort. */
   const startFields = s => Object.assign(rootField(s), typeof s.title === 'string' ? { title: s.title } : {},
-    s.owners.length ? { space: spaceOf(s) } : {}, s.status === 'present' && !s.hookSeen ? { source: 'process' } : {});
+    s.owners.length ? { space: spaceOf(s) } : {}, s.status === 'present' && !s.hookSeen ? { source: 'process' } : {},
+    s.model ? { model: s.model } : {}, s.effort ? { effort: s.effort } : {});
   /** The status a session-file session had, as events, so a workspace that opens later shows it as it is. */
   function statusEvents(s, t, src, from, to) {
     const out = [];
@@ -224,6 +225,7 @@ function createHubCore(options = {}) {
   /** One event of a known session, from any source. */
   function onEvent(s, e, t) {
     s.lastAt = t;
+    if (e.ev === 'session.start' || e.ev === 'session.info') for (const k of ['model', 'effort']) if (typeof e[k] === 'string' && e[k]) s[k] = e[k];
     // It speaks again: the drop is called off. A new name is not speaking.
     if (s.ended && e.ev !== 'session.end' && e.ev !== 'session.info') {
       s.ended = false;
@@ -358,6 +360,19 @@ function createHubCore(options = {}) {
       s.title = title;
       hubEvent(s, t, 'session.info', agent + ':session-index', { title });
     }
+  };
+  /** The live sessions shown in some window, for their model and effort: lib/session-facts.js reads them from each record. */
+  core.factTargets = function factTargets() {
+    if (!core.needsDiscovery()) return [];
+    return [...sessions.values()].filter(s => !s.ended && s.owners.length)
+      .map(s => ({ key: s.key, agent: s.agent, session: s.session, transcript: typeof s.transcript === 'string' ? s.transcript : null }));
+  };
+  /** A session's model and effort as its record says them: one session.info when either changed. */
+  core.setFacts = function setFacts(key, facts, time) {
+    const s = sessions.get(key), t = Number.isFinite(time) ? time : now(), extra = {};
+    if (!s || s.ended || !facts) return;
+    for (const k of ['model', 'effort']) if (typeof facts[k] === 'string' && facts[k] && facts[k].length <= TITLE_MAX && facts[k] !== s[k]) extra[k] = facts[k];
+    if (Object.keys(extra).length) hubEvent(s, t, 'session.info', s.agent + ':record', extra);
   };
   /** The 30-minute silence rule, for sessions no process id watches. Run from the discovery timer. */
   core.sweep = function sweep(time) {

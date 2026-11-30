@@ -41,7 +41,7 @@ function events() {
 
   // Codex first writes the file that Claude will write too: the clash.
   const codex = who('codex', 'looks-codex-02');
-  codex({ ev: 'session.start', grade: 'derived', src: 'sessions-file', root: { name: 'b16b00' }, space: 'Notes App', title: 'Add dark mode to the notes list', model: 'sim-codex-model' });
+  codex({ ev: 'session.start', grade: 'derived', src: 'sessions-file', root: { name: 'b16b00' }, space: 'Notes App', title: 'Add dark mode to the notes list', model: 'gpt-6.2-astra', effort: 'max' });
   codex({ ev: 'turn.start', turn: 'p1' });
   codex.tool('read_file', { touch: [file('src/notes/list.js', 'read'), file('src/notes/theme.css', 'read')] });
   codex.tool('apply_patch', { touch: [file('src/shared/total.js', 'write'), file('src/notes/theme.css', 'write')] });
@@ -50,7 +50,7 @@ function events() {
   codex.tool('shell');
 
   const claude = who('claude', 'looks-claude-01');
-  claude({ ev: 'session.start', grade: 'derived', src: 'sessions-file', root: { name: 'c0ffee' }, space: 'Demo Shop', title: 'Fix the checkout total', model: 'sim-claude-model' });
+  claude({ ev: 'session.start', grade: 'derived', src: 'sessions-file', root: { name: 'c0ffee' }, space: 'Demo Shop', title: 'Fix the checkout total', model: 'claude-opus-5-5', effort: 'xhigh' });
   claude({ ev: 'turn.start', turn: 'p1' });
   claude.tool('Read', { touch: [file('src/cart/total.js', 'read'), file('src/cart/tax.js', 'read'), file('src/cart/coupon.js', 'read')] });
   claude.tool('Glob', { touch: [{ kind: 'dir', op: 'search', path: 'test/' }] });
@@ -70,7 +70,7 @@ function events() {
   claude({ ev: 'subagent.start', sub: 'sub-explore-2', type: 'Explore' });
 
   const grok = who('grok', 'looks-grok-03');
-  grok({ ev: 'session.start', grade: 'derived', src: 'sessions-file', root: { name: 'a1c3e5' }, space: 'Site Docs', title: 'Rewrite the install guide', model: 'sim-grok-model' });
+  grok({ ev: 'session.start', grade: 'derived', src: 'sessions-file', root: { name: 'a1c3e5' }, space: 'Site Docs', title: 'Rewrite the install guide', model: 'grok-4.7-build-fast', effort: 'high' });
   grok({ ev: 'turn.start', turn: 'p1' });
   grok.tool('read_file', { touch: [file('docs/install.md', 'read'), file('docs/index.md', 'read')] });
   grok.tool('search_replace', { touch: [file('docs/install.md', 'write')] });
@@ -78,7 +78,7 @@ function events() {
   grok({ ev: 'turn.end', src: 'hook:Stop', outcome: 'interrupted' });               // unclear
 
   const anti = who('antigravity', 'looks-antigravity-04');
-  anti({ ev: 'session.start', grade: 'derived', src: 'sessions-file', root: { name: 'd00d42' }, space: 'Tiny Queue', title: 'Retry failed jobs once', model: 'sim-antigravity-model' });
+  anti({ ev: 'session.start', grade: 'derived', src: 'sessions-file', root: { name: 'd00d42' }, space: 'Tiny Queue', title: 'Retry failed jobs once', model: 'gemini-4-carbon-high' });
   anti({ ev: 'turn.start', turn: 'p1', grade: 'derived', src: 'transcript:PreToolUse' });
   anti.tool('view_file', { touch: [file('queue/retry.py', 'read'), file('queue/worker.py', 'read')] });
   anti.tool('run_command');
