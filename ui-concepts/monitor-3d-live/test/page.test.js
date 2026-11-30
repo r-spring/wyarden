@@ -353,7 +353,7 @@ describe('the live page in a headless browser', () => {
 
     await h.deliver(S.hub('blocked', 'client', { state: 'installed', folders: 3, installed: 3 }));
     assert.match(await h.eval(text('#status')), /^Hub: another program holds its port\./);
-    assert.equal(await h.eval(visible('#status')), true);
+    assert.equal(await h.eval("getComputedStyle(document.getElementById('status').parentElement).clipPath"), 'inset(50%)', 'said to a screen reader, never shown: the page has no status line');
   });
 
   it('reports native collector availability and Codex approval in the page and the selected session', T, async () => {
@@ -446,7 +446,7 @@ describe('the live page in a headless browser', () => {
       const hit = [...bar.querySelectorAll('.chip')].filter(c => { const r = c.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; return x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight && c.contains(document.elementFromPoint(x, y)) && y > bar.getBoundingClientRect().bottom; }).length;
       const inner = bar.getBoundingClientRect(), half = [...bar.querySelectorAll('.chip')].filter(c => { const r = c.getBoundingClientRect(); const top = Math.max(r.top, inner.top + bar.clientTop), bottom = Math.min(r.bottom, inner.top + bar.clientTop + bar.clientHeight); return bottom > top + 0.5 && bottom - top < r.height - 0.5; }).length;
       return { canvas: rect(document.getElementById('scene')), toolbar: rect(bar), chips: shown, outsideButOnTop: hit, halfShown: half, scrolls: bar.scrollHeight > bar.clientHeight, overflow: getComputedStyle(bar).overflowY,
-        status: rect(document.getElementById('status')), width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight };
+        width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight };
     })()`);
     const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     assert.equal(box.chips.length, 9);
@@ -457,7 +457,6 @@ describe('the live page in a headless browser', () => {
     if (box.scrolls) assert.equal(box.overflow, 'auto', 'the chips that do not fit can be scrolled to');
     assert.ok(box.width <= 800 && box.height <= 600, 'the page scrolls: ' + box.width + ' x ' + box.height);
     assert.ok(box.canvas.bottom - box.canvas.top >= 300, 'the scene keeps its height: ' + (box.canvas.bottom - box.canvas.top));
-    assert.ok(box.status.bottom <= 600 && box.status.top >= box.canvas.bottom, 'the status line is under the scene and in view');
     if (process.env.WYARDEN_PAGE_SHOTS) await h.screenshot(path.join(path.resolve(process.env.WYARDEN_PAGE_SHOTS), 'page-800x600.png'));
   });
 

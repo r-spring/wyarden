@@ -768,10 +768,10 @@ test('the contract: every page variable is one CSS custom property that style.cs
 /* What the page's rows measure in one look at one window size (run in the page). */
 const ROWS = `(() => {
   const high = s => document.querySelector(s).getBoundingClientRect().height, status = document.getElementById('status');
-  return { scene: [Monitor3D.view.width, Monitor3D.view.height], bar: high('.bar'), chips: high('.scopes'), work: high('.work'), status: high('.status-bar'),
+  return { scene: [Monitor3D.view.width, Monitor3D.view.height], bar: high('.bar'), chips: high('.scopes'), work: high('.work'), status: high('footer'),
     line: parseFloat(getComputedStyle(status).lineHeight), text: status.getBoundingClientRect().height };
 })()`;
-const FIXED_ROWS = [['bar', 'the top bar (.bar)'], ['chips', 'the workspace chips (.scopes)']], STATUS_ROW = 'the status line (.status-bar)';
+const FIXED_ROWS = [['bar', 'the top bar (.bar)'], ['chips', 'the workspace chips (.scopes)']], STATUS_ROW = 'the status line (footer)';
 /* The sizes the rule is checked at. At 1280 x 720 the scene's size is exact. Below it the status line, which is a sentence
    and not a label, may take more or fewer lines in a look's page font than in the first look's: nothing of it is cut. */
 const SIZES = [{ width: 1280, height: 720, wrap: false }, { width: 800, height: 600, wrap: true }, { width: 560, height: 600, wrap: true }];
@@ -810,17 +810,17 @@ test('the size rule: the scene\'s size is exact at 1280 x 720; below it only the
   // The same difference at 1280 x 720 fails: there the size is exact.
   const exact = rule(wide, false, '1280 x 720');
   assert.equal(exact.length, 1);
-  assert.match(exact[0], /^lattice at 1280 x 720: the status line \(\.status-bar\) is 38\.88 px high \(2 lines of text\), and 22\.94 px in nexus \(1\): at this size the scene's size is exact/);
+  assert.match(exact[0], /^lattice at 1280 x 720: the status line \(footer\) is 38\.88 px high \(2 lines of text\), and 22\.94 px in nexus \(1\): at this size the scene's size is exact/);
   // Another row: the top bar grows, or the chips do. Each is named, with the look.
   assert.match(rule({ bar: 55, work: 487.0625, scene: [556, 487.0625] })[0], /^lattice at 800 x 600: the top bar \(\.bar\) is 55 px high, and 39 px in nexus/);
   assert.match(rule({ chips: 63, work: 475.0625, scene: [556, 475.0625] })[0], /^lattice at 800 x 600: the workspace chips \(\.scopes\) is 63 px high, and 35 px in nexus/);
   assert.match(rule({ scene: [540, 503.0625] })[0], /^lattice at 800 x 600: the scene is 540 px wide, and 556 px in nexus/);
   // The status line by less than a line (padding, another font size): not whole lines of its text.
-  assert.match(rule({ status: 30.9375, work: 495.0625, scene: [556, 495.0625], text: 15.9375 })[0], /the status line \(\.status-bar\) is 30\.94 px high .* whole lines of its text only \(a line is 15\.95 px\)/);
+  assert.match(rule({ status: 30.9375, work: 495.0625, scene: [556, 495.0625], text: 15.9375 })[0], /the status line \(footer\) is 30\.94 px high .* whole lines of its text only \(a line is 15\.95 px\)/);
   assert.match(rule({ status: 30.9375, work: 495.0625, scene: [556, 495.0625], text: 23.9375 })[0], /whole lines of its text only/);
   // Height that went nowhere a row accounts for.
   assert.match(rule({ work: 480, scene: [556, 480] })[0], /^lattice at 800 x 600: the scene and the panels are 480 px high .* a row other than the status line changed its height/);
-  assert.match(rule({ scene: [556, 470] })[0], /^lattice at 800 x 600: the scene is 470 px high in a main area of 503\.06 px.* the scene lost height that the status line \(\.status-bar\) did not take/);
+  assert.match(rule({ scene: [556, 470] })[0], /^lattice at 800 x 600: the scene is 470 px high in a main area of 503\.06 px.* the scene lost height that the status line \(footer\) did not take/);
   // The narrow layout: the scene has 68 % of the main area, so a line more of status text costs it 68 % of a line.
   const narrow = { scene: [560, 333.96875], bar: 35, chips: 35, work: 491.125, status: 38.875, line: 15.95, text: 31.875 };
   const three = Object.assign({}, narrow, { status: 54.8125, text: 47.8125, work: 475.1875, scene: [560, 475.1875 * .68] });
@@ -1592,7 +1592,7 @@ describe('the looks in a headless browser', () => {
         titleFont: cs('.brand strong', 'font-family'), body: cs('body', 'font-family'), head: cs('.side h2', 'font-family'), label: [cs('.side h3', 'text-transform'), cs('.side h3', 'letter-spacing')],
         labelFont: cs('.side h3', 'font-family'), summary: cs('#legend summary', 'font-family'),
         radius: [cs('#motion', 'border-radius'), cs('#tidy', 'border-radius'), cs('#frame', 'border-radius')], shadow: cs('.brand strong', 'text-shadow') !== 'none',
-        panel: [cs('.side h2', 'color'), cs('#status', 'color'), cs('.bar', 'border-bottom-color'), cs('#motion', 'color'), cs('#frame', 'color'), cs('.twin-panel h2', 'color')], stageInk: cs('.stage', '--ink').trim(),
+        panel: [cs('.side h2', 'color'), cs('.hint', 'color'), cs('.bar', 'border-bottom-color'), cs('#motion', 'color'), cs('#frame', 'color'), cs('.twin-panel h2', 'color')], stageInk: cs('.stage', '--ink').trim(),
         swatch: getComputedStyle(document.querySelector('#legend-body canvas')).backgroundColor, text: document.querySelector('.brand strong').textContent };
     })()`;
     const plain = await h.eval(style);

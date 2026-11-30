@@ -663,10 +663,6 @@
     const collectors = [collector, ...nativeCollectorSentences()].filter(Boolean);
     parts.push(...collectors);
     setText($('status'), parts.join(' '));
-    // The line shows only when something needs the owner: a hub that is not running, or a collector with a step to take.
-    const needs = c => c && typeof c === 'object' && Number(c.folders) > 0 && c.state !== 'installed';
-    const hub = state.hub || {};
-    $('status').parentElement.hidden = !(hub.state === 'blocked' || hub.state === 'stopped' || Object.values(hub.collectors || {}).some(needs));
     // Said aloud only when the hub or the collector changes, never for a count.
     const spoken = [hubSentence(), ...collectors].join(' ');
     if (spoken !== state.announced) { state.announced = spoken; setText($('status-live'), spoken); }

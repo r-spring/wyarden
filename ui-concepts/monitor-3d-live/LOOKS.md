@@ -129,10 +129,9 @@ The `tool` mesh is drawn only for a tool whose kind of call is not one of the en
 
 **The scene keeps its size.** Use the fonts your original used; the rule below is all a font has to keep.
 
-- **At 1280 x 720 the scene has exactly the same size in every look.**
+- **The scene has exactly the same size in every look, at every size.** Since 0.6.1 there is no status line under it.
 - **The top bar and the workspace chips keep their height at every size.** A title above about 20px runs into the line under it.
-- **Below 1280 x 720 the status line may take more lines.** It is a sentence, and it is never cut: in a wide page font it wraps sooner (Cascadia Code: two lines at 800 x 600, where Segoe UI has one). The scene then gives exactly the height of those whole lines of text, and nothing else.
-- **When the test fails on size, its message names the look and the row:** the top bar, the workspace chips or the status line.
+- **When the test fails on size, its message names the look and the row:** the top bar or the workspace chips.
 
 **`fromPage(read)`.** Called each time the look is applied, and again when the editor's theme changes, also after the owner chose the look. `read(name, fallback)` gives a CSS variable of the page, or the fall-back when it is absent. Write into `this.palette` (and `this.page`, `this.theme`):
 

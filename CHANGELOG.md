@@ -1,5 +1,9 @@
 # Wyarden changelog
 
+## 0.6.1
+
+- The status line under the scene is gone for good. The hub's and the collectors' state is still said to a screen reader, and **Wyarden 3D Monitor: Status** prints it in the Output panel.
+
 ## 0.6.0
 
 - Less text in the scene. Zoomed out, each session is named only by its model and effort ("Opus 5.5 · xhigh"), never by its provider. Zoom in a little and the first 30 characters of its title appear under that; closer still, its state and the names of tools, files and MCP servers. A look's own words, such as workspace names, come in with the titles. Pointing at a node still shows all of it.

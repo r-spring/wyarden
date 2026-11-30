@@ -16,7 +16,7 @@ body { margin: 0; display: flex; flex-direction: column; overflow: hidden; backg
 /* A panel may have its own ink (dark panels beside a light stage): --panel-ink and its four relatives.
    The stage's values are kept under other names on <body>, because a variable cannot fall back on itself. */
 body { --stage-ink: var(--ink); --stage-text: var(--text); --stage-muted: var(--muted); --stage-line: var(--line); --stage-accent: var(--accent); }
-.bar, .scopes, .twin-panel, .side, .status-bar, .view-buttons, .empty-scene {
+.bar, .scopes, .twin-panel, .side, .view-buttons, .empty-scene {
   --ink: var(--panel-ink, var(--stage-ink)); --text: var(--panel-text, var(--stage-text)); --muted: var(--panel-muted, var(--stage-muted));
   --line: var(--panel-line, var(--stage-line)); --accent: var(--panel-accent, var(--stage-accent));
   color: var(--text);
@@ -110,7 +110,6 @@ canvas#scene:focus-visible { outline-offset: -3px; }
   background: color-mix(in srgb, var(--panel) 90%, transparent); color: var(--ink); font-size: 13px; text-align: center; pointer-events: none; }
 
 /* The status line: hub, counts and collector, as text. */
-.status-bar { flex: none; padding: 3px 12px; border-top: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 11px; }
 
 /* Two parts that scroll on their own, so the top of the legend is always in view. */
 .side { border-left: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
