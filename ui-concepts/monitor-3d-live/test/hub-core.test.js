@@ -976,3 +976,24 @@ test('status has every field of 7.4', () => {
   for (const k of ['hook', 'transcript', 'sessionsFile']) assert.ok(k in st.sources, k);
   for (const k of ['known', 'shown', 'hidden']) assert.ok(k in st.sessions, k);
 });
+
+test('Model and effort: a session\'s record names them once in session.info, again only when they change; a window attached later has them on its start', () => {
+  const h = harness();
+  h.win('X', ['/home/example/watch'], 'all');
+  h.core.setLiveSessions([{ agent: 'claude', session: 'm1', key: 'claude:m1', cwd: P, pid: 11, transcript: '/home/example/m1.jsonl' }]);
+  assert.deepEqual(h.core.factTargets(), [], 'shown in no window: not read');
+  h.core.setFacts('claude:m1', { model: 'claude-opus-5-5', effort: 'xhigh' }, 1500);
+  h.clear();
+  h.win('A', [P], kP);
+  const start = h.records('X').find(e => e.ev === 'session.start');
+  assert.deepEqual([start.src, start.model, start.effort], ['hub:known', 'claude-opus-5-5', 'xhigh'], 'the start carries what was known');
+  assert.deepEqual(h.core.factTargets(), [{ key: 'claude:m1', agent: 'claude', session: 'm1', transcript: '/home/example/m1.jsonl' }]);
+  h.clear();
+  h.core.setFacts('claude:m1', { model: 'claude-opus-5-5', effort: 'xhigh' }, 2000);
+  h.core.setFacts('claude:m1', { model: 'claude-opus-5-5', effort: 'max' }, 3000);
+  h.core.setFacts('claude:m1', { model: 'x'.repeat(121) }, 3500);
+  h.core.setFacts('claude:m9', { model: 'claude-opus-5-5' }, 3000);
+  assert.deepEqual(h.records('X').map(e => [e.ev, e.model, e.effort]), [['session.info', undefined, 'max']], 'the same again, a name too long, or no such session: nothing');
+  const agent = h.core.models.get('all').nodes.get('a:claude:m1');
+  assert.deepEqual([agent.model, agent.effort], ['claude-opus-5-5', 'max']);
+});

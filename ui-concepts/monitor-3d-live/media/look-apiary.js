@@ -67,12 +67,12 @@
       separate: { label: 'Open comb', title: 'More room between the cells of every patch' },
       help: 'Each session is a patch of honeycomb. Left and Right walk from patch to patch. Up and Down walk the cells of a patch. ' +
         'Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection or leaves One patch, ' +
-        'Enter shows one patch, Ctrl+Enter opens a file or address. Drag looks across the comb and the eye stays put. Shift-drag pans. ' +
-        'The wheel widens or narrows the view. Selecting brings that cell to the middle. F frames the comb, R returns to the start.'
+        'Enter shows one patch, Ctrl+Enter opens a file or address. Drag turns the comb. Shift-drag or the right button pans. ' +
+        'The wheel zooms toward the pointer. Selecting brings that cell to the middle. F frames the comb, R returns to the start.'
     },
     camera: {
       start: { yaw: 0, pitch: 0 }, turn: 'free', tilt: [-0.6, 1.05],
-      drag: 'look', altDrag: 'pan', wheel: 'widen', lens: [.3, 3.2], zoom: [400, 16000], flat: true, select: 'focus'
+      drag: 'turn', altDrag: 'pan', wheel: 'zoom', zoom: [200, 16000], flat: true, select: 'focus'      // free to move round (the owner, 30 November 2026)
     },
     layout(input) {
       const { model, selected, isolated, separated, palette } = input;
@@ -108,7 +108,6 @@
       scenery.push(...caps);
       const out = {
         places, box: bounds(pts, 80), scenery,
-        view: { distance: 5200 },
         route(item, a, b) {
           const A = a.middle, B = b.middle;
           if (!A || !B) return null;

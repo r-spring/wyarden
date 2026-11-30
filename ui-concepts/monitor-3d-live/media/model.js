@@ -10,8 +10,9 @@
  *   drop(key): a session leaves at once (it ended, or its workspace is no longer open);
  *   an agent is named after its folder (session.start's `root.name`), and knows whether a
  *   collector reports for it (`collector`: an event whose `src` starts with "hook:" was seen);
- *   an agent carries the title of its session's tab (`title`) and the name of the workspace it
- *   works in (`space`), both from session.start or the event `session.info`; a subagent carries
+ *   an agent carries the title of its session's tab (`title`), the name of the workspace it
+ *   works in (`space`), and its model and effort (`model`, `effort`), all from session.start or
+ *   the event `session.info`; a subagent carries
  *   its provider (`kind`), so agents and subagents can be coloured by provider.
  * The hub (Node) and the page load this one file, so the same events give the same slots.
  */
@@ -23,7 +24,7 @@
   const EVENTS = ['session.start', 'session.end', 'turn.start', 'turn.end', 'tool.start', 'tool.end', 'resource.touch',
     'mcp.start', 'mcp.end', 'subagent.start', 'subagent.stop', 'wait.start', 'wait.end', 'session.info'];
   const TITLE_MAX = 120;       // a session's title, as its tab shows it; and the name of the workspace it works in
-  const INFO = ['title', 'space'];   // what session.info, and session.start, may say about a session besides its state
+  const INFO = ['title', 'space', 'model', 'effort'];   // what session.info, and session.start, may say about a session besides its state
   const AGENT_KINDS = ['claude', 'codex', 'grok', 'antigravity'];
   const CLASSES = ['agent', 'subagent', 'tool', 'resource', 'mcp'];
   const CLASS_NAME = { agent: 'Agent', subagent: 'Subagent', tool: 'Tool', resource: 'Resource', mcp: 'MCP server', stack: 'Stack' };
@@ -256,7 +257,7 @@
       this.sessions.set(key, s); this.columns[col] = key;
       this.own(s, this.addNode({
         id: s.agentId, cls: 'agent', col, kind: e.agent, label: e.agent + ' ' + short(e.session), session: e.session, ws: e.ws || '',
-        status: e.ev === 'session.start' ? 'idle' : 'unclear', grade: e.grade, since: e.t, calls: 0, failed: 0, model: '', turn: '', wait: null,
+        status: e.ev === 'session.start' ? 'idle' : 'unclear', grade: e.grade, since: e.t, calls: 0, failed: 0, model: '', effort: '', turn: '', wait: null,
         root: '', card: '', collector: false, title: '', space: ''
       }));
       return s;

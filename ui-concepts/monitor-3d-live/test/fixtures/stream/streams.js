@@ -12,6 +12,9 @@
 // reads as one with no collector: its calls come from the transcript (`grade: "derived"`).
 'use strict';
 const M = require('../../../media/model.js');
+/** Each provider's model and effort in a stream, as the hub sends them. */
+const MODELS = { claude: { model: 'claude-opus-5-5', effort: 'xhigh' }, codex: { model: 'gpt-6.2-astra', effort: 'max' },
+  grok: { model: 'grok-4.7-build-fast', effort: 'high' }, antigravity: { model: 'gemini-4-carbon-high' } };
 const F = require('../feed.js');
 
 const FOLDERS = ['c0ffee', 'b16b00', 'a1c3e5', 'd00d42', 'f4ce11', 'e7a9b0', '9d8c7b', '5a6b7c', '3e2d1c', '0f1e2d', '7b8a96', '4c5d6e'];
@@ -39,7 +42,7 @@ function stream({ agents = 4, ms = 90000, seed = 7, derived = [], keep = [1], na
     if (e.ev === 'session.start') {
       const index = indexOf.get(key) || 0;
       out.root = { name: FOLDERS[index % FOLDERS.length] };
-      if (out.model) out.model = 'sim-' + out.agent + '-model';
+      if (out.model) Object.assign(out, MODELS[out.agent]);
       if (named) { out.space = SPACES[index % SPACES.length]; out.title = TITLES[index % TITLES.length]; }
     }
     if (slowOf.has(key) && typeof out.src === 'string' && out.src.startsWith('hook:')) { out.src = 'transcript:' + out.src.slice(5); out.grade = 'derived'; }

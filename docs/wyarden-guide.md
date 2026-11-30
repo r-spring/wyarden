@@ -1,22 +1,22 @@
 # Wyarden user guide
 
-Wyarden 0.5.5 shows live Claude Code, Codex, Grok Build, and Antigravity sessions. A session's working directory determines which workspace chip it appears under. **All open** shows the sessions across connected editor windows.
+Wyarden 0.6.0 shows live Claude Code, Codex, Grok Build, and Antigravity sessions. A session's working directory determines which workspace chip it appears under. **All open** shows the sessions across connected editor windows.
 
 ## Install and check the download
 
-For the four-provider source build, run `node ui-concepts/monitor-3d-live/tools/pack.js` from the repository root. The packer writes `wyarden-monitor-3d-0.5.5.vsix` in `ui-concepts/monitor-3d-live/dist/`. In the Command Palette, choose **Extensions: Install from VSIX…** and select that file. After an update, reload each connected window once its active work is finished. Published previews list their own version, supported providers, and downloads. [Release downloads](https://github.com/r-spring/wyarden/releases)
+For the four-provider source build, run `node ui-concepts/monitor-3d-live/tools/pack.js` from the repository root. The packer writes `wyarden-monitor-3d-0.6.0.vsix` in `ui-concepts/monitor-3d-live/dist/`. In the Command Palette, choose **Extensions: Install from VSIX…** and select that file. After an update, reload each connected window once its active work is finished. Published previews list their own version, supported providers, and downloads. [Release downloads](https://github.com/r-spring/wyarden/releases)
 
-You can also install the 0.5.5 build from a shell in the directory containing the VSIX.
+You can also install the 0.6.0 build from a shell in the directory containing the VSIX.
 
 ```sh
-code --install-extension wyarden-monitor-3d-0.5.5.vsix
-codium --install-extension wyarden-monitor-3d-0.5.5.vsix
+code --install-extension wyarden-monitor-3d-0.6.0.vsix
+codium --install-extension wyarden-monitor-3d-0.6.0.vsix
 ```
 
 Use the command for your editor. Install the extension in each editor profile whose windows you want Wyarden to see. On Windows, the following command prints the local build's SHA-256. For a published VSIX, compare its hash with the checksum supplied for that version.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\wyarden-monitor-3d-0.5.5.vsix
+Get-FileHash -Algorithm SHA256 -LiteralPath .\wyarden-monitor-3d-0.6.0.vsix
 ```
 
 For a release that supplies `SHA256SUMS`, run this command in the download directory.
@@ -45,9 +45,9 @@ Run **Wyarden 3D Monitor: Choose Workspace** if you prefer a list. A chip repres
 
 ## Read and navigate the scene
 
-- In NEXUS, an agent is an icosahedron and a subagent is a dodecahedron. Other looks draw them in their own shapes, and the legend shows which. The workspace name appears on the tile beneath the agent. Point to an agent to see its session title and the call it is making now, or the last one it made.
+- In NEXUS, an agent is an icosahedron and a subagent is a dodecahedron. Other looks draw them in their own shapes, and the legend shows which. Zoomed out, each agent is named by its model and effort, such as "Opus 5.5 · xhigh". Zoom in for the first 30 characters of its session title, and closer still for its state, the workspace names and the names of tools, files and servers. The wheel zooms toward the pointer. Point to an agent to see more of its title and the call it is making now, or the last one it made.
 - In NEXUS the view arranges each session's activity in a column, with its tools, MCP servers, and resources on floors. Each of the other 18 looks arranges the scene its own way: a street map, a tower, a page of music, a wall chart, and so on. In every look, lines show calls between nodes. As more elements arrive, floor tiles extend and the other looks add rows of elements to their layouts.
-- Click a resource to follow its access feed. Each row shows the observed time, operation, member and source grade, plus the tool, caller and result when available. The newest 50 accesses stay visible even when the resource is idle. For a workspace folder or URL host, the feed includes other sessions in the current scope that accessed the same group. Double-click any element for expanded details. Press **Ctrl+Enter** on a file to open it beside the monitor. For a grouped set of files Wyarden offers a picker. It asks before opening a URL in your browser.
+- Click any node for its whole readout in the inspector; only an agent takes a double-click. **List** opens the scene as text over it. Click a resource to follow its access feed. Each row shows the observed time, operation, member and source grade, plus the tool, caller and result when available. The newest 50 accesses stay visible even when the resource is idle. For a workspace folder or URL host, the feed includes other sessions in the current scope that accessed the same group. Double-click any element for expanded details. Press **Ctrl+Enter** on a file to open it beside the monitor. For a grouped set of files Wyarden offers a picker. It asks before opening a URL in your browser.
 - Since 0.1.7, select a Claude Code agent to see the thinking its session has done, newest first, in the **Thinking** section under its details. It stays current while the agent is selected. In the 14 transcripts measured, most thinking left only a count. In six probe sessions, Claude Code wrote thinking text only when the session was started with the hidden `--thinking-display summarized` flag. For a session that has thought without that flag, the section counts the thoughts and says no text was recorded. A subagent's thinking is not shown.
 - Since 0.2.1, select a Codex, Grok Build, or Antigravity agent to see its reasoning in the same **Thinking** section. Wyarden reads it from that tool's own record of the session. What you see depends on the tool:
   - **Codex** keeps reasoning text only while its reasoning summaries are on (the `model_reasoning_summary` setting in Codex's config), and not for every step. With summaries off, the section counts the reasoning and shows no text. In the Codex sessions measured on one machine, every turn since October ran with summaries off.

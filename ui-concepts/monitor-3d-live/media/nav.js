@@ -2,13 +2,10 @@
  *
  * - the reading order and the keyboard moves from node to node;
  * - the list twin of the scene (the same nodes as rows of text, for screen readers);
- * - the inspector's facts and its "In VS Code" list, which says what a double-click does now.
+ * - the inspector's facts and lists.
  *
  * Copied from ui-concepts/monitor-3d/nav.js. Changed for live data: an agent shows its folder and
- * where its calls come from (Claude Code's hooks, exact, or the transcript, derived), and the
- * "In VS Code" list names only what is wired in this slice (a double-click or Ctrl+Enter opens a
- * file or an address, and shows a session's terminal or chat panel, also from one of its subagents)
- * and says so plainly for every other class.
+ * where its calls come from (Claude Code's hooks, exact, or the transcript, derived).
  * Changed again at the owner's word: an agent is named by its provider (the scene's caption says
  * "CLAUDE"), so the list and the inspector name the provider, its tab's title and its workspace.
  * In the scene the title shows only under the pointer; here it is always written out.
@@ -137,24 +134,6 @@
 
   /* ---------- the inspector ---------- */
 
-  /* What VS Code does for each class in this slice. These are labels, not controls: the double-click
-     and Ctrl+Enter are the only ways in. A file or an address is opened; a session, or the session a
-     subagent belongs to, is only shown (never started, stopped or changed). Nothing else has anything
-     behind them yet. */
-  const ACTIONS = {
-    open: ['Ctrl+Enter: open it in the editor', 'A folder with several files lists them first; a searched folder is shown in the Explorer.'],
-    url: ['Ctrl+Enter: open the address', 'VS Code shows the address and asks before it opens your browser.'],
-    select: ['A click selects it', 'The selection stays in this view. Nothing else happens.'],
-    thinking: ['A click selects it', 'This window reads its thinking from the session\'s transcript and shows it under Thinking. Nothing else is done.'],
-    thinkingRecord: ['A click selects it', 'This window reads its thinking from the session\'s own record and shows it under Thinking. Nothing else is done.'],
-    context: ['Inspect resource accesses', 'The access feed shows reported searches and MCP resource operations.'],
-    agent: ['Double-click, or Ctrl+Enter: activate its workspace', 'Shows its terminal or chat panel when the exact session can be identified.'],
-    subagent: ['Double-click, or Ctrl+Enter: show its session', 'The terminal or chat panel of the session that started it, as for an agent.'],
-    tool: ['Inspect calls', 'Double-click to inspect its observed calls.'],
-    mcp: ['Inspect server activity', 'Double-click to inspect calls across its sessions.'],
-    stack: ['Inspect folded items', 'Tidy unfolds it when there is room.']
-  };
-  const actions = keys => keys.map(key => ({ key, label: ACTIONS[key][0], detail: ACTIONS[key][1] }));
   /** Whether a double-click or Ctrl+Enter on this node asks the host to open something. */
   const opens = n => !!n && n.cls === 'resource' && (n.kind === 'file' || n.kind === 'url');
   /**
@@ -193,12 +172,12 @@
   const failedList = (out, items) => { if (items.length) out.lists.push({ title: 'Failed calls (' + items.length + ')', items }); };
   const ownerLabel = (n, model) => { const s = model.sessions.get(n.owner); const a = s && model.nodes.get(s.agentId); return a ? agentName(a) : ''; };
 
-  /** Everything the inspector shows for a node: facts as label and value, lists, and the "In VS Code" labels. */
+  /** Everything the inspector shows for a node: facts as label and value, and lists. */
   function describe(n, model, expanded = false) {
     const state = stateOf(n), out = {
       id: n.id, cls: n.cls, className: M.CLASS_NAME[n.cls], kindName: kindName(n), title: n.label, status: n.status, stateName: state.name,
       stateLine: n.cls === 'stack' ? '' : state.name + (n.since ? ' since ' + clock(n.since) : '') + (n.grade ? ' (' + n.grade + ')' : ''),
-      facts: [], lists: [], actions: []
+      facts: [], lists: []
     };
     const fact = (label, value) => { if (value !== '' && value != null) out.facts.push([label, String(value)]); };
     if (n.cls === 'agent') {
@@ -216,25 +195,20 @@
         (c.ms == null ? '' : '  ' + c.ms + ' ms' + (c.msGrade ? ' (' + c.msGrade + ')' : '')));
       if (last.length) out.lists.push({ title: 'Last calls', items: last });
       failedList(out, failedCalls([s], model));
-      // Thinking is read for these four tools only: Claude Code's transcript, and the others' own records.
-      out.actions = actions(['agent', n.kind === 'claude' ? 'thinking' : ['codex', 'grok', 'antigravity'].includes(n.kind) ? 'thinkingRecord' : 'select']);
     } else if (n.cls === 'subagent') {
       fact('Provider', providerName(providerOf(n, model))); fact('Type', n.type); fact('Id', n.sub); fact('Agent', ownerLabel(n, model)); fact('Calls seen', n.calls);
       if (n.reported != null) fact('Reported at stop', plural(n.reported, 'call') + (n.ms == null ? '' : ', ' + n.ms + ' ms'));
       fact('Started by call', n.parentCall);
-      out.actions = actions(['subagent', 'select']);
     } else if (n.cls === 'tool') {
       fact('Tool', n.tool); fact('Kind of call', n.toolClass); fact('Agent', ownerLabel(n, model));
       fact('Calls', n.calls + ', ' + n.open + ' open, ' + n.failed + ' failed'); fact('Last call', result(n));
       failedList(out, failedCalls([model.sessions.get(n.owner)], model, n.id));
-      out.actions = actions(['select', 'tool']);
     } else if (n.cls === 'mcp') {
       fact('Server', n.server); fact('Configured in', n.source ? n.source + ' settings' : '');
       fact('Calls', n.calls + ', ' + n.open + ' open, ' + n.failed + ' failed'); fact('Last call', result(n));
       fact('Used by', [...n.usedBy].map(key => { const s = model.sessions.get(key), a = s && model.nodes.get(s.agentId); return a ? agentName(a) : ''; }).filter(Boolean).join(', '));
       failedList(out, failedCalls(model.sessions.values(), model, n.id));
       out.lists.push({ title: 'Tools (' + (n.ports.size + n.morePorts) + ')', items: [...n.ports.values()].map(p => p.name + '  ' + plural(p.calls, 'call') + (p.open ? ', ' + p.open + ' open' : '') + (p.failed ? ', ' + p.failed + ' failed' : '')) });
-      out.actions = actions(['select', 'mcp']);
     } else if (n.cls === 'resource') {
       fact('Kind', kindName(n)); fact(n.kind === 'url' ? 'Host' : n.kind === 'file' ? 'Folder' : 'Item', n.group); fact('Agent', ownerLabel(n, model));
       fact('Touches', n.touches + ': read ' + n.reads + ', write ' + n.writes + ', search ' + n.searches + ', unknown ' + n.unknowns);
@@ -273,7 +247,6 @@
       }
       const clashes = [...model.arcs.values()].filter(a => a.a === n.id || a.b === n.id);
       if (clashes.length) out.lists.push({ title: 'Also written by', items: clashes.map(a => ownerLabel(model.nodes.get(a.a === n.id ? a.b : a.a), model) + ': ' + a.paths.join(', ')) });
-      out.actions = actions(n.kind === 'file' ? ['open', 'select'] : n.kind === 'url' ? ['url', 'select'] : ['select', 'context']);
     } else {
       const folded = model.foldedIn(n), cell = model.cell(n.col, n.floor);
       fact('Holds', plural(n.count, 'item') + ' with no slot'); fact('In use now', n.open || '');
@@ -282,7 +255,6 @@
       if (n.count > items.length) items.push('and ' + (n.count - items.length) + ' more' +
         (cell.dropped ? ' (' + cell.dropped + ' no longer remembered)' : ''));
       out.lists.push({ title: 'Folded', items });
-      out.actions = actions(['select', 'stack']);
     }
     if (expanded) {
       fact('First observed', clock(n.first)); fact('Last observed', clock(n.last));
@@ -307,6 +279,6 @@
     return out;
   }
 
-  const api = { order, move, rows, line, describe, clock, opens, act, sourceOf, providerName, providerOf, agentName, columnTitle, ACTIONS };
+  const api = { order, move, rows, line, describe, clock, opens, act, sourceOf, providerName, providerOf, agentName, columnTitle };
   if (inNode) module.exports = api; else root.MonitorNav = api;
 })(typeof window === 'undefined' ? globalThis : window);

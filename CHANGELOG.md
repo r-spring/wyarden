@@ -1,7 +1,13 @@
 # Wyarden changelog
 
-## Unreleased
+## 0.6.0
 
+- Less text in the scene. Zoomed out, each session is named only by its model and effort ("Opus 5.5 · xhigh"), never by its provider. Zoom in a little and the first 30 characters of its title appear under that; closer still, its state and the names of tools, files and MCP servers. A look's own words, such as workspace names, come in with the titles. Pointing at a node still shows all of it.
+- The hub reads each session's model and effort from the tool's own record: Claude Code's transcript, Codex's rollout file, Grok Build's `summary.json`, and Antigravity's transcript, where the level is part of the model's name.
+- One click on any node gives the inspector's whole readout. Only an agent takes a double-click, which shows that session in VS Code. The inspector's "In VS Code" section is gone.
+- The list is folded away at every width; **List** opens it over the scene. The figures strip under the scene is gone, and the status line shows only when the hub has a problem or a collector needs a step.
+- The wheel zooms toward the pointer, so zooming in reaches any part of the scene. Apiary and Event Horizon now turn, tilt, pan and zoom freely: drag turns, Shift-drag or the right button pans.
+- Loom: files, addresses and context lie on lanes of their own beside each thread, at 60 % of their old size.
 - On Linux, open Codex desktop sessions appear in their own workspaces even when the shared Codex app server is unavailable. Wyarden reads the working directory for each open thread from the local Codex index.
 
 ## 0.5.5

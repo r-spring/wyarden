@@ -367,34 +367,28 @@ describe('the thinking section in a headless browser', () => {
     assert.equal((await h.eval(exposed)).holds, false, 'and still not in what window.Monitor3D exposes');
   });
 
-  it('11. a Codex, Grok Build or Antigravity agent asks and shows the section; an agent of an unknown kind asks nothing; each kind\'s "In VS Code" row', T, async () => {
+  it('11. a Codex, Grok Build or Antigravity agent asks and shows the section; an agent of an unknown kind asks nothing', T, async () => {
     const s = await scene();
     const kinds = await agentsByKind(s);
     assert.deepEqual(Object.keys(kinds).sort(), ['antigravity', 'claude', 'codex', 'grok', 'zed']);
-    const rows = "[...document.querySelectorAll('#inspector .actions li')].map(li => [...li.children].map(e => e.textContent))";
-    const transcriptRow = ['A click selects it', 'This window reads its thinking from the session\'s transcript and shows it under Thinking. Nothing else is done.'];
-    const recordRow = ['A click selects it', 'This window reads its thinking from the session\'s own record and shows it under Thinking. Nothing else is done.'];
-    const oldRow = ['A click selects it', 'The selection stays in this view. Nothing else happens.'];
-    for (const [kind, row, reading] of [['claude', transcriptRow, 'Reading this session\'s transcript…'], ['codex', recordRow, 'Reading this session\'s record…'],
-      ['grok', recordRow, 'Reading this session\'s record…'], ['antigravity', recordRow, 'Reading this session\'s record…']]) {
+    for (const [kind, reading] of [['claude', 'Reading this session\'s transcript…'], ['codex', 'Reading this session\'s record…'],
+      ['grok', 'Reading this session\'s record…'], ['antigravity', 'Reading this session\'s record…']]) {
       const id = kinds[kind];
       await h.clearPosted();
       await h.eval(`Monitor3D.select(${JSON.stringify(id)}, 'scene')`);
       assert.deepEqual(await h.posted(), [{ v: 1, type: 'select', target: { class: 'agent', id } }, start(id)], kind + ': a select, then one start message');
       const got = await h.eval(SECTION);
       assert.deepEqual([got.shown, got.status, got.items], [true, reading, []], kind + ': the section is shown');
-      assert.deepEqual((await h.eval(rows))[1], row, kind + ': its "In VS Code" row');
       await h.deliver(recorded(id, [{ at: T1, text: 'Invented, for ' + kind + '.' }]));
       assert.deepEqual((await h.eval(SECTION)).items, [['03:04:05 UTC', 'Invented, for ' + kind + '.']]);
     }
-    // An agent of a kind the host reads nothing for: one stop (from the agent before), no section, the old row.
+    // An agent of a kind the host reads nothing for: one stop (from the agent before), no section.
     const unknown = kinds.zed;
     await h.clearPosted();
     await h.eval(`Monitor3D.select(${JSON.stringify(unknown)}, 'scene')`);
     assert.deepEqual(await h.posted(), [{ v: 1, type: 'select', target: { class: 'agent', id: unknown } }, stop], 'a select and a stop, and no start');
     assert.equal((await h.eval(SECTION)).hidden, true, 'no section');
     assert.equal(await h.eval("document.querySelectorAll('#thinking li').length"), 0);
-    assert.deepEqual((await h.eval(rows))[1], oldRow);
     await h.clearPosted();
     await h.eval("Monitor3D.select('', 'model')");
     assert.deepEqual(await h.posted(), [], 'nothing was watched, so nothing to stop');

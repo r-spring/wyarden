@@ -42,10 +42,11 @@ function scene(model, look = LOOKS.nexus) {
   return { view, drawn, frame, filled: () => drawn.texts.filter(t => t.how === 'fill').map(t => t.text) };
 }
 const base = (session, agent = 'claude') => ({ v: 1, agent, session, ws: 'w1', grade: 'exact', src: 'hook:PreToolUse' });
-/** One session with a tool call, a file and a subagent; its workspace and its tab's title as given. */
-function session(model, id, { agent = 'claude', space, title, t = 1000 } = {}) {
-  const b = base(id, agent);
-  model.apply({ ...b, t, ev: 'session.start', grade: 'derived', src: 'sessions-file', root: { name: 'c0ffee' }, ...(space !== undefined ? { space } : {}), ...(title !== undefined ? { title } : {}) });
+/** One session with a tool call, a file and a subagent; its workspace, its tab's title, its model and effort as given. */
+function session(model, id, { agent = 'claude', space, title, t = 1000, model: modelId, effort } = {}) {
+  const b = base(id, agent), given = { space, title, model: modelId, effort };
+  for (const k of Object.keys(given)) if (given[k] === undefined) delete given[k];
+  model.apply({ ...b, t, ev: 'session.start', grade: 'derived', src: 'sessions-file', root: { name: 'c0ffee' }, ...given });
   model.apply({ ...b, t: t + 1, ev: 'turn.start', turn: 'p1' });
   model.apply({ ...b, t: t + 2, ev: 'tool.start', call: 'c1', tool: 'Read' });
   model.apply({ ...b, t: t + 3, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'src/a.js' });
@@ -157,7 +158,7 @@ test('a caption has no plate behind it: the only filled rectangle is the backgro
   session(model, 'one-0001', { space: 'Example Shop', title: 'Fix the checkout total' });
   for (const look of Object.values(LOOKS)) {
     const { drawn, view } = scene(model, look);
-    assert.ok(view.labels.length >= 3, 'captions were drawn: ' + view.labels.length);
+    assert.ok(view.labels.length >= 1, 'captions were drawn: ' + view.labels.length);
     assert.deepEqual(drawn.rects, [{ x: 0, y: 0, w: 1280, h: 720, color: look.palette.bg, alpha: 1 }], look.id);
     // Every caption's letters are filled once, over a thin outline in the background's colour.
     const outlines = drawn.texts.filter(t => t.how === 'stroke');
@@ -166,33 +167,41 @@ test('a caption has no plate behind it: the only filled rectangle is the backgro
   }
 });
 
-test('an agent is named by its provider; its tab\'s title shows under that name only while the pointer is on it', () => {
+test('an agent is named by its model and effort, never its provider; zoomed in, its title\'s start shows under that, and more of it while pointed at', () => {
   const model = M.create();
-  const id = session(model, 'one-0001', { space: 'Example Shop', title: 'Fix the checkout total' });
+  const id = session(model, 'one-0001', { space: 'Example Shop', title: 'Fix the checkout total and the tax line', model: 'claude-opus-5-5', effort: 'xhigh' });
   const { view, drawn, frame, filled } = scene(model);
-  assert.ok(filled().includes('CLAUDE'), 'the agent says what it is');
-  assert.ok(!filled().some(t => /C0FFEE/i.test(t)), 'the folder\'s code is not in the scene');
-  assert.ok(!filled().some(t => /checkout/i.test(t)), 'at rest the title is not shown');
-  view.setSelected(id); frame();
-  assert.ok(!filled().some(t => /checkout/i.test(t)), 'nor when the agent is only selected');
-  view.hover = id; frame();
-  const texts = drawn.texts.filter(t => t.how === 'fill'), name = texts.find(t => t.text === 'CLAUDE'), title = texts.find(t => t.text === 'Fix the checkout total');
-  assert.ok(title, 'pointed at: the title is shown, as written');
+  const zoom = by => { view.camera.distance = start / by; frame(); }, start = view.camera.distance;
+  zoom(.5);
+  assert.deepEqual(view.labels.map(b => b.lines), [['OPUS 5.5 · XHIGH']], 'zoomed out: the session\'s header alone, no tool, file or state');
+  assert.ok(!filled().some(t => /CLAUDE|C0FFEE/i.test(t)), 'neither its provider nor its folder\'s code is in the scene');
+  zoom(1.2);
+  const texts = drawn.texts.filter(t => t.how === 'fill'), name = texts.find(t => t.text === 'OPUS 5.5 · XHIGH'), title = texts.find(t => t.text === 'Fix the checkout total and th…');
+  assert.ok(title, 'zoomed in: the first ' + E.TITLE_RESTING + ' characters of the title, as written: ' + texts.map(t => t.text).join(' | '));
+  assert.equal(title.text.length, E.TITLE_RESTING);
   assert.equal(title.x, name.x);
-  assert.equal(title.y, name.y + 12, 'directly under what agent it is');
-  const state = texts.find(t => /^WORKING/.test(t.text));
-  assert.equal(state.y, title.y + 12, 'and its state under the title');
-  assert.equal(view.labels.find(b => b.id === id).title, 'Fix the checkout total');
-  view.hover = ''; frame();
-  assert.ok(!filled().some(t => /checkout/i.test(t)), 'the pointer left: the title is gone');
-  // Another node pointed at does not bring an agent's title out.
-  view.hover = 't:claude:one-0001:Read'; frame();
-  assert.ok(!filled().some(t => /checkout/i.test(t)));
+  assert.equal(title.y, name.y + 12, 'directly under its model');
+  view.hover = id; frame();
+  const whole = drawn.texts.find(t => t.how === 'fill' && t.text === 'Fix the checkout total and the tax line');
+  assert.ok(whole, 'pointed at: more of the title');
+  const state = drawn.texts.find(t => t.how === 'fill' && /^WORKING/.test(t.text));
+  assert.equal(state.y, whole.y + 12, 'and its state under the title');
+  assert.equal(view.labels.find(b => b.id === id).title, 'Fix the checkout total and the tax line');
+  // Before its model is known, the title is its header; with neither, it is a session.
+  const plain = M.create();
+  session(plain, 'two-0002', { title: 'Retry failed jobs once' });
+  session(plain, 'three-0003', { t: 5000 });
+  const p = scene(plain);
+  assert.ok(p.filled().includes('Retry failed jobs once') && p.filled().includes('SESSION'), 'as written, and in the look\'s letters: ' + p.filled().join(' | '));
+  assert.equal(E.modelName('claude-haiku-4-5-20251001'), 'Haiku 4.5');
+  assert.equal(E.modelName('gpt-6.2-astra'), 'GPT 6.2 Astra');
+  assert.equal(E.modelName('gemini-4-carbon-high'), 'Gemini 4 Carbon High');
+  assert.equal(E.modelName(''), '');
 });
 
 test('a long title is cut to fit, and an agent with no title shows none', () => {
   const model = M.create();
-  const long = session(model, 'one-0001', { space: 'Example Shop', title: 'A very long title that says in many words what this session is about and then some more' });
+  const long = session(model, 'one-0001', { space: 'Example Shop', title: 'A very long title that says in many words what this session is about and then some more', model: 'claude-opus-5-5' });
   const none = session(model, 'two-0002', { space: 'Example Shop', t: 5000 });
   const { view, frame, filled } = scene(model);
   view.hover = long; frame();
@@ -202,7 +211,7 @@ test('a long title is cut to fit, and an agent with no title shows none', () => 
   view.hover = none; frame();
   const box = view.labels.find(b => b.id === none);
   assert.equal(box.title, '');
-  assert.deepEqual(box.lines, ['CLAUDE', 'WORKING / 1 OPEN', 'NOW: READ'], 'its name, its state and its call, and no empty line between');
+  assert.deepEqual(box.lines, ['SESSION', 'WORKING / 1 OPEN', 'NOW: READ'], 'its name, its state and its call, and no empty line between');
   model.apply({ ...base('two-0002'), t: 5010, ev: 'tool.end', call: 'c1', tool: 'Read', ok: false }); frame();
   assert.equal(view.labels.find(b => b.id === none).lines.pop(), 'LAST: READ (FAILED)', 'done: its last call and how it ended');
 });
@@ -236,7 +245,7 @@ test('a workspace\'s name that is too long for its tile is cut, and a scene whos
   const before = scene(old);
   assert.deepEqual(before.view.tileLabels, []);
   assert.ok(before.filled().includes('AGENTS'));
-  assert.ok(before.filled().includes('CLAUDE'));
+  assert.ok(before.filled().includes('SESSION'));
 });
 
 test('the model: a session\'s title and workspace name come on its start or in session.info, and change nothing else', () => {
@@ -270,4 +279,23 @@ test('the model: a session\'s title and workspace name come on its start or in s
   const data = JSON.parse(other.serialize());
   data.state.nodes.$map.find(([, n]) => n.cls === 'agent')[1].title = { text: 'x' };
   assert.throws(() => M.load(JSON.stringify(data)), /wrong shape/);
+});
+
+test('the wheel zooms toward the pointer: the node under it stays under it, in a flat look and a deep one; with no pointer, round the middle', () => {
+  for (const look of [require('../media/look-apiary.js'), require('../media/look-orbital.js'), NEXUS]) {
+    const model = M.create();
+    session(model, 'one-0001', { model: 'claude-opus-5-5' });
+    session(model, 'two-0002', { model: 'gpt-6.2-astra', agent: 'codex', t: 5000 });
+    const { view, frame } = scene(model, look);
+    const at = id => view.hit.find(h => h.id === id);
+    const far = view.hit.reduce((a, b) => (Math.hypot(b.x - 640, b.y - 360) > Math.hypot(a.x - 640, a.y - 360) ? b : a));
+    const before = { x: far.x, y: far.y }, distance = view.camera.distance;
+    view.wheelBy(Math.exp(-.4), -.4, before.x, before.y); frame();
+    assert.ok(view.camera.distance < distance, look.id + ': it came nearer');
+    const after = at(far.id);
+    assert.ok(after && Math.hypot(after.x - before.x, after.y - before.y) < (look.space && look.space.camera && look.space.camera.flat ? .5 : 12), look.id + ': ' + far.id + ' moved from ' + JSON.stringify(before) + ' to ' + JSON.stringify(after && { x: after.x, y: after.y }));
+    const target = view.camera.target.slice();
+    view.wheelBy(Math.exp(.2), .2); frame();
+    assert.deepEqual(view.camera.target, target, look.id + ': + and - (no pointer) zoom round the middle');
+  }
 });
