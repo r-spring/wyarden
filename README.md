@@ -2,7 +2,7 @@
 
 Wyarden shows coding agents working in your open workspaces, including sessions launched from a separate terminal. The 3D view connects each session to the tools, files, URLs, and MCP servers its provider reports.
 
-The **0.4.0 source build** supports live **Claude Code, Codex, Grok Build, and Antigravity** sessions. Build the VSIX from this checkout using the commands below. For a published build, check the provider support listed with that release. [Release downloads](https://github.com/r-spring/wyarden/releases) · [User guide](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md)
+The **0.4.1 source build** supports live **Claude Code, Codex, Grok Build, and Antigravity** sessions. Build the VSIX from this checkout using the commands below. For a published build, check the provider support listed with that release. [Release downloads](https://github.com/r-spring/wyarden/releases) · [User guide](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md)
 
 ![Wyarden showing a live Claude Code session in VS Code](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/vscode-0.1.1.png)
 
