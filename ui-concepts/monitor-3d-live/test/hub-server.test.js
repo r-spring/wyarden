@@ -444,6 +444,32 @@ test('the action relay: two peers claim, exactly one is granted, its result reac
   A.close(); C.close();
 });
 
+test('desktop Codex threads appear in their own workspaces with no CLI or hooks, while closed history stays out', async t => {
+  let DatabaseSync;
+  try { ({ DatabaseSync } = require('node:sqlite')); } catch { return t.skip('node:sqlite unavailable'); }
+  const held = ['desktop-one', 'desktop-two', 'relative'].map(session => ({ agent: 'codex', session, cwd: '/broker', pid: 42 }));
+  const deps = { ...fakeDeps().deps, heldSessions: () => held };
+  const s = await setup(t, { hubOptions: { deps } });  // empty PATH, no shared app-server
+  const dir = path.join(s.home, '.codex');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'state_9.sqlite'), '');
+  const db = new DatabaseSync(path.join(dir, 'state_10.sqlite'));
+  try {
+    db.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT)');
+    const put = db.prepare('INSERT INTO threads VALUES (?, ?)');
+    put.run('desktop-one', P); put.run('desktop-two', OTHER);
+    put.run('closed', P); put.run('relative', 'relative/folder');
+  } finally { db.close(); }
+  const w = open(s, winBody('A', [P], 'all'));
+  t.after(() => w.close());
+  await w.waitFor(m => m.records?.some(e => e.session === 'desktop-one' && e.ev === 'session.start' && e.src === 'process'));
+  assert.deepEqual(s.h.core.session('codex:desktop-one').owners, [kP]);
+  assert.deepEqual(s.h.core.session('codex:desktop-two').owners, []);
+  assert.equal(s.h.core.session('codex:relative'), undefined);
+  assert.equal(s.h.core.session('codex:closed'), undefined);
+  assert.equal(s.h.core.models.get('all').nodes.get('a:codex:desktop-one').status, 'unclear');
+});
+
 test('discovery and tails run only while some window shows a scope, and once before the first snapshot', async t => {
   const s = await setup(t);
   s.fake.setLive([{ agent: 'claude', session: 'd1', key: 'claude:d1', cwd: P, pid: 77, status: 'busy', transcript: '/home/example/.claude/projects/x/d1.jsonl' }]);

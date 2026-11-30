@@ -504,7 +504,7 @@
         case 'session.info': break;                              // a name is not a state: nothing else changes
         case 'session.start':
           s.ended = false; agent.model = e.model || agent.model; agent.source = e.source || '';
-          this.setStatus(agent, s.turnOpen ? 'working' : 'idle', e); break;
+          this.setStatus(agent, s.turnOpen ? 'working' : agent.source === 'process' ? 'unclear' : 'idle', e); break;
         case 'session.end':
           for (const id of [...s.calls.keys()]) this.closeCall(s, id, null);
           for (const id of s.nodes) { const n = this.nodes.get(id); if (n && n.cls === 'subagent' && n.status === 'working') this.setStatus(n, 'done', e); }

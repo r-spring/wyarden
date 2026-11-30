@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On Linux, open Codex desktop sessions appear in their own workspaces even when the shared Codex app server is unavailable. Wyarden reads the working directory for each open thread from the local Codex index.
+
 ## 0.5.5
 
 [Download and release notes](https://github.com/r-spring/wyarden/releases/tag/v0.5.5)

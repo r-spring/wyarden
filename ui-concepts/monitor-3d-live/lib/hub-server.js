@@ -214,9 +214,10 @@ function startHub(options = {}) {
           core.setLiveSessions(list, t, 'claude');
         } catch (error) { log('warn', 'discovery failed: ' + className(error)); }
       }
+      let held;
       if (typeof heldSessions === 'function') {
         try {
-          const held = heldSessions();
+          held = heldSessions();
           for (const provider of ['grok', 'antigravity']) {
             const list = (Array.isArray(held) ? held : []).filter(item => item && item.agent === provider);
             for (const item of list) if (typeof item.cwd === 'string' && !item.root) { try { item.root = contract.rootInfo(item.cwd); } catch { /* no root */ } }
@@ -234,14 +235,17 @@ function startHub(options = {}) {
           titles = collectors.providers.codex.codexTitles(codexDirs);
           if (core.needsDiscovery()) core.setTitles('codex', titles, t);
         } catch (error) { log('warn', 'codex titles failed: ' + className(error)); }
-        if (executable) {
-          const generation = watchingGeneration;
-          codexLookup = collectors.providers.codex.liveCodexSessions({ executable, env, retainOnFailure: true }).then(list => {
-            for (const item of Array.isArray(list) ? list : []) if (item && item.title === undefined) item.title = titles.get(item.session);
-            if (!closing && generation === watchingGeneration && core.needsDiscovery()) core.setLiveSessions(list, Date.now(), 'codex');
-          }).catch(() => { /* A failed Codex lookup leaves every provider's last sightings alone. */ })
-            .finally(() => { codexLookup = null; });
-        }
+        const local = collectors.providers.codex.heldCodexSessions(held, codexDirs[0]);
+        const generation = watchingGeneration;
+        const shared = executable
+          ? collectors.providers.codex.liveCodexSessions({ executable, env, retainOnFailure: true })
+          : Promise.resolve(null);
+        codexLookup = shared.catch(() => null).then(list => {
+          if (closing || generation !== watchingGeneration || !core.needsDiscovery()) return;
+          for (const item of [...(list || []), ...(local || [])]) if (item.title === undefined) item.title = titles.get(item.session);
+          core.setLiveSessions(list, Date.now(), 'codex', local);
+        }).catch(error => log('warn', 'Codex discovery failed: ' + className(error)))
+          .finally(() => { codexLookup = null; });
       }
       try { core.sweep(t); } catch (error) { log('warn', 'the silence rule failed: ' + className(error)); }
     };

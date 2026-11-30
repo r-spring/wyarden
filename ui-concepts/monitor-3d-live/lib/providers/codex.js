@@ -189,4 +189,27 @@ function codexTitles(dirs = configDirs()) {
   return titles;
 }
 
-module.exports = { createAdapter, configDirs, planConfig, status, liveCodexSessions, codexTitles, EVENTS };
+/** A desktop app-server can hold several threads from one cwd. Resolve only the open IDs in Codex's workspace index. */
+function heldCodexSessions(held, dir) {
+  if (!Array.isArray(held)) return null;
+  const threads = held.filter(item => item?.agent === provider && contract.isSessionId(item.session));
+  if (!threads.length) return [];
+  let db;
+  try {
+    const indexes = fs.readdirSync(dir, { withFileTypes: true })
+      .filter(entry => entry.isFile() && /^state_\d+\.sqlite$/.test(entry.name))
+      .map(entry => entry.name);
+    const latest = indexes.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))[0];
+    if (!latest) return null;
+    const { DatabaseSync } = require('node:sqlite');
+    db = new DatabaseSync(path.join(dir, latest), { readOnly: true });
+    const lookup = db.prepare('SELECT cwd FROM threads WHERE id = ?');
+    return threads.flatMap(({ session }) => {
+      const cwd = cwdOf(lookup.get(session)?.cwd);
+      return cwd ? [{ agent: provider, session, cwd, source: 'process' }] : [];
+    });
+  } catch { return null; } // The runtime or profile may lack a readable index. That is not a closed session.
+  finally { if (db) db.close(); }
+}
+
+module.exports = { createAdapter, configDirs, planConfig, status, liveCodexSessions, heldCodexSessions, codexTitles, EVENTS };

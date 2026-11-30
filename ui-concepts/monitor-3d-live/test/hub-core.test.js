@@ -312,6 +312,34 @@ test('Codex discovery preserves its source, coexists with Claude, and ages only 
   assert.equal(h.core.status().sessions.shown, 2, 'live hooks remain authoritative');
 });
 
+test('Codex desktop presence coexists with shared threads and only a successful source confirms a closure', () => {
+  const h = harness();
+  h.win('A', [P], contract.ALL);
+  const local = { agent: 'codex', session: 'desktop', cwd: P, source: 'process' };
+  const shared = { agent: 'codex', session: 'daemon', cwd: P, status: 'waiting', waitingFor: 'permission' };
+  const poll = (threads, held) => h.core.setLiveSessions(threads, h.clock.now(), 'codex', held);
+  const status = id => h.core.models.get(contract.ALL).nodes.get('a:codex:' + id).status;
+  poll([shared], [local]);
+  assert.equal(h.core.status().sessions.shown, 2);
+  assert.equal(status('desktop'), 'unclear');
+  h.clear();
+  poll([{ ...local, source: undefined, status: 'idle' }, shared], [local]);
+  assert.equal(status('desktop'), 'idle');
+  assert.equal(h.core.status().sources.codexAppServer, 2);
+  assert.equal(h.records('A').filter(e => e.ev.startsWith('turn.')).length, 0);
+  poll(null, [local]);
+  poll(null, []);
+  poll(null, []);
+  assert.equal(h.core.session('codex:desktop').ended, true);
+  assert.equal(h.core.session('codex:daemon').ended, false);
+  poll([], [local]);
+  h.core.ingest({ agent: 'codex', session: 'desktop', cwd: P, events: [{ ev: 'turn.start' }] });
+  poll([], []);
+  poll([], []);
+  assert.equal(status('desktop'), 'working');
+  assert.equal(h.core.session('codex:daemon').ended, true);
+});
+
 test('setLiveSessions: a hook-first session gains its pid from the list, then ends (hub:gone) when it leaves the list', () => {
   const h = harness();
   h.win('A', [P], 'all');
