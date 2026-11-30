@@ -47,9 +47,9 @@ Use the look switcher, view buttons and keyboard controls in the monitor. The li
 
 ## Looks
 
-The monitor has 18 looks (since 0.2.0). A look sets colours, shapes, lettering and a still backdrop. Since 0.3.0, 16 of the 18 also carry a space of their own: where things stand, how a call is drawn, how the view moves, and what the two view buttons are called and do. Switching to one of them takes the view to its start. NEXUS and Glasshouse have no space: they keep the floors and columns, and switching between those two moves nothing. A state is never a colour: it is a mark beside the shape and a word in its caption.
+The monitor has 19 looks. A look sets colours, shapes, lettering and a still backdrop. NEXUS keeps the floors and columns. Every other look has a space of its own: where things stand, how a call is drawn, how the view moves, and what the two view buttons are called and do. Switching to one of them takes the view to its start. The four newest are Abacus, a counting frame; Apiary, a honeycomb; Loom, a warp of cloth; and Switchboard, a jack bay. A state is never a colour: it is a mark beside the shape and a word in its caption.
 
-- **To switch:** the bar at the top says **Look**, then three buttons. The look's name opens the list of all 18, in four groups; click one, or use the arrow keys and Enter. Escape closes the list. **‹** and **›** step to the previous and the next look.
+- **To switch:** the bar at the top says **Look**, then three buttons. The look's name opens the list of all 19, in four groups; click one, or use the arrow keys and Enter. Escape closes the list. **‹** and **›** step to the previous and the next look.
 - **Until you choose,** the editor's theme picks: `nexus` in a dark theme, `glasshouse` in a light one. Once you choose, the tab keeps your look, also after a reload.
 - **More:** [LOOKS.md](LOOKS.md) is how to write a look.
 

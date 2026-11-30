@@ -3,7 +3,7 @@
  *
  * A look is one file, look-<id>.js, which puts one object on `MonitorLooks`: where things stand and what shape they
  * are. Its colours are a theme (themes.js), which any other look can wear too; a look's id is also its own theme's id,
- * so a look file named for its colours (look-paper.js) holds the layout named here (Score). This file names the 15
+ * so a look file named for its colours (look-paper.js) holds the layout named here (Score). This file names the 19
  * ids, grouped by the kind of place each draws. A look that is not built yet is a stub: `stub(id)` gives the NEXUS look
  * under that id, marked `stub: true`, so the page loads and the switcher says "not built".
  *
@@ -14,7 +14,7 @@
   'use strict';
   const inNode = typeof module !== 'undefined' && module.exports;
 
-  const GROUPS = ['Buildings', 'Boards and maps', 'Rings and webs'];
+  const GROUPS = ['Buildings', 'Boards and maps', 'Rings and webs', 'Instruments'];
   const LIST = [
     { id: 'nexus', name: 'NEXUS', group: GROUPS[0] },
     { id: 'glasshouse-original', name: 'Glass Tower', group: GROUPS[0] },
@@ -30,7 +30,11 @@
     { id: 'orbital', name: 'Orbital', group: GROUPS[2] },
     { id: 'event-horizon', name: 'Event Horizon', group: GROUPS[2] },
     { id: 'synapse', name: 'Synapse', group: GROUPS[2] },
-    { id: 'paper-dark', name: 'Star Chart', group: GROUPS[2] }
+    { id: 'paper-dark', name: 'Star Chart', group: GROUPS[2] },
+    { id: 'abacus', name: 'Abacus', group: GROUPS[3] },
+    { id: 'apiary', name: 'Apiary', group: GROUPS[3] },
+    { id: 'loom', name: 'Loom', group: GROUPS[3] },
+    { id: 'switchboard', name: 'Switchboard', group: GROUPS[3] }
   ];
   const ids = () => LIST.map(entry => entry.id);
   const entry = id => LIST.find(e => e.id === id) || null;

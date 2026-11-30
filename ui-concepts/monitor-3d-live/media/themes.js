@@ -29,7 +29,8 @@
   };
   /** The order of the theme list: dark ones, light ones, then the one that takes the editor's colours. */
   const ORDER = ['nexus', 'lattice', 'circuit-city', 'orbital', 'synapse', 'event-horizon', 'signal-terrain', 'battle-neon', 'control-room', 'paper-dark',
-    'glasshouse', 'glasshouse-original', 'skyline', 'signal-house', 'paper', 'editor-theme'];
+    'abacus', 'apiary', 'switchboard',
+    'glasshouse', 'glasshouse-original', 'skyline', 'signal-house', 'paper', 'loom', 'editor-theme'];
 
   /** Shipped themes that are not a look's own palette. */
   const OWN = {

@@ -1,4 +1,4 @@
-// The looks (LOOKS.md): the list of 15, the switcher, and what every built look must keep to; and the themes (themes.js),
+// The looks (LOOKS.md): the list of 19, the switcher, and what every built look must keep to; and the themes (themes.js),
 // which any look can wear.
 //
 // A look that is still a stub is reported as a test marked "to do", so the suite passes while stubs
@@ -47,7 +47,7 @@ const STUBS_ALLOWED = true;
 const SPACES_PENDING = false;
 
 const IDS = ['nexus', 'glasshouse-original', 'skyline', 'circuit-city', 'signal-house', 'editor-theme', 'control-room', 'paper', 'battle-neon',
-  'signal-terrain', 'lattice', 'orbital', 'event-horizon', 'synapse', 'paper-dark'];
+  'signal-terrain', 'lattice', 'orbital', 'event-horizon', 'synapse', 'paper-dark', 'abacus', 'apiary', 'loom', 'switchboard'];
 const LOOKS = {};
 for (const id of IDS) LOOKS[id] = require('../media/look-' + id + '.js');
 const BUILT = IDS.filter(id => !LOOKS[id].stub), STUBS = IDS.filter(id => LOOKS[id].stub);
@@ -146,7 +146,7 @@ const meshSignature = mesh => JSON.stringify([mesh.vertices.map(v => v.map(n => 
 
 /* ---------- the list ---------- */
 
-test('the 15 looks: the registry, the page\'s script tags and the look files name the same ids in the same order', () => {
+test('the 19 looks: the registry, the page\'s script tags and the look files name the same ids in the same order', () => {
   assert.deepEqual(R.ids(), IDS, 'media/looks.js');
   assert.equal(new Set(R.LIST.map(e => e.name)).size, IDS.length, 'no two looks share a name');
   // The groups are runs: the switcher shows each once, in the list's order.
