@@ -135,7 +135,7 @@ function createHubCore(options = {}) {
     markWorkspaces();
     return s;
   }
-  function better(s, source) { if (RANK[source] && (!s.best || RANK[source] > RANK[s.best])) s.best = source; }
+  function better(s, source) { if (RANK[source] && (!s.best || RANK[source] >= RANK[s.best])) s.best = source; }
   function seenBefore(s, e) {
     const k = boundedKey(e);
     if (s.dupes.has(k)) return true;
@@ -177,12 +177,14 @@ function createHubCore(options = {}) {
     return contract.cleanText(names.join(', '), TITLE_MAX);
   }
   /** What a session.start carries: its root's name, its workspace's name, and, when the CLI has named it, its tab's title. */
-  const startFields = s => Object.assign(rootField(s), typeof s.title === 'string' ? { title: s.title } : {}, s.owners.length ? { space: spaceOf(s) } : {});
+  const startFields = s => Object.assign(rootField(s), typeof s.title === 'string' ? { title: s.title } : {},
+    s.owners.length ? { space: spaceOf(s) } : {}, s.status === 'present' && !s.hookSeen ? { source: 'process' } : {});
   /** The status a session-file session had, as events, so a workspace that opens later shows it as it is. */
   function statusEvents(s, t, src, from, to) {
     const out = [];
     if (from === 'waiting' && to !== 'waiting') out.push(envelope(s, t, 'wait.end', src, {}));
     if (to === 'busy') out.push(envelope(s, t, 'turn.start', src, {}));
+    else if (to === 'idle' && from === 'present') out.push(envelope(s, t, 'session.start', src, startFields(s)));
     else if (to === 'idle' && from !== undefined) out.push(envelope(s, t, 'turn.end', src, { outcome: 'done', asks: false }));
     else if (to === 'waiting') out.push(envelope(s, t, 'wait.start', src, { why: /permission/i.test(s.waitingFor || '') ? 'permission' : 'question' }));
     return out;
@@ -279,21 +281,25 @@ function createHubCore(options = {}) {
 
   /* ---------- the CLI's own list of live sessions ---------- */
 
-  // Claude Code: its session files. Codex: its app-server's threads. Grok Build and Antigravity: the sessions
-  // whose own files a process of theirs holds open (lib/procs.js), so one that is open but idle is known too.
+  // Codex's shared daemon and desktop processes can own different threads. A successful source can
+  // retire its own sightings; an unavailable source (null) says nothing about whether they closed.
 
-  core.setLiveSessions = function setLiveSessions(list, time, provider) {
-    if (!Array.isArray(list)) return;
+  core.setLiveSessions = function setLiveSessions(list, time, provider, heldCodex) {
+    if (!Array.isArray(list) && !Array.isArray(heldCodex)) return;
     const t = Number.isFinite(time) ? time : now();
     const byProcess = provider === 'grok' || provider === 'antigravity';
-    const source = provider === 'codex' ? 'codex:app-server' : byProcess ? 'process' : 'sessions-file';
+    const primary = provider === 'codex' ? 'codex:app-server' : byProcess ? 'process' : 'sessions-file';
     const named = new Set();
-    for (const item of list) {
+    const rows = Array.isArray(list) ? list : [];
+    for (const item of rows.concat(heldCodex || [])) {
       if (!item || typeof item !== 'object' || !contract.isSessionId(item.session)) continue;
       const agent = typeof item.agent === 'string' ? item.agent : 'claude';
       if (!Model.AGENT_KINDS.includes(agent) || (provider && agent !== provider)) continue;
       const key = agent + ':' + item.session;
+      if (provider === 'codex' && named.has(key)) continue;    // Prefer the daemon's activity when both sources see a thread.
       named.add(key);
+      const localCodex = provider === 'codex' && item.source === 'process';
+      const source = localCodex ? 'process' : primary;
       const status = STATUSES.has(item.status) ? item.status : undefined;   // a new file has no status yet
       // The title of the session's tab: text from the session, kept only for its two events and the snapshot.
       const title = typeof item.title === 'string' && item.title.length <= TITLE_MAX ? item.title : undefined;
@@ -309,11 +315,11 @@ function createHubCore(options = {}) {
       s.misses = 0;
       better(s, source);
       const before = s.status;
-      s.waitingFor = typeof item.waitingFor === 'string' ? item.waitingFor.slice(0, 200) : undefined;
+      if (!localCodex) s.waitingFor = typeof item.waitingFor === 'string' ? item.waitingFor.slice(0, 200) : undefined;
       const discovered = (provider === 'codex' || byProcess) && !s.hookSeen;
       if (discovered) s.lastAt = t;
       if (fresh || (discovered && s.ended)) {
-        s.status = status; s.title = title;
+        s.status = localCodex ? 'present' : status; s.title = title;
         s.owners = ownersOf(s);
         if (s.owners.length) {
           hubEvent(s, t, 'session.start', source, startFields(s));
@@ -333,7 +339,10 @@ function createHubCore(options = {}) {
     }
     for (const s of [...sessions.values()]) {
       if ((provider && s.agent !== provider) || s.ended || named.has(s.key)) continue;
-      if (s.pid == null && !(provider === 'codex' && s.best === source && !s.hookSeen)) continue;
+      if (provider === 'codex') {
+        const surveyed = s.best === 'process' ? heldCodex : list;
+        if (s.hookSeen || !Array.isArray(surveyed)) continue;
+      } else if (s.pid == null) continue;
       if (++s.misses < goneAfter) continue;
       // No process holds its file now. One its hooks have spoken for may only have closed the file: the silence rule decides again.
       if (byProcess && s.hookSeen) { s.pid = null; continue; }

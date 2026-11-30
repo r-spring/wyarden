@@ -39,7 +39,7 @@ Run **Wyarden 3D Monitor: Choose Workspace** if you prefer a list. A chip repres
 | Claude Code already running in an open folder or subfolder | Its workspace chip and **All open**. |
 | Claude Code launched in a separate terminal | The same workspace chip, provided Wyarden can read its session files and its working directory matches the open folder. |
 | Claude Code in WSL, SSH, or a container | The editor environment where the session runs. Each environment has its own session files and hub. |
-| Codex | The matching workspace and **All open**. Wyarden can discover loaded threads through an available local app server. Approved hooks report new calls from CLI sessions. |
+| Codex | The matching workspace and **All open**. The shared app server can report a loaded thread’s activity. On Linux, Wyarden can also match an open thread to its workspace in Codex’s local index when the editor runtime supports SQLite. Its activity shows as **unclear** until observed. Approved hooks report individual tool calls. |
 | Grok Build | The matching workspace and **All open** after the first supported event from a session with the Wyarden hooks loaded. On Linux an open session shows before that, and while it is idle, under the folder its process runs in. |
 | Antigravity | The matching workspace and **All open** after its command hook reports a conversation or tool step. On Linux an open conversation shows before that, and while it is idle, under the folder its process runs in. |
 
