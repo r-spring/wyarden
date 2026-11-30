@@ -1442,6 +1442,7 @@
 
       /* 1. Floors: one tile for each column on each floor it has. A tile never changes place or height. */
       const cols = [L.DOCK].concat(model.columnsInUse()).filter(shown), placed = this.keepClear.map(b => Object.assign({}, b)), titles = [];
+      const origins = new Map(cols.map(col => [col, L.columnOrigin(col, model)]));
       this.drawBackdrop(cols);                             // the look's still backdrop, behind everything
       for (const floor of L.FLOORS) {
         // A floor has its class's colour, except the agents' floor: agents are coloured by provider, so their floor is a
@@ -1458,7 +1459,7 @@
         ctx.beginPath();                                   // the slot grid, faint
         for (const col of cols) {
           if (!L.floorsOf(col).includes(floor)) continue;
-          const o = L.columnOrigin(col, model), y = L.floorY(floor, spread, model), half = L.CELL / 2;
+          const o = origins.get(col), y = L.floorY(floor, spread, model), half = L.CELL / 2;
           for (const k of [-L.SLOT_PITCH / 2, L.SLOT_PITCH / 2]) { seg(P([o[0] + k, y, o[1] - half]), P([o[0] + k, y, o[1] + half])); seg(P([o[0] - half, y, o[1] + k]), P([o[0] + half, y, o[1] + k])); }
         }
         stroke(color, pal.floorLine * .3, .6);
@@ -1508,17 +1509,27 @@
 
       /* 2. Where every standing node is on screen. */
       const vis = new Map();
+      const camera = this.camera;
+      const pose = [w, h, camera.yaw, camera.pitch, camera.distance, ...camera.target].join('|');
+      if (pose !== this.floorPose) { this.floorPose = pose; this.floorGeometry = new WeakMap(); }
       let offscreen = 0;
       for (const n of model.nodes.values()) {
         if (n.folded || !shown(n.col)) continue;
-        const v = this.visual(n), mesh = this.meshFor(v.mesh), base = L.position(n, spread, model), k = v.size;
-        const pts = mesh.vertices.map(q => P([base[0] + q[0] * k, base[1] + q[1] * k, base[2] + q[2] * k]));
-        const c = P([base[0], base[1] + mesh.height * k / 2, base[2]]);
-        if (!c || pts.some(q => !q)) continue;
-        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-        for (const q of pts) { if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x; if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y; }
-        if (c.x < 0 || c.x > w || c.y < 0 || c.y > h) offscreen++;
-        vis.set(n.id, { n, v, mesh, base, k, pts, c, hull: hull(pts), minX, maxX, minY, maxY });
+        const v = this.visual(n), mesh = this.meshFor(v.mesh), base = L.position(n, spread, model, origins.get(n.col)), k = v.size;
+        // A live update often moves just one node. Keep the projected corners and hit area of its stationary neighbours.
+        let item = this.floorGeometry.get(n);
+        if (!item || item.mesh !== mesh || item.k !== k || base.some((coordinate, axis) => coordinate !== item.base[axis])) {
+          const pts = mesh.vertices.map(q => P([base[0] + q[0] * k, base[1] + q[1] * k, base[2] + q[2] * k]));
+          const c = P([base[0], base[1] + mesh.height * k / 2, base[2]]);
+          if (!c || pts.some(q => !q)) continue;
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+          for (const q of pts) { if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x; if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y; }
+          item = { n, mesh, base, k, pts, c, hull: hull(pts), minX, maxX, minY, maxY };
+          this.floorGeometry.set(n, item);
+        }
+        item.v = v;
+        if (item.c.x < 0 || item.c.x > w || item.c.y < 0 || item.c.y > h) offscreen++;
+        vis.set(n.id, item);
       }
       const middle = item => [item.base[0], item.base[1] + item.mesh.height * item.k / 2, item.base[2]];
       const portAt = (item, name) => {

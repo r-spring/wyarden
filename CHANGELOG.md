@@ -1,5 +1,9 @@
 # Wyarden changelog
 
+## 0.6.2
+
+- Floor layouts reuse the projected corners and hit areas of stationary nodes during live updates. Camera movement, resizing, and changes to a node’s size or position refresh its geometry.
+
 ## 0.6.1
 
 - The status line under the scene is gone for good. The hub's and the collectors' state is still said to a screen reader, and **Wyarden 3D Monitor: Status** prints it in the Output panel.

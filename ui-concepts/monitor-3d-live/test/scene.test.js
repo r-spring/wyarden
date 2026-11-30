@@ -54,6 +54,40 @@ function session(model, id, { agent = 'claude', space, title, t = 1000, model: m
   return 'a:' + agent + ':' + id;
 }
 
+test('floor geometry follows live resource growth, camera changes and resizing while stationary nodes keep their hit areas', () => {
+  const model = M.create(), agent = session(model, 'floor-fixture');
+  const resource = [...model.nodes.values()].find(n => n.cls === 'resource').id;
+  const { view, drawn, frame } = scene(model);
+  const hullOf = id => view.hit.find(hit => hit.id === id).hull;
+  const firstAgent = hullOf(agent), firstResource = hullOf(resource);
+  model.apply({ ...base('floor-fixture'), t: 2000, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'src/a.js' });
+  model.apply({ ...base('floor-fixture'), t: 2001, ev: 'wait.start', why: 'permission' });
+  frame();
+  assert.strictEqual(hullOf(agent), firstAgent);
+  assert.notDeepEqual(hullOf(resource), firstResource);
+  const fresh = scene(model);
+  assert.deepEqual(view.hit, fresh.view.hit);
+  assert.deepEqual(drawn, fresh.drawn, 'the waiting agent draws the same marks and labels as a fresh view');
+
+  view.setSpread(1.5);
+  fresh.view.setSpread(1.5);
+  frame(); fresh.frame();
+  assert.notDeepEqual(hullOf(agent), firstAgent);
+  assert.deepEqual(view.hit, fresh.view.hit);
+  const spread = hullOf(agent);
+  view.camera.yaw += .2;
+  frame();
+  assert.notDeepEqual(hullOf(agent), spread);
+  const rotated = hullOf(agent);
+  view.setSize(900, 560, 1);
+  frame();
+  assert.notDeepEqual(hullOf(agent), rotated);
+  fresh.view.camera.yaw = view.camera.yaw;
+  fresh.view.setSize(900, 560, 1);
+  fresh.frame();
+  assert.deepEqual(view.hit, fresh.view.hit);
+});
+
 test('the two solids: an icosahedron has 12 corners and 30 edges, a dodecahedron 20 and 30, and each stands on its floor', () => {
   for (const [name, corners, degree] of [['icosahedron', 12, 5], ['dodecahedron', 20, 3]]) {
     const mesh = E.shapes[name](20);

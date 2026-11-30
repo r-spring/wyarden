@@ -48,8 +48,8 @@
     return [(slot % 3 - 1) * SLOT_PITCH, (Math.floor(slot / 3) - 1) * SLOT_PITCH];   // row 0 is at the front
   }
   /** World position of a slot. `place` is anything with col, floor and slot. */
-  function position(place, spread, model) {
-    const origin = columnOrigin(place.col, model), offset = slotOffset(place.slot);
+  function position(place, spread, model, origin = columnOrigin(place.col, model)) {
+    const offset = slotOffset(place.slot);
     return [origin[0] + offset[0], floorY(place.floor, spread), origin[1] + offset[1]];
   }
   /** The four corners of one column's tile on one floor. */
