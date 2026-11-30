@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 0.5.4: on Linux, an open Grok Build or Antigravity session shows in the monitor while it is idle, and after an editor window was reloaded. Before, these two were known only from their hooks, so a session that was open but had not just acted was missing. The hub now also lists the sessions whose own files a Grok Build or Antigravity process holds open, every 3 seconds while a monitor is open. A session found this way stays until its process lets go of the file, not until 30 minutes of silence.
+
 ## 0.5.3
 
 Every entry from here down to 0.1.4 is in this release. [Download and release notes](https://github.com/r-spring/wyarden/releases/tag/v0.5.3)

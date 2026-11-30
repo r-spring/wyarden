@@ -74,7 +74,7 @@ function activate(context) {
     // Claude Code's own file names the process. The other tools have none: theirs is the process holding the session's file open.
     session: key => {
       if (key.startsWith('claude:')) return discover.liveClaudeSessions(discover.claudeConfigDirs()).find(s => s.key === key) || null;
-      const at = key.indexOf(':'), pid = procs.holders(key.slice(0, at), key.slice(at + 1))[0];
+      const at = key.indexOf(':'), pid = procs.holder(key.slice(0, at), key.slice(at + 1));
       return pid ? { pid } : null;
     },
     // For the thinking of a selected Codex, Grok Build or Antigravity session: its record in that tool's own folder.

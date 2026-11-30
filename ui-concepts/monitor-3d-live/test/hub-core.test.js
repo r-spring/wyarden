@@ -503,6 +503,52 @@ test('Memory bounds: 500 sessions (the least recently active unowned first), and
   assert.ok(h.win('A', [P], null), 'a window that is attached already may attach again');
 });
 
+test('Grok Build and Antigravity sessions a process holds open are shown though no hook spoke; they go when the process lets go', () => {
+  for (const agent of ['grok', 'antigravity']) {
+    const h = harness();
+    h.win('A', [P], contract.ALL);
+    const held = [{ agent, session: 'idle1', cwd: P, pid: 77 }];
+    h.core.setLiveSessions(held, h.clock.now(), agent);
+    assert.deepEqual(h.records('A').filter(e => e.ev === 'session.start').map(e => [e.agent, e.session, e.src]), [[agent, 'idle1', 'process']]);
+    assert.equal(h.core.status().sources.process, 1);
+    assert.equal(h.core.resolve({ id: 'a:' + agent + ':idle1' }).pid, 77);
+    // Idle for longer than the silence rule waits: a process still holds it, so it stays.
+    h.clock.add(contract.LIMITS.silentMs * 2);
+    h.core.setLiveSessions(held, h.clock.now(), agent);
+    h.core.sweep(h.clock.now());
+    assert.equal(h.core.status().sessions.shown, 1, agent + ': an open, idle session is not silent');
+    // Another tool's list says nothing about it.
+    for (let i = 0; i < 3; i++) h.core.setLiveSessions([], h.clock.now(), agent === 'grok' ? 'antigravity' : 'grok');
+    assert.equal(h.core.status().sessions.shown, 1);
+    h.core.setLiveSessions([], h.clock.now(), agent);
+    assert.equal(h.core.status().sessions.shown, 1, 'one miss is not gone');
+    h.core.setLiveSessions([], h.clock.now(), agent);
+    assert.deepEqual(h.records('A').filter(e => e.ev === 'session.end').map(e => e.src + ' ' + e.reason), ['hub:gone gone']);
+    h.core.setLiveSessions(held, h.clock.now(), agent);
+    assert.equal(h.core.status().sessions.shown, 1, 'held again while it lingers: it is back');
+  }
+});
+
+test('a Grok Build or Antigravity session its hooks spoke for is not ended when no process holds its file; the silence rule decides again', () => {
+  const h = harness();
+  h.win('A', [P], contract.ALL);
+  h.core.ingest({ agent: 'antigravity', session: 'c1', cwd: P, events: [{ ev: 'turn.start' }] });
+  const held = [{ agent: 'antigravity', session: 'c1', cwd: OTHER, pid: 77 }];
+  h.core.setLiveSessions(held, h.clock.now(), 'antigravity');
+  assert.equal(h.records('A').filter(e => e.ev === 'session.start').length, 1, 'one session, not two');
+  assert.equal(h.core.resolve({ id: 'a:antigravity:c1' }).cwd, P, 'the hook\'s folder is kept, not the process\'s');
+  h.clock.add(contract.LIMITS.silentMs);
+  h.core.sweep(h.clock.now());
+  assert.equal(h.core.status().sessions.shown, 1, 'held by a process: not silent');
+  h.clock.add(-contract.LIMITS.silentMs);
+  for (let i = 0; i < 3; i++) h.core.setLiveSessions([], h.clock.now(), 'antigravity');
+  assert.equal(h.records('A').filter(e => e.ev === 'session.end').length, 0, 'it may only have closed the file');
+  assert.equal(h.core.resolve({ id: 'a:antigravity:c1' }).pid, null);
+  h.clock.add(contract.LIMITS.silentMs);
+  h.core.sweep(h.clock.now());
+  assert.deepEqual(h.records('A').filter(e => e.ev === 'session.end').map(e => e.src), ['hub:silent']);
+});
+
 test('The 30-minute silence rule ends a session with no pid (hub:silent)', () => {
   const h = harness();
   h.win('A', [P], 'all');
