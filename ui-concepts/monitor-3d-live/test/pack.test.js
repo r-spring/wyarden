@@ -28,4 +28,14 @@ describe('the VSIX', () => {
     for (const name of ['extension/media/page.html', 'extension/media/page.js', 'extension/media/host-feed.js', 'extension/LICENSE.txt']) assert.ok(names.includes(name), name);
     assert.deepEqual(names.filter(n => /(^|\/)(tools|test)\/|preview/i.test(n)), [], 'nothing of tools/ or test/, and nothing named preview');
   });
+  it('names in its manifest only files it holds, with the links and banner a gallery shows', () => {
+    const { entries, pkg } = require('../tools/pack.js').build();
+    const manifest = entries.find(e => e.name === 'extension.vsixmanifest').data.toString('utf8');
+    const paths = [...manifest.matchAll(/(?:Path="|<License>|<Icon>)(extension\/[^"<]+)/g)].map(m => m[1]);
+    assert.ok(paths.includes('extension/CHANGELOG.md') && paths.includes('extension/README.md'), 'the listing\'s readme and changelog');
+    for (const p of paths) assert.ok(entries.some(e => e.name === p), p + ' is in the archive');
+    for (const [id, value] of [['Links.Support', pkg.bugs.url], ['Links.Learn', pkg.homepage], ['Branding.Color', pkg.galleryBanner.color]]) {
+      assert.ok(manifest.includes('Id="Microsoft.VisualStudio.Services.' + id + '" Value="' + value + '"'), id);
+    }
+  });
 });
