@@ -34,6 +34,16 @@ node --test "ui-concepts/monitor-3d-live/test/*.test.js"
 
 The packer writes one VSIX for all supported hosts under `ui-concepts/monitor-3d-live/dist/`. Install it using the same VSIX command above. The browser-dependent tests use Edge or Chrome when available.
 
+## Support Wyarden
+
+Thank you so much for using Wyarden. Building and maintaining an open-source tool takes a lot of late nights, and every install, star, bug report, and kind word genuinely means the world to me.
+
+Wyarden is and will always be free to use. If it has been helpful in your daily work and you are in a position to support ongoing development, I would be deeply grateful for any contribution—no matter how small:
+
+- **[GitHub Sponsors](https://github.com/sponsors/r-spring)** — one-time or monthly, directly through GitHub
+
+Even if you cannot donate, sharing Wyarden or checking out my other open-source VS Code extension, **[Entomatical](https://github.com/r-spring/entomatical-public)** (a task board for coding agents), is already a huge help. Thank you again for being here and giving my work a try.
+
 ## About
 
 Wyarden is maintained by Robert Spring and licensed under the GNU General Public License v3. Entomatical, the separate VS Code task board, has its own source and release guides. [Maintainer](https://github.com/r-spring) · [Changelog](https://github.com/r-spring/wyarden/blob/main/CHANGELOG.md) · [License](https://github.com/r-spring/wyarden/blob/main/LICENSE) · [Entomatical](https://github.com/r-spring/entomatical-public)

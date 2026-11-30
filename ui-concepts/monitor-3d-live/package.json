@@ -15,6 +15,9 @@
   "bugs": {
     "url": "https://github.com/r-spring/wyarden/issues"
   },
+  "sponsor": {
+    "url": "https://github.com/sponsors/r-spring"
+  },
   "categories": [
     "Visualization",
     "Other"

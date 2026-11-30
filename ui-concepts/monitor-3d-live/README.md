@@ -130,3 +130,13 @@ To remove everything: run **Remove Collectors**, uninstall the extension, and de
 ## Borrowed code
 
 The page's engine, looks, layout and model started from the simulated mock-up in `ui-concepts/monitor-3d/`, removed on 29 November 2026. Each file names its source, including what it took from the Entridir repository (GPL v3, as this repository), in a comment at its top.
+
+## Support Wyarden
+
+Thank you so much for using Wyarden. Building and maintaining an open-source tool takes a lot of late nights, and every install, star, bug report, and kind word genuinely means the world to me.
+
+Wyarden is and will always be free to use. If it has been helpful in your daily work and you are in a position to support ongoing development, I would be deeply grateful for any contribution—no matter how small:
+
+- **[GitHub Sponsors](https://github.com/sponsors/r-spring)** — one-time or monthly, directly through GitHub
+
+Even if you cannot donate, sharing Wyarden or checking out my other open-source VS Code extension, **[Entomatical](https://github.com/r-spring/entomatical-public)** (a task board for coding agents), is already a huge help. Thank you again for being here and giving my work a try.

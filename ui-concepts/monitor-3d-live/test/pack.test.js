@@ -37,5 +37,6 @@ describe('the VSIX', () => {
     for (const [id, value] of [['Links.Support', pkg.bugs.url], ['Links.Learn', pkg.homepage], ['Branding.Color', pkg.galleryBanner.color]]) {
       assert.ok(manifest.includes('Id="Microsoft.VisualStudio.Services.' + id + '" Value="' + value + '"'), id);
     }
+    assert.ok(manifest.includes('Id="Microsoft.VisualStudio.Code.SponsorLink" Value="' + pkg.sponsor.url + '"'), 'SponsorLink');
   });
 });

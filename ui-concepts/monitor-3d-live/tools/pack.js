@@ -48,6 +48,7 @@ function manifest(pkg) {
     ['Source', 'Getstarted', 'GitHub'].map(link => '      <Property Id="Microsoft.VisualStudio.Services.Links.' + link + '" Value="' + xml(pkg.repository.url) + '"/>\n').join('') +
     (pkg.bugs && pkg.bugs.url ? '      <Property Id="Microsoft.VisualStudio.Services.Links.Support" Value="' + xml(pkg.bugs.url) + '"/>\n' : '') +
     (pkg.homepage ? '      <Property Id="Microsoft.VisualStudio.Services.Links.Learn" Value="' + xml(pkg.homepage) + '"/>\n' : '') +
+    (pkg.sponsor && pkg.sponsor.url ? '      <Property Id="Microsoft.VisualStudio.Code.SponsorLink" Value="' + xml(pkg.sponsor.url) + '"/>\n' : '') +
     (pkg.galleryBanner ? '      <Property Id="Microsoft.VisualStudio.Services.Branding.Color" Value="' + xml(pkg.galleryBanner.color) + '"/>\n' +
       '      <Property Id="Microsoft.VisualStudio.Services.Branding.Theme" Value="' + xml(pkg.galleryBanner.theme) + '"/>\n' : '') +
     '      <Property Id="Microsoft.VisualStudio.Services.GitHubFlavoredMarkdown" Value="true"/>\n' +
