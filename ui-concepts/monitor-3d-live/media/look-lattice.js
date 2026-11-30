@@ -41,7 +41,7 @@
     id: 'lattice',
     name: 'Lattice',
     themeName: 'Lattice',                // its palette, as a theme any look can wear (themes.js)
-    themes: ['event-horizon', 'glasshouse'], // with its own, the three themes it offers first
+    themes: ['orbital', 'glasshouse'], // with its own, the three themes it offers first
     theme: 'dark',
     // Neither rule: as in the original, a subagent is the agent's octahedron made smaller, and an MCP server and a
     // resource share the ring, told apart by size and colour. Every class has its own colour; no provider has one.

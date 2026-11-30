@@ -65,7 +65,7 @@
     id: 'signal-house',
     name: 'Signal House',
     themeName: 'Signal House',                // its palette, as a theme any look can wear (themes.js)
-    themes: ['paper', 'skyline'],    // with its own, the three themes it offers first
+    themes: ['paper', 'paper-dark'],    // with its own, the three themes it offers first
     theme: 'light',
     claims: { classes: true },
     font: MONO,                         // .eyebrow, .label, .badge: the page's labels are monospaced

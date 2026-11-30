@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const C = require('../lib/contract.js');
-const { MonitorView, VIEW_TYPE, policy, fillTemplate, validScope, SCOPE_KEY } = require('../lib/view.js');
+const { MonitorView, VIEW_TYPE, policy, fillTemplate, validScope, SCOPE_KEY, THEMES_SETTING, checkThemeEdit } = require('../lib/view.js');
 const actions = require('../lib/actions.js');
 
 const temp = t => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wym-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir; };
@@ -295,6 +295,62 @@ test('the page is told the editor\'s light or dark', t => {
     vscode.window.activeColorTheme.kind = kind; panel.posted.length = 0; view.sendLook();
     assert.deepEqual([panel.posted[0].type, panel.posted[0].kind, panel.posted[0].look], ['look', said, undefined]);
   }
+});
+
+/** The editor's settings for one key, the user's own (global) value, and the commands it was asked to run. */
+function withSettings(vscode, value) {
+  const calls = [], store = { value };
+  vscode.ConfigurationTarget = { Global: 1, Workspace: 2 };
+  vscode.workspace = Object.assign({}, vscode.workspace, {
+    getConfiguration: () => ({
+      get: (key, fallback) => (key === THEMES_SETTING && store.value !== undefined ? store.value : fallback),
+      inspect: key => (key === THEMES_SETTING ? { globalValue: store.value } : undefined),
+      update: async (key, next, target) => { calls.push(['update', key, next, target]); store.value = next; }
+    })
+  });
+  const run = vscode.commands && vscode.commands.executeCommand;
+  vscode.commands = Object.assign({}, vscode.commands, {
+    executeCommand: async (...args) => (/^workbench\.action\.openSettings/.test(args[0]) ? void calls.push(args) : run && run(...args))
+  });
+  return { calls, store };
+}
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('the page is sent the owner\'s themes setting when it is ready, and again when asked', t => {
+  const { vscode, view } = makeView(t);
+  const { store } = withSettings(vscode, { nexus: { bg: '#000000' } });
+  view.show();
+  const panel = vscode.panels[0];
+  say(panel, { v: 1, type: 'ready' });
+  assert.deepEqual(panel.posted.find(m => m.type === 'themes'), { v: 1, type: 'themes', themes: { nexus: { bg: '#000000' } } });
+  store.value = undefined; panel.posted.length = 0; view.sendThemes();
+  assert.deepEqual(panel.posted, [{ v: 1, type: 'themes', themes: null }], 'no setting: null');
+});
+
+test('"Edit colours…" puts the theme\'s colours into the user setting only when it has none for that theme, and opens the settings file there', async t => {
+  const { vscode, view } = makeView(t);
+  const { calls, store } = withSettings(vscode, { paper: { bg: '#ffffff' } });
+  view.show();
+  const panel = vscode.panels[0];
+  say(panel, { v: 1, type: 'ready' });
+  const open = ['workbench.action.openSettingsJson', { revealSetting: { key: THEMES_SETTING, edit: true } }];
+  say(panel, { v: 1, type: 'theme-edit', theme: 'nexus', colours: { name: 'NEXUS', bg: '#040b12' } });
+  await settle();
+  assert.deepEqual(calls, [['update', THEMES_SETTING, { paper: { bg: '#ffffff' }, nexus: { name: 'NEXUS', bg: '#040b12' } }, 1], open]);
+  // The owner's own colours are never overwritten: the second time it only opens the file.
+  calls.length = 0;
+  say(panel, { v: 1, type: 'theme-edit', theme: 'nexus', colours: { bg: '#999999' } });
+  await settle();
+  assert.deepEqual(calls, [open]);
+  assert.equal(store.value.nexus.bg, '#040b12');
+  // Nothing else is taken: a bad id, colours that are not an object, too much, another version.
+  calls.length = 0;
+  for (const bad of [{ theme: 'Bad Id', colours: {} }, { theme: '__proto__', colours: {} }, { theme: 'x', colours: [] }, { theme: 'x', colours: 'red' }, { theme: 'x', colours: { a: 'b'.repeat(20000) } }])
+    say(panel, Object.assign({ v: 1, type: 'theme-edit' }, bad));
+  say(panel, { v: 2, type: 'theme-edit', theme: 'x', colours: {} });
+  await settle();
+  assert.deepEqual(calls, []);
+  assert.equal(checkThemeEdit({ theme: 'my-dusk', colours: { bg: '#101010' } }).theme, 'my-dusk');
 });
 
 test('a request to act must have the right shape', () => {
