@@ -42,9 +42,10 @@ test('failed calls are kept past the history, survive a snapshot, and are listed
   for (const m of [model, loaded]) {
     const read = m.nodes.get('t:claude:kinds-0001:Read'), agent = m.nodes.get('a:claude:kinds-0001');
     assert.equal(read.status, 'failed');
-    const want = { title: 'Failed calls (1)', items: ['00:00:01 UTC  ·  Read  ·  missing.js  ·  error  ·  7 ms'] };
-    assert.deepEqual(Nav.describe(read, m).lists.find(l => l.title.startsWith('Failed')), want, 'on the tool');
-    assert.deepEqual(Nav.describe(agent, m).lists.find(l => l.title.startsWith('Failed')), want, 'on the agent');
+    const failures = n => Nav.describe(n, m).lists.find(l => l.title.startsWith('Failed')).items.map(row => row.label);
+    const want = ['Read  ·  missing.js  ·  failed  ·  7 ms'];
+    assert.deepEqual(failures(read), want, 'on the tool');
+    assert.deepEqual(failures(agent), want, 'on the agent');
     assert.equal(Nav.describe(m.nodes.get('t:claude:kinds-0001:Bash'), m).lists.find(l => l.title.startsWith('Failed')), undefined, 'none on a tool that never failed');
   }
 });

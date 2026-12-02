@@ -441,5 +441,5 @@ test('the module needs only fs, path, crypto, lib/contract.js and lib/thinking-f
   const needs = [...source.matchAll(/require\(\s*'([^']+)'\s*\)/g)].map(m => m[1]).sort();
   assert.deepEqual(needs, ['./contract.js', './thinking-formats.js', 'node:crypto', 'node:fs', 'node:path']);
   assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/.test(source), 'no raw control character');
-  assert.deepEqual(Object.keys(require('../lib/thinking.js')), ['readThinking', 'readerIn', 'LIMITS']);
+  assert.deepEqual(Object.keys(require('../lib/thinking.js')), ['readThinking', 'readerIn', 'readRange', 'LIMITS']);
 });

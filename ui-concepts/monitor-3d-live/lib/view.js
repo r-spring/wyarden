@@ -17,9 +17,10 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
 const C = require('./contract.js');
 const actions = require('./actions.js');
-const { commandRequest, readCommands } = require('./codex-commands.js');
+const { callRequest, readCall } = require('./call-details.js');
 const thinking = require('./thinking.js');
 const { checkThinking, createWatch } = require('./thinking-watch.js');
 
@@ -69,7 +70,7 @@ class MonitorView {
    * deps.hostPid        this window's extension host
    * The last three are for a double-click on a session; without them no session is shown.
    * deps.session also gives the transcript of a selected session's thinking; deps.schedule(fn, ms), optional, is that watch's timer.
-   * deps.record(agent, id) a Codex, Grok Build or Antigravity session's record for its thinking (lib/thinking-records.js), or null
+   * deps.record(agent, id, cwd) a session's local record for its thinking or tool calls, or null
    */
   constructor(vscode, context, deps) {
     this.vscode = vscode; this.context = context; this.deps = deps;
@@ -134,7 +135,7 @@ class MonitorView {
   }
   /** Take a panel: a new one, or one VS Code restored after a restart. */
   adopt(panel) {
-    this.panel = panel; this.ready = false;
+    this.panel = panel; this.ready = false; this.callRequest = null;
     panel.webview.options = this.options();
     panel.webview.html = this.html(panel.webview);
     panel.webview.onDidReceiveMessage(message => { try { this.fromPage(message); } catch (error) { this.deps.log('page message: ' + error.message); } });
@@ -149,7 +150,7 @@ class MonitorView {
   }
   /** No page is there to draw: ask the hub for nothing. */
   pause() {
-    this.commandRequest = null;
+    this.callRequest = null;
     this.thinking.stop();                 // a hidden or closed tab has no page to show it to
     if (!this.ready) return;
     this.ready = false;
@@ -170,7 +171,7 @@ class MonitorView {
   }
   setScope(scope) {
     if (!validScope(scope)) return;
-    this.commandRequest = null;
+    this.callRequest = null;
     void this.context.workspaceState.update(SCOPE_KEY, scope);
     if (this.ready) this.deps.client.update({ scope });
   }
@@ -180,7 +181,7 @@ class MonitorView {
   fromPage(message) {
     if (!message || typeof message !== 'object' || message.v !== C.VERSION) return;
     if (message.type === 'ready') {
-      this.commandRequest = null;
+      this.callRequest = null;
       this.thinking.stop();               // a page that loaded again asks again for what it selects
       this.ready = true;
       this.sendLook(); this.sendThemes(); this.sendHub(); this.sendWorkspaces();
@@ -192,10 +193,10 @@ class MonitorView {
       });
     } else if (message.type === 'scope') {
       this.setScope(message.scope);
-    } else if (message.type === 'commands') {
-      const request = commandRequest(message);
-      this.commandRequest = request;
-      if (request && this.ready) return this.showCommands(request);
+    } else if (message.type === 'call-details') {
+      const request = callRequest(message);
+      this.callRequest = request;
+      if (request && this.ready) return this.showCall(request);
     } else if (message.type === 'thinking') {
       // The page names a node, never a path; the answer goes to this page only. checkThinking and the watch never throw.
       const request = checkThinking(message);
@@ -223,18 +224,26 @@ class MonitorView {
     // "select" itself needs nothing from the host: the selection lives in the page. An agent of Claude Code, Codex, Grok Build or Antigravity also sends "thinking", above.
   }
 
-  async showCommands(request) {
-    let entries = [];
+  async showCall(request) {
+    let details = {};
     try {
-      const { session, calls } = request;
-      const target = await this.deps.client.resolve({ class: 'agent', id: 'a:codex:' + session });
-      if (this.commandRequest !== request) return;
-      if (target?.kind === 'session' && target.agent === 'codex' && target.session === session) {
-        const record = await this.deps.record?.('codex', session);
-        if (record && this.commandRequest === request) entries = await readCommands(record.file, session, calls);
+      const { agent, session } = request, key = agent + ':' + session;
+      const target = await this.deps.client.resolve({ class: 'agent', id: 'a:' + key });
+      if (this.callRequest !== request) return;
+      if (target?.kind === 'session' && target.agent === agent && target.session === session) {
+        const transcript = agent === 'claude' ? this.deps.session?.(key)?.transcript : undefined;
+        const file = transcript || (await this.deps.record?.(agent, session, target.cwd))?.file;
+        if (file && this.callRequest === request) {
+          details = await readCall(file, request);
+          // Tool hooks can arrive just before the provider appends its transcript line.
+          if (this.callRequest === request && (details.input === undefined || (request.finished && details.output === undefined))) {
+            await delay(400);
+            if (this.callRequest === request) details = { ...details, ...await readCall(file, request) };
+          }
+        }
       }
     } catch { /* a lookup failure has no display text */ }
-    if (this.commandRequest === request) this.post({ type: 'commands', request: request.request, entries });
+    if (this.callRequest === request) this.post({ type: 'call-details', request: request.request, ...details });
   }
 
   actionDeps() {

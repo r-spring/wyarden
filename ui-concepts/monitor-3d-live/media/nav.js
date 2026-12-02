@@ -31,7 +31,9 @@
   const providerOf = (n, model) => (typeof n.kind === 'string' && n.cls !== 'resource' && n.kind ? n.kind : ((model && model.sessions.get(n.owner)) || {}).kind || '');
   const text = value => (typeof value === 'string' ? value.trim() : '');
   /** An agent's heading: its provider and its folder ("Claude site-docs"). */
-  const agentName = n => providerName(n.kind) + ' ' + (text(n.root) || String(n.label || '').replace(/^\S+\s+/, ''));
+  const agentName = n => [providerName(n.kind), text(n.root)].filter(Boolean).join(' ');
+  const sessionName = n => text(n.title) || agentName(n);
+  const subagentName = n => text(n.type) || 'Subagent';
 
   /* ---------- order and keyboard ---------- */
 
@@ -159,71 +161,84 @@
     const outcome = n.lastOk ? 'ok' : 'failed (' + (n.lastError || 'failed') + ')';
     return outcome + (n.lastMs == null ? '' : ', ' + n.lastMs + ' ms');
   };
-  /** The failed calls kept for these sessions, newest first, on one node or (id absent) on any: when, what, the files
-      or pages it touched, and why. Why is a word (error, denied, interrupted): the monitor never keeps a call's output. */
-  const failedCalls = (sessions, model, id) => {
-    const rows = [];
-    for (const s of sessions) for (const c of (s && s.failures) || []) if (!id || c.target === id) rows.push(c);
-    return rows.sort((a, b) => b.t - a.t).map(c => {
-      const names = (c.touched || []).map(r => { const res = model.nodes.get(r), a = res && (res.access || []).find(x => x.call === c.call); return a ? a.member || res.group : ''; }).filter(Boolean);
-      return [clock(c.t), c.what, ...new Set(names), c.error === 'tool_error' ? 'error' : c.error, c.ms == null ? '' : c.ms + ' ms'].filter(Boolean).join('  ·  ');
-    });
-  };
-  const failedList = (out, items) => { if (items.length) out.lists.push({ title: 'Failed calls (' + items.length + ')', items }); };
-  const ownerLabel = (n, model) => { const s = model.sessions.get(n.owner); const a = s && model.nodes.get(s.agentId); return a ? agentName(a) : ''; };
+  const ownerLabel = (n, model) => { const s = model.sessions.get(n.owner); const a = s && model.nodes.get(s.agentId); return a ? sessionName(a) : ''; };
 
-  function bashCalls(n, session, lists) {
-    const open = [...session.calls].filter(([, call]) => call.target === n.id).map(([id, call]) => ({
-      id, open: true, label: [clock(call.t), 'Bash exec', 'open'].join('  ·  ')
-    }));
-    const recent = session.history.filter(call => call.what === 'Bash').reverse().sort((a, b) => b.t - a.t).map(call => ({
-      id: call.call, open: false, label: [clock(call.t), 'Bash exec',
-        call.ok == null ? 'end not observed' : call.ok ? 'ok' :
-          call.error && call.error !== 'tool_error' ? 'failed: ' + call.error : 'failed',
-        call.ms == null ? '' : call.ms + ' ms'].filter(Boolean).join('  ·  ')
-    }));
-    if (open.length) lists.push({ title: 'Open calls', items: open });
-    if (recent.length) lists.push({ title: 'Recent observed calls', items: recent });
+  const callStatus = c => c.ok == null ? 'end not observed' : c.ok ? 'ok' :
+    c.error && c.error !== 'tool_error' ? 'failed: ' + c.error : 'failed';
+  const duration = c => c.ms == null ? '' : c.ms + ' ms';
+  const newestFirst = (a, b) => b.t - a.t;
+
+  // The identifiers travel with the row for the host lookup. Only its label is rendered.
+  function callRow(session, call, caller, finished, label, access) {
+    return { key: JSON.stringify([session.key, call, access]), session: session.key, call, sub: caller?.sub, finished,
+      label: label.filter(Boolean).join('  ·  ') };
+  }
+
+  function callLists(n, model, lists, expanded) {
+    const sessions = n.cls === 'mcp' ? [...n.usedBy].map(key => model.sessions.get(key)) : [model.sessions.get(n.owner)];
+    const open = [], recent = [], failed = [];
+    const matches = c => n.cls === 'agent' || c.target === n.id || c.caller === n.id;
+    for (const s of sessions) {
+      if (!s) continue;
+      const actor = n.cls === 'mcp' ? sessionName(model.nodes.get(s.agentId)) : '';
+      for (const [id, c] of s.calls) if (matches(c)) {
+        const tool = c.port || model.nodes.get(c.target)?.label || 'Tool';
+        const row = callRow(s, id, model.nodes.get(c.caller), false, [tool, actor, 'open']);
+        open.push({ t: c.t, row });
+      }
+      const failures = (s.failures || []).filter(matches);
+      for (const c of [...s.history].reverse()) if (matches(c) && !failures.some(f => f.call === c.call && f.t === c.t)) {
+        const row = callRow(s, c.call, model.nodes.get(c.caller), c.ok != null, [c.what, actor, callStatus(c), duration(c)]);
+        recent.push({ t: c.t, row });
+      }
+      for (const c of failures) {
+        const names = (c.touched || []).map(id => {
+          const res = model.nodes.get(id), a = res?.access?.find(x => x.call === c.call);
+          return a ? a.member || res.group : '';
+        }).filter(Boolean);
+        const row = callRow(s, c.call, model.nodes.get(c.caller), true, [c.what, actor, ...new Set(names), callStatus({ ...c, ok: false }), duration(c)]);
+        failed.push({ t: c.t, row });
+      }
+    }
+    if (open.length) lists.push({ title: 'Open calls', items: open.sort(newestFirst).map(c => c.row) });
+    const completed = [
+      { title: n.cls === 'agent' ? 'Last calls' : 'Recent observed calls', rows: recent.sort(newestFirst).slice(0, expanded ? M.HISTORY : 5) },
+      { title: 'Failed calls (' + failed.length + ')', rows: failed.sort(newestFirst) }
+    ];
+    for (const section of completed.filter(s => s.rows.length).sort((a, b) => newestFirst(a.rows[0], b.rows[0]))) {
+      lists.push({ title: section.title, items: section.rows.map(c => c.row) });
+    }
   }
 
   /** Everything the inspector shows for a node: facts as label and value, and lists. */
   function describe(n, model, expanded = false) {
     const state = stateOf(n), out = {
-      id: n.id, cls: n.cls, className: M.CLASS_NAME[n.cls], kindName: kindName(n), title: n.label, status: n.status, stateName: state.name,
-      stateLine: n.cls === 'stack' ? '' : state.name + (n.since ? ' since ' + clock(n.since) : '') + (n.grade ? ' (' + n.grade + ')' : ''),
+      cls: n.cls, className: M.CLASS_NAME[n.cls], kindName: kindName(n), title: n.label, status: n.status, stateName: state.name,
+      stateLine: n.cls === 'stack' ? '' : state.name + (n.grade ? ' (' + n.grade + ')' : ''),
       facts: [], lists: []
     };
     const fact = (label, value) => { if (value !== '' && value != null) out.facts.push([label, String(value)]); };
-    const bashSession = n.cls === 'tool' && n.tool === 'Bash' && n.owner?.startsWith('codex:') ? model.sessions.get(n.owner) : null;
     if (n.cls === 'agent') {
       const s = model.sessions.get(n.owner);
       out.title = agentName(n);
       fact('Provider', providerName(n.kind)); fact('Tab title', text(n.title)); fact('Workspace', text(n.space));
-      fact('Folder', n.root || 'not reported yet'); fact('Card', n.card); fact('Session id', n.session);
+      fact('Folder', n.root || 'not reported yet');
       fact('Calls', sourceOf(n));
       fact('Model', n.model); fact('Column', n.col + 1);
-      if (n.wait) fact('Waiting for', n.wait.why + (n.wait.tool ? ' for ' + n.wait.tool : '') + ', since ' + clock(n.wait.since) + ' (' + n.wait.grade + ')');
-      fact('Turn', n.turn); fact('Calls made', n.calls + ', ' + n.open + ' open, ' + n.failed + ' failed');
+      if (n.wait) fact('Waiting for', n.wait.why + (n.wait.tool ? ' for ' + n.wait.tool : '') + ' (' + n.wait.grade + ')');
+      fact('Calls made', n.calls + ', ' + n.open + ' open, ' + n.failed + ' failed');
       fact('Subagents', [...s.nodes].filter(id => (model.nodes.get(id) || {}).cls === 'subagent').length);
-      const last = s.history.slice(expanded ? 0 : -5).reverse().map(c => clock(c.t) + '  ' + c.what + '  ' +
-        (c.ok === null ? 'end not observed' : c.ok ? 'ok' : 'failed: ' + c.error) +
-        (c.ms == null ? '' : '  ' + c.ms + ' ms' + (c.msGrade ? ' (' + c.msGrade + ')' : '')));
-      if (last.length) out.lists.push({ title: 'Last calls', items: last });
-      failedList(out, failedCalls([s], model));
     } else if (n.cls === 'subagent') {
-      fact('Provider', providerName(providerOf(n, model))); fact('Type', n.type); fact('Id', n.sub); fact('Agent', ownerLabel(n, model)); fact('Calls seen', n.calls);
+      out.title = subagentName(n);
+      fact('Provider', providerName(providerOf(n, model))); fact('Type', n.type); fact('Agent', ownerLabel(n, model)); fact('Calls seen', n.calls);
       if (n.reported != null) fact('Reported at stop', plural(n.reported, 'call') + (n.ms == null ? '' : ', ' + n.ms + ' ms'));
-      fact('Started by call', n.parentCall);
     } else if (n.cls === 'tool') {
       fact('Tool', n.tool); fact('Kind of call', n.toolClass); fact('Agent', ownerLabel(n, model));
       fact('Calls', n.calls + ', ' + n.open + ' open, ' + n.failed + ' failed'); fact('Last call', result(n));
-      failedList(out, failedCalls([model.sessions.get(n.owner)], model, n.id));
-      if (bashSession) bashCalls(n, bashSession, out.lists);
     } else if (n.cls === 'mcp') {
       fact('Server', n.server); fact('Configured in', n.source ? n.source + ' settings' : '');
       fact('Calls', n.calls + ', ' + n.open + ' open, ' + n.failed + ' failed'); fact('Last call', result(n));
-      fact('Used by', [...n.usedBy].map(key => { const s = model.sessions.get(key), a = s && model.nodes.get(s.agentId); return a ? agentName(a) : ''; }).filter(Boolean).join(', '));
-      failedList(out, failedCalls(model.sessions.values(), model, n.id));
+      fact('Used by', [...n.usedBy].map(key => { const s = model.sessions.get(key), a = s && model.nodes.get(s.agentId); return a ? sessionName(a) : ''; }).filter(Boolean).join(', '));
       out.lists.push({ title: 'Tools (' + (n.ports.size + n.morePorts) + ')', items: [...n.ports.values()].map(p => p.name + '  ' + plural(p.calls, 'call') + (p.open ? ', ' + p.open + ' open' : '') + (p.failed ? ', ' + p.failed + ' failed' : '')) });
     } else if (n.cls === 'resource') {
       fact('Kind', kindName(n)); fact(n.kind === 'url' ? 'Host' : n.kind === 'file' ? 'Folder' : 'Item', n.group); fact('Agent', ownerLabel(n, model));
@@ -243,12 +258,12 @@
       accesses.reverse().sort((left, right) => right.a.t - left.a.t);
       const rows = accesses.slice(0, M.HISTORY).map(({ a, session, resource, agent }) => {
         const caller = model.nodes.get(a.by);
-        const actor = caller?.cls === 'subagent' ? caller.label : agentName(agent);
+        const actor = caller?.cls === 'subagent' ? subagentName(caller) : sessionName(agent);
         const current = session.calls.get(a.call);
-        const finished = session.history.findLast(c => c.call === a.call && c.t >= a.t && c.touched?.includes(resource.id));
-        const outcome = finished ? (finished.ok == null ? 'end not observed' : finished.ok ? 'ok' : 'failed: ' + finished.error) :
-          current && current.t <= a.t ? 'open' : '';
-        return [clock(a.t), actor, session.session, a.tool, a.op, a.member || n.group, a.grade, a.call, outcome].filter(Boolean).join('  ·  ');
+        const finished = session.history.findLast(c => c.call === a.call && (c.t === a.t || c.t > a.t && c.touched?.includes(resource.id)));
+        const outcome = finished ? callStatus(finished) : current && current.t <= a.t ? 'open' : '';
+        return callRow(session, a.call, caller, finished?.ok != null,
+          [actor, a.tool || finished?.what, a.op, a.member || n.group, a.grade, outcome], [a.t, a.member]);
       });
       out.lists.push({ title: 'Access feed', items: rows.length ? rows : ['Waiting for the next reported access.'] });
       if (touches > rows.length) fact('Earlier accesses', touches - rows.length);
@@ -267,32 +282,13 @@
       const folded = model.foldedIn(n), cell = model.cell(n.col, n.floor);
       fact('Holds', plural(n.count, 'item') + ' with no slot'); fact('In use now', n.open || '');
       if (n.col !== L.DOCK) { const a = model.nodes.get('a:' + model.columns[n.col]); fact('Agent', a ? agentName(a) : ''); }
-      const items = folded.slice(expanded ? 0 : -12).reverse().map(f => f.label);
+      const items = folded.slice(expanded ? 0 : -12).reverse().map(f => f.cls === 'subagent' ? subagentName(f) : f.label);
       if (n.count > items.length) items.push('and ' + (n.count - items.length) + ' more' +
         (cell.dropped ? ' (' + cell.dropped + ' no longer remembered)' : ''));
       out.lists.push({ title: 'Folded', items });
     }
-    if (expanded) {
-      fact('First observed', clock(n.first)); fact('Last observed', clock(n.last));
-      if (n.outcome) fact('Last turn outcome', n.outcome);
-      if (bashSession) return out;
-      const sessions = n.cls === 'mcp' ? [...n.usedBy].map(key => model.sessions.get(key)) : [model.sessions.get(n.owner)];
-      const matches = c => n.cls === 'agent' || c.target === n.id || c.caller === n.id || c.touched?.includes(n.id);
-      const open = [], recent = [];
-      for (const session of sessions) {
-        if (!session) continue;
-        const prefix = n.cls === 'mcp' ? session.key + '  ' : '';
-        for (const [id, call] of session.calls) {
-          if (matches(call)) open.push(prefix + clock(call.t) + '  ' + (call.port || model.nodes.get(call.target)?.label || '') + '  ' + id);
-        }
-        if (n.cls !== 'agent') for (const call of session.history) {
-          if (matches(call)) recent.push({ t: call.t, text: prefix + clock(call.t) + '  ' + call.what + '  ' + call.call + '  ' +
-            (call.ok == null ? 'end not observed' : call.ok ? 'ok' : 'failed: ' + call.error) + (call.ms == null ? '' : '  ' + call.ms + ' ms') });
-        }
-      }
-      if (open.length) out.lists.push({ title: 'Open calls', items: open });
-      if (recent.length) out.lists.push({ title: 'Recent observed calls', items: recent.sort((a, b) => b.t - a.t).map(c => c.text) });
-    }
+    if (expanded && n.outcome) fact('Last turn outcome', n.outcome);
+    if (n.cls !== 'stack' && n.cls !== 'resource') callLists(n, model, out.lists, expanded);
     return out;
   }
 

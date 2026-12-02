@@ -15,8 +15,7 @@
  * "unrecorded" or "not-yet" that would take back thoughts already shown) is said only when the next look
  * gives the same result; one that is not confirmed is forgotten.
  *
- * This file is a privacy boundary. The monitor keeps and shows no prompt, answer, file content or
- * command line; thinking text is the one exception, asked for by the owner, and it goes one way only:
+ * This file is a privacy boundary. Thinking text goes one way only:
  * transcript -> readThinking -> this host's memory for one answer -> post() to the one page that asked.
  * It never goes to the hub, a log, the console, a notification, the status bar or any saved state, and
  * no caught error is logged or shown, since its message could hold some of the text. Nothing of an

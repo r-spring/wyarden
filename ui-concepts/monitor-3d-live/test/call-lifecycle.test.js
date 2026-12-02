@@ -54,7 +54,7 @@ test('Codex 0.172.0 Bash start with no post closes only on its completed turn, w
     assert.deepEqual(historyOf(target).map(({ call, ok }) => [call, ok]), [['denied-read', null]]);
     assert.deepEqual(target.takeClosed().map(({ call, ok }) => [call, ok]), [['denied-read', null]]);
     assert.equal(target.links.size, 0);
-    assert.match(Nav.describe(agentOf(target), target).lists[0].items[0], /end not observed/);
+    assert.match(Nav.describe(agentOf(target), target).lists[0].items[0].label, /end not observed/);
     assert.deepEqual(Nav.describe(bashOf(target), target).facts.find(([label]) => label === 'Last call'),
       ['Last call', 'end not observed']);
   }

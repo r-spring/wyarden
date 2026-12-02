@@ -102,18 +102,19 @@ describe('the live page in a headless browser', () => {
       event({ ev: 'resource.touch', kind: 'file', op: 'write', path: 'src/after.js', call })
     ]));
     await sleep(250);
-    assert.match(await h.eval(text('#inspector')), /Edit.*write.*after.js.*fixture-edit.*open/);
+    assert.match(await h.eval(text('#inspector')), /Edit.*write.*after.js.*open/);
     await h.deliver(S.eventRecords(scope, [event({ ev: 'tool.end', call, tool, ok: false, error: 'denied' })]));
     await sleep(250);
     assert.match(await h.eval(text('#inspector')), /write.*after.js.*failed: denied.*read.*before.js/);
     await h.deliver(S.eventRecords(scope, [
+      event({ session: 'peer-fixture', ev: 'session.info', title: 'Check the report' }),
       event({ session: 'peer-fixture', ev: 'resource.touch', kind: 'file', op: 'search', path: 'src/peer.js' }),
       event({ session: 'unrelated', ws: 'another-project', ev: 'resource.touch', kind: 'file', op: 'read', path: 'src/other.js' })
     ]));
     await sleep(250);
     const feed = await h.eval(text('#inspector'));
-    assert.match(feed, /peer-fixture.*search.*peer.js/);
-    assert.doesNotMatch(feed, /other.js/);
+    assert.match(feed, /Check the report.*search.*peer.js/);
+    assert.doesNotMatch(feed, /other.js|fixture-edit|peer-fixture|feed-fixture|UTC/);
     assert.equal(await h.eval('Monitor3D.state.selected'), resource.id);
   });
 
@@ -201,7 +202,7 @@ describe('the live page in a headless browser', () => {
     await h.clearPosted();
     await h.click(tool.x, tool.y);
     await sleep(300);
-    assert.deepEqual(await h.posted(), [{ v: 1, type: 'select', target: { class: 'tool', id: tool.id } }]);
+    assert.deepEqual((await h.posted()).filter(m => m.type !== 'call-details'), [{ v: 1, type: 'select', target: { class: 'tool', id: tool.id } }]);
     assert.equal(await h.eval('Monitor3D.state.selected'), tool.id);
 
     const file = await h.eval(findNode("n => n.cls === 'resource' && n.kind === 'file'"));
@@ -213,9 +214,10 @@ describe('the live page in a headless browser', () => {
     const acts = posted.filter(m => m.type === 'act');
     assert.deepEqual(acts, []);
     assert.equal(await h.eval('Monitor3D.state.expanded'), file.id);
-    assert.match(await h.eval(text('#inspector')), /Last observed/);
+    assert.match(await h.eval(text('#inspector')), /Access feed/);
+    assert.doesNotMatch(await h.eval(text('#inspector')), /First observed|Last observed|UTC/);
     assert.ok(posted.filter(m => m.type === 'select').length <= 1, 'one select for the two clicks of a double-click');
-    assert.equal(posted.filter(m => m.type !== 'act' && m.type !== 'select').length, 0);
+    assert.equal(posted.filter(m => !['act', 'select', 'call-details'].includes(m.type)).length, 0);
 
     const agent = await h.eval(findNode("n => n.cls === 'agent'"));
     assert.ok(agent, 'an agent to double-click');
@@ -227,7 +229,7 @@ describe('the live page in a headless browser', () => {
     const focus = [{ v: 1, type: 'act', action: 'focus', target: { class: 'agent', id: agent.id } }];
     assert.deepEqual(posted.filter(m => m.type === 'act'), focus, 'a double-click on an agent asks to show its session, once');
     assert.ok(posted.filter(m => m.type === 'select').length <= 1, 'one select for the two clicks of a double-click');
-    assert.deepEqual(posted.filter(m => m.type !== 'act' && m.type !== 'select'), [{ v: 1, type: 'thinking', target: { class: 'agent', id: agent.id } }], 'and its thinking is asked for, once');
+    assert.deepEqual(posted.filter(m => !['act', 'select', 'call-details'].includes(m.type)), [{ v: 1, type: 'thinking', target: { class: 'agent', id: agent.id } }], 'and its thinking is asked for, once');
 
     await h.click(file.x, file.y);
     await sleep(200);
@@ -390,7 +392,7 @@ describe('the live page in a headless browser', () => {
     assert.equal(await h.eval("[...document.querySelectorAll('#inspector h3')].filter(e => e.textContent === 'In VS Code').length + document.querySelectorAll('#inspector .actions').length"), 0);
     const facts = await h.eval("[...document.querySelectorAll('#inspector .facts dt')].map(d => d.textContent + ': ' + d.nextElementSibling.textContent)");
     assert.ok(facts.some(f => /^Folder: /.test(f)), facts.join(' | '));
-    assert.ok(facts.some(f => /^Session id: /.test(f)), facts.join(' | '));
+    assert.doesNotMatch(await h.eval(text('#inspector')), /Session id|\bTurn:|UTC/);
     assert.ok(facts.some(f => /^Calls: (exact, from (Claude Code's|the agent's) hooks|derived, read from the transcript; set up the collector for exact calls)$/.test(f)), facts.join(' | '));
     assert.match(await h.eval(text('#inspector .insp-state')), /\((exact|derived)\)/, 'the grade stays visible');
   });
@@ -884,7 +886,9 @@ describe('the live page in a headless browser', () => {
     let posted = await h.posted();
     assert.deepEqual(posted.filter(m => m.type === 'act'), focus(sessionAgent(picked.id)), 'a double-click on a subagent asks to show its session, once');
     assert.ok(posted.filter(m => m.type === 'select').length <= 1, 'one select for the two clicks of a double-click');
-    assert.equal(posted.filter(m => m.type !== 'act' && m.type !== 'select').length, 0);
+    assert.equal(posted.filter(m => !['act', 'select', 'call-details'].includes(m.type)).length, 0);
+    assert.doesNotMatch(await h.eval(text('#inspector')), /Started by call|UTC/);
+    assert.equal(await h.eval(`document.getElementById('inspector').textContent.includes(${JSON.stringify(scene.model.nodes.get(picked.id).sub.slice(0, 6))})`), false);
 
     // What the page posts comes from nav.act. A subagent whose session, or whose session's agent node, is not in the model asks for nothing.
     assert.deepEqual(await h.eval(`(() => {
@@ -918,7 +922,7 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(posted.filter(m => m.type === 'act'), focus(agentId), 'a double-click on an agent\'s row asks to show its session, once');
     assert.deepEqual(posted.filter(m => m.type === 'select'), [{ v: 1, type: 'select', target: { class: 'agent', id: agentId } }]);
     assert.deepEqual(posted.filter(m => m.type === 'thinking'), [{ v: 1, type: 'thinking', target: { class: 'agent', id: agentId } }], 'its thinking is asked for, once');
-    assert.equal(posted.length, 3);
+    assert.equal(posted.filter(m => m.type !== 'call-details').length, 3);
     await h.eval(`Monitor3D.select(${JSON.stringify(sub.id)}, 'model')`);
     await keysTo('twin');
     await h.clearPosted();
@@ -926,13 +930,13 @@ describe('the live page in a headless browser', () => {
     await sleep(200);
     assert.deepEqual(await h.posted(), focus(owner), 'Ctrl+Enter in the list on a subagent asks to show its session, once');
 
-    // A tool: a double-click selects it, and neither it nor Ctrl+Enter asks the host for anything.
+    // A tool: a double-click selects it. Neither gesture asks the host to open anything.
     const tool = await h.eval(findNode("n => n.cls === 'tool'"));
     assert.ok(tool, 'a tool to double-click');
     await h.clearPosted();
     await h.dblclick(tool.x, tool.y);
     await sleep(400);
-    assert.deepEqual(await h.posted(), [{ v: 1, type: 'select', target: { class: 'tool', id: tool.id } }], 'a double-click on a tool asks for nothing');
+    assert.deepEqual((await h.posted()).filter(m => m.type !== 'call-details'), [{ v: 1, type: 'select', target: { class: 'tool', id: tool.id } }], 'a double-click on a tool only selects it');
     await keysTo('scene');
     await h.clearPosted();
     await h.key('Enter', 'Enter', 13, 2);

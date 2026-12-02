@@ -77,8 +77,8 @@ function activate(context) {
       const at = key.indexOf(':'), pid = procs.holder(key.slice(0, at), key.slice(at + 1));
       return pid ? { pid } : null;
     },
-    // For the thinking of a selected Codex, Grok Build or Antigravity session: its record in that tool's own folder.
-    record: (agent, id) => thinkingRecords.recordOf(agent, id),
+    // The provider's session record for the selected agent's thinking or call details.
+    record: (agent, id, cwd) => agent === 'claude' ? discover.claudeRecord(id, cwd) : thinkingRecords.recordOf(agent, id),
     ancestors: pid => procs.ancestors(pid),
     hostPid: process.pid,
     showCommand: () => vscode.workspace.getConfiguration('wyardenMonitor').get('showSessionCommand', ''),

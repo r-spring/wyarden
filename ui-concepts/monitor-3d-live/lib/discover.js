@@ -13,7 +13,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { normPath, lexical, flavour, isAbsolute, cleanText } = require('./contract.js');
+const { normPath, lexical, flavour, isAbsolute, isNetworkPath, cleanText } = require('./contract.js');
 
 /** A session file is a few hundred bytes; anything far larger is not one, and is not read. */
 const MAX_SESSION_FILE = 256 * 1024;
@@ -73,6 +73,17 @@ function transcriptPath(configDir, cwd, sessionId) {
     name = name.slice(0, 200) + '-' + Math.abs(h).toString(36);
   }
   return flavour(configDir).join(configDir, 'projects', name, sessionId + '.jsonl');
+}
+
+/** A hook can outlive Claude's process entry. Look for that session's own transcript in its project. */
+async function claudeRecord(session, cwd) {
+  if (typeof session !== 'string' || !SESSION_ID.test(session) || !isAbsolute(cwd) || isNetworkPath(cwd) || !path.isAbsolute(cwd)) return null;
+  for (const dir of claudeConfigDirs()) {
+    if (isNetworkPath(dir)) continue;
+    const file = transcriptPath(dir, cwd, session);
+    try { if ((await fs.promises.lstat(file)).isFile()) return { file }; } catch { /* try the next profile */ }
+  }
+  return null;
 }
 
 function readSessionFile(file) {
@@ -142,4 +153,4 @@ function liveClaudeSessions(dirs, { alive = pidAlive } = {}) {
   return [...byId.values()];
 }
 
-module.exports = { claudeConfigDirs, liveClaudeSessions, pidAlive, transcriptPath };
+module.exports = { claudeConfigDirs, liveClaudeSessions, pidAlive, transcriptPath, claudeRecord };

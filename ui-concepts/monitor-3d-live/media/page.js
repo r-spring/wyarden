@@ -50,7 +50,7 @@
 
   let model = M.create();
   const feed = H.create(api);
-  let commandReadout = { key: '', target: '', request: 0, pending: false, entries: new Map() };
+  const callReadout = { context: '', choice: '', collapsed: '', key: '', request: 0, pending: false, details: {} };
   const canvas = $('scene'), twin = $('twin'), chips = $('chips');
   const SHIPPED = T.shipped(LOOKS);
   let themes = SHIPPED;                      // the shipped themes with the owner's laid over them
@@ -234,35 +234,77 @@
     c.setAttribute('aria-hidden', 'true');
     return backed(c);
   }
-  function followCommands(node, lists) {
-    const rows = lists.filter(list => list.items[0]?.id).flatMap(list => list.items);
-    const target = rows.length ? node.id : '';
-    const key = target ? JSON.stringify([state.scope, target, rows.map(row => [row.id, row.open])]) : '';
-    if (key === commandReadout.key) return;
-    const entries = target === commandReadout.target ? commandReadout.entries : new Map();
-    const ids = new Set(rows.map(row => row.id));
-    for (const id of entries.keys()) if (!ids.has(id)) entries.delete(id);
-    const calls = [...ids].filter(id => !entries.has(id));
-    commandReadout = { target, key, entries, request: commandReadout.request + 1, pending: !!calls.length };
-    if (calls.length || !target) feed.post({ type: 'commands', target, calls, request: commandReadout.request });
+  function followCall(node, lists) {
+    const context = node ? JSON.stringify([state.scope, node.id]) : '';
+    if (context !== callReadout.context) {
+      callReadout.context = context;
+      callReadout.choice = callReadout.collapsed = '';
+    }
+    const rows = lists.flatMap(list => list.items).filter(item => typeof item !== 'string');
+    const row = rows.find(item => item.key === callReadout.choice) || rows[0];
+    const key = row?.call ? JSON.stringify([context, row.session, row.call, row.sub, row.finished]) : '';
+    if (key !== callReadout.key) {
+      callReadout.key = key;
+      callReadout.request++;
+      callReadout.pending = !!key;
+      callReadout.details = {};
+      feed.post(key
+        ? { type: 'call-details', request: callReadout.request, target: row.session, call: row.call, sub: row.sub, finished: row.finished }
+        : { type: 'call-details', target: null });
+    }
+    return row;
   }
 
-  feed.onCommands = message => {
-    if (message.request !== commandReadout.request || !commandReadout.pending || !Array.isArray(message.entries)) return;
-    for (const [id, command] of message.entries) commandReadout.entries.set(id, command);
-    commandReadout.pending = false;
+  feed.onCallDetails = message => {
+    if (message.request !== callReadout.request || !callReadout.pending) return;
+    const { input, output } = message;
+    callReadout.details = { input, output };
+    callReadout.pending = false;
     renderInspector();
   };
 
+  function callPayload(title, value, missing, empty) {
+    const field = el('div', 'call-payload');
+    field.append(el('div', 'call-heading', title));
+    if (typeof value === 'string' && value !== '') field.append(el('pre', '', value));
+    else {
+      const status = callReadout.pending ? 'Reading the session record…' :
+        value === null ? 'Hidden because it may contain credentials.' : value === '' ? empty : missing;
+      field.append(el('p', 'empty', status));
+    }
+    return field;
+  }
+
+  function renderCall(item, active) {
+    const li = el('li', 'call-row'), details = el('details'), summary = el('summary', '', item.label);
+    li.append(details);
+    details.append(summary);
+    if (item === active) {
+      const { input, output } = callReadout.details;
+      details.open = item.key !== callReadout.collapsed;
+      details.append(callPayload('What the agent sent', input, 'Input not recorded.', 'Empty input.'),
+        callPayload('What came back', output, 'Output not recorded.', 'No output.'));
+    }
+    details.addEventListener('toggle', () => {
+      if (!details.isConnected) return;
+      if (details.open) {
+        callReadout.collapsed = '';
+        if (item !== active) { callReadout.choice = item.key; renderInspector(); }
+      } else if (item === active) callReadout.collapsed = item.key;
+    });
+    return li;
+  }
+
   function renderInspector() {
     const box = $('inspector'), n = model.nodes.get(state.selected);
+    const focusedCall = box.contains(document.activeElement) && document.activeElement.tagName === 'SUMMARY';
     if (!n) {
-      followCommands(null, []);
+      followCall(null, []);
       box.replaceChildren(el('h2', '', 'Inspector'), el('p', 'empty', 'Nothing is selected. Click a shape, or put the focus on the scene and press an arrow key.'));
       return;
     }
     const d = N.describe(n, model, state.expanded === n.id), v = view.visual(n), head = el('div', 'insp-head'), names = el('div');
-    followCommands(n, d.lists);
+    const activeCall = followCall(n, d.lists);
     if (n.cls === 'agent' && n.kind !== 'claude' && !n.collector) {
       const calls = d.facts.find(fact => fact[0] === 'Calls');
       if (calls) calls[1] = (n.kind === 'codex' ? 'Session activity can be discovered through the Codex app server. ' : '') + collectorStep(n.kind);
@@ -277,20 +319,16 @@
     for (const list of d.lists) {
       const ul = el('ul', 'plain');
       for (const item of list.items) {
-        if (typeof item === 'string') { ul.append(el('li', '', item)); continue; }
-        const li = el('li', 'call-row', item.label), command = commandReadout.entries.get(item.id);
-        li.append(command ? el('code', 'call-command', command) :
-          el('span', 'call-command empty', commandReadout.pending ? 'Looking up command…' : 'Command unavailable'));
-        ul.append(li);
+        ul.append(typeof item === 'string' ? el('li', '', item) : renderCall(item, activeCall));
       }
       parts.push(el('h3', '', list.title), ul);
     }
     box.replaceChildren(...parts);
+    if (focusedCall) box.querySelector('.call-row details[open] summary')?.focus({ preventScroll: true });
   }
 
   /* ---------- thinking: the selected session's own, read by this window's host ----------
-   * The one exception to "no prompt, answer or file content is shown", asked for by the owner. The page
-   * sends only the agent node's id (to start) or null (to stop); the host finds and reads the transcript
+   * The page sends only the agent node's id (to start) or null (to stop); the host finds and reads the transcript
    * (lib/thinking-watch.js) and answers this page alone. The text reaches the DOM as textContent only.
    * It is never saved, never posted back, never written to #live, and it leaves the DOM when the
    * selection leaves the agent. Nothing here asks for a frame or starts a timer: the host polls. */

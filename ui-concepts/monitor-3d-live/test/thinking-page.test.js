@@ -46,6 +46,7 @@ describe('the thinking section in a headless browser', () => {
   let h;
   before(async () => { if (!skip) h = await Harness.start(browser.path); });
   after(async () => { if (h) await h.close(); });
+  const posted = async () => (await h.posted()).filter(message => message.type !== 'call-details');
 
   /** A fresh page with a scene of four agents. */
   async function scene(options) {
@@ -83,7 +84,7 @@ describe('the thinking section in a headless browser', () => {
     await h.clearPosted();
     await h.click(agent.x, agent.y);
     await sleep(300);
-    assert.deepEqual(await h.posted(), [{ v: 1, type: 'select', target: { class: 'agent', id: agent.id } }, start(agent.id)], 'a click: its select, then one request');
+    assert.deepEqual(await posted(), [{ v: 1, type: 'select', target: { class: 'agent', id: agent.id } }, start(agent.id)], 'a click: its select, then one thinking request');
     await h.click(agent.x, agent.y);
     await sleep(200);
     assert.deepEqual(thinkingPosted(await h.posted()), [start(agent.id)], 'the same agent again asks nothing more');
@@ -91,18 +92,18 @@ describe('the thinking section in a headless browser', () => {
     const other = (await agents()).find(id => id !== agent.id);
     await h.clearPosted();
     await h.eval(`Monitor3D.select(${JSON.stringify(other)}, 'model')`);
-    assert.deepEqual(await h.posted(), [start(other)], 'Monitor3D.select of another agent: one request, for it');
+    assert.deepEqual(await posted(), [start(other)], 'Monitor3D.select of another agent: one thinking request, for it');
 
     const tool = await h.eval(findNode("n => n.cls === 'tool'"));
     assert.ok(tool, 'a tool to click');
     await h.clearPosted();
     await h.click(tool.x, tool.y);
     await sleep(300);
-    assert.deepEqual(await h.posted(), [{ v: 1, type: 'select', target: { class: 'tool', id: tool.id } }, stop], 'a tool: one stop');
+    assert.deepEqual(await posted(), [{ v: 1, type: 'select', target: { class: 'tool', id: tool.id } }, stop], 'a tool: one thinking stop');
     const another = await h.eval("[...Monitor3D.model.nodes.values()].find(n => (n.cls === 'resource' || n.cls === 'mcp') && !n.folded).id");
     await h.clearPosted();
     await h.eval(`Monitor3D.select(${JSON.stringify(another)}, 'model')`);
-    assert.deepEqual(await h.posted(), [], 'from one thing that is not an agent to another: nothing');
+    assert.deepEqual(await posted(), [], 'from one tool to another: no thinking requests');
 
     await h.eval(`Monitor3D.select(${JSON.stringify(agent.id)}, 'model')`);
     await h.clearPosted();
@@ -110,9 +111,9 @@ describe('the thinking section in a headless browser', () => {
     await h.key('Escape', 'Escape', 27);
     await sleep(200);
     assert.equal(await h.eval('Monitor3D.state.selected'), '');
-    assert.deepEqual(await h.posted(), [stop], 'Escape clears the selection: one stop');
+    assert.deepEqual(await posted(), [stop], 'Escape clears the selection: one thinking stop');
     await h.eval("Monitor3D.select('', 'model')");
-    assert.deepEqual(await h.posted(), [stop], 'and no second one');
+    assert.deepEqual(await posted(), [stop], 'and no second one');
 
     // Saved with an agent selected; the page reloads (as VS Code reloads a tab that was hidden) and asks again.
     await h.eval(`Monitor3D.select(${JSON.stringify(agent.id)}, 'model')`);
@@ -125,7 +126,7 @@ describe('the thinking section in a headless browser', () => {
     await h.deliver(S.scene({ agents: 4 }).message);
     await sleep(300);
     assert.equal(await h.eval('Monitor3D.state.selected'), agent.id, 'the selection came back');
-    assert.deepEqual(await h.posted(), [{ v: 1, type: 'ready' }, start(agent.id)], 'a restored selection asks once');
+    assert.deepEqual(await posted(), [{ v: 1, type: 'ready' }, start(agent.id)], 'a restored selection asks for thinking once');
     assert.equal((await h.eval(SECTION)).status, 'Reading this session\'s transcript…');
     assert.deepEqual(h.errors, []);
   });
@@ -264,7 +265,7 @@ describe('the thinking section in a headless browser', () => {
       assert.ok(id, 'the scene has a ' + kind + ' agent');
       await h.clearPosted();
       await h.eval(`Monitor3D.select(${JSON.stringify(id)}, 'model')`);
-      assert.deepEqual(await h.posted(), [start(id)], kind + ': one start message');
+      assert.deepEqual(await posted(), [start(id)], kind + ': one thinking start message');
       assert.equal((await h.eval(SECTION)).status, 'Reading this session\'s record…', kind + ': before the first answer');
       for (const [m, line] of [...shared(id), ...own[kind](id)]) {
         await h.deliver(m);
@@ -376,7 +377,7 @@ describe('the thinking section in a headless browser', () => {
       const id = kinds[kind];
       await h.clearPosted();
       await h.eval(`Monitor3D.select(${JSON.stringify(id)}, 'scene')`);
-      assert.deepEqual(await h.posted(), [{ v: 1, type: 'select', target: { class: 'agent', id } }, start(id)], kind + ': a select, then one start message');
+      assert.deepEqual(await posted(), [{ v: 1, type: 'select', target: { class: 'agent', id } }, start(id)], kind + ': a select, then one thinking start message');
       const got = await h.eval(SECTION);
       assert.deepEqual([got.shown, got.status, got.items], [true, reading, []], kind + ': the section is shown');
       await h.deliver(recorded(id, [{ at: T1, text: 'Invented, for ' + kind + '.' }]));
@@ -386,14 +387,14 @@ describe('the thinking section in a headless browser', () => {
     const unknown = kinds.zed;
     await h.clearPosted();
     await h.eval(`Monitor3D.select(${JSON.stringify(unknown)}, 'scene')`);
-    assert.deepEqual(await h.posted(), [{ v: 1, type: 'select', target: { class: 'agent', id: unknown } }, stop], 'a select and a stop, and no start');
+    assert.deepEqual(await posted(), [{ v: 1, type: 'select', target: { class: 'agent', id: unknown } }, stop], 'a select and a thinking stop');
     assert.equal((await h.eval(SECTION)).hidden, true, 'no section');
     assert.equal(await h.eval("document.querySelectorAll('#thinking li').length"), 0);
     await h.clearPosted();
     await h.eval("Monitor3D.select('', 'model')");
-    assert.deepEqual(await h.posted(), [], 'nothing was watched, so nothing to stop');
+    assert.deepEqual(await posted(), [], 'nothing was watched, so nothing to stop');
     await h.eval(`Monitor3D.select(${JSON.stringify(unknown)}, 'model')`);
-    assert.deepEqual(await h.posted(), [], 'from nothing to it: nothing');
+    assert.deepEqual(await posted(), [], 'from nothing to it: no thinking request');
     // An answer for it, had one come, shows nothing.
     await h.deliver(recorded(unknown, [{ at: T1, text: 'Never asked for.' }]));
     assert.equal((await h.eval(SECTION)).hidden, true);
@@ -451,7 +452,7 @@ describe('the thinking section in a headless browser', () => {
     await h.deliver(S.dropRecords(s.scope, key, 'ended'));
     await sleep(400);                                       // the selection follows the model on the next frame
     assert.equal(await h.eval('Monitor3D.state.selected'), '', 'the dropped session\'s agent is no longer selected');
-    assert.deepEqual(await h.posted(), [stop], 'one stop');
+    assert.deepEqual(await posted(), [stop], 'one thinking stop');
     let got = await h.eval(SECTION);
     assert.deepEqual([got.hidden, got.items], [true, []]);
     assert.ok(!(await h.eval('document.body.textContent')).includes(CANARY));
@@ -462,7 +463,7 @@ describe('the thinking section in a headless browser', () => {
     await h.deliver(S.snapshotRecords(s.scope, M.create()));
     await sleep(300);
     assert.equal(await h.eval('Monitor3D.state.selected'), '');
-    assert.deepEqual(await h.posted(), [stop], 'a snapshot without it: one stop');
+    assert.deepEqual(await posted(), [stop], 'a snapshot without it: one thinking stop');
     got = await h.eval(SECTION);
     assert.deepEqual([got.hidden, got.items], [true, []]);
     assert.ok(!(await h.eval('document.body.textContent')).includes(CANARY));

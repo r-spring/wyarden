@@ -448,7 +448,7 @@
       if (e.ok === false) {
         // Failed calls are kept apart from the history, which forgets a failure after 50 more calls of any kind.
         const failures = s.failures ||= [];
-        failures.push({ call: e.call, what, target: call?.target || target?.id, touched: call?.touched, error, ms, t: e.t });
+        failures.push({ call: e.call, what, target: call?.target || target?.id, caller: call?.caller, touched: call?.touched, error, ms, t: e.t });
         if (failures.length > HISTORY) failures.shift();
       }
       if (late) {
