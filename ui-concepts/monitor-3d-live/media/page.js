@@ -49,6 +49,7 @@
   const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let model = M.create();
+  let isolatedKey = '';                      // the session key of the isolated column (setIsolated), so Isolate follows the session
   const feed = H.create(api);
   const canvas = $('scene'), twin = $('twin'), chips = $('chips');
   const SHIPPED = T.shipped(LOOKS);
@@ -70,10 +71,13 @@
     try { next = M.load(text); } catch (error) { model.counts.rejected++; view.dataChanged(); return; }
     const first = state.snapshots === 0, changed = scope !== state.scope;
     const iso = view.isolated, back = view.savedCamera;
-    model = next; state.scope = scope; state.snapshots++; state.attention = ''; state.memo = {};
+    // The "needs you" memory is kept: a reconnect's snapshot must not announce every agent that was already waiting.
+    model = next; state.scope = scope; state.snapshots++; state.memo = {};
     view.setModel(model);
-    // A snapshot of the scope already shown keeps the camera, and the isolated column while it stands.
-    if (!changed && iso != null && model.columns[iso] != null) { view.isolated = iso; view.savedCamera = back; }
+    // A snapshot of the scope already shown keeps the camera, and the isolated session while it stands (by its key:
+    // the hub's column numbers need not be the ones this page had after a Tidy).
+    const col = iso != null && isolatedKey ? model.columns.indexOf(isolatedKey) : -1;
+    if (!changed && col >= 0) { view.isolated = col; view.savedCamera = back; if (col !== iso) view.frame([col]); }
     else if (iso != null && back) { view.camera = back; view.savedCamera = null; }
     if (first && restoreView()) { /* the camera came back from the saved state */ }
     else if (first || changed) frameAll(true);
@@ -87,12 +91,14 @@
   feed.subscribe((event, scope) => {
     if (!state.snapshots || scope !== state.scope) return;        // an event belongs to the model of its scope
     try { model.apply(event); } catch (error) { model.counts.rejected++; }
+    keepIsolated();
     followNew();
     view.dataChanged();
   });
   feed.onDrop = (key, why, scope) => {
     if (!state.snapshots || scope !== state.scope) return;
     model.drop(key);
+    keepIsolated();
     followNew();
     view.dataChanged();
   };
@@ -146,6 +152,7 @@
     // A click, in the scene or the list, gives the whole readout at once (the owner, 30 November 2026): no double-click.
     if (state.selected !== before) state.expanded = from === 'scene' || from === 'twin' ? state.selected : '';
     state.owner = n ? (n.owner || '') : '';
+    if (from === 'scene' || from === 'keys') twinKey = '';        // the row chosen in the list is the list's own
     view.setSelected(state.selected);
     // The owner's own selection (in the scene, by keys, in the list) may move the view, as the look's space says
     // (LOOKS.md, `select`). One that comes from data never does: data never moves the camera.
@@ -195,7 +202,11 @@
       // A space whose sessions lie one above another exchanges the two pairs (walk: 'swap'): Up and Down then walk
       // across the sessions, Left and Right through one session's classes. nav.js walks by address, as ever.
       const space = E.spaceOf(view.look), swap = space && space.walk === 'swap' && view.spaceInfo.id === space.id;
-      select(N.move(model, state.selected, swap && WALK_SWAP[e.key] || e.key, state.memo), 'keys');
+      // While a column is isolated the keys walk that column and the dock alone: a hidden node is never selected.
+      const iso = view.isolated, shown = iso == null ? model : Object.assign(Object.create(model), {
+        columns: model.columns.map((key, col) => (col === iso ? key : null)), columnsInUse: () => (model.columns[iso] != null ? [iso] : [])
+      });
+      select(N.move(shown, state.selected, swap && WALK_SWAP[e.key] || e.key, state.memo), 'keys');
       return true;
     }
     if (e.key.toLowerCase() === 'i' && state.selected) { inspect(state.selected, 'keys'); return true; }
@@ -391,6 +402,9 @@
   const rowOf = new Map();      // row key -> element
   const groupOf = new Map();    // column -> { box, title }: a column's title names its workspace, which session.info can change
   let rowSeq = 0;
+  // The key of the row last chosen in the list: an agent that needs you has two rows, and the one chosen is the one marked,
+  // so Up and Down go on from it and never skip the other "Needs you" rows.
+  let twinKey = '';
   function rebuildTwin() {
     rowOf.clear(); groupOf.clear();
     const parts = [];
@@ -401,7 +415,7 @@
       if (group.col !== undefined) groupOf.set(group.col, { box, title });
       for (const row of group.rows) {
         const item = el('div', 'twin-row', row.text);
-        item.id = 'row-' + (++rowSeq); item.setAttribute('role', 'option'); item.dataset.node = row.id; item.setAttribute('aria-selected', 'false');
+        item.id = 'row-' + (++rowSeq); item.setAttribute('role', 'option'); item.dataset.node = row.id; item.dataset.key = row.key; item.setAttribute('aria-selected', 'false');
         rowOf.set(row.key, item); box.append(item);
       }
       parts.push(box);
@@ -425,19 +439,20 @@
   }
   function markTwin(scroll) {
     for (const item of twin.querySelectorAll('[aria-selected="true"]')) item.setAttribute('aria-selected', 'false');
-    const item = rowOf.get(state.selected);
+    const chosen = twinKey && rowOf.get(twinKey), item = chosen && chosen.dataset.node === state.selected ? chosen : rowOf.get(state.selected);
     if (!item) { twin.removeAttribute('aria-activedescendant'); return; }
     item.setAttribute('aria-selected', 'true'); twin.setAttribute('aria-activedescendant', item.id);
     if (scroll) item.scrollIntoView({ block: 'nearest' });
   }
-  twin.addEventListener('click', e => { const item = e.target.closest('.twin-row'); if (item) select(item.dataset.node, 'twin'); });
-  twin.addEventListener('dblclick', e => { const item = e.target.closest('.twin-row'); if (item) inspect(item.dataset.node, 'twin'); });
+  twin.addEventListener('click', e => { const item = e.target.closest('.twin-row'); if (item) { twinKey = item.dataset.key; select(item.dataset.node, 'twin'); } });
+  twin.addEventListener('dblclick', e => { const item = e.target.closest('.twin-row'); if (item) { twinKey = item.dataset.key; inspect(item.dataset.node, 'twin'); } });
   twin.addEventListener('keydown', e => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (state.selected) act(state.selected); return; }
     const items = [...twin.querySelectorAll('.twin-row')], at = items.findIndex(item => item.getAttribute('aria-selected') === 'true');
     const to = { ArrowDown: Math.min(items.length - 1, at + 1), ArrowUp: Math.max(0, at - 1), Home: 0, End: items.length - 1 }[e.key];
     if (to === undefined || !items.length) { if (e.key === 'Escape') select('', 'twin'); return; }
     e.preventDefault();
+    twinKey = items[to].dataset.key;
     select(items[to].dataset.node, 'twin');
     items[to].scrollIntoView({ block: 'nearest' });
     twin.setAttribute('aria-activedescendant', items[to].id);
@@ -729,7 +744,7 @@
     document.documentElement.style.colorScheme = look.theme;
     document.documentElement.dataset.look = state.look;
     document.documentElement.dataset.theme = look.themeId;
-    press('[data-look]', b => b.dataset.look === state.look);
+    press('button[data-look]', b => b.dataset.look === state.look);      // buttons only: <html> carries data-look too
     switcher.show(state.look);
     themeSwitcher.rebuild(); themeSwitcher.show(look.themeId);
     state.lookSignature = K.signature(look);
@@ -781,10 +796,18 @@
   }
   function setIsolated(on) {
     const n = model.nodes.get(state.selected);
-    if (on && n && n.col !== L.DOCK) view.isolate(n.col); else view.release();
+    if (on && n && n.col !== L.DOCK) { view.isolate(n.col); isolatedKey = model.columns[n.col] || ''; } else view.release();
     $('isolate').setAttribute('aria-pressed', String(view.isolated != null));
     $('isolate').disabled = view.isolated == null && !(n && n.col !== L.DOCK);
     save();
+  }
+  /** Isolate follows its session, not a column number: it is released when the session leaves (or its column goes to
+      another session), and it follows the session when Tidy renumbers the columns. */
+  function keepIsolated() {
+    if (view.isolated == null) return;
+    const col = isolatedKey ? model.columns.indexOf(isolatedKey) : -1;
+    if (col < 0) setIsolated(false);
+    else if (col !== view.isolated) { view.isolated = col; view.frame([col]); save(); }
   }
   function setSpread(on) {
     view.setSpread(on ? L.SPREAD : 1); $('spread').setAttribute('aria-pressed', String(on));
@@ -815,7 +838,7 @@
     save();
   });
   $('isolate').addEventListener('click', () => setIsolated(view.isolated == null));
-  $('tidy').addEventListener('click', () => { model.tidy(); view.dataChanged(); });
+  $('tidy').addEventListener('click', () => { model.tidy(); keepIsolated(); view.dataChanged(); });
   $('list-toggle').addEventListener('click', () => { const on = !document.body.classList.contains('show-list'); setList(on); if (on) twin.focus(); save(); });
 
   /* ---------- state across reloads: VS Code destroys a hidden tab's page ---------- */
@@ -842,13 +865,16 @@
     const c = view.camera, b = view.savedCamera;
     // The camera's fields, by hand: its four, and a lens only where a space gave it one (an optional field of v 1).
     const kept = cam => Object.assign({ yaw: cam.yaw, pitch: cam.pitch, distance: cam.distance, target: cam.target.slice() }, cam.lens === undefined ? {} : { lens: cam.lens });
+    // Until the first snapshot the page has no selection or isolated column of its own: what was saved stands, so a
+    // second reload before the hub answers loses nothing.
+    const early = !state.snapshots;
     const s = {
       v: 1, look: state.look, themes: state.themes, kind: state.kind,
       camera: kept(c),
-      savedCamera: b ? kept(b) : null,
-      isolated: view.isolated, spread: view.spread !== 1, motion: view.motion, list: document.body.classList.contains('show-list'),
-      selected: state.selected, scope: state.snapshots ? state.scope : saved.scope,
-      follow: view.isolated == null && cameraKey() === framed.key        // the camera still stands where the page framed it
+      savedCamera: early ? (saved.savedCamera ? kept(saved.savedCamera) : null) : b ? kept(b) : null,
+      isolated: early ? saved.isolated : view.isolated, spread: view.spread !== 1, motion: view.motion, list: document.body.classList.contains('show-list'),
+      selected: early ? saved.selected : state.selected, scope: early ? saved.scope : state.scope,
+      follow: early ? saved.follow : view.isolated == null && cameraKey() === framed.key        // the camera still stands where the page framed it
     };
     const text = JSON.stringify(s);
     if (text === lastSaved) return;
@@ -859,7 +885,7 @@
   function restoreView() {
     if (!saved.camera || saved.scope !== state.scope) return false;
     view.camera = saved.camera;
-    if (saved.isolated != null && model.columns[saved.isolated] != null && saved.savedCamera) { view.isolated = saved.isolated; view.savedCamera = saved.savedCamera; }
+    if (saved.isolated != null && model.columns[saved.isolated] != null && saved.savedCamera) { view.isolated = saved.isolated; view.savedCamera = saved.savedCamera; isolatedKey = model.columns[saved.isolated]; }
     else if (saved.isolated != null && saved.savedCamera) view.camera = saved.savedCamera;
     // A camera the page had framed itself goes on following new sessions; one the owner had moved stays theirs.
     framed = saved.follow && view.isolated == null ? { key: cameraKey(), cols: [] } : { key: '', cols: model.columnsInUse() };
