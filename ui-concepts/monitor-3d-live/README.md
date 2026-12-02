@@ -89,6 +89,7 @@ To remove everything: run **Remove Collectors**, uninstall the extension, and de
 
 ## Known limits
 
+- **Codex Bash commands.** Select a Bash tool to see command text below each call’s time and result. The editor reads the recent part of that Codex session’s local record and holds matching commands in memory for the selected panel.
 - **Use collectors on a single-user machine with an editor open.** Raw hook payloads can contain prompts, commands and file contents. While the editor is closed, another local program could take the hub’s port, read the payloads and answer Claude Code’s and Grok Build’s hooks, which those tools act on. Claude transcript discovery remains available without collectors.
 - The monitor shows whether collectors are configured and whether Codex is waiting for approval. An already-running session can need a restart before the first hook arrives. The inspector indicates when a session has reported through a hook.
 - Wyarden can show a session's terminal for any of the four tools, Claude Code's chat panel, and a Codex chat tab that is already open. Grok Build and Antigravity have no tab of their own for one session, so a session of theirs that runs outside a terminal only brings its editor window forward. On Windows the terminal of a Codex, Grok Build or Antigravity session is not found.

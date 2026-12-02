@@ -19,6 +19,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const C = require('./contract.js');
 const actions = require('./actions.js');
+const { commandRequest, readCommands } = require('./codex-commands.js');
 const thinking = require('./thinking.js');
 const { checkThinking, createWatch } = require('./thinking-watch.js');
 
@@ -148,6 +149,7 @@ class MonitorView {
   }
   /** No page is there to draw: ask the hub for nothing. */
   pause() {
+    this.commandRequest = null;
     this.thinking.stop();                 // a hidden or closed tab has no page to show it to
     if (!this.ready) return;
     this.ready = false;
@@ -168,6 +170,7 @@ class MonitorView {
   }
   setScope(scope) {
     if (!validScope(scope)) return;
+    this.commandRequest = null;
     void this.context.workspaceState.update(SCOPE_KEY, scope);
     if (this.ready) this.deps.client.update({ scope });
   }
@@ -177,6 +180,7 @@ class MonitorView {
   fromPage(message) {
     if (!message || typeof message !== 'object' || message.v !== C.VERSION) return;
     if (message.type === 'ready') {
+      this.commandRequest = null;
       this.thinking.stop();               // a page that loaded again asks again for what it selects
       this.ready = true;
       this.sendLook(); this.sendThemes(); this.sendHub(); this.sendWorkspaces();
@@ -188,6 +192,10 @@ class MonitorView {
       });
     } else if (message.type === 'scope') {
       this.setScope(message.scope);
+    } else if (message.type === 'commands') {
+      const request = commandRequest(message);
+      this.commandRequest = request;
+      if (request && this.ready) return this.showCommands(request);
     } else if (message.type === 'thinking') {
       // The page names a node, never a path; the answer goes to this page only. checkThinking and the watch never throw.
       const request = checkThinking(message);
@@ -213,6 +221,20 @@ class MonitorView {
       });
     }
     // "select" itself needs nothing from the host: the selection lives in the page. An agent of Claude Code, Codex, Grok Build or Antigravity also sends "thinking", above.
+  }
+
+  async showCommands(request) {
+    let entries = [];
+    try {
+      const { session, calls } = request;
+      const target = await this.deps.client.resolve({ class: 'agent', id: 'a:codex:' + session });
+      if (this.commandRequest !== request) return;
+      if (target?.kind === 'session' && target.agent === 'codex' && target.session === session) {
+        const record = await this.deps.record?.('codex', session);
+        if (record && this.commandRequest === request) entries = await readCommands(record.file, session, calls);
+      }
+    } catch { /* a lookup failure has no display text */ }
+    if (this.commandRequest === request) this.post({ type: 'commands', request: request.request, entries });
   }
 
   actionDeps() {

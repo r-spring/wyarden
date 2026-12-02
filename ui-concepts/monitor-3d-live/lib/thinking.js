@@ -211,4 +211,4 @@ async function readThinking(file, opts) {
   }
 }
 
-module.exports = { readThinking, readerIn, LIMITS };
+module.exports = { readThinking, readerIn, readRange, LIMITS };

@@ -50,6 +50,7 @@
 
   let model = M.create();
   const feed = H.create(api);
+  let commandReadout = { key: '', target: '', request: 0, pending: false, entries: new Map() };
   const canvas = $('scene'), twin = $('twin'), chips = $('chips');
   const SHIPPED = T.shipped(LOOKS);
   let themes = SHIPPED;                      // the shipped themes with the owner's laid over them
@@ -233,13 +234,35 @@
     c.setAttribute('aria-hidden', 'true');
     return backed(c);
   }
+  function followCommands(node, lists) {
+    const rows = lists.filter(list => list.items[0]?.id).flatMap(list => list.items);
+    const target = rows.length ? node.id : '';
+    const key = target ? JSON.stringify([state.scope, target, rows.map(row => [row.id, row.open])]) : '';
+    if (key === commandReadout.key) return;
+    const entries = target === commandReadout.target ? commandReadout.entries : new Map();
+    const ids = new Set(rows.map(row => row.id));
+    for (const id of entries.keys()) if (!ids.has(id)) entries.delete(id);
+    const calls = [...ids].filter(id => !entries.has(id));
+    commandReadout = { target, key, entries, request: commandReadout.request + 1, pending: !!calls.length };
+    if (calls.length || !target) feed.post({ type: 'commands', target, calls, request: commandReadout.request });
+  }
+
+  feed.onCommands = message => {
+    if (message.request !== commandReadout.request || !commandReadout.pending || !Array.isArray(message.entries)) return;
+    for (const [id, command] of message.entries) commandReadout.entries.set(id, command);
+    commandReadout.pending = false;
+    renderInspector();
+  };
+
   function renderInspector() {
     const box = $('inspector'), n = model.nodes.get(state.selected);
     if (!n) {
+      followCommands(null, []);
       box.replaceChildren(el('h2', '', 'Inspector'), el('p', 'empty', 'Nothing is selected. Click a shape, or put the focus on the scene and press an arrow key.'));
       return;
     }
     const d = N.describe(n, model, state.expanded === n.id), v = view.visual(n), head = el('div', 'insp-head'), names = el('div');
+    followCommands(n, d.lists);
     if (n.cls === 'agent' && n.kind !== 'claude' && !n.collector) {
       const calls = d.facts.find(fact => fact[0] === 'Calls');
       if (calls) calls[1] = (n.kind === 'codex' ? 'Session activity can be discovered through the Codex app server. ' : '') + collectorStep(n.kind);
@@ -253,7 +276,13 @@
     parts.push(facts);
     for (const list of d.lists) {
       const ul = el('ul', 'plain');
-      for (const item of list.items) ul.append(el('li', '', item));
+      for (const item of list.items) {
+        if (typeof item === 'string') { ul.append(el('li', '', item)); continue; }
+        const li = el('li', 'call-row', item.label), command = commandReadout.entries.get(item.id);
+        li.append(command ? el('code', 'call-command', command) :
+          el('span', 'call-command empty', commandReadout.pending ? 'Looking up command…' : 'Command unavailable'));
+        ul.append(li);
+      }
       parts.push(el('h3', '', list.title), ul);
     }
     box.replaceChildren(...parts);
