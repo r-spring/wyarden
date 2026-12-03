@@ -88,6 +88,23 @@ test('floor geometry follows live resource growth, camera changes and resizing w
   assert.deepEqual(view.hit, fresh.view.hit);
 });
 
+test('a custom space reuses projected geometry until its model or camera moves', () => {
+  const model = M.create(), id = session(model, 'space-fixture');
+  const look = require('../media/look-glasshouse-original.js');
+  const { view, frame } = scene(model, look);
+  const hull = () => view.hit.find(node => node.id === id).hull;
+  const first = hull();
+  frame();
+  assert.strictEqual(hull(), first);
+  view.camera.yaw += .2;
+  frame();
+  assert.notDeepEqual(hull(), first);
+  const turned = view.spaceGeometry;
+  model.apply({ ...base('space-fixture'), t: 2000, ev: 'wait.start', why: 'permission' });
+  frame();
+  assert.notEqual(view.spaceGeometry, turned);
+});
+
 test('the two solids: an icosahedron has 12 corners and 30 edges, a dodecahedron 20 and 30, and each stands on its floor', () => {
   for (const [name, corners, degree] of [['icosahedron', 12, 5], ['dodecahedron', 20, 3]]) {
     const mesh = E.shapes[name](20);

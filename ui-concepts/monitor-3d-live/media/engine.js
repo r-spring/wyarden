@@ -1024,7 +1024,7 @@
       // What the camera's words count between two inputs (a quarter turn, a storey), and the distance the last fit set
       // (the wheel word 'lean' measures from it). None of them is saved, and none is counted in time.
       this.rest = { turn: 0, step: 0 }; this.fitDistance = null; this.savedFit = null;
-      this.spaceKept = null; this.spaceBackdropKept = null; this.drawnLinks = []; this.drawnArcs = [];
+      this.spaceKept = null; this.spaceGeometry = null; this.spaceBackdropKept = null; this.drawnLinks = []; this.drawnArcs = [];
       this.spaceInfo = { id: spaceId(options.look), asked: 0, ms: 0, places: 0, error: '', over: {}, routeErrors: 0 };
       this.width = 1; this.height = 1; this.ratio = 1;
       this.selected = ''; this.hover = ''; this.spread = 1; this.motion = false; this.isolated = null; this.savedCamera = null;
@@ -1037,12 +1037,12 @@
     }
 
     /* ----- what the page may ask for ----- */
-    setModel(model) { this.model = model; this.afterglow = []; this.pulses.clear(); this.seenLinks.clear(); this.isolated = null; this.spaceKept = null; this.redraw.request('data'); }
+    setModel(model) { this.model = model; this.afterglow = []; this.pulses.clear(); this.seenLinks.clear(); this.isolated = null; this.spaceKept = null; this.spaceGeometry = null; this.redraw.request('data'); }
     /** Returns whether the look's space is another one than before. Then Isolate is released and Separate is off: the page
         goes to the new space's starting view. Between two looks of one space (NEXUS and Glasshouse) nothing else changes. */
     setLook(look) {
       const changed = spaceId(look) !== spaceId(this.look);
-      this.look = look; this.meshes.clear(); this.backdropKept = null; this.spaceKept = null; this.spaceBackdropKept = null;
+      this.look = look; this.meshes.clear(); this.backdropKept = null; this.spaceKept = null; this.spaceGeometry = null; this.spaceBackdropKept = null;
       if (changed) { this.release(); this.spread = 1; delete this.camera.lens; this.rest = { turn: 0, step: 0 }; this.fitDistance = null; }
       this.spaceInfo = Object.assign({}, this.spaceInfo, { id: spaceId(look), error: '' });
       this.redraw.request('input');
@@ -1679,7 +1679,7 @@
      * the kept build (askSpace): a frame asks the look nothing and only projects.
      */
     drawSpace(reasons, S) {
-      const started = this.redraw.now(), ctx = this.ctx, w = this.width, h = this.height, model = this.model, look = this.look, pal = look.palette;
+      const started = this.redraw.now(), ctx = this.ctx, w = this.width, h = this.height, look = this.look, pal = look.palette;
       const flat = S.camera.flat, P = frameProjection(this.camera, w, h, flat, this.camera.lens || 1);
       const seg = (a, b) => { if (a && b) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } };
       const stroke = (color, alpha, width, dash) => { ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || NO_DASH); ctx.stroke(); };
@@ -1704,23 +1704,12 @@
       this.drawLabels(S, placed, k, px, fit, P);
 
       /* 2. Where every placed node is on screen: its world corners were worked out when the space was asked.   space: 3 */
-      const vis = new Map(), fb = S.faces ? faceBasis(this.camera) : null;
-      let offscreen = 0;
-      for (const n of model.nodes.values()) {
-        const rec = S.nodes.get(n.id);
-        if (!rec) continue;
-        const mesh = rec.mesh, at = rec.at, size = rec.k;
-        let pts;
-        if (rec.face === 'lie') pts = mesh.vertices.map(q => P([at[0] + size * (q[0] * fb.r[0] - q[1] * fb.f[0] + q[2] * fb.u[0]), at[1] + size * (q[0] * fb.r[1] - q[1] * fb.f[1] + q[2] * fb.u[1]), at[2] + size * (q[0] * fb.r[2] - q[1] * fb.f[2] + q[2] * fb.u[2])]));
-        else if (rec.face) { const half = mesh.height / 2; pts = mesh.vertices.map(q => P([at[0] + size * (q[0] * fb.r[0] + (q[1] - half) * fb.u[0] + q[2] * fb.f[0]), at[1] + size * (q[0] * fb.r[1] + (q[1] - half) * fb.u[1] + q[2] * fb.f[1]), at[2] + size * (q[0] * fb.r[2] + (q[1] - half) * fb.u[2] + q[2] * fb.f[2])])); }
-        else pts = rec.verts.map(P);
-        const c = P(rec.mid);
-        if (!c || pts.some(q => !q)) continue;
-        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-        for (const q of pts) { if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x; if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y; }
-        if (c.x < 0 || c.x > w || c.y < 0 || c.y > h) offscreen++;
-        vis.set(n.id, { n, v: rec.v, mesh, base: at, k: size, rec, pts, c, hull: hull(pts), minX, maxX, minY, maxY });
+      const fb = S.faces ? faceBasis(this.camera) : null, camera = this.camera;
+      const pose = [w, h, camera.yaw, camera.pitch, camera.distance, camera.lens, ...camera.target].join('|');
+      if (this.spaceGeometry?.S !== S || this.spaceGeometry.pose !== pose) {
+        this.spaceGeometry = { S, pose, ...this.projectSpaceNodes(S, P, fb) };
       }
+      const { vis, offscreen, order } = this.spaceGeometry;
       const middle = item => item.rec.mid;                                                    /* space: 4 */
       const portAt = (item, name) => {                                                        /* space: 5 */
         const index = [...item.n.ports.keys()].indexOf(name);
@@ -1735,8 +1724,29 @@
       /* 3 to 6: drawRest, as for the floors. The scale at what the view looks at: an eye that stands at its target
          (distance 0) reads the scale at the space's centre.                                                   space: 11 */
       const far = flat || this.camera.distance >= 1 ? this.camera.distance : (P(S.center) || { depth: 1 }).depth;
-      this.drawRest(reasons, S, { started, P, vis, offscreen, placed, k, px, middle, portAt, reference: Math.min(w, h) * 1.28 * (this.camera.lens || 1) / Math.max(1, far),
+      this.drawRest(reasons, S, { started, P, vis, offscreen, order, placed, k, px, middle, portAt, reference: Math.min(w, h) * 1.28 * (this.camera.lens || 1) / Math.max(1, far),
         near: n => S.near.has(n.id), third: item => item.rec.side + 1 });                     /* space: 9, 10 */
+    }
+
+    projectSpaceNodes(S, P, fb) {
+      const vis = new Map(), w = this.width, h = this.height;
+      let offscreen = 0;
+      for (const n of this.model.nodes.values()) {
+        const rec = S.nodes.get(n.id);
+        if (!rec) continue;
+        const mesh = rec.mesh, at = rec.at, size = rec.k;
+        let pts;
+        if (rec.face === 'lie') pts = mesh.vertices.map(q => P([at[0] + size * (q[0] * fb.r[0] - q[1] * fb.f[0] + q[2] * fb.u[0]), at[1] + size * (q[0] * fb.r[1] - q[1] * fb.f[1] + q[2] * fb.u[1]), at[2] + size * (q[0] * fb.r[2] - q[1] * fb.f[2] + q[2] * fb.u[2])]));
+        else if (rec.face) { const half = mesh.height / 2; pts = mesh.vertices.map(q => P([at[0] + size * (q[0] * fb.r[0] + (q[1] - half) * fb.u[0] + q[2] * fb.f[0]), at[1] + size * (q[0] * fb.r[1] + (q[1] - half) * fb.u[1] + q[2] * fb.f[1]), at[2] + size * (q[0] * fb.r[2] + (q[1] - half) * fb.u[2] + q[2] * fb.f[2])])); }
+        else pts = rec.verts.map(P);
+        const c = P(rec.mid);
+        if (!c || pts.some(q => !q)) continue;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const q of pts) { if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x; if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y; }
+        if (c.x < 0 || c.x > w || c.y < 0 || c.y > h) offscreen++;
+        vis.set(n.id, { n, v: rec.v, mesh, base: at, k: size, rec, pts, c, hull: hull(pts), minX, maxX, minY, maxY });
+      }
+      return { vis, offscreen, order: [...vis.values()].sort((a, b) => b.c.depth - a.c.depth) };
     }
 
     /**
@@ -1843,7 +1853,7 @@
       for (const link of model.links.values()) drawLink(link, false);
 
       /* 4. Nodes, far to near. The mesh and its colour come from the class; the state adds a mark beside it. */
-      const order = [...vis.values()].sort((a, b) => b.c.depth - a.c.depth);
+      const order = f.order || [...vis.values()].sort((a, b) => b.c.depth - a.c.depth);
       if (this.quietDots?.palette !== pal || this.quietDots?.ratio !== this.ratio) this.quietDots = dotSprites(pal, this.ratio);
       const quietDots = this.quietDots;
       this.hit = [];
@@ -1864,8 +1874,13 @@
           if (item.mesh.faces || (!pal.solid && !opacity)) trace(ctx, [item.hull]);
           stroke(pal.ink, chosen ? 1 : .6, chosen ? 2.6 : 1.4, chosen ? NO_DASH : [3, 3]);
         }
-        ctx.beginPath();
-        for (const [a, b] of item.mesh.lines) seg(item.pts[a], item.pts[b]);
+        if (n.file && !chosen && !hovered && !item.mesh.faces && Math.max(item.maxX - item.minX, item.maxY - item.minY) < 10) {
+          // Interior edges merge at this size. Keep the hit area and the outer edge until zoom or focus brings the detail back.
+          if (!pal.solid && !opacity) trace(ctx, [item.hull]);
+        } else {
+          ctx.beginPath();
+          for (const [a, b] of item.mesh.lines) seg(item.pts[a], item.pts[b]);
+        }
         // The edges: the class's colour, or the look's one outline colour (palette.outline) over a fill in the class's colour.
         const dash = v.outline === 'dashed' ? [4, 4] : NO_DASH, edge = pal.outline || v.color;
         if (look.glow) stroke(v.color, .16, look.lineWidth * 3.4, dash);
