@@ -633,6 +633,10 @@ describe('the live page in a headless browser', () => {
     assert.doesNotMatch(await h.eval(text('#live')), /needs you/, 'no second announcement');
     // Isolate the second session; the arrows stay in its column; Tidy renumbers and Isolate follows; its drop releases it.
     await h.eval(`(Monitor3D.select('${id(2)}', 'model'), document.getElementById('scene').focus(), 1)`);
+    assert.match(await h.eval(text('#inspector')), /Waiting for approval/);
+    await h.deliver(S.eventRecords(K.shop, [{ ...wait(2), t: t0 + 13000, seq: 13, why: 'question' }]));
+    await sleep(300);
+    assert.match(await h.eval(text('#inspector')), /Waiting for your answer/);
     await h.key('Enter', 'Enter', 13);
     await sleep(300);
     assert.equal(await h.eval('Monitor3D.view.isolated'), 1);

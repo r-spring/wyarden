@@ -418,7 +418,8 @@
 
   function renderSession(n, d) {
     const { mode, content, visible, loading, panel: cached } = sessionReadout;
-    const waiting = n.wait?.why === 'question';
+    const waiting = n.wait?.why === 'question' ? 'Waiting for your answer' :
+      n.wait?.why === 'permission' ? 'Waiting for approval' : '';
     const speaker = n.sub ? d.title : N.providerName(n.kind);
     if (mode !== 'tools' && cached?.mode === mode && cached.content === content && cached.visible === visible &&
         cached.loading === loading && cached.waiting === waiting && cached.speaker === speaker) return cached.node;
@@ -429,7 +430,7 @@
       controls.append(inspectorButton(name, mode, () => { sessionReadout.mode = mode; renderInspector(); }, sessionReadout.mode === mode));
     }
     panel.append(controls);
-    if (waiting && mode !== 'tools') panel.append(el('p', 'activity-outcome', 'Waiting for your answer'));
+    if (waiting) panel.append(el('p', 'activity-outcome', waiting));
     if (mode === 'tools') {
       panel.append(renderOperation(n, d));
       return panel;
