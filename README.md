@@ -1,49 +1,63 @@
-# Wyarden 3D Monitor
+<p align="center">
+  <img src="https://raw.githubusercontent.com/r-spring/wyarden/main/ui-concepts/monitor-3d-live/media/wyarden-icon.png" width="76" height="76" alt="">
+</p>
 
-Wyarden shows coding agents working in your open workspaces, including sessions launched from a separate terminal. The 3D view connects each session to the tools, files, URLs, and MCP servers its provider reports.
+<h1 align="center">Wyarden 3D Monitor</h1>
 
-The **0.6.5 source build** supports live **Claude Code, Codex, Grok Build, and Antigravity** sessions. Build the VSIX from this checkout using the commands below. For a published build, check the provider support listed with that release. [Release downloads](https://github.com/r-spring/wyarden/releases) · [User guide](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md)
+<p align="center"><strong>See your coding agents at work.</strong></p>
+<p align="center">Follow Claude Code, Codex, Grok Build and Antigravity across your open editor windows.</p>
 
-![The monitor: four agents, one from each provider, with lines to the tools they are calling and the files they touch](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/monitor.png)
+<p align="center">
+  <strong><a href="https://marketplace.visualstudio.com/items?itemName=r-spring.wyarden-monitor-3d">Install in VS Code</a></strong> ·
+  <a href="https://open-vsx.org/extension/r-spring/wyarden-monitor-3d">Open VSX</a> ·
+  <a href="https://github.com/r-spring/wyarden/releases/latest">Download the VSIX</a> ·
+  <a href="https://wyarden.com/">Website</a>
+</p>
 
-The picture shows invented demo sessions. [wyarden.com](https://wyarden.com) has more.
+<a href="https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-overview.webp"><img src="https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-overview.webp" alt="Wyarden’s NEXUS view with four demo sessions above their tools, files and MCP servers. Each provider has its own colour." width="100%"></a>
 
-## Install and see the agents already running
+*Wyarden 0.6.5 source build with synthetic sessions. Check the release notes for the version you install.* [Releases](https://github.com/r-spring/wyarden/releases)
 
-1. Install **Wyarden 3D Monitor** from your editor's Extensions view (VS Code Marketplace or Open VSX, `r-spring.wyarden-monitor-3d`), or install a VSIX using **Extensions: Install from VSIX…**. After an update, reload your connected editor windows when their active work is finished.
-2. Open the project folder where your agent is running. Agents whose working directory is in an open folder or one of its subfolders are eligible. Open a sibling worktree as an additional folder if its path sits outside the workspace.
-3. Click **3D Monitor** in the status bar or run **Wyarden 3D Monitor: Open**. Pick the workspace chip for that editor window or choose **All open**.
-4. Run **Wyarden 3D Monitor: Set Up Collectors…** and review the proposed changes. Restart Codex and approve the Wyarden commands in `/hooks`. Restart Grok Build and Antigravity to load their hooks. Give each provider a task in an open project, such as reading a project file. Its name and tool activity appear under that workspace and **All open**.
+## Start here
 
-Claude Code sessions can also appear from their existing session files, with transcript activity marked **derived**. Codex can show threads loaded by a reachable local app server before hook activity arrives. Use collectors on a single-user machine and keep an editor window with Wyarden open. [Collector setup and privacy](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md#optional-collectors)
+1. **Install Wyarden 3D Monitor.** In your editor’s Extensions view, search for `r-spring.wyarden-monitor-3d`. For a downloaded `.vsix`, press **F1** and run **Extensions: Install from VSIX…**. Wyarden supports Windows and Linux, with VS Code 1.88 or later or an equivalent VSCodium or Code – OSS build.
+2. **Open the folder where your agent is working.** Press **F1**, run **Wyarden 3D Monitor: Open**, then click **All open**. You can also click **3D Monitor** in the status bar. If the agent is working in a sibling Git worktree, add that folder to the workspace or open it in its own editor window.
+3. **Send your agent a small task.** Ask it to read your project’s README. Claude Code can show activity from its local transcript. For direct tool events, run **Wyarden 3D Monitor: Set Up Collectors…**, review the changes, then restart the provider. In Codex, review and approve the Wyarden entries in `/hooks`.
 
-## Learn and troubleshoot
+[Follow the illustrated setup guide](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md) · [Provider setup](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md#optional-collectors) · [Troubleshooting](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md#troubleshoot)
 
-- Follow the [user guide](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md) for the controls, multi-window setup, updates, removal, and troubleshooting.
-- See [what is in the current preview](https://github.com/r-spring/wyarden/blob/main/ui-concepts/monitor-3d-live/README.md).
-- Report a problem with the Wyarden version, editor version, OS, and steps to reproduce. Share only sanitized logs and screenshots. [Issues](https://github.com/r-spring/wyarden/issues) · [Private security reporting](https://github.com/r-spring/wyarden/security/advisories/new)
+## Follow a session
+
+- **See what’s happening.** Choose a workspace chip or **All open**. Follow an agent’s connections to its tools, files and MCP servers. Hover over the agent for its title and latest call.
+- **Read what the provider recorded.** Select an agent for **Conversation**, **Terminal** and **Tool activity**. Select a file or tool to inspect recorded diffs, command output or returned search results. Double-click an agent to return to its editor window and, when Wyarden can match it, its terminal or chat.
+- **Choose your view.** **Look** changes the scene’s layout. **Theme** changes its colours. Wyarden ships with 19 looks and 20 themes.
+
+<p>
+  <a href="https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-conversation.webp"><img src="https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-conversation.webp" alt="Conversation tab showing a checkout question and the selected agent’s reply." width="49%"></a>
+  <a href="https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-file-diff.webp"><img src="https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-file-diff.webp" alt="File inspector showing the removed and added lines of a checkout total change." width="49%"></a>
+</p>
+
+<p>
+  <a href="https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-terminal.webp"><img src="https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-terminal.webp" alt="Terminal tab showing a recorded Node test command and its passing output." width="49%"></a>
+  <a href="https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-looks.webp"><img src="https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-looks.webp" alt="The same demo sessions in Skyline, Apiary, Orbital and Switchboard." width="49%"></a>
+</p>
+
+Wyarden reads session details locally in the editor. The available detail depends on the provider and the records it keeps. [How the inspector and collectors handle local data](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md#privacy-and-local-state)
 
 ## Build from source
 
-Clone the repository. Use a current Node.js LTS from the repository root.
+Install Git and a current Node.js LTS, then run these commands in a terminal. The packer uses Node’s built-in modules.
 
-```sh
+~~~sh
+git clone https://github.com/r-spring/wyarden.git
+cd wyarden
 node ui-concepts/monitor-3d-live/tools/pack.js
-node --test "ui-concepts/monitor-3d-live/test/*.test.js"
-```
+~~~
 
-The packer writes one VSIX for all supported hosts under `ui-concepts/monitor-3d-live/dist/`. Install it using the same VSIX command above. The browser-dependent tests use Edge or Chrome when available.
+Open **Extensions: Install from VSIX…** in your editor and select the `.vsix` printed by the packer from `ui-concepts/monitor-3d-live/dist/`. The same VSIX works in the supported editors on Windows and Linux. For a published version, use the source archive attached to that release. [Build and verification instructions](https://github.com/r-spring/wyarden/blob/main/CONTRIBUTING.md) · [Releases](https://github.com/r-spring/wyarden/releases)
 
-## Support Wyarden
+## Project links
 
-Thank you so much for using Wyarden. Building and maintaining an open-source tool takes a lot of late nights, and every install, star, bug report, and kind word genuinely means the world to me.
+[What changed](https://github.com/r-spring/wyarden/blob/main/CHANGELOG.md) · [Report an issue](https://github.com/r-spring/wyarden/issues) · [Report a security issue privately](https://github.com/r-spring/wyarden/security/advisories/new) · [Contribute](https://github.com/r-spring/wyarden/blob/main/CONTRIBUTING.md)
 
-Wyarden is and will always be free to use. If it has been helpful in your daily work and you are in a position to support ongoing development, I would be deeply grateful for any contribution—no matter how small:
-
-- **[GitHub Sponsors](https://github.com/sponsors/r-spring)** — one-time or monthly, directly through GitHub
-
-Even if you cannot donate, sharing Wyarden or checking out my other open-source VS Code extension, **[Entomatical](https://github.com/r-spring/entomatical-public)** (a task board for coding agents), is already a huge help. Thank you again for being here and giving my work a try.
-
-## About
-
-Wyarden is maintained by Robert Spring and licensed under the GNU General Public License v3. Entomatical, the separate VS Code task board, has its own source and release guides. [Maintainer](https://github.com/r-spring) · [Changelog](https://github.com/r-spring/wyarden/blob/main/CHANGELOG.md) · [License](https://github.com/r-spring/wyarden/blob/main/LICENSE) · [Entomatical](https://github.com/r-spring/entomatical-public)
+Wyarden is free and open source under GPL-3.0 and maintained by Robert Spring. Every install, star, bug report and contribution helps. [License](https://github.com/r-spring/wyarden/blob/main/LICENSE) · [GitHub Sponsors](https://github.com/sponsors/r-spring) · [Robert’s GitHub profile](https://github.com/r-spring)
