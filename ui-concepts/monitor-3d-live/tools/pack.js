@@ -17,6 +17,12 @@ const ROOT = path.resolve(__dirname, '..');
 const REPO = path.resolve(ROOT, '..', '..');
 /** What ships: the host's files, the page, and the two texts an editor shows. Tests and tools do not. The repository's LICENSE and CHANGELOG.md are added in build(). */
 const SHIPPED = ['package.json', 'extension.js', 'README.md', 'lib', 'media'];
+const TEXT_EXTENSIONS = new Set(['.css', '.html', '.js', '.json', '.md', '.svg', '.txt']);
+
+function packageBytes(name, bytes) {
+  // Git on Windows can check out the same source with different line endings.
+  return TEXT_EXTENSIONS.has(path.extname(name)) ? Buffer.from(bytes.toString('utf8').replace(/\r\n/g, '\n')) : bytes;
+}
 const TYPES = { '.json': 'application/json', '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css', '.md': 'text/markdown', '.txt': 'text/plain', '.png': 'image/png', '.svg': 'image/svg+xml', '.vsixmanifest': 'text/xml' };
 
 function filesUnder(rel) {
@@ -124,9 +130,9 @@ function build() {
   const entries = [
     { name: 'extension.vsixmanifest', data: Buffer.from(manifest(pkg), 'utf8') },
     { name: '[Content_Types].xml', data: Buffer.from(contentTypes([...names, 'LICENSE.txt']), 'utf8') },
-    { name: 'extension/LICENSE.txt', data: fs.readFileSync(license) },
-    { name: 'extension/CHANGELOG.md', data: fs.readFileSync(changelog) },
-    ...names.map(name => ({ name: 'extension/' + name, data: fs.readFileSync(path.join(ROOT, name)) }))
+    { name: 'extension/LICENSE.txt', data: packageBytes('LICENSE.txt', fs.readFileSync(license)) },
+    { name: 'extension/CHANGELOG.md', data: packageBytes('CHANGELOG.md', fs.readFileSync(changelog)) },
+    ...names.map(name => ({ name: 'extension/' + name, data: packageBytes(name, fs.readFileSync(path.join(ROOT, name))) }))
   ];
   const out = path.join(ROOT, 'dist', pkg.name + '-' + pkg.version + '.vsix');
   fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -140,4 +146,4 @@ if (require.main === module) {
   console.log('\n' + entries.length + ' files, ' + fs.statSync(out).size + ' bytes: ' + out);
 }
 
-module.exports = { build, zip, crc32, manifest, contentTypes, SHIPPED };
+module.exports = { build, zip, crc32, manifest, contentTypes, packageBytes, SHIPPED };

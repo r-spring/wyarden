@@ -21,6 +21,19 @@ function zipNames(buffer) {
 }
 
 describe('the VSIX', () => {
+  it('produces the same archive for LF and CRLF source without rewriting binary assets', () => {
+    const { packageBytes, zip } = require('../tools/pack.js');
+    const image = Buffer.from([137, 80, 78, 71, 13, 10, 255]);
+    const binary = { name: 'extension/media/example.png', data: packageBytes('example.png', image) };
+    const build = eol => zip([
+      { name: 'extension/LICENSE.txt', data: packageBytes('LICENSE.txt', Buffer.from('License' + eol)) },
+      { name: 'extension/extension.js', data: packageBytes('extension.js', Buffer.from("'use strict';" + eol)) },
+      binary
+    ]);
+    assert.deepEqual(build('\n'), build('\r\n'));
+    assert.strictEqual(binary.data, image);
+  });
+
   it('carries the page and no part of tools/ or the tests', () => {
     const { out, entries } = require('../tools/pack.js').build();
     const names = zipNames(fs.readFileSync(out));
