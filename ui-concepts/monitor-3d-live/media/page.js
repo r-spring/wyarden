@@ -881,7 +881,12 @@
   function syncPanels() {
     const changes = model.takeChanges();
     keepSelection(false);
-    const waiting = [...model.nodes.values()].filter(n => n.cls === 'agent' && n.status === 'needs').sort((a, b) => a.since - b.since);
+    const waiting = [];
+    for (const session of model.sessions.values()) {
+      const agent = model.nodes.get(session.agentId);
+      if (agent?.status === 'needs') waiting.push(agent);
+    }
+    waiting.sort((a, b) => a.since - b.since);
     const attention = waiting.map(n => n.id).join(' ');
     if (changes.structure || attention !== state.attention) { countLegend(); renderEmpty(); renderStatus(); }
     if (attention !== state.attention) {

@@ -623,6 +623,7 @@ describe('the live page in a headless browser', () => {
     await h.deliver(S.eventRecords(K.shop, events));
     await sleep(500);
     assert.equal(await h.eval("document.documentElement.hasAttribute('aria-pressed')"), false, '<html> is not a pressed button');
+    assert.match(await h.eval(text('#live')), /folder-1 needs you[\s\S]*folder-2 needs you/);
     // A reconnect's snapshot of the same scope says nothing about agents that were already waiting.
     const same = M.create();
     for (const e of events) same.apply(e);
