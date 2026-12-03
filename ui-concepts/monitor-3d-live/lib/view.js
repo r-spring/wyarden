@@ -21,6 +21,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const C = require('./contract.js');
 const actions = require('./actions.js');
 const { callRequest, readCall } = require('./call-details.js');
+const { readFileHistory } = require('./file-history.js');
 const { readSession } = require('./session-content.js');
 const thinking = require('./thinking.js');
 const { checkThinking, createWatch } = require('./thinking-watch.js');
@@ -154,6 +155,7 @@ class MonitorView {
   /** No page is there to draw: ask the hub for nothing. */
   pause() {
     this.callRequest = null;
+    this.fileHistory?.abort();
     this.thinking.stop();                 // a hidden or closed tab has no page to show it to
     if (!this.ready) return;
     this.ready = false;
@@ -175,6 +177,7 @@ class MonitorView {
   setScope(scope) {
     if (!validScope(scope)) return;
     this.callRequest = null;
+    this.fileHistory?.abort();
     this.thinking.stop();
     void this.context.workspaceState.update(SCOPE_KEY, scope);
     if (this.ready) this.deps.client.update({ scope });
@@ -186,6 +189,7 @@ class MonitorView {
     if (!message || typeof message !== 'object' || message.v !== C.VERSION) return;
     if (message.type === 'ready') {
       this.callRequest = null;
+      this.fileHistory?.abort();
       this.thinking.stop();               // a page that loaded again asks again for what it selects
       this.ready = true;
       this.sendLook(); this.sendThemes(); this.sendHub(); this.sendWorkspaces();
@@ -201,6 +205,13 @@ class MonitorView {
       const request = callRequest(message);
       this.callRequest = request;
       if (request && this.ready) return this.showCall(request);
+    } else if (message.type === 'file-history') {
+      this.fileHistory?.abort();
+      if (this.ready && typeof message.target === 'string' && message.target.startsWith('r:') &&
+          message.target.length <= 1200 && Number.isSafeInteger(message.request)) {
+        this.fileHistory = new AbortController();
+        return this.showFileHistory(message.target, message.request, this.fileHistory.signal);
+      }
     } else if (message.type === 'thinking') {
       // The page names a node, never a path; the answer goes to this page only. checkThinking and the watch never throw.
       const request = checkThinking(message);
@@ -248,6 +259,22 @@ class MonitorView {
       }
     } catch { /* a lookup failure has no display text */ }
     if (this.callRequest === request) this.post({ type: 'call-details', request: request.request, ...details });
+  }
+
+  async showFileHistory(id, request, signal) {
+    let edits = null;
+    try {
+      // Hook delivery can precede the provider's write to its local session record.
+      await delay(400, undefined, { signal });
+      const target = await this.deps.client.resolve({ class: 'file-history', id });
+      if (!signal.aborted && target?.kind === 'file-history') {
+        const key = target.agent + ':' + target.session;
+        const transcript = target.agent === 'claude' ? this.deps.session?.(key)?.transcript : undefined;
+        const file = transcript || (await this.deps.record?.(target.agent, target.session, target.cwd))?.file;
+        if (file && !signal.aborted) edits = await readFileHistory(file, target, signal);
+      }
+    } catch { /* a missing or unreadable record has no edit history */ }
+    if (!signal.aborted) this.post({ type: 'file-history', request, edits });
   }
 
   actionDeps() {

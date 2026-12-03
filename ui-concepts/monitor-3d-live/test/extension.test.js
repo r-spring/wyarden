@@ -250,7 +250,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   assert.equal(await post(hub.port, '/wyarden-monitor/h/' + 'x'.repeat(43) + '/claude', { ...common, hook_event_name: 'PreToolUse' }), 404, 'a wrong token is refused');
 
   // A double-click on the file's node.
-  panel.handlers.message({ v: 1, type: 'act', action: 'open', target: { class: 'resource', id: 'r:claude:' + session + ':file:src/' } });
+  panel.handlers.message({ v: 1, type: 'act', action: 'open', target: { class: 'resource', id: 'r:claude:' + session + ':file:src/a.js' } });
   const opened = await until('the editor to open', () => vscode.calls.find(c => c[0] === 'showTextDocument'));
   assert.equal(C.relativeIn(project, opened[1]), 'src/a.js');
 
@@ -306,7 +306,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   await post(hub.port, C.hookPath(hub.ingest, 'claude'), { ...remote, hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: remoteFile }, tool_use_id: 'toolu_remote0001' });
   await until('the second workspace file', () => events().some(e => e.session === remoteSession && e.ev === 'resource.touch'));
   const act = (action, cls, id) => panel.handlers.message({ v: 1, type: 'act', action, target: { class: cls, id } });
-  act('open', 'resource', 'r:claude:' + remoteSession + ':file:src/');
+  act('open', 'resource', 'r:claude:' + remoteSession + ':file:src/other.js');
   await until('the peer to open the file', () => peer.calls.some(c => c[0] === 'showTextDocument' && c[1] === remoteFile));
   assert.ok(!vscode.calls.some(c => c[0] === 'showTextDocument' && c[1] === remoteFile));
 

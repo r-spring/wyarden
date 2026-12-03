@@ -8,6 +8,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { readCall } = require('../lib/call-details.js');
+const { readFileHistory } = require('../lib/file-history.js');
 const { MonitorView } = require('../lib/view.js');
 const M = require('../media/model.js');
 const { findBrowser, Harness, sleep } = require('./page-harness.js');
@@ -85,6 +86,60 @@ test('call lookup reads provider inputs and results from the requested call only
   assert.deepEqual(await readCall(files.antigravity, { agent: 'antigravity', session: 'agy-session', call: 'step-7' }), {});
 });
 
+test('file history reads the full record and isolates each applied change by file and session', async t => {
+  const root = '/example', target = root + '/src/report.txt';
+  const at = '2026-12-01T04:05:06Z', end = '2026-12-01T04:10:11Z';
+  const apply = (id, changes, status = 'completed', thread_id = codex, time = at) => ({
+    type: 'event_msg', timestamp: time, payload: { type: 'item_completed', thread_id, item: { type: 'FileChange', id, status, changes } }
+  });
+  const diff = (file, text) => ({ [file]: { type: 'update', unified_diff: text } });
+  const edit = (id, file, before, after) => claudeRecord('assistant', { type: 'tool_use', id, name: 'Edit',
+    input: { file_path: file, old_string: before, new_string: after } });
+  const result = (id, failed = false) => ({ ...claudeRecord('user', { type: 'tool_result', tool_use_id: id, is_error: failed }), timestamp: at });
+  const many = Array.from({ length: M.HISTORY + 2 }, (_, i) => [edit('edit-' + i, target, 'before ' + i, 'after ' + i), result('edit-' + i)]).flat();
+  const patch = ['*** Begin Patch', '*** Update File: src/report.txt', '@@', '-version 1', '+version 2',
+    '*** Add File: src/other.txt', '+other patch', '*** End Patch'].join('\n');
+  const update = (u, sessionId = 'grok-session') => ({ method: 'session/update', timestamp: at,
+    params: { sessionId, update: { toolCallId: 'grok-edit', sessionUpdate: 'tool_call_update', ...u } } });
+  const grokDiff = (path, newText) => ({ type: 'diff', path, oldText: 'before', newText });
+  const logs = await fixtures(t, {
+    claude: [...many, edit('failed-edit', target, 'after', 'failed'), result('failed-edit', true),
+      edit('same-name', '/another/report.txt', 'before', 'unrelated'), result('same-name'),
+      claudeRecord('user', { type: 'text', text: 'x'.repeat(4 * 1024 * 1024) })],
+    codex: [
+      { type: 'session_meta', payload: { id: codex, cwd: root } },
+      apply('first', { ...diff(target, '-before\n+after'), ...diff(root + '/src/other.txt', '+other file') }),
+      apply('wrong-thread', diff(target, '+other session'), 'completed', 'other-session'),
+      apply('failed', diff(target, '+failed patch'), 'failed'),
+      apply('rename', { [target]: { type: 'update', move_path: root + '/src/renamed.txt', unified_diff: '+moved' } }, 'completed', codex, end),
+      { type: 'response_item', payload: { type: 'custom_tool_call', call_id: 'old-patch', name: 'apply_patch', input: patch } },
+      { type: 'response_item', timestamp: at, payload: { type: 'custom_tool_call_output', call_id: 'old-patch', output: 'Success. Updated the following files:' } }
+    ],
+    grok: [update({ kind: 'edit', content: [grokDiff(target, 'pending')] }),
+      update({ status: 'completed', content: [grokDiff(target, 'applied'), grokDiff(root + '/src/other.txt', 'other file')] })],
+    antigravity: [
+      { type: 'PLANNER_RESPONSE', step_index: 7, tool_calls: [
+        { name: 'write_file', args: { Path: target, Content: 'file text' } },
+        { name: 'write_file', args: { Path: target, Content: 'failed text' } }
+      ] },
+      { type: 'GENERIC', source: 'MODEL', step_index: 8, created_at: at, content: 'irrelevant response' },
+      { type: 'GENERIC', source: 'MODEL', step_index: 9, created_at: end, error: 'failed' }
+    ]
+  });
+  const read = (agent, session, file = target) => readFileHistory(logs[agent], { agent, session, file, cwd: root, root });
+  const all = await read('claude', claude);
+  assert.equal(all.length, M.HISTORY + 2);
+  assert.equal(all.at(-1).diff, '-before 0\n+after 0');
+  assert.deepEqual(await read('codex', codex), [
+    { at: Date.parse(end), label: 'Renamed', diff: '+moved' },
+    { at: Date.parse(at), label: 'Edited', diff: '@@\n-version 1\n+version 2' },
+    { at: Date.parse(at), label: 'Edited', diff: '-before\n+after' }
+  ]);
+  assert.deepEqual(await read('codex', codex, root + '/src/renamed.txt'), [{ at: Date.parse(end), label: 'Renamed', diff: '+moved' }]);
+  assert.deepEqual(await read('grok', 'grok-session'), [{ at: Date.parse(at), label: 'Edited', diff: '-before\n+applied' }]);
+  assert.deepEqual(await read('antigravity', 'agy-session'), [{ at: Date.parse(at), label: 'Written', diff: '+file text' }]);
+});
+
 test('the inspector shows commands, file changes, searches, questions and conversation from provider records', { timeout: 35000, skip: !browser.path && browser.why }, async t => {
   const bash = process.env.WYARDEN_TEST_BASH || (process.platform === 'win32'
     ? path.join(process.env.ProgramFiles || '', 'Git', 'bin', 'bash.exe') : '/bin/bash');
@@ -96,13 +151,15 @@ test('the inspector shows commands, file changes, searches, questions and conver
     type, thread_id: thread, item: { type: 'CommandExecution', id, ...fields }
   } });
   const fileInput = { file_path: '/example/src/report.txt', content: 'hello <example>\n' };
+  const otherFile = { file_path: '/example/src/notes.txt', content: 'notes in another file' };
+  const writtenAt = '2026-12-01T04:05:08.000Z', editedAt = '2026-12-01T04:05:12.000Z';
   const edit = 'toolu_example_edit', web = 'toolu_example_web', ask = 'toolu_example_question', shell = 'toolu_example_shell';
   const question = 'Publish the draft or keep it private?';
   const search = 'harbour water quality report';
   const firstResult = { title: 'Sampling notes', url: 'https://example.invalid/report', snippet: 'Samples were collected on Tuesday.' };
   const filePatch = [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['-hello <example>', '+The sampling report is ready.'] }];
   const use = (id, name, input) => claudeRecord('assistant', { type: 'tool_use', id, name, input });
-  const result = (id, content, toolUseResult) => ({ ...claudeRecord('user', { type: 'tool_result', tool_use_id: id, content }), toolUseResult });
+  const result = (id, content, toolUseResult, timestamp) => ({ ...claudeRecord('user', { type: 'tool_result', tool_use_id: id, content }), toolUseResult, timestamp });
   const files = await fixtures(t, {
     codex: [
       codexItem(complete, { command: [bash, '-c', command] }, 'item_started'),
@@ -113,12 +170,13 @@ test('the inspector shows commands, file changes, searches, questions and conver
     ],
     claude: [
       claudeRecord('user', { type: 'text', text: 'Find the report and update the draft.' }),
-      use(claudeCall, 'Write', fileInput), result(claudeCall, 'File written.'),
+      use(claudeCall, 'Write', fileInput), result(claudeCall, 'File written.', undefined, writtenAt),
+      use('other-write', 'Write', otherFile), result('other-write', 'Notes written.', undefined, writtenAt),
       use(web, 'WebSearch', { query: search }),
       result(web, 'Links: ' + JSON.stringify([firstResult]) + '\n\nThe report describes a new sample.', { query: search, results: [firstResult] }),
       use(edit, 'Edit', { file_path: fileInput.file_path, description: 'Update the report summary',
         old_string: 'hello <example>', new_string: 'The sampling report is ready.' }),
-      result(edit, 'File updated.', { filePath: fileInput.file_path, structuredPatch: filePatch }),
+      result(edit, 'File updated.', { filePath: fileInput.file_path, structuredPatch: filePatch }, editedAt),
       use(ask, 'AskUserQuestion', { questions: [{ question, options: [{ label: 'Keep it private' }, { label: 'Publish' }] }] }),
       result(ask, 'The user chose an option.', { answers: { [question]: 'Keep it private' } }),
       use(shell, 'Bash', { command }), result(shell, output, { stdout: output, stderr: '' }),
@@ -148,7 +206,9 @@ test('the inspector shows commands, file changes, searches, questions and conver
     if (touch) model.apply(event('claude', claude, 'resource.touch', { call, ...touch }));
     model.apply(event('claude', claude, 'tool.end', { call, tool, ok: true }));
   }
-  const resource = [...model.nodes.values()].find(n => n.cls === 'resource' && n.kind === 'file');
+  model.apply(event('claude', claude, 'resource.touch', { call: 'other-write', kind: 'file', op: 'write', path: 'src/notes.txt' }));
+  const resource = model.nodes.get('r:claude:' + claude + ':file:src/report.txt');
+  const notes = model.nodes.get('r:claude:' + claude + ':file:src/notes.txt');
 
   const h = await Harness.start(browser.path);
   t.after(() => h.close());
@@ -156,8 +216,9 @@ test('the inspector shows commands, file changes, searches, questions and conver
   await h.deliver({ v: 1, type: 'records', scope: 'all', records: [{ ctl: 'snapshot', state: model.serialize() }] });
   await sleep(400);
   const view = new MonitorView({}, {}, {
-    client: { resolve: async ({ id }) => id === 'a:codex:' + codex ? { kind: 'session', agent: 'codex', session: codex }
-      : { kind: 'session', agent: 'claude', session: claude } },
+    client: { resolve: async ({ id, class: cls }) => cls === 'file-history' ? { kind: 'file-history', agent: 'claude', session: claude,
+      root: '/example', cwd: '/example', file: id === resource.id ? fileInput.file_path : otherFile.file_path }
+      : id === 'a:codex:' + codex ? { kind: 'session', agent: 'codex', session: codex } : { kind: 'session', agent: 'claude', session: claude } },
     session: () => ({ transcript: files.claude }),
     record: async () => ({ file: files.codex })
   });
@@ -165,7 +226,7 @@ test('the inspector shows commands, file changes, searches, questions and conver
   let reply, contentReady;
   t.after(() => view.thinking.stop());
   view.panel = { webview: { postMessage: message => {
-    if (message.type === 'call-details') reply = message;
+    if (message.type === 'call-details' || message.type === 'file-history') reply = message;
     if (message.type === 'session-content') contentReady?.(message);
   } } };
   const readSelection = async call => {
@@ -174,6 +235,14 @@ test('the inspector shows commands, file changes, searches, questions and conver
     await view.fromPage(request);
     assert.equal(reply.request, request.request);
     await h.deliver(reply);
+  };
+  const readHistory = async file => {
+    const request = (await h.posted()).findLast(message => message.type === 'file-history');
+    assert.equal(request?.target, file.id);
+    await view.fromPage(request);
+    assert.equal(reply.request, request.request);
+    await h.deliver(reply);
+    return reply;
   };
   const inspector = () => h.eval("document.getElementById('inspector').innerText");
   const readout = () => h.eval("[...document.querySelectorAll('#inspector .activity-field')].map(el => [...el.children].map(n => n.textContent))");
@@ -230,12 +299,29 @@ test('the inspector shows commands, file changes, searches, questions and conver
 
   const stale = reply;
   await clickNode(resource.id);
-  await readSelection(edit);
+  const staleFile = await readHistory(resource);
   await h.deliver(stale);
-  assert.match(await inspector(), /Update the report summary[\s\S]*report\.txt[\s\S]*-hello <example>[\s\S]*\+The sampling report is ready\./);
-  assert.doesNotMatch(await inspector(), /UTC|example-claude-session|toolu_example_|Access feed/);
+  assert.match(await inspector(), /report\.txt[\s\S]*Edit history[\s\S]*-hello <example>\s*\+The sampling report is ready\.[\s\S]*\+hello <example>/i);
+  assert.deepEqual(await h.eval("[...document.querySelectorAll('#inspector time')].map(time => time.dateTime)"), [editedAt, writtenAt]);
+  assert.doesNotMatch(await inspector(), /Update the report summary|File updated|File written|notes in another file|toolu_example_|Access feed|Earlier|Later/);
   await snapshot('file-change');
-  await earlier(claudeCall, [['File', fileInput.file_path], ['Written content', fileInput.content], ['Response', 'File written.']]);
+  await selectNode(notes.id);
+  await readHistory(notes);
+  await h.deliver(staleFile);
+  assert.match(await inspector(), /notes\.txt[\s\S]*\+notes in another file/);
+  assert.doesNotMatch(await inspector(), /report\.txt|The sampling report/);
+
+  const liveAt = '2026-12-01T04:05:17.000Z';
+  await h.clearPosted();
+  await fs.appendFile(files.claude, jsonl([use('live-edit', 'Edit', { file_path: otherFile.file_path,
+    old_string: otherFile.content, new_string: 'another edit' }), result('live-edit', 'Done', undefined, liveAt)]));
+  await h.deliver({ v: 1, type: 'records', scope: 'all', records: [
+    event('claude', claude, 'resource.touch', { call: 'live-edit', kind: 'file', op: 'write', path: 'src/notes.txt' })
+  ] });
+  await sleep(200);
+  await readHistory(notes);
+  assert.match(await inspector(), /\+another edit[\s\S]*Written[\s\S]*\+notes in another file/);
+  assert.equal((await h.posted()).some(message => message.type === 'call-details'), false);
 
   await selectNode([...model.nodes.values()].find(n => n.cls === 'resource' && n.kind === 'context').id);
   await readSelection(web);
@@ -258,6 +344,6 @@ test('the inspector shows commands, file changes, searches, questions and conver
   await press('terminal');
   assert.deepEqual(await readout(), pair(command, output));
   assert.doesNotMatch(await inspector(), /UTC|exec-[\da-f-]+|toolu_example_/);
-  assert.doesNotMatch(JSON.stringify(await h.eval('window.__states')), /hello from Bash|literal output|File written/);
+  assert.doesNotMatch(JSON.stringify(await h.eval('window.__states')), /hello from Bash|literal output|The sampling report is ready|another edit/);
   assert.deepEqual(h.errors, []);
 });

@@ -51,7 +51,8 @@
   let model = M.create();
   let isolatedKey = '';                      // the session key of the isolated column (setIsolated), so Isolate follows the session
   const feed = H.create(api);
-  const callReadout = { context: '', choice: '', file: '', key: '', request: 0, pending: false, details: {} };
+  const callReadout = { context: '', choice: '', key: '', request: 0, pending: false, details: {} };
+  const fileReadout = { context: '', revision: 0, request: 0, panel: null };
   const SESSION_PAGE = 30;                 // show older recorded entries on request, keeping live redraws small
   const sessionReadout = { context: '', mode: 'conversation', content: null, loading: true, visible: SESSION_PAGE };
   const canvas = $('scene'), chips = $('chips');
@@ -178,7 +179,7 @@
     const next = n ? model.stackId(n.col, n.floor) : model.nodes.has('a:' + state.owner) ? 'a:' + state.owner : '';
     select(next, 'model');
   }
-  /** A double-click or Ctrl+Enter: a file group or a URL group is opened, a session (or a subagent's
+  /** A double-click or Ctrl+Enter: a file, folder or URL is opened, a session (or a subagent's
       session) is shown. nav.js decides which. */
   function act(id) {
     const a = N.act(model.nodes.get(id), model);
@@ -246,13 +247,13 @@
     c.setAttribute('aria-hidden', 'true');
     return backed(c);
   }
-  function followCall(node, rows, preferEdit) {
+  function followCall(node, rows) {
     const context = node ? JSON.stringify([state.scope, node.id]) : '';
     if (context !== callReadout.context) {
       callReadout.context = context;
-      callReadout.choice = callReadout.file = '';
+      callReadout.choice = '';
     }
-    const row = rows.find(item => item.key === callReadout.choice) || (preferEdit && rows.find(item => item.op === 'write')) || rows[0];
+    const row = rows.find(item => item.key === callReadout.choice) || rows[0];
     const key = row?.call ? JSON.stringify([context, row.session, row.call, row.sub, row.finished]) : '';
     if (key !== callReadout.key) {
       callReadout.key = key;
@@ -304,6 +305,48 @@
     return button;
   }
 
+  function renderFileHistory(edits, outside = false) {
+    const panel = el('div', 'activity-operation file-history');
+    panel.append(el('h3', '', 'Edit history'));
+    if (!edits?.length) {
+      panel.append(el('p', 'empty', outside ? 'The file is outside the workspace. Only its name was recorded.' :
+        edits === undefined ? 'Reading edits…' : edits === null ? 'The session record is unavailable.' : 'No edits were recorded for this file.'));
+      return panel;
+    }
+    for (const edit of edits) {
+      const article = el('article', 'activity-card');
+      const heading = el('header', 'file-edit-heading');
+      heading.append(el('h4', '', edit.label));
+      if (typeof edit.at === 'number' && Math.abs(edit.at) <= 8.64e15) {
+        const date = new Date(edit.at), time = el('time', 'activity-context', date.toLocaleString());
+        time.dateTime = date.toISOString();
+        heading.append(time);
+      }
+      article.append(heading, activityField('', edit.diff, 'diff', 'Diff not recorded.'));
+      panel.append(article);
+    }
+    return panel;
+  }
+
+  function followFile(node) {
+    const context = node ? JSON.stringify([state.scope, node.id]) : '';
+    const revision = node?.writeRevision || 0;
+    const changed = fileReadout.context !== context;
+    if (!changed && revision === fileReadout.revision) return;
+    fileReadout.context = context;
+    fileReadout.revision = revision;
+    if (changed) fileReadout.panel = node ? renderFileHistory(undefined, node.outside) : null;
+    const request = ++fileReadout.request;
+    feed.post(node && !node.outside ? { type: 'file-history', target: node.id, request } : { type: 'file-history', target: null });
+  }
+
+  feed.onFileHistory = message => {
+    if (!fileReadout.context || message.request !== fileReadout.request ||
+        (message.edits !== null && !Array.isArray(message.edits))) return;
+    fileReadout.panel = renderFileHistory(message.edits);
+    renderInspector();
+  };
+
   function renderOperation(n, d) {
     const panel = el('div', 'activity-operation');
     const observed = d.lists.flatMap(list => list.items).filter(item => typeof item !== 'string');
@@ -312,21 +355,7 @@
     const rows = observed.sort((a, b) => b.at - a.at).concat(native.filter(item => item?.call && !known.has(item.call)).map(item => ({
       key: 'recorded:' + item.call, session: n.owner, call: item.call, tool: item.tool, member: item.title
     })));
-    const context = JSON.stringify([state.scope, n.id]);
-    const files = n.cls === 'resource' && n.kind === 'file' ? [...new Set(rows.map(row => row.member).filter(Boolean))] : [];
-    const file = callReadout.context === context && files.includes(callReadout.file) ? callReadout.file : '';
-    const visible = file ? rows.filter(row => row.member === file) : rows;
-    const active = followCall(n, visible, n.cls === 'resource' && n.kind === 'file');
-    if (files.length > 1) {
-      const label = el('label', 'activity-file', 'File'), select = el('select');
-      select.dataset.inspectorControl = 'file';
-      for (const name of ['', ...files]) { const option = el('option', '', name || 'All files'); option.value = name; select.append(option); }
-      select.value = file;
-      select.addEventListener('change', () => {
-        callReadout.file = select.value; callReadout.choice = ''; renderInspector();
-      });
-      label.append(select); panel.append(label);
-    }
+    const active = followCall(n, rows);
     if (!active) {
       const source = n.cls === 'agent' && n.kind !== 'claude' && !n.collector
         ? (n.kind === 'codex' ? 'Session activity can be discovered through the Codex app server. ' : '') + collectorStep(n.kind)
@@ -335,9 +364,9 @@
       return panel;
     }
     const navigation = el('div', 'activity-controls');
-    const index = visible.indexOf(active);
-    for (const [key, label, neighbor] of [['earlier', 'Earlier', visible[index + 1]], ['later', 'Later', visible[index - 1]]]) {
-      if (visible.length < 2) break;
+    const index = rows.indexOf(active);
+    for (const [key, label, neighbor] of [['earlier', 'Earlier', rows[index + 1]], ['later', 'Later', rows[index - 1]]]) {
+      if (rows.length < 2) break;
       const button = inspectorButton(label, key, () => { if (neighbor) { callReadout.choice = neighbor.key; renderInspector(); } });
       button.disabled = !neighbor;
       navigation.append(button);
@@ -433,6 +462,7 @@
 
   function renderInspector() {
     const box = $('inspector'), n = model.nodes.get(state.selected);
+    followFile(n?.cls === 'resource' && n.file ? n : null);
     const focused = box.contains(document.activeElement) ? document.activeElement.dataset.inspectorControl : '';
     const sessionContext = n?.cls === 'agent' ? JSON.stringify([state.scope, n.id]) : '';
     if (sessionContext !== sessionReadout.context) {
@@ -449,6 +479,12 @@
     const caption = n.cls === 'agent' ? [N.providerName(n.kind), n.space || n.root].filter(Boolean).join(' · ') : d.className;
     names.append(el('p', 'insp-class', caption), el('h2', '', (n.cls === 'agent' && n.title) || d.title));
     head.append(icon(v.mesh, v.color, 34), names);
+    if (n.cls === 'resource' && n.file) {
+      followCall(null, []);
+      if (box.lastChild === fileReadout.panel) box.firstChild.replaceWith(head);
+      else box.replaceChildren(head, fileReadout.panel);
+      return;
+    }
     box.replaceChildren(head, n.cls === 'agent' ? renderSession(n, d) : renderOperation(n, d));
     if (focused) [...box.querySelectorAll('[data-inspector-control]')].find(el => el.dataset.inspectorControl === focused)?.focus({ preventScroll: true });
   }

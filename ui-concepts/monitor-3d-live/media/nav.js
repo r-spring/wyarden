@@ -23,7 +23,7 @@
   const clock = t => (Number.isFinite(t) && Math.abs(t) <= 8.64e15 ? new Date(t).toISOString().slice(11, 19) + ' UTC' : 'unknown time');
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
   const stateOf = n => M.STATES[n.status] || M.STATES.rest;
-  const kindName = n => (n.cls === 'resource' ? { file: 'files in a folder', url: 'URLs on a host', context: 'context' }[n.kind] : '');
+  const kindName = n => (n.cls === 'resource' ? { file: n.file ? 'file' : 'folder', url: 'URLs on a host', context: 'context' }[n.kind] : '');
   const own = (object, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(object, key);
   /** A provider's name as the scene writes it ("Claude"); an unknown one as it came. */
   const providerName = kind => (E && E.PROVIDERS && own(E.PROVIDERS, kind) ? E.PROVIDERS[kind] : String(kind || 'agent'));
@@ -103,6 +103,7 @@
     if (n.cls === 'subagent') return 'Subagent of ' + providerName(providerOf(n, model)) + ': ' + n.label + '. ' + state + '. ' + plural(n.calls, 'call') + '.';
     if (n.cls === 'tool') return 'Tool: ' + n.label + '. ' + state + '. ' + plural(n.calls, 'call') + ', ' + n.open + ' open, ' + n.failed + ' failed.';
     if (n.cls === 'mcp') return 'MCP server: ' + n.label + '. ' + state + '. ' + plural(n.calls, 'call') + ', ' + n.open + ' open, ' + plural(n.ports.size, 'tool') + '.';
+    if (n.cls === 'resource' && n.file) return 'File: ' + n.label + '. Edit history.';
     if (n.cls === 'resource') return 'Resource, ' + kindName(n) + ': ' + n.label + '. ' + (n.open ? 'in use. ' : '') + 'read ' + n.reads + ', write ' + n.writes + (n.searches ? ', search ' + n.searches : '') + (n.unknowns ? ', unknown ' + n.unknowns : '') + '.';
     const what = { subagent: 'subagent', tool: 'tool', resource: 'resource', mcp: 'MCP server' }[n.of];
     return 'Stack: ' + plural(n.count, what) + ' folded' + (n.open ? ', ' + n.open + ' in use' : '') + '.';
@@ -113,7 +114,7 @@
   const opens = n => !!n && n.cls === 'resource' && (n.kind === 'file' || n.kind === 'url');
   /**
    * What a double-click or Ctrl+Enter on this node asks the host for, or null when it asks for nothing.
-   * A file group or a URL group is opened. An agent is shown (its terminal or chat panel), and a subagent
+   * A file, directory or URL group is opened. An agent is shown (its terminal or chat panel), and a subagent
    * shows the agent of its own session: the host knows a session by its agent node, not by a subagent.
    * A subagent whose session or agent node is not in the model asks for nothing.
    */
@@ -216,6 +217,8 @@
       fact('Calls', n.calls + ', ' + n.open + ' open, ' + n.failed + ' failed'); fact('Last call', result(n));
       fact('Used by', [...n.usedBy].map(key => { const s = model.sessions.get(key), a = s && model.nodes.get(s.agentId); return a ? sessionName(a) : ''; }).filter(Boolean).join(', '));
       out.lists.push({ title: 'Tools (' + (n.ports.size + n.morePorts) + ')', items: [...n.ports.values()].map(p => p.name + '  ' + plural(p.calls, 'call') + (p.open ? ', ' + p.open + ' open' : '') + (p.failed ? ', ' + p.failed + ' failed' : '')) });
+    } else if (n.cls === 'resource' && n.file) {
+      out.className = 'File';
     } else if (n.cls === 'resource') {
       fact('Kind', kindName(n)); fact(n.kind === 'url' ? 'Host' : n.kind === 'file' ? 'Folder' : 'Item', n.group); fact('Agent', ownerLabel(n, model));
       fact('Touches', n.touches + ': read ' + n.reads + ', write ' + n.writes + ', search ' + n.searches + ', unknown ' + n.unknowns);
@@ -225,7 +228,7 @@
       for (const session of model.sessions.values()) {
         const agent = model.nodes.get(session.agentId);
         // Paths are relative to a workspace. Outside paths and anonymous context items have no shared identity.
-        if (session !== owner && n.kind !== 'url' && !(n.kind === 'file' && ws && agent?.ws === ws && !n.group.startsWith('('))) continue;
+        if (session !== owner && n.kind !== 'url' && !(n.kind === 'file' && ws && agent?.ws === ws && !n.outside)) continue;
         const resource = model.nodes.get('r:' + session.key + ':' + n.kind + ':' + n.group);
         if (!resource) continue;
         touches += resource.touches;

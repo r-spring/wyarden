@@ -112,10 +112,11 @@ canvas#scene:focus-visible { outline-offset: -3px; }
 .activity-session, .activity-operation { margin-top: 10px; min-width: 0; }
 .activity-controls { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; }
 .activity-button { font-size: 11px; }
-.activity-file { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--muted); }
-.activity-file select { max-width: 100%; min-width: 0; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); padding: 3px 5px; }
 .activity-card { margin: 8px 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius, 3px); }
 .activity-card h3 { margin: 0 0 3px; color: var(--ink); text-transform: none; letter-spacing: normal; font: 600 14px/1.4 var(--ui); }
+.file-edit-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
+.file-edit-heading h4 { margin: 0; font: 600 12px/1.4 var(--ui); }
+.file-edit-heading time { font-size: 11px; }
 .activity-context { color: var(--muted); overflow-wrap: anywhere; }
 .activity-outcome { color: var(--needs); margin: 3px 0; }
 .activity-field { margin-top: 8px; }

@@ -378,7 +378,7 @@ test('update: a new scope gives a new snapshot; snapshot: true gives one for the
   const count = w.messages.filter(snapshotOf).length;
   await control(s, 'POST', '/v1/update', { window: 'A', snapshot: true });
   await w.waitFor(() => w.messages.filter(snapshotOf).length === count + 1, 3000, 'a second snapshot');
-  const res = JSON.parse((await control(s, 'POST', '/v1/resolve', { window: 'A', target: { id: 'r:claude:s1:file:src/' } })).body);
+  const res = JSON.parse((await control(s, 'POST', '/v1/resolve', { window: 'A', target: { id: 'r:claude:s1:file:src/a.js' } })).body);
   assert.deepEqual(res, { kind: 'file', root: P, folder: P + '/src', members: [{ name: 'a.js', path: P + '/src/a.js' }] });
   assert.deepEqual(JSON.parse((await control(s, 'POST', '/v1/resolve', { window: 'A', target: { id: 'r:claude:nobody:file:src/' } })).body), { kind: 'none' });
   const st = JSON.parse((await control(s, 'GET', '/v1/status')).body);
@@ -613,7 +613,7 @@ test('end to end with the real normaliser: a Claude PreToolUse and PostToolUse o
   const tool = model.nodes.get('t:claude:' + sid + ':Read');
   assert.ok(tool, 'a tool node for Read');
   assert.equal(tool.calls, 1); assert.equal(tool.lastOk, true); assert.equal(tool.open, 0);
-  assert.ok(model.nodes.get('r:claude:' + sid + ':file:src/'), 'the file it read');
+  assert.ok(model.nodes.get('r:claude:' + sid + ':file:src/a.js'), 'the file it read');
   const st = JSON.parse((await control(s, 'GET', '/v1/status')).body);
   assert.equal(st.events.duplicates >= 1, true, 'the repeat was dropped');
   assert.equal(st.sources.hook, 1);

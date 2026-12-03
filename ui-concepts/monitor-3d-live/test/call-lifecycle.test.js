@@ -147,7 +147,7 @@ test('Antigravity sessions with the same native step keep both drawable tool and
   const expected = [first, second].flatMap(session => {
     const key = 'antigravity:' + session;
     return [[key, 'tool', 'step-3', 'a:' + key, 't:' + key + ':view_file'],
-      [key, 'touch', 'step-3', 't:' + key + ':view_file', 'r:' + key + ':file:src/']];
+      [key, 'touch', 'step-3', 't:' + key + ':view_file', 'r:' + key + ':file:src/readme.txt']];
   });
   assert.deepEqual(pictures(model), expected);
   const scoped = (...id) => JSON.stringify(['antigravity:' + second, 'step-3', ...id]);

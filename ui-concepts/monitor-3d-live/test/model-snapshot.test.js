@@ -172,14 +172,19 @@ test('drop: a stack whose oldest items are no longer remembered leaves with its 
   assert.equal(model.nodes.has('k:0:resource'), false, 'the next session does not inherit it');
 });
 
-test('a folder past the remembered files counts each file once, however often it is touched', () => {
+test('files in one folder keep individual nodes even past the member limit', () => {
   const model = M.create(), base = { v: 1, agent: 'claude', session: 'big-0001', ws: 'w1', grade: 'exact', src: 'hook:PostToolUse' };
   model.apply({ ...base, t: 1000, ev: 'session.start' });
   for (let i = 0; i < M.MEMBER_CAP + 2; i++) model.apply({ ...base, t: 2000 + i, ev: 'resource.touch', kind: 'file', op: 'read', path: 'src/f' + i + '.js' });
   for (let i = 0; i < 10; i++) model.apply({ ...base, t: 3000 + i, ev: 'resource.touch', kind: 'file', op: 'read', path: 'src/f' + (M.MEMBER_CAP + 1) + '.js' });
-  const res = model.nodes.get('r:claude:big-0001:file:src/');
-  assert.equal(res.label, 'src/ (' + (M.MEMBER_CAP + 2) + ' files)');
-  assert.equal(M.load(model.serialize()).nodes.get(res.id).more, 2, 'the count survives a snapshot');
+  const restored = M.load(model.serialize());
+  const files = [...restored.nodes.values()].filter(node => node.file);
+  assert.equal(files.length, M.MEMBER_CAP + 2);
+  assert.ok(files.every(node => !node.folded && node.members.size === 1));
+  const name = 'f' + (M.MEMBER_CAP + 1) + '.js';
+  const res = restored.nodes.get('r:claude:big-0001:file:src/' + name);
+  assert.equal(res.short, name);
+  assert.equal(res.reads, 11, 'repeat touches stay with the same file');
 });
 
 test('an agent is named after its folder, and knows whether a collector reports for it', () => {
