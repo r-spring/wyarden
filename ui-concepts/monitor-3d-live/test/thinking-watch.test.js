@@ -222,6 +222,17 @@ test('checkThinking: null stops, an agent id starts, and only exactly that shape
   assert.deepEqual(STATES, ['recorded', 'unrecorded', 'none', 'not-yet', 'ended', 'gone', 'unreadable']);
 });
 
+test('a clicked subagent starts its read immediately while navigation is debounced', () => {
+  const delays = [];
+  const watch = createWatch({ schedule: (run, delay) => { delays.push(delay); return () => {}; } });
+  const child = 's:claude:parent:child';
+  watch.watch(child, true, true);
+  watch.watch(child, true);
+  watch.watch(ID, true, true);
+  assert.deepEqual(delays, [0, FIRST_MS, FIRST_MS]);
+  watch.stop();
+});
+
 test('1. a request for a live session posts one "recorded" message to that panel, newest first, with the counts; resolve is asked with the id only, 200 ms later', async t => {
   const made = openView(t,
     prompt('An invented question.') + reply([thought('First invented thought.')], T1) + reply([thought('Second invented thought.')], T2) +

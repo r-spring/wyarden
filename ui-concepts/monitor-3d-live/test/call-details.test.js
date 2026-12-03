@@ -221,6 +221,7 @@ test('selecting a subagent shows only its own conversation, terminal and tools',
     await h.eval(`Monitor3D.select(${JSON.stringify(id)}, 'scene')`);
     const watch = (await h.posted()).findLast(m => m.type === 'thinking');
     assert.deepEqual(watch?.target, { class: 'subagent', id });
+    assert.equal(watch.immediate, true);
     const next = new Promise(resolve => { notify = message => { if (message.type === type) resolve(message); }; });
     await view.fromPage(watch);
     const message = await next;

@@ -166,7 +166,7 @@
     // The owner's own selection is told to the host; one the model made (a node left) is not.
     if (n && state.selected !== before && (from === 'scene' || from === 'keys')) feed.post({ type: 'select', target: { class: n.cls, id: n.id } });
     if (state.selected !== before) save();
-    followThinking();        // every change of the selection comes through here, the model's own and a restored one too
+    followThinking(from);
   }
   /** The selection is kept by id. A selected node that folds becomes its stack; one that leaves becomes its agent.
       After a snapshot (`fresh`), a node that is gone clears the selection. */
@@ -532,7 +532,7 @@
    * Start, move or stop the watch to match the selection: one message for each change, none when nothing changed.
    * Only agent and subagent selections have session records.
    */
-  function followThinking() {
+  function followThinking(from) {
     if (!thinkingBox) return;
     const n = state.selected ? model.nodes.get(state.selected) : null;
     const kind = isSession(n) ? N.providerOf(n, model) : '';
@@ -544,7 +544,8 @@
     watchedKind = want ? kind : '';
     thinkingList.replaceChildren();
     if (want) {
-      feed.post({ type: 'thinking', target: { class: n.cls, id: want }, content: true });
+      feed.post({ type: 'thinking', target: { class: n.cls, id: want }, content: true,
+        ...(n.cls === 'subagent' && from === 'scene' && { immediate: true }) });
       setText(thinkingStatus, watchedKind === 'claude' ? 'Reading this session\'s transcript…' : 'Reading this session\'s record…');
       thinkingBox.hidden = false;
     } else {

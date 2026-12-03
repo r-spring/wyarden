@@ -220,7 +220,8 @@ class MonitorView {
       // The page names a node, never a path; the answer goes to this page only. checkThinking and the watch never throw.
       const request = checkThinking(message);
       if (!request) return;
-      if (request.target && this.ready) this.thinking.watch(request.target.id, message.content === true); else this.thinking.stop();
+      if (request.target && this.ready) this.thinking.watch(request.target.id, message.content === true, message.immediate === true);
+      else this.thinking.stop();
     } else if (message.type === 'act') {
       const request = actions.checkAct(message);
       if (!request) return;

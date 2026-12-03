@@ -154,7 +154,7 @@ async function statOf(file) {
  *   deps.schedule(fn, ms)  -> a function that cancels it; setTimeout when left out
  *   deps.everyMs           -> how often to look again (EVERY_MS)
  *
- * The first look comes FIRST_MS after `watch`: it asks the hub, then finds the record once (the
+ * The first look follows the debounce unless the owner clicked a subagent. It asks the hub and finds the record once (the
  * lookup reads files) and reads it. A later look is one `stat`, and reads only when the size or time
  * changed. A look is scheduled only when the one before has finished, so two never overlap, and a read
  * never starts while one started by an earlier watch is still on the disk: one read at a time per view.
@@ -323,15 +323,15 @@ function createWatch(deps = {}) {
     if (r.state === 'recorded') w.shownThoughts = true;
   }
 
-  /** Watch the agent node `id`, in place of any earlier watch. Its first look is FIRST_MS away. */
-  function watch(id, content = false) {
+  /** Watch the selected node in place of any earlier watch. */
+  function watch(id, content = false, immediate = false) {
     stop();
     if (typeof id !== 'string') return;
     const subagent = SUBAGENT_ID.test(id);
     const w = { id, content, subagent, abort: subagent ? new AbortController() : null,
       file: '', format: '', seen: '', doubt: null, said: '', shownThoughts: false, slow: false, cancel: null };
     now = w;
-    next(w, FIRST_MS);
+    next(w, subagent && immediate ? 0 : FIRST_MS);
   }
   function stop() {
     const w = now;
