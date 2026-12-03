@@ -69,7 +69,7 @@ Wyarden uses the nearest open folder that contains the session’s working direc
 ## Read and navigate the scene
 
 - **Find an agent.** Each provider has its own colour. Hover over a node for its title and its current or most recent call. As you zoom in, more labels appear. **Frame all** brings the session nodes back into view.
-- **Follow its calls.** The lines connect agents to their tools, MCP servers, and touched resources. Select a file, tool, or server for its recorded activity. **Earlier** and **Later** change calls on the same node. A grouped file node may offer a file selector.
+- **Follow its calls.** The lines connect agents to their tools, MCP servers, and touched resources. Select a workspace file for its edit history, or a tool or server for its calls. **Earlier** and **Later** move between calls on a tool.
 - **Return to work.** Double-click an agent or press **Ctrl+Enter** to bring its editor window forward. Wyarden also shows the matching session’s terminal or known chat panel when it can identify it. **Ctrl+Enter** on a file opens it beside the monitor. Wyarden asks before opening a URL.
 
 ### Inspect an agent
@@ -84,9 +84,9 @@ Select an agent and choose **Conversation** for recorded prompts and replies, **
 
 ### Inspect a file or tool
 
-Select a file to see its recorded change. When a provider supplies a diff, changed lines appear in the inspector. A change still in progress can show the requested edit. A shell call can show its command and output, and a web search can show the query and returned results. If a Codex turn ends before a tool reports a result, its call shows **end not observed** until a result arrives.
+Each workspace file has its own icon. Select it for that agent’s recorded edits to the file, newest first, with diffs and timestamps when the provider supplies them. Wyarden shows the name of a file outside the workspace. Select a shell tool for its command and output, or a web search tool for the query and returned results. If a Codex turn ends before a tool reports a result, its call shows **end not observed** until a result arrives.
 
-[![File inspector showing the requested checkout change, with added and removed lines](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-file-diff.webp)](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-file-diff.webp)
+[![The checkout file’s edit history with a diff showing added and removed lines](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-file-diff.webp)](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-file-diff.webp)
 
 ### Change the look or colours
 
@@ -117,7 +117,7 @@ Use collectors on a single-user machine and keep an editor window with Wyarden o
 ## Privacy and local state
 
 - The shared hub listens on loopback where the editor extension runs. It holds scene metadata such as names, relative paths, times and call outcomes.
-- The editor reads up to the last 4 MiB of the selected provider’s session record for conversation, commands, thinking and call details. That text stays in the selected monitor window and clears when selection changes. Some fields or older calls may be unavailable.
+- The editor reads up to the last 4 MiB of the selected provider’s session record for conversation, commands, thinking and call details. For a selected workspace file it reads the record for that file’s full edit history. The text stays in the selected monitor window and clears when selection changes. Some fields may be unavailable.
 - Wyarden writes connection information in `~/.wyarden-monitor/hub.json` and remembers the view and workspace scope in the editor. It pauses session and transcript polling when no monitor tab is open.
 - Opening a session from its node checks the local process list to find its terminal or chat. The lookup keeps the results in memory while it runs.
 

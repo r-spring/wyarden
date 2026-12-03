@@ -617,8 +617,11 @@ function createHubCore(options = {}) {
     }
     if (parsed.cls !== 'r' || parsed.rest === undefined) return none;
     const rest = parsed.rest;
-    const node = nodeOf(s, id);
+    const history = target.class === 'file-history';
+    const node = history ? models.get(windows.get(windowId)?.scope)?.nodes.get(id) : nodeOf(s, id);
     if (!node || node.cls !== 'resource') return none;
+    if (history && (!node.file || node.outside)) return none;
+    if (node.outside) return { kind: 'outside' };
     const names = [...(node.members instanceof Map ? node.members.keys() : [])];
     if (member !== undefined && !names.includes(member)) return none;
     const chosen = member !== undefined ? [member] : names;
@@ -634,21 +637,23 @@ function createHubCore(options = {}) {
     }
     if (!rest.startsWith('file:')) return none;
     const group = rest.slice(5);
-    if (group.charAt(0) === '(') return { kind: 'outside' };
     if (!s.root || typeof s.root.root !== 'string') return none;
     const root = s.root.root, f = contract.flavour(root);
-    const folder = contract.lexical(f.join(root, ...group.split('/').filter(Boolean)));
+    const directory = node.file ? group.slice(0, group.lastIndexOf('/') + 1) : group;
+    const folder = contract.lexical(f.join(root, ...directory.split('/').filter(Boolean)));
     if (!contract.isInside(root, folder)) return { kind: 'outside' };
     if (!names.length) return member !== undefined ? none : { kind: 'dir', path: folder };
     const members = [];
     for (const m of chosen) {
-      if (!m || /[\\/]/.test(m)) continue;
+      if (!m || /[\\/]/.test(m) || m === '.' || m === '..') continue;
       const p = contract.lexical(f.join(folder, m));
       const rel = contract.relativeIn(folder, p);
       if (rel === null || rel === '.' || !contract.isInside(root, p)) continue;
       members.push({ name: m, path: p });
     }
     if (!members.length) return none;
+    if (history) return { kind: 'file-history', agent: s.agent, session: s.session,
+      cwd: s.cwd, root, realRoot: s.root.real || root, file: members[0].path };
     return { kind: 'file', root, folder, members };
   };
   /** Candidate hosts for the existing actions on nodes in active workspaces. */

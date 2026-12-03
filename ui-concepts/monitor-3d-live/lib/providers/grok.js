@@ -21,6 +21,7 @@ const classes = new Map([
 const resourceArgs = new Map([
   ['read_file', ['target_file', 'file', 'read']],
   ['search_replace', ['file_path', 'file', 'write']],
+  ['write', ['file_path', 'file', 'write']],
   ['list_dir', ['target_directory', 'dir', 'read']],
   ['grep', ['path', 'dir', 'search']]
 ]);

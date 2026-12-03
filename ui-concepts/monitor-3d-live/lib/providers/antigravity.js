@@ -17,6 +17,7 @@ const TOOL_CLASSES = new Map([['call_mcp_tool', 'mcp'], ['run_command', 'execute
 const TARGETS = new Map([
   ['read_file', ['file', 'read', 'Path']],
   ['view_file', ['file', 'read', 'AbsolutePath']],
+  ['write_file', ['file', 'write', 'Path']],
   ['write_to_file', ['file', 'write', 'TargetFile']],
   ['replace_file_content', ['file', 'write', 'TargetFile']],
   ['multi_replace_file_content', ['file', 'write', 'TargetFile']],

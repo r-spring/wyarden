@@ -601,7 +601,7 @@ test('needsDiscovery is true only while some window shows a scope', () => {
 
 /* ---------- resolve (7.4) ---------- */
 
-test('resolve: file group, one member, dir group, outside group, url, agent, unknown id, and a .. that tries to escape', () => {
+test('resolve: individual files and scoped file history, directory, outside file, URL, agent and escape attempts', () => {
   const ROOT = 'C:\\Users\\example\\proj';
   const h = harness();
   h.win('A', [ROOT], 'all');
@@ -612,13 +612,20 @@ test('resolve: file group, one member, dir group, outside group, url, agent, unk
     touch('c1', { kind: 'url', url: 'https://example.com/docs/a' }),
     touch('c1', { kind: 'file', path: '../../evil/x.txt' }), touch('c1', { kind: 'file', path: 'src/..' }));
   const r = target => h.core.resolve(target);
-  const file = r({ id: 'r:claude:s1:file:src/' });
+  const a = 'r:claude:s1:file:src/a.js', b = 'r:claude:s1:file:src/b.js';
+  const file = r({ id: a });
   assert.equal(file.kind, 'file'); assert.equal(file.root, ROOT); assert.equal(file.folder, ROOT + '\\src');
-  assert.deepEqual(file.members, [{ name: 'a.js', path: ROOT + '\\src\\a.js' }, { name: 'b.js', path: ROOT + '\\src\\b.js' }]);
-  assert.deepEqual(r({ id: 'r:claude:s1:file:src/', member: 'b.js' }).members, [{ name: 'b.js', path: ROOT + '\\src\\b.js' }]);
-  assert.deepEqual(r({ id: 'r:claude:s1:file:src/', member: 'zz.js' }), { kind: 'none' });
+  assert.deepEqual(file.members, [{ name: 'a.js', path: ROOT + '\\src\\a.js' }]);
+  assert.deepEqual(r({ id: b, member: 'b.js' }).members, [{ name: 'b.js', path: ROOT + '\\src\\b.js' }]);
+  assert.deepEqual(r({ id: a, member: 'b.js' }), { kind: 'none' });
+  const history = { id: a, class: 'file-history' };
+  assert.deepEqual(h.core.resolve(history, 'A'), { kind: 'file-history', agent: 'claude', session: 's1',
+    cwd: ROOT, root: ROOT, realRoot: ROOT, file: ROOT + '\\src\\a.js' });
+  h.win('B', [P], null);
+  assert.deepEqual(h.core.resolve(history, 'B'), { kind: 'none' });
+  assert.deepEqual(h.core.resolve({ ...history, id: 'r:claude:s1:file:src/other.js' }, 'A'), { kind: 'none' });
   assert.deepEqual(r({ id: 'r:claude:s1:file:lib/' }), { kind: 'dir', path: ROOT + '\\lib' });
-  assert.deepEqual(r({ id: 'r:claude:s1:file:(outside the workspace)' }), { kind: 'outside' });
+  assert.deepEqual(r({ id: 'r:claude:s1:outside:(outside the workspace)/x.txt' }), { kind: 'outside' });
   assert.deepEqual(r({ id: 'r:claude:s1:url:example.com' }), { kind: 'url', urls: ['https://example.com/docs/a'] });
   const agent = r({ id: 'a:claude:s1' });
   assert.deepEqual(agent, { kind: 'session', agent: 'claude', session: 's1', cwd: ROOT, root: ROOT, pid: null });
@@ -626,19 +633,15 @@ test('resolve: file group, one member, dir group, outside group, url, agent, unk
   assert.deepEqual(r({ id: 'r:claude:nobody:file:src/' }), { kind: 'none' });
   assert.deepEqual(r({ id: 't:claude:s1:Read' }), { kind: 'none' });
   assert.deepEqual(r({ id: 42 }), { kind: 'none' });
-  const escape = r({ id: 'r:claude:s1:file:../../evil/' });
-  assert.deepEqual(escape, { kind: 'outside' }, 'a group with .. that leaves the root is never a path');
-  // "src/.." gives the group "src/" and the member "..": that member is refused, the others stay.
-  const all = r({ id: 'r:claude:s1:file:src/' });
-  for (const m of all.members) assert.ok(contract.isInside(ROOT + '\\src', m.path) && m.name !== '..');
-  assert.deepEqual(r({ id: 'r:claude:s1:file:src/', member: '..' }), { kind: 'none' });
+  assert.deepEqual(r({ id: 'r:claude:s1:file:../../evil/x.txt' }), { kind: 'outside' });
+  assert.deepEqual(r({ id: 'r:claude:s1:file:src/..' }), { kind: 'none' });
 });
 
 test('resolve: a POSIX root gives POSIX paths', () => {
   const h = harness();
   h.win('A', [P], 'all');
   h.hook('s1', P, start, { ev: 'resource.touch', call: 'c1', kind: 'file', op: 'write', path: 'a/b/c.txt' });
-  assert.deepEqual(h.core.resolve({ id: 'r:claude:s1:file:a/b/' }), { kind: 'file', root: P, folder: P + '/a/b', members: [{ name: 'c.txt', path: P + '/a/b/c.txt' }] });
+  assert.deepEqual(h.core.resolve({ id: 'r:claude:s1:file:a/b/c.txt' }), { kind: 'file', root: P, folder: P + '/a/b', members: [{ name: 'c.txt', path: P + '/a/b/c.txt' }] });
 });
 
 test('resolve finds its session exactly: a session id with ":" is refused, and no id resolves under another session\'s root', () => {
@@ -652,7 +655,7 @@ test('resolve finds its session exactly: a session id with ":" is refused, and n
   assert.equal(h.core.status().events.rejected, before + 1, 'a session id with ":" is not a session');
   assert.equal(h.core.session('claude:x:file:sub'), undefined);
   assert.deepEqual(h.core.resolve({ id: 'r:claude:x:file:sub:file:evil/' }), { kind: 'none' });
-  assert.deepEqual(h.core.resolve({ id: 'r:claude:x:file:sub/' }).members, [{ name: 'one.txt', path: A + '/sub/one.txt' }]);
+  assert.deepEqual(h.core.resolve({ id: 'r:claude:x:file:sub/one.txt' }).members, [{ name: 'one.txt', path: A + '/sub/one.txt' }]);
   assert.deepEqual(h.core.resolve({ id: 'a:claude:x:extra' }), { kind: 'none' }, 'an agent id is exactly a:<agent>:<session>');
   assert.deepEqual(h.core.resolve({ id: 'r:nosuchagent:x:file:sub/' }), { kind: 'none' });
 });

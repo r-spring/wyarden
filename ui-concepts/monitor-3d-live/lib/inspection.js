@@ -27,6 +27,14 @@ function fileDiff(hunks) {
       ...hunk.lines.filter(line => typeof line === 'string')].join('\n')).join('\n') || undefined;
 }
 
+function replacements(input) {
+  const edits = input?.edits ?? input?.ReplacementChunks ?? [input];
+  return Array.isArray(edits) ? edits.map(edit => ({
+    before: asText(edit?.old_string ?? edit?.old_str ?? edit?.TargetContent),
+    after: asText(edit?.new_string ?? edit?.new_str ?? edit?.ReplacementContent)
+  })).filter(edit => edit.before !== undefined || edit.after !== undefined) : [];
+}
+
 function searchResults(output, native) {
   const links = new Map();
   let body = textBlocks(output);
@@ -114,11 +122,7 @@ function presentation(fields, tool) {
 
   const file = input?.file_path ?? input?.TargetFile ?? input?.AbsolutePath ?? native?.filePath;
   const applied = fileDiff(native?.structuredPatch);
-  const edits = Array.isArray(input?.edits) ? input.edits : input?.ReplacementChunks ?? [input];
-  const beforeAfter = Array.isArray(edits) ? edits.map(edit => ({
-    before: asText(edit?.old_string ?? edit?.old_str ?? edit?.TargetContent),
-    after: asText(edit?.new_string ?? edit?.new_str ?? edit?.ReplacementContent)
-  })).filter(edit => edit.before !== undefined || edit.after !== undefined) : [];
+  const beforeAfter = replacements(input);
   const written = input?.content ?? input?.CodeContent ?? input?.new_source;
   const patch = (name === 'applypatch' || name === 'filechange') && typeof input === 'string' ? input : undefined;
   if (applied || beforeAfter.length || patch || fields.changes || (file && typeof written === 'string')) {
@@ -152,4 +156,4 @@ function presentation(fields, tool) {
   return { type: 'tool', sections };
 }
 
-module.exports = { presentation, displayText, textBlocks, toolKey, shellTools };
+module.exports = { presentation, displayText, textBlocks, toolKey, shellTools, fileDiff, replacements };

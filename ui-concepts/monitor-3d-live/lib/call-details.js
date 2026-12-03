@@ -169,4 +169,4 @@ async function readCall(file, { agent, session, call, sub, tool }) {
   }
 }
 
-module.exports = { callRequest, readCall, readRecords, commandText, shellOutput };
+module.exports = { callRequest, readCall, readRecords, commandText, shellOutput, isLocal };

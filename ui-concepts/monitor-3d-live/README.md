@@ -14,7 +14,7 @@ Wyarden supports Windows and Linux with VS Code 1.88 or later, VSCodium, and equ
 
 ## See what a session did
 
-Click an agent for its recorded **Conversation**, **Terminal** or **Tool activity**. Select a file or tool to inspect a diff, search results or command output when the provider recorded it. Double-click an agent to show its editor window and, when Wyarden can identify it, its terminal or chat.
+Click an agent for its recorded **Conversation**, **Terminal** or **Tool activity**. Select a workspace file for the agent’s recorded edit history, or a tool for recorded search results, call details or command output. Double-click an agent to show its editor window and, when Wyarden can identify it, its terminal or chat.
 
 ![A recorded checkout conversation in the selected agent’s inspector](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-conversation.webp)
 
@@ -22,6 +22,6 @@ Use **Look** to change the layout and **Theme** to choose its colours. There are
 
 ## Local session data
 
-Wyarden uses a local hub and reads private session text for the selected inspector in your editor window. Available detail varies by provider. Use collectors on a single-user machine with an editor window open. To undo changes, run **Wyarden 3D Monitor: Remove Collectors** before uninstalling. [Collector setup](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md#optional-collectors) · [Privacy and local state](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md#privacy-and-local-state)
+Wyarden uses a local hub. The selected inspector reads a file’s edit history or recent session details from the provider’s local record in your editor window. Available detail varies by provider. Use collectors on a single-user machine with an editor window open. To undo changes, run **Wyarden 3D Monitor: Remove Collectors** before uninstalling. [Collector setup](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md#optional-collectors) · [Privacy and local state](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md#privacy-and-local-state)
 
 [Website](https://wyarden.com/) · [Source and releases](https://github.com/r-spring/wyarden) · [Issues](https://github.com/r-spring/wyarden/issues) · [GitHub Sponsors](https://github.com/sponsors/r-spring)

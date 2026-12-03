@@ -174,7 +174,7 @@ test('an agent and its subagents take their provider\'s colour; a tool, a file a
     assert.equal(view.colorOf(node('s:claude:one-0001:sub1')), pal.provider.claude, 'a subagent has its agent\'s provider colour');
     assert.equal(view.colorOf(node('s:codex:two-0002:sub1')), pal.provider.codex);
     assert.equal(view.colorOf(node('t:claude:one-0001:Read')), pal.cls.tool);
-    assert.equal(view.colorOf(node('r:claude:one-0001:file:src/')), pal.cls.resource);
+    assert.equal(view.colorOf(node('r:claude:one-0001:file:src/a.js')), pal.cls.resource);
     assert.equal(view.visual(node(claude)).color, pal.provider.claude, 'the legend and the inspector draw with the same colour');
     // A subagent from a snapshot made before subagents carried their provider: its session's is used.
     const old = Object.assign({}, node('s:codex:two-0002:sub1')); delete old.kind;

@@ -47,7 +47,7 @@
 
   const HISTORY = 50;          // calls remembered for each session
   const UNOBSERVED_CAP = 200;  // Codex calls kept for late reconciliation, even after their history entry ages out
-  const MEMBER_CAP = 40;       // files remembered inside one folder group
+  const MEMBER_CAP = 40;       // pages or context parts remembered inside one resource
   const MORE_CAP = 1000;       // names past MEMBER_CAP kept only so a file is counted once
   const PORT_CAP = 8;          // ports drawn on one MCP server
   const PORT_MAX = 32;         // ports remembered on one MCP server
@@ -89,14 +89,17 @@
     if (e.ev === 'turn.end' && !OUTCOMES.includes(e.outcome)) fail('turn.end: unknown outcome "' + e.outcome + '"');
   }
 
-  /** Which group a touch belongs to: files by folder, URLs by host, everything else a context item. */
+  /** Files have their own address, directory searches keep a trailing slash, and URLs share a host. */
   function groupOf(e) {
     if (e.kind === 'file' || e.kind === 'dir') {
-      if (typeof e.path !== 'string') return { kind: 'file', key: '(outside the workspace)', member: (e.path && e.path.name) || '?' };
+      if (typeof e.path !== 'string') {
+        const name = e.path?.name || '?';
+        return { kind: 'file', key: '(outside the workspace)/' + name + (e.kind === 'dir' ? '/' : ''),
+          member: e.kind === 'dir' ? '' : name, outside: true };
+      }
       const path = e.path.replace(/\\/g, '/').replace(/^\.\//, '');
       if (e.kind === 'dir') return { kind: 'file', key: (path.replace(/\/+$/, '') || '.') + '/', member: '' };
-      const cut = path.lastIndexOf('/');
-      return { kind: 'file', key: cut < 0 ? './' : path.slice(0, cut + 1), member: path.slice(cut + 1) };
+      return { kind: 'file', key: path, member: path.slice(path.lastIndexOf('/') + 1) };
     }
     if (e.kind === 'url') {
       const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)([^?#]*)/i.exec(e.url || '');
@@ -334,12 +337,19 @@
       return p;
     }
     resource(s, e) {
-      const g = groupOf(e), id = 'r:' + s.key + ':' + g.kind + ':' + g.key;
+      const g = groupOf(e), id = 'r:' + s.key + ':' + (g.outside ? 'outside:' : g.kind + ':') + g.key;
       let n = this.nodes.get(id);
-      if (!n) n = this.own(s, this.addNode({ id, cls: 'resource', col: s.col, kind: g.kind, group: g.key, label: g.key, members: new Map(), more: 0, reads: 0, writes: 0, searches: 0, unknowns: 0, touches: 0 }));
+      if (!n) {
+        n = this.own(s, this.addNode({ id, cls: 'resource', col: s.col, kind: g.kind, group: g.key, label: g.key,
+          members: new Map(), more: 0, reads: 0, writes: 0, searches: 0, unknowns: 0, touches: 0,
+          ...(e.kind === 'file' && { file: true, short: g.member }), ...(g.outside && { outside: true }) }));
+        if (n.outside && n.file) n.label = g.member + ' (outside the workspace)';
+        if (e.kind === 'dir') n.short = g.key.slice(0, -1).split('/').pop() + '/';
+      }
       else this.surface(n);
       const field = { read: 'reads', write: 'writes', search: 'searches', unknown: 'unknowns' }[e.op];
       n[field]++; n.touches++;
+      if (n.file && e.op === 'write') n.writeRevision = (n.writeRevision || 0) + 1;
       const call = s.calls.get(e.call);
       const access = n.access ||= [];
       access.push({ t: e.t, op: e.op, member: g.member, call: e.call || '', by: call?.caller || '',
@@ -348,7 +358,7 @@
       if (g.member) {
         let member = n.members.get(g.member);
         if (!member && n.members.size >= MEMBER_CAP) {
-          // Count a file past the cap once, not once per touch; past MORE_CAP names a touch is counted as a file.
+          // Count a member past the cap once; past MORE_CAP names, count every touch.
           const seen = n.moreSeen instanceof Set ? n.moreSeen : (n.moreSeen = new Set());
           if (!seen.has(g.member)) { n.more++; if (seen.size < MORE_CAP) seen.add(g.member); }
         } else {
@@ -356,13 +366,8 @@
           member[field]++; member.last = e.t;
         }
       }
-      const count = n.members.size + n.more, only = count === 1 && n.members.size === 1 ? [...n.members.keys()][0] : '';
-      if (n.kind === 'file') {
-        const outside = n.group.charAt(0) === '(';
-        n.label = only ? (outside ? only + ' ' + n.group : (n.group === './' ? '' : n.group) + only) : count > 1 ? n.group + ' (' + count + ' files)' : n.group;
-        // The short name is what the scene's caption shows: the file, or the last folder and a count.
-        n.short = only || (outside ? 'outside' : n.group.slice(0, -1).split('/').pop() + '/' + (count > 1 ? ' (' + count + ')' : ''));
-      } else if (n.kind === 'url') n.label = count > 1 ? n.group + ' (' + count + ' pages)' : n.group;
+      const count = n.members.size + n.more;
+      if (n.kind === 'url') n.label = count > 1 ? n.group + ' (' + count + ' pages)' : n.group;
       this.touch(n);
       return n;
     }
@@ -392,6 +397,8 @@
       for (const id of call.links) {
         const link = this.links.get(id);
         if (!link) continue;
+        const resource = link.op === 'write' && this.nodes.get(link.to);
+        if (resource?.file) resource.writeRevision++;
         this.links.delete(id);
         this.closed.push(Object.assign({}, link, { ok: e && typeof e.ok === 'boolean' ? e.ok : null }));
         if (this.closed.length > CLOSED_CAP) this.closed.shift();

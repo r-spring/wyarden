@@ -468,8 +468,10 @@ function replay(payloads, ws) {
   assert.equal(model.nodes.get('a:' + key).ws, ws);
   assert.equal(model.nodes.get('a:' + key).collector, true);
   assert.ok(model.nodes.has('t:' + key + ':Read'), 'a tool node');
-  const file = model.nodes.get('r:' + key + ':file:src/');
-  assert.ok(file && file.members.has('a.js') && file.members.has('b.js'), 'a file resource with its files');
+  for (const name of ['a.js', 'b.js']) {
+    const file = model.nodes.get('r:' + key + ':file:src/' + name);
+    assert.deepEqual([...file.members.keys()], [name], 'one resource per file');
+  }
   assert.ok(model.nodes.has('r:' + key + ':file:./'), 'the folder a search covered');
   assert.ok(model.nodes.has('r:' + key + ':url:docs.example.com'), 'the fetched host');
   const server = model.nodes.get('m:example_srv');

@@ -85,7 +85,7 @@ describe('the live page in a headless browser', () => {
     assert.ok(source.includes('content="{{csp}}"'));
   });
 
-  it('a resource click follows edits and can select another file in the group', T, async () => {
+  it('each file in a folder has a separate selectable icon and edit history', T, async () => {
     await h.open();
     const scope = S.KEYS.shop, base = { v: 1, agent: 'claude', session: 'feed-fixture', ws: 'scope-fixture', grade: 'exact', src: 'hook:test' };
     let seq = 0;
@@ -93,30 +93,30 @@ describe('the live page in a headless browser', () => {
     const initial = event({ ev: 'resource.touch', kind: 'file', path: 'src/before.js', op: 'read' });
     await h.deliver(S.snapshotRecords(scope, S.modelOf([initial]), seq));
     await sleep(250);
-    const resource = await h.eval(findNode("n => n.cls === 'resource'"));
-    await h.click(resource.x, resource.y);
-    assert.match(await h.eval(text('#inspector')), /Read.*before\.js/i);
+    const before = await h.eval(findNode("n => n.label === 'src/before.js'"));
+    await h.click(before.x, before.y);
+    const beforeRequest = (await h.posted()).findLast(m => m.type === 'file-history');
+    assert.equal(beforeRequest.target, before.id);
+    await h.deliver({ v: 1, type: 'file-history', request: beforeRequest.request, edits: [] });
+    assert.match(await h.eval(text('#inspector')), /before\.js.*No edits were recorded/);
     const call = 'fixture-edit', tool = 'Edit';
     await h.deliver(S.eventRecords(scope, [
       event({ ev: 'tool.start', call, tool }),
       event({ ev: 'resource.touch', kind: 'file', op: 'write', path: 'src/after.js', call })
     ]));
     await sleep(250);
-    assert.match(await h.eval(text('#inspector')), /Edit.*after\.js.*In progress/);
-    await h.deliver(S.eventRecords(scope, [event({ ev: 'tool.end', call, tool, ok: false, error: 'denied' })]));
-    await sleep(250);
-    assert.match(await h.eval(text('#inspector')), /Edit.*after\.js.*failed: denied/);
-    await h.deliver(S.eventRecords(scope, [
-      event({ session: 'peer-fixture', ev: 'session.info', title: 'Check the report' }),
-      event({ session: 'peer-fixture', ev: 'resource.touch', kind: 'file', op: 'search', path: 'src/peer.js' }),
-      event({ session: 'unrelated', ws: 'another-project', ev: 'resource.touch', kind: 'file', op: 'read', path: 'src/other.js' })
-    ]));
-    await sleep(250);
-    await h.eval("(() => { const file = document.querySelector('#inspector select'); file.value = 'peer.js'; file.dispatchEvent(new Event('change')); })()");
-    const feed = await h.eval(text('#inspector'));
-    assert.match(feed, /peer\.js.*Check the report/);
-    assert.doesNotMatch(feed, /Access feed|other.js|fixture-edit|peer-fixture|feed-fixture|UTC/);
-    assert.equal(await h.eval('Monitor3D.state.selected'), resource.id);
+    assert.match(await h.eval(text('#inspector')), /before\.js.*No edits were recorded/);
+    const after = await h.eval(findNode("n => n.label === 'src/after.js'"));
+    assert.notEqual(after.id, before.id);
+    await h.click(after.x, after.y);
+    const afterRequest = (await h.posted()).findLast(m => m.type === 'file-history');
+    assert.equal(afterRequest.target, after.id);
+    await h.deliver({ v: 1, type: 'file-history', request: afterRequest.request,
+      edits: [{ label: 'Edited', at: Date.parse('2026-12-01T04:05:06Z'), diff: '-old code\n+new code' }] });
+    assert.match(await h.eval(text('#inspector')), /after\.js.*-old code\s*\+new code/);
+    assert.doesNotMatch(await h.eval(text('#inspector')), /Access feed|before\.js|fixture-edit|In progress/);
+    assert.equal(await h.eval("document.querySelectorAll('#inspector select').length"), 0);
+    assert.equal((await h.posted()).some(m => m.type === 'call-details' && m.target), false);
   });
 
   it('2. a snapshot of 4 agents is drawn, then 0 frames and 0 animation frames in 3 s at rest', T, async () => {
@@ -206,7 +206,7 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual((await h.posted()).filter(m => m.type !== 'call-details'), [{ v: 1, type: 'select', target: { class: 'tool', id: tool.id } }]);
     assert.equal(await h.eval('Monitor3D.state.selected'), tool.id);
 
-    const file = await h.eval(findNode("n => n.cls === 'resource' && n.kind === 'file'"));
+    const file = await h.eval(findNode("n => n.cls === 'resource' && n.file"));
     assert.ok(file, 'a file resource to double-click');
     await h.clearPosted();
     await h.dblclick(file.x, file.y);
@@ -215,10 +215,11 @@ describe('the live page in a headless browser', () => {
     const acts = posted.filter(m => m.type === 'act');
     assert.deepEqual(acts, []);
     assert.equal(await h.eval('Monitor3D.state.expanded'), file.id);
-    assert.equal(await h.eval(text('#inspector .insp-class')), 'Resource');
+    assert.equal(await h.eval(text('#inspector .insp-class')), 'File');
     assert.doesNotMatch(await h.eval(text('#inspector')), /First observed|Last observed|UTC/);
     assert.ok(posted.filter(m => m.type === 'select').length <= 1, 'one select for the two clicks of a double-click');
-    assert.equal(posted.filter(m => !['act', 'select', 'call-details'].includes(m.type)).length, 0);
+    assert.deepEqual(posted.filter(m => m.type === 'file-history').map(m => m.target), [file.id]);
+    assert.equal(posted.filter(m => !['act', 'select', 'call-details', 'file-history'].includes(m.type)).length, 0);
 
     const agent = await h.eval(findNode("n => n.cls === 'agent'"));
     assert.ok(agent, 'an agent to double-click');
@@ -230,7 +231,7 @@ describe('the live page in a headless browser', () => {
     const focus = [{ v: 1, type: 'act', action: 'focus', target: { class: 'agent', id: agent.id } }];
     assert.deepEqual(posted.filter(m => m.type === 'act'), focus, 'a double-click on an agent asks to show its session, once');
     assert.ok(posted.filter(m => m.type === 'select').length <= 1, 'one select for the two clicks of a double-click');
-    assert.deepEqual(posted.filter(m => !['act', 'select', 'call-details'].includes(m.type)), [{ v: 1, type: 'thinking', target: { class: 'agent', id: agent.id }, content: true }], 'its session record is asked for once');
+    assert.deepEqual(posted.filter(m => !['act', 'select', 'call-details', 'file-history'].includes(m.type)), [{ v: 1, type: 'thinking', target: { class: 'agent', id: agent.id }, content: true }], 'its session record is asked for once');
 
     await h.click(file.x, file.y);
     await sleep(200);
