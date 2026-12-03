@@ -1,6 +1,6 @@
 # Bug sweep 2b: the page, engine, navigation, model and themes (version 0.6.2)
 
-Run 14314f, card 38fb0a. Base: `origin/main` at b997b12. Fixes in commit ecd5ff7.
+Run 14314f, card 38fb0a. Base: `origin/main` at b997b12. Fixes in commits ecd5ff7 and 3be1438.
 
 ## Findings
 
@@ -15,20 +15,22 @@ Run 14314f, card 38fb0a. Base: `origin/main` at b997b12. Fixes in commit ecd5ff7
 | G | `page.js:821` (keepClear) | The caption-free area was measured from the overlays only on resize. | - | gone: keepClear now also runs after every change of the view buttons' words (applyWords) and on a resize of the chips row. See Unconfirmed for a late-loading font. |
 | H | `page.js:75` (onSnapshot) | Every snapshot set `state.attention = ''`, so a reconnect (a snapshot of the same scope) announced every agent that was already waiting, in #live. | medium | fixed in ecd5ff7 (the memory is kept across snapshots; a fresh page still announces on its first snapshot) |
 | I | `page.js:747` (applyLook) | `press('[data-look]')` also matched `<html data-look>`, so `<html>` got `aria-pressed="true"`. | low | fixed in ecd5ff7 (`button[data-look]`) |
-| J | `ui-concepts/monitor-3d-live/media/look-circuit-city.js:132` | Circuit City's "DISTRICT NN" counts the columns drawn, not the column's index: with a gap, or while isolated, column 5 is labelled "DISTRICT 01". | low | not fixed: the file is outside this card's list. Fix there: number by the column (engine's backdropScene would need to pass its index). |
+| J | `ui-concepts/monitor-3d-live/media/look-circuit-city.js:132` | Circuit City's "DISTRICT NN" counts the columns drawn, not the column's index: with a gap, or while isolated, column 5 is labelled "DISTRICT 01". | low | fixed in 3be1438, at the owner's word (the file is outside the card's list): engine.js backdropScene passes each column's index (`col`), the look numbers by it, LOOKS.md names the field |
 | K | `ui-concepts/monitor-3d-live/test/page.test.js:468` and `:518` | Tests 14 and 15 read `document.querySelector("[data-theme=glasshouse]")`, which matches `<html data-theme=glasshouse>` first. They passed only because of bug I (`<html>` carried `aria-pressed="true"`), so they could not fail on the theme button. After the fix for I they failed. | low | fixed in ecd5ff7 (they read `button[data-theme=glasshouse]`) |
+| L | `page.js` restoreView and save | Isolate a session, press Tidy (its column number changes on this page only), reload: the saved column number is read against the hub's numbering, so another session's column (or none) is isolated. | low | fixed in 3be1438 (the saved state keeps the isolated session's key, and restoreView finds its column by it) |
+| M | `page.js` keepClear | The view buttons can change width with no resize and no look change (a look's font that loads late); captions could then be drawn under them until the next resize. | low | fixed in 3be1438 (a ResizeObserver on the view buttons) |
+| N | `ui-concepts/monitor-3d-live/media/engine.js:537` (askSpace) | For nodes past slot 8 or column 11, the model a space is given drops them from `nodes` but its `cells` still name them, and `model.cell()` there could add a cell to the real model. A layout that reads `cells.slots` and looks an id up without a check throws, and the look falls back to the floors. No shipped look does today. | low | fixed in 3be1438 (the trimmed model gets its own cells, naming only the nodes it keeps) |
+| O | `page.js` onKey, `engine.js` keydown | With Caps Lock on, F and R (frame, reset) and W A S D Q E (fly) do nothing: the key is upper case. | low | fixed in 3be1438 (the keys are compared in lower case) |
 
 A new page test, 16c in `page.test.js`, covers A, D, B, E, H and I in one run.
 
 ## Unconfirmed
 
-- G, residual: the view buttons can change size without a resize or a look change if a look's `--ui` font loads after keepClear measured them. Would confirm: a look whose `page.ui` names a web font, captions drawn under the view buttons until the next resize.
-- Isolate across a reload after Tidy: the saved state keeps the isolated column's number, and the hub's snapshot numbers columns as the hub does (Tidy is the page's own). After Tidy then reload, the restored Isolate could name another session's column. Would confirm: isolate, Tidy with a gap before it, reload, compare `Monitor3D.view.isolated` with that session's column.
-- engine.js askSpace (`media/engine.js:537`): for nodes past slot 8 or column 11, `base.nodes` drops them but `base.cells` still lists their slot ids. A look's layout that reads `cells.slots` and dereferences an id without a check would throw, and the look would be refused to the floors. No shipped look reads `slots` that way today (the two that read `model.cells` read `folded`). Would confirm: a session with more than 8 tools in each shipped spaced look, `view.spaceInfo.error` empty.
+None left: the three doubtful items of the first pass were fixed in round two (L, M, N).
 
 ## Checks
 
-`node --test ui-concepts/monitor-3d-live/test/page.test.js` (headless Edge, temporary profile), run three times: the first run's summary was lost to an output filter; the second gave 28 pass, 2 fail (tests 14 and 15, finding K); after the test fix, the third gave 30 pass, 0 fail, 0 skip. Not run: model-snapshot, scene and thinking-page tests (model.js, engine.js and the thinking code were not changed). Test 16c was not run against the old code to show it fails there.
+`node --test ui-concepts/monitor-3d-live/test/page.test.js` (headless Edge, temporary profile), run three times: the first run's summary was lost to an output filter; the second gave 28 pass, 2 fail (tests 14 and 15, finding K); after the test fix, the third gave 30 pass, 0 fail, 0 skip. Not run: model-snapshot, scene and thinking-page tests (model.js, engine.js and the thinking code were not changed). Test 16c was not run against the old code to show it fails there. Round two (3be1438): page.test.js 30 pass, 0 fail, 0 skip; scene.test.js 13 pass, 0 fail, 0 skip; looks.test.js 243 pass, 0 fail, 0 skip, one run each. Not run for round two: model-snapshot and thinking-page tests. No test covers L, M, N or O directly.
 
 ## Files read in full
 
