@@ -24,8 +24,7 @@ C;*entomatical-acp-*/
 *entomatical-acp-auth-*/
 *entomatical-acp-probe-*/
 
-# The landing page (public/, served by the Cloudflare Worker in wrangler.jsonc; deploy.py was the old Firebase deploy)
-# stays on the owner's disk, out of the public repository, as do the design notes, run records and tools below.
+# Website source and hosting configuration stay on the owner's disk.
 /public/
 /wrangler.jsonc
 /deploy.py
@@ -36,9 +35,12 @@ firebase-debug.log
 # Design notes, mock-ups, run records, evidence and screenshots: local only (owner, 29 November 2026).
 /ORCHESTRATION.md
 /docs/bugsweep/
+/docs/bugsweep-2/
+/docs/handoffs/archive/
 /docs/looks/
 /docs/monitor-3d/
-/workflows/archive/
+/docs/publishing/
+/workflows/
 # Only the packer ships with the source; the preview and picture tools stay local.
 /ui-concepts/monitor-3d-live/tools/*
 !/ui-concepts/monitor-3d-live/tools/pack.js
