@@ -1,5 +1,12 @@
 # Wyarden changelog
 
+## 0.6.6
+
+- Click a Claude Code or Codex subagent to read its recorded conversation, shell commands and output, and tool inputs and results. Thinking summaries remain available when recorded.
+- Switch between sessions without waiting for the previous subagent transcript or tool lookup. An unchanged conversation or terminal readout stays in place during scene updates.
+- Workspace files have individual nodes with recorded edit history, diffs and timestamps.
+- Agent captions can use a second row when space is tight. The renderer reuses camera projection values, combines solid-colour fills and caches repeated quiet status marks.
+
 ## 0.6.5
 
 - The inspector opens on the work itself. File changes show the recorded diff, web searches show the query and returned URLs and results, and tool selections show the recorded request and response.

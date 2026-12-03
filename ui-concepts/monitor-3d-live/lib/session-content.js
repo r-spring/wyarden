@@ -13,8 +13,8 @@ function messageText(content) {
 }
 
 /** The user-visible conversation and tool traffic in the selected provider's local record. */
-async function readSession(file, { agent, session, sub, inline }) {
-  const window = sub ? { whole: true, records: scanRecords(file, line => /"(?:assistant|user|response_item|event_msg)"/.test(line)) }
+async function readSession(file, { agent, session, sub, inline }, signal) {
+  const window = sub ? { whole: true, records: scanRecords(file, line => /"(?:assistant|user|response_item|event_msg)"/.test(line), signal) }
     : await readRecords(file);
   if (!window) return null;
   const messages = [], tools = new Map(), commands = new Map(), seen = new Set();

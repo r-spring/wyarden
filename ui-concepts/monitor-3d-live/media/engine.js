@@ -73,6 +73,20 @@
     const scale = Math.min(width, height) * 1.28 * (camera.lens || 1) / (flat ? Math.max(1, camera.distance) : depth);
     return { x: width / 2 + rx * scale, y: height / 2 - ry * scale, depth, scale };
   }
+  function frameProjection(camera, width, height, flat = false, zoom = 1) {
+    const [tx, ty, tz] = camera.target, distance = camera.distance;
+    const cy = Math.cos(camera.yaw), sy = Math.sin(camera.yaw), cp = Math.cos(camera.pitch), sp = Math.sin(camera.pitch);
+    const lens = Math.min(width, height) * 1.28 * zoom, hw = width / 2, hh = height / 2;
+    const flatScale = flat ? lens / Math.max(1, distance) : 0;
+    return point => {
+      const x = point[0] - tx, y = point[1] - ty, z = point[2] - tz;
+      const rx = x * cy - z * sy, rz = x * sy + z * cy;
+      const depth = -y * sp + rz * cp + distance;
+      if (!flat && depth < 20) return null;
+      const scale = flat ? flatScale : lens / depth;
+      return { x: hw + rx * scale, y: hh - (y * cp + rz * sp) * scale, depth, scale };
+    };
+  }
   function arch(a, b, t, lift) {
     const mid = [(a[0] + b[0]) / 2, Math.max(a[1], b[1]) + lift, (a[2] + b[2]) / 2];
     return [0, 1, 2].map(i => (1 - t) * (1 - t) * a[i] + 2 * (1 - t) * t * mid[i] + t * t * b[i]);
@@ -825,16 +839,20 @@
    */
   const CAPTION_FLOOR = 4.5;
   const lumKept = new Map();
-  /** The relative luminance of a colour written as #rgb, #rrggbb or rgb(r, g, b); null for any other text. */
-  function luminance(color) {
-    if (lumKept.has(color)) return lumKept.get(color);
+  function rgbOf(color) {
     const text = typeof color === 'string' ? color.trim().toLowerCase() : '';
     let rgb = null, m;
     if ((m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(text))) rgb = [m[1] + m[1], m[2] + m[2], m[3] + m[3]].map(v => parseInt(v, 16));
     else if ((m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/.exec(text))) rgb = [m[1], m[2], m[3]].map(v => parseInt(v, 16));
     else if ((m = /^rgb\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*\)$/.exec(text))) rgb = [m[1], m[2], m[3]].map(Number);
+    return rgb && rgb.every(v => v <= 255) ? rgb : null;
+  }
+  /** The relative luminance of a colour written as #rgb, #rrggbb or rgb(r, g, b); null for any other text. */
+  function luminance(color) {
+    if (lumKept.has(color)) return lumKept.get(color);
+    const rgb = rgbOf(color);
     let out = null;
-    if (rgb && rgb.every(v => v <= 255)) {
+    if (rgb) {
       const [r, g, b] = rgb.map(v => { const c = v / 255; return c <= .03928 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4); });
       out = .2126 * r + .7152 * g + .0722 * b;
     }
@@ -852,6 +870,26 @@
     if (pal.captionNode !== true) return pal.caption;
     for (const ground of groundColors(pal)) if (contrast(color, ground) < CAPTION_FLOOR) return pal.caption;
     return color;
+  }
+
+  const nodeFillByPalette = new WeakMap();
+  function nodeFill(pal, color, highlighted) {
+    let byColor = nodeFillByPalette.get(pal);
+    if (!byColor) { byColor = new Map(); nodeFillByPalette.set(pal, byColor); }
+    let pair = byColor.get(color);
+    if (!pair) {
+      const bg = rgbOf(pal.bg), ink = rgbOf(color);
+      // A mesh needs one canvas fill when its backing and tint can be composed in advance.
+      pair = [1, 2].map(multiplier => {
+        const tint = Math.min(1, pal.fill * multiplier);
+        if (!(bg && ink && pal.solid && tint)) return null;
+        const backing = pal.solid * (1 - tint), alpha = tint + backing;
+        const channels = ink.map((value, i) => Math.round((value * tint + bg[i] * backing) / alpha));
+        return { alpha, color: 'rgb(' + channels.join(',') + ')' };
+      });
+      byColor.set(color, pair);
+    }
+    return pair[highlighted ? 1 : 0];
   }
 
   /* ---------- drawing on change ---------- */
@@ -912,6 +950,30 @@
     else if (shape === 'diamond') { ctx.moveTo(x, y - s); ctx.lineTo(x + s * .8, y); ctx.lineTo(x, y + s); ctx.lineTo(x - s * .8, y); ctx.closePath(); ctx.fill(); }
     else if (shape === 'hourglass') { ctx.moveTo(x - s * .7, y - s * .9); ctx.lineTo(x + s * .7, y - s * .9); ctx.lineTo(x - s * .7, y + s * .9); ctx.lineTo(x + s * .7, y + s * .9); ctx.closePath(); ctx.stroke(); }
     else if (shape === 'dot') { ctx.arc(x, y, s * .42, 0, TAU); ctx.fill(); }
+  }
+  function dotSprites(palette, ratio) {
+    if (typeof root.OffscreenCanvas !== 'function' || !(ratio > 0 && ratio <= 3)) return null;
+    // The quiet mark repeats on most nodes. Round radii to eighths of a CSS pixel in one strip per colour.
+    const cell = Math.ceil(24 * ratio), width = cell / ratio, count = 29;
+    const strips = new Map();
+    return { palette, ratio, draw(ctx, x, y, radius, color) {
+      let strip = strips.get(color);
+      if (!strip) {
+        const canvas = new root.OffscreenCanvas(cell * count, cell), source = canvas.getContext('2d');
+        if (!source) return false;
+        strip = { canvas, source, ready: new Uint8Array(count) };
+        strips.set(color, strip);
+      }
+      const slot = Math.round((radius - 4.5) * 8), offset = slot * cell;
+      if (!strip.ready[slot]) {
+        strip.source.setTransform(ratio, 0, 0, ratio, offset, 0);
+        drawBadge(strip.source, 'dot', width / 2, width / 2, 4.5 + slot / 8, color, palette.bg);
+        strip.ready[slot] = 1;
+      }
+      ctx.globalAlpha = 1;
+      ctx.drawImage(strip.canvas, offset, 0, cell, cell, x - width / 2, y - width / 2, width, width);
+      return true;
+    } };
   }
   /**
    * The camera of an icon of `size` px. A mesh that fits the icon as it always was drawn (from 84 away, looking at 11
@@ -1434,7 +1496,7 @@
     draw(reasons) {
       if (this.look.space !== undefined) { const S = this.spaced(); if (S) return this.drawSpace(reasons, S); }      // a look with a space: drawSpace, below
       const started = this.redraw.now(), ctx = this.ctx, w = this.width, h = this.height, model = this.model, look = this.look, pal = look.palette, spread = this.spread;
-      const P = point => project(point, this.camera, w, h);
+      const P = frameProjection(this.camera, w, h);
       const seg = (a, b) => { if (a && b) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } };
       const stroke = (color, alpha, width, dash) => { ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || NO_DASH); ctx.stroke(); };
       const shown = col => this.isolated == null || col === this.isolated || col === L.DOCK;
@@ -1618,7 +1680,7 @@
      */
     drawSpace(reasons, S) {
       const started = this.redraw.now(), ctx = this.ctx, w = this.width, h = this.height, model = this.model, look = this.look, pal = look.palette;
-      const flat = S.camera.flat, P = point => projectSpace(point, this.camera, w, h, flat);   /* space: 1 (the camera's lens; no perspective when the space says so) */
+      const flat = S.camera.flat, P = frameProjection(this.camera, w, h, flat, this.camera.lens || 1);
       const seg = (a, b) => { if (a && b) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } };
       const stroke = (color, alpha, width, dash) => { ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || NO_DASH); ctx.stroke(); };
 
@@ -1756,8 +1818,9 @@
         ctx.beginPath();
         let mid = null;
         if (!route) {
-          let prev = P(middle(a));
-          for (let i = 1; i <= 14; i++) { const next = P(arch(middle(a), middle(b), i / 14, 58)); seg(prev, next); if (i === 7) mid = next; prev = next; }
+          const from = middle(a), to = middle(b);
+          let prev = P(from);
+          for (let i = 1; i <= 14; i++) { const next = P(arch(from, to, i / 14, 58)); seg(prev, next); if (i === 7) mid = next; prev = next; }
           stroke(pal.clash, .8, 1.2, [6, 4]);
         } else {
           const on = route.points.map(P);
@@ -1781,14 +1844,26 @@
 
       /* 4. Nodes, far to near. The mesh and its colour come from the class; the state adds a mark beside it. */
       const order = [...vis.values()].sort((a, b) => b.c.depth - a.c.depth);
+      if (this.quietDots?.palette !== pal || this.quietDots?.ratio !== this.ratio) this.quietDots = dotSprites(pal, this.ratio);
+      const quietDots = this.quietDots;
       this.hit = [];
       for (const item of order) {
         const n = item.n, v = item.v, chosen = n.id === this.selected, hovered = n.id === this.hover, lit = !!S && S.lit.has(n.id);   /* space: 8 */
-        ctx.setLineDash(NO_DASH);
-        trace(ctx, filled(item.mesh, item.pts, item.hull));
-        ctx.globalAlpha = pal.solid; ctx.fillStyle = pal.bg; ctx.fill();
-        ctx.globalAlpha = Math.min(1, pal.fill * (chosen || hovered || lit ? 2 : 1)); ctx.fillStyle = v.color; ctx.fill();
-        if (chosen || hovered) { if (item.mesh.faces) trace(ctx, [item.hull]); stroke(pal.ink, chosen ? 1 : .6, chosen ? 2.6 : 1.4, chosen ? NO_DASH : [3, 3]); }
+        const opacity = Math.min(1, pal.fill * (chosen || hovered || lit ? 2 : 1));
+        const faces = filled(item.mesh, item.pts, item.hull);
+        if (faces.length && (pal.solid || opacity)) {
+          trace(ctx, faces);
+          const composite = nodeFill(pal, v.color, chosen || hovered || lit);
+          if (composite) { ctx.globalAlpha = composite.alpha; ctx.fillStyle = composite.color; ctx.fill(); }
+          else {
+            if (pal.solid) { ctx.globalAlpha = pal.solid; ctx.fillStyle = pal.bg; ctx.fill(); }
+            if (opacity) { ctx.globalAlpha = opacity; ctx.fillStyle = v.color; ctx.fill(); }
+          }
+        }
+        if (chosen || hovered) {
+          if (item.mesh.faces || (!pal.solid && !opacity)) trace(ctx, [item.hull]);
+          stroke(pal.ink, chosen ? 1 : .6, chosen ? 2.6 : 1.4, chosen ? NO_DASH : [3, 3]);
+        }
         ctx.beginPath();
         for (const [a, b] of item.mesh.lines) seg(item.pts[a], item.pts[b]);
         // The edges: the class's colour, or the look's one outline colour (palette.outline) over a fill in the class's colour.
@@ -1818,7 +1893,8 @@
         } else if (v.badge) {
           // The mark stands clear of the shape, up and to the right. On the shape's corner its backdrop hid half of a small node.
           const s = badgeSize(item.c.scale), out = (s + 2.5) * BADGE_OUT;
-          drawBadge(ctx, v.badge, item.maxX + out, item.minY - out, s, pal.state[n.status], pal.bg);
+          const x = item.maxX + out, y = item.minY - out, color = pal.state[n.status];
+          if (v.badge !== 'dot' || !quietDots?.draw(ctx, x, y, s, color)) drawBadge(ctx, v.badge, x, y, s, color, pal.bg);
         }
         this.hit.push({ id: n.id, hull: item.hull, x: item.c.x, y: item.c.y, depth: item.c.depth, base: item.base });
       }
@@ -1870,6 +1946,10 @@
         const third = f.third(item), tries = third === 0 ? [left, below, above, right] : third === 2 ? [right, below, above, left] : [below, above, right, left];   /* space: 10 */
         const blocked = b => b.x < 0 || b.x + b.w > w || b.y < 0 || b.y + b.h > h || placed.some(other => overlap(other, b));
         let box = tries.find(b => !blocked(b));
+        if (!box && n.cls === 'agent') {
+          const secondRow = at(below.x, below.y + bh + 3);
+          if (!blocked(secondRow)) box = secondRow;
+        }
         if (!box) {
           if (!focus || placed.some(other => other.id && overlap(other, below))) { skipped++; continue; }
           box = below;                                     // the selected or pointed-at node is always named

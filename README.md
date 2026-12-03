@@ -16,7 +16,7 @@
 
 <a href="https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-overview.webp"><img src="https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-overview.webp" alt="Wyarden’s NEXUS view with four demo sessions above their tools, files and MCP servers. Each provider has its own colour." width="100%"></a>
 
-*Wyarden 0.6.5 source build with synthetic sessions. Check the release notes for the version you install.* [Releases](https://github.com/r-spring/wyarden/releases)
+*Wyarden source build with synthetic sessions.* [Releases](https://github.com/r-spring/wyarden/releases)
 
 ## Start here
 
@@ -29,7 +29,7 @@
 ## Follow a session
 
 - **See what’s happening.** Choose a workspace chip or **All open**. Follow an agent’s connections to its tools, files and MCP servers. Hover over the agent for its title and latest call.
-- **Read what the provider recorded.** Select an agent for **Conversation**, **Terminal** and **Tool activity**. Select a workspace file for its edit history, or a tool for outputs such as shell results and web searches. Double-click an agent to return to its editor window and, when Wyarden can match it, its terminal or chat.
+- **Read what the provider recorded.** Select an agent, or a Claude Code or Codex subagent, for **Conversation**, **Terminal** and **Tool activity**. Select a workspace file for its edit history, or a tool for outputs such as shell results and web searches. Double-click an agent to return to its editor window and, when Wyarden can match it, its terminal or chat.
 - **Choose your view.** **Look** changes the scene’s layout. **Theme** changes its colours. Wyarden ships with 19 looks and 20 themes.
 
 <p>

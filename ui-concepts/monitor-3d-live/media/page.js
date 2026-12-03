@@ -54,7 +54,7 @@
   const callReadout = { context: '', choice: '', key: '', request: 0, pending: false, details: {} };
   const fileReadout = { context: '', revision: 0, request: 0, panel: null };
   const SESSION_PAGE = 30;                 // show older recorded entries on request, keeping live redraws small
-  const sessionReadout = { context: '', mode: 'conversation', content: null, loading: true, visible: SESSION_PAGE };
+  const sessionReadout = { context: '', mode: 'conversation', content: null, loading: true, visible: SESSION_PAGE, panel: null };
   const canvas = $('scene'), chips = $('chips');
   const SHIPPED = T.shipped(LOOKS);
   let themes = SHIPPED;                      // the shipped themes with the owner's laid over them
@@ -417,35 +417,40 @@
   const isSession = n => n?.cls === 'agent' || n?.cls === 'subagent';
 
   function renderSession(n, d) {
+    const { mode, content, visible, loading, panel: cached } = sessionReadout;
+    const waiting = n.wait?.why === 'question';
+    if (mode !== 'tools' && cached?.mode === mode && cached.content === content && cached.visible === visible &&
+        cached.loading === loading && cached.waiting === waiting) return cached.node;
     const panel = el('div', 'activity-session');
+    sessionReadout.panel = mode === 'tools' ? null : { mode, content, visible, loading, waiting, node: panel };
     const controls = el('div', 'activity-controls');
     for (const [mode, name] of [['conversation', 'Conversation'], ['terminal', 'Terminal'], ['tools', 'Tool activity']]) {
       controls.append(inspectorButton(name, mode, () => { sessionReadout.mode = mode; renderInspector(); }, sessionReadout.mode === mode));
     }
     panel.append(controls);
-    if (n.wait?.why === 'question' && sessionReadout.mode !== 'tools') panel.append(el('p', 'activity-outcome', 'Waiting for your answer'));
-    if (sessionReadout.mode === 'tools') {
+    if (waiting && mode !== 'tools') panel.append(el('p', 'activity-outcome', 'Waiting for your answer'));
+    if (mode === 'tools') {
       panel.append(renderOperation(n, d));
       return panel;
     }
     followCall(null, []);
-    const terminal = sessionReadout.mode === 'terminal', content = sessionReadout.content;
+    const terminal = mode === 'terminal';
     const items = terminal ? content?.commands : content?.messages;
     if (!items?.length) {
-      panel.append(el('p', 'empty', sessionReadout.loading ? 'Reading the session record…' :
+      panel.append(el('p', 'empty', loading ? 'Reading the session record…' :
         !content && n.cls === 'subagent' ? 'No separate session record is available for this subagent.' :
           terminal ? 'No shell commands were recorded.' : 'No conversation was recorded.'));
       return panel;
     }
-    for (const item of items.slice(0, sessionReadout.visible)) {
+    for (const item of items.slice(0, visible)) {
       const article = el('article', 'activity-card');
       if (terminal) article.append(activityField('Command', item.command, 'code', 'Command not recorded.'),
         activityField('Output', item.output, 'code', 'Output not recorded.'));
-      else article.append(activityField(item.role === 'user' ? (n.sub ? 'Parent agent' : 'You') :
+      else article.append(activityField(item.role === 'user' ? (n.sub ? 'Prompt' : 'You') :
         (n.sub ? d.title : N.providerName(n.kind)), item.text, 'text'));
       panel.append(article);
     }
-    if (items.length > sessionReadout.visible) {
+    if (items.length > visible) {
       panel.append(inspectorButton(terminal ? 'Show older commands' : 'Show older messages', 'show-older', () => {
         sessionReadout.visible += SESSION_PAGE; renderInspector();
       }));
@@ -472,6 +477,7 @@
     if (sessionContext !== sessionReadout.context) {
       sessionReadout.context = sessionContext;
       sessionReadout.content = null; sessionReadout.loading = true; sessionReadout.visible = SESSION_PAGE;
+      sessionReadout.panel = null;
       sessionReadout.mode = n?.wait?.why === 'question' ? 'tools' : 'conversation';
     }
     if (!n) {
@@ -490,7 +496,9 @@
       else box.replaceChildren(head, fileReadout.panel);
       return;
     }
-    box.replaceChildren(head, isSession(n) ? renderSession(n, d) : renderOperation(n, d));
+    const body = isSession(n) ? renderSession(n, d) : renderOperation(n, d);
+    if (box.lastChild === body) box.firstChild.replaceWith(head);
+    else box.replaceChildren(head, body);
     if (focused) [...box.querySelectorAll('[data-inspector-control]')].find(el => el.dataset.inspectorControl === focused)?.focus({ preventScroll: true });
   }
 
@@ -501,7 +509,7 @@
    * selection leaves the agent. Nothing here asks for a frame or starts a timer: the host polls. */
   const THINKING_STATES = ['recorded', 'unrecorded', 'none', 'not-yet', 'ended', 'gone', 'unreadable'];
   const AGENT_ID = /^a:[a-z]+:[A-Za-z0-9_-]{1,128}$/;     // what the host takes (lib/thinking-watch.js checkThinking)
-  const SUBAGENT_ID = /^s:[a-z]+:[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/;
+  const SUBAGENT_ID = /^s:(?:claude|codex|grok|antigravity):[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/;
   const THOUGHTS_MAX = 40, THOUGHT_MAX = 12000;            // lib/thinking.js LIMITS: a message past them is not the host's
   const DATE_MAX = 8.64e15;                                // the latest time a Date holds; a later one would make N.clock throw
   /** The tools whose thinking the host reads: Claude Code's transcript, and the others' own records. */

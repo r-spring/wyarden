@@ -580,7 +580,7 @@ test('lib/thinking-formats.js needs no other module, holds no raw control charac
   const source = fs.readFileSync(path.join(__dirname, '..', 'lib', 'thinking-formats.js'), 'utf8');
   assert.ok(!/\brequire\s*\(/.test(source), 'no module');
   assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/.test(source), 'no raw control character');
-  assert.deepEqual(Object.keys(require('../lib/thinking-formats.js')), ['FORMATS', 'READERS', 'claudeItems', 'codexItems', 'grokItems', 'antigravityItems']);
+  assert.deepEqual(Object.keys(require('../lib/thinking-formats.js')), ['FORMATS', 'READERS', 'claudeSessionRow', 'claudeItems', 'codexItems', 'grokItems', 'antigravityItems']);
   assert.deepEqual(FORMATS, ['claude', 'codex', 'grok', 'antigravity']);
   assert.deepEqual(Object.keys(READERS), FORMATS);
   assert.deepEqual(Object.fromEntries(Object.entries(READERS).map(([name, r]) => [name, [r.mark, r.items, r.tellsUnrecorded]])), {

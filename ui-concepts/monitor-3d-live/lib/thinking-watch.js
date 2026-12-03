@@ -45,7 +45,7 @@ const RECORD_AGENTS = ['codex', 'grok', 'antigravity'];
 const MAX_ID = 200;
 /** An agent node's id, exactly: no fourth part, so no path or member can ride along. */
 const AGENT_ID = /^a:[a-z]+:[A-Za-z0-9_-]{1,128}$/;
-const SUBAGENT_ID = /^s:[a-z]+:[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/;
+const SUBAGENT_ID = /^s:(?:claude|codex|grok|antigravity):[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/;
 /** Most thoughts passed to the page: lib/thinking.js gives at most LIMITS.thoughts (40), so more than that is not its answer. */
 const MAX_THOUGHTS = 40;
 /** The largest time a Date can hold. A later one is no time, and would make the page's clock throw. */
@@ -296,7 +296,8 @@ function createWatch(deps = {}) {
       const answer = w.child ? await read(w.file, w.child) : w.format ? await read(w.file, { format: w.format }) : await read(w.file);
       if (w.content && readContent && live(w)) {
         try {
-          const content = await readContent(w.file, { agent: w.agent, session: w.session, sub: w.child?.sub, inline: w.child?.inline });
+          const options = { agent: w.agent, session: w.session, sub: w.child?.sub, inline: w.child?.inline };
+          const content = await readContent(w.file, options, w.abort?.signal);
           if (live(w) && content) post({ type: 'session-content', id: w.id, ...content });
         } catch { /* never log session text */ }
       }
@@ -326,14 +327,16 @@ function createWatch(deps = {}) {
   function watch(id, content = false) {
     stop();
     if (typeof id !== 'string') return;
-    const w = { id, content, subagent: SUBAGENT_ID.test(id), file: '', format: '', seen: '', doubt: null, said: '', shownThoughts: false, slow: false, cancel: null };
+    const subagent = SUBAGENT_ID.test(id);
+    const w = { id, content, subagent, abort: subagent ? new AbortController() : null,
+      file: '', format: '', seen: '', doubt: null, said: '', shownThoughts: false, slow: false, cancel: null };
     now = w;
     next(w, FIRST_MS);
   }
   function stop() {
     const w = now;
     now = null;
-    if (w) cancel(w);
+    if (w) { w.abort?.abort(); cancel(w); }
   }
   /** The node id being watched, or null. */
   const current = () => (now ? now.id : null);

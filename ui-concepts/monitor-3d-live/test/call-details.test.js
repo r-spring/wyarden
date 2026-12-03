@@ -226,6 +226,10 @@ test('selecting a subagent shows only its own conversation, terminal and tools',
   const claudeContent = await select('s:claude:' + claude + ':' + claudeChild);
   assert.match(await inspector(), /The report looks good\.[\s\S]*Read the sample report\./);
   assert.doesNotMatch(await inspector(), /Parent-only|Sibling-only|most recent part/);
+  await h.eval("window.selectedReadout = document.querySelector('.activity-session')");
+  await h.deliver({ v: 1, type: 'records', scope: 'all', records: [{ v: 1, agent: 'claude', session: claude,
+    sub: claudeChild, ws: 'example', ev: 'subagent.stop', t: Date.now() + 100, grade: 'exact', src: 'hook:Example' }] });
+  assert.equal(await h.eval("window.selectedReadout === document.querySelector('.activity-session')"), true);
   await press('terminal');
   assert.match(await inspector(), /echo child-output[\s\S]*Output\s+child-output/);
   await tool('child-bash');

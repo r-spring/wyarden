@@ -140,7 +140,7 @@ class MonitorView {
   }
   /** Take a panel: a new one, or one VS Code restored after a restart. */
   adopt(panel) {
-    this.panel = panel; this.ready = false; this.callRequest = null;
+    this.panel = panel; this.ready = false; this.callRead?.abort();
     panel.webview.options = this.options();
     panel.webview.html = this.html(panel.webview);
     panel.webview.onDidReceiveMessage(message => { try { this.fromPage(message); } catch (error) { this.deps.log('page message: ' + error.message); } });
@@ -155,7 +155,7 @@ class MonitorView {
   }
   /** No page is there to draw: ask the hub for nothing. */
   pause() {
-    this.callRequest = null;
+    this.callRead?.abort();
     this.fileHistory?.abort();
     this.thinking.stop();                 // a hidden or closed tab has no page to show it to
     if (!this.ready) return;
@@ -177,7 +177,7 @@ class MonitorView {
   }
   setScope(scope) {
     if (!validScope(scope)) return;
-    this.callRequest = null;
+    this.callRead?.abort();
     this.fileHistory?.abort();
     this.thinking.stop();
     void this.context.workspaceState.update(SCOPE_KEY, scope);
@@ -189,7 +189,7 @@ class MonitorView {
   fromPage(message) {
     if (!message || typeof message !== 'object' || message.v !== C.VERSION) return;
     if (message.type === 'ready') {
-      this.callRequest = null;
+      this.callRead?.abort();
       this.fileHistory?.abort();
       this.thinking.stop();               // a page that loaded again asks again for what it selects
       this.ready = true;
@@ -204,8 +204,11 @@ class MonitorView {
       this.setScope(message.scope);
     } else if (message.type === 'call-details') {
       const request = callRequest(message);
-      this.callRequest = request;
-      if (request && this.ready) return this.showCall(request);
+      this.callRead?.abort();
+      if (request && this.ready) {
+        this.callRead = new AbortController();
+        return this.showCall(request, this.callRead.signal);
+      }
     } else if (message.type === 'file-history') {
       this.fileHistory?.abort();
       if (this.ready && typeof message.target === 'string' && message.target.startsWith('r:') &&
@@ -240,28 +243,28 @@ class MonitorView {
     // "select" itself needs nothing from the host: the selection lives in the page. An agent of Claude Code, Codex, Grok Build or Antigravity also sends "thinking", above.
   }
 
-  async showCall(request) {
+  async showCall(request, signal) {
     let details = {};
     try {
       const { agent, session, sub } = request, key = agent + ':' + session;
       const target = await this.deps.client.resolve(sub ? { class: 'subagent', id: 's:' + key + ':' + sub }
         : { class: 'agent', id: 'a:' + key });
-      if (this.callRequest !== request) return;
+      if (signal.aborted) return;
       if (target?.kind === (sub ? 'subagent' : 'session') && target.agent === agent && target.session === session && target.sub === sub) {
         const record = sub ? await this.findSubagentRecord(target) : { file: await this.findSessionFile(target) };
         const file = record?.file;
-        if (file && this.callRequest === request) {
+        if (file && !signal.aborted) {
           const selection = { ...request, ...record };
-          details = await readCall(file, selection);
+          details = await readCall(file, selection, signal);
           // Tool hooks can arrive just before the provider appends its transcript line.
-          if (this.callRequest === request && (details.input === undefined || (request.finished && details.output === undefined))) {
-            await delay(400);
-            if (this.callRequest === request) details = { ...details, ...await readCall(file, selection) };
+          if (!signal.aborted && (details.input === undefined || (request.finished && details.output === undefined))) {
+            await delay(400, undefined, { signal });
+            details = { ...details, ...await readCall(file, selection, signal) };
           }
         }
       }
     } catch { /* a lookup failure has no display text */ }
-    if (this.callRequest === request) this.post({ type: 'call-details', request: request.request, ...details });
+    if (!signal.aborted) this.post({ type: 'call-details', request: request.request, ...details });
   }
 
   async findSessionFile({ agent, session, cwd }) {

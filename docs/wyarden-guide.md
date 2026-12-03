@@ -1,6 +1,6 @@
 # Wyarden user guide
 
-Use Wyarden to see coding-agent activity in the folders you have open in VS Code or VSCodium. This guide shows the 0.6.5 source build with synthetic sessions. Look at a download’s release notes for the features shipped in that version. [GitHub releases](https://github.com/r-spring/wyarden/releases)
+Use Wyarden to see coding-agent activity in the folders you have open in VS Code or VSCodium. The screenshots show synthetic sessions. Look at a download’s release notes for the features shipped in that version. [GitHub releases](https://github.com/r-spring/wyarden/releases)
 
 - [Install](#1-install-wyarden)
 - [See your first session](#2-see-your-first-session)
@@ -48,11 +48,11 @@ cd wyarden
 node ui-concepts/monitor-3d-live/tools/pack.js
 ~~~
 
-The output names the `.vsix` in `ui-concepts/monitor-3d-live/dist/`. Use **Extensions: Install from VSIX…** to install it. To use the editor CLI, run the command for your editor from the repository root. These filenames match source version 0.6.5.
+The output names the `.vsix` in `ui-concepts/monitor-3d-live/dist/`. Use **Extensions: Install from VSIX…** to install it. To use the editor CLI, run the command for your editor from the repository root. These filenames match source version 0.6.6.
 
 ~~~sh
-code --install-extension ui-concepts/monitor-3d-live/dist/wyarden-monitor-3d-0.6.5.vsix
-codium --install-extension ui-concepts/monitor-3d-live/dist/wyarden-monitor-3d-0.6.5.vsix
+code --install-extension ui-concepts/monitor-3d-live/dist/wyarden-monitor-3d-0.6.6.vsix
+codium --install-extension ui-concepts/monitor-3d-live/dist/wyarden-monitor-3d-0.6.6.vsix
 ~~~
 
 ## 2. See your first session

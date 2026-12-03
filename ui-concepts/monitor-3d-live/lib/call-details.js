@@ -142,7 +142,8 @@ async function readRecords(file, match = () => true) {
 }
 
 /** Read the whole, verified child record in file order, without retaining raw rows. */
-async function* scanRecords(file, match = () => true) {
+async function* scanRecords(file, match, signal) {
+  signal?.throwIfAborted();
   if (!isLocal(file) || C.relativeIn(file, await fs.realpath(file)) !== '.') return;
   const stat = await fs.stat(file);
   if (!stat.isFile() || !stat.size) return;
@@ -151,7 +152,7 @@ async function* scanRecords(file, match = () => true) {
     try { return JSON.parse(line); } catch { return null; }
   }
   let tail = '';
-  for await (const chunk of createReadStream(file, { encoding: 'utf8', end: stat.size - 1 })) {
+  for await (const chunk of createReadStream(file, { encoding: 'utf8', end: stat.size - 1, signal })) {
     const lines = chunk.split('\n');
     lines[0] = tail + lines[0];
     tail = lines.pop();
@@ -196,12 +197,13 @@ async function subagentRecord({ agent, session, sub }, parentFile, record) {
   return null;
 }
 
-async function readCall(file, { agent, session, call, sub, inline, tool }) {
+async function readCall(file, { agent, session, call, sub, inline, tool }, signal) {
   if (!isLocal(file)) return {};
   const fields = {};
   try {
     const match = line => /tool_use|tool_result|tool_call|toolCallId|item_started|item_completed|function_call|"step_index"/.test(line);
-    const records = sub ? scanRecords(file, match) : (await readRecords(file, match))?.records ?? [];
+    const records = sub ? scanRecords(file, line => (call.startsWith('id-') || line.includes(call)) && match(line), signal)
+      : (await readRecords(file, match))?.records ?? [];
     for await (const row of records) {
       const next = agent === 'claude' ? claudeFields(row, { session, sub, inline }, call) :
         agent === 'codex' ? codexFields(row, session, call) :
