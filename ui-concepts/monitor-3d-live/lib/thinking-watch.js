@@ -1,6 +1,6 @@
 /* Wyarden 3D monitor, working mock-up: the thinking of the one session the owner has selected, kept current.
  *
- * When the owner selects a session's agent node (Claude Code, Codex, Grok Build or Antigravity), the page
+ * When the owner selects an agent or subagent node, the page
  * sends that node's id and nothing else. This file asks the hub what the node stands for, finds the
  * session's record itself (the page never names a path), reads its thinking with lib/thinking.js in that
  * tool's format, and posts the answer to the page that asked. A Claude Code session's record is the
@@ -45,6 +45,7 @@ const RECORD_AGENTS = ['codex', 'grok', 'antigravity'];
 const MAX_ID = 200;
 /** An agent node's id, exactly: no fourth part, so no path or member can ride along. */
 const AGENT_ID = /^a:[a-z]+:[A-Za-z0-9_-]{1,128}$/;
+const SUBAGENT_ID = /^s:[a-z]+:[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/;
 /** Most thoughts passed to the page: lib/thinking.js gives at most LIMITS.thoughts (40), so more than that is not its answer. */
 const MAX_THOUGHTS = 40;
 /** The largest time a Date can hold. A later one is no time, and would make the page's clock throw. */
@@ -54,7 +55,7 @@ const MISSING = 'missing';     // the key of a transcript that is not there
 
 /**
  * A page message that asks for thinking, or undefined when its shape is not exactly right:
- * {target: null} stops the watch; {target: {class: 'agent', id}} starts it. Anything else is ignored
+ * {target: null} stops the watch; an agent or subagent target starts it. Anything else is ignored
  * without a word. Each value is read once, and a target with any other key is refused.
  */
 function checkThinking(message) {
@@ -66,8 +67,9 @@ function checkThinking(message) {
     const keys = Object.keys(target);
     if (keys.length !== 2 || !keys.includes('class') || !keys.includes('id')) return undefined;
     const cls = target.class, id = target.id;
-    if (cls !== 'agent' || typeof id !== 'string' || id.length > MAX_ID || !AGENT_ID.test(id)) return undefined;
-    return { target: { class: 'agent', id } };
+    const pattern = cls === 'agent' ? AGENT_ID : cls === 'subagent' ? SUBAGENT_ID : null;
+    if (typeof id !== 'string' || !pattern?.test(id) || (cls === 'agent' && id.length > MAX_ID)) return undefined;
+    return { target: { class: cls, id } };
   } catch {
     return undefined;                                // a getter that throws is not a request
   }
@@ -197,17 +199,28 @@ function createWatch(deps = {}) {
 
   async function tick(w) {
     let r;
-    try { r = w.file ? await again(w) : await begin(w); } catch { r = NOTHING; }
+    try { r = w.file && !w.child?.inline ? await again(w) : await begin(w); } catch { r = NOTHING; }
     if (!live(w)) return;
     try { decide(w, r); } catch { /* nothing of it is kept or shown */ }
   }
   /** Which session the node is, and where its record is; then the first read. */
   async function begin(w) {
     let found;
-    try { found = await resolve({ id: w.id }); } catch { return NOTHING; }
+    try { found = await resolve({ id: w.id, ...(w.subagent && { class: 'subagent' }) }); } catch { return NOTHING; }
     if (!live(w) || !found || typeof found !== 'object') return NOTHING;
     let kind, agent, sessionId;
     try { kind = found.kind; agent = found.agent; sessionId = found.session; } catch { return NOTHING; }
+    if (w.subagent) {
+      if (kind !== 'subagent') return result(empty('gone'));
+      const child = await deps.subagentRecord(found).catch(() => null);
+      if (!live(w)) return NOTHING;
+      if (!child) return result(empty('not-yet'), undefined, true);
+      const changed = w.file !== child.file;
+      w.agent = agent; w.session = child.session; w.file = child.file;
+      w.format = child.format; w.child = child;
+      if (changed) { w.seen = ''; w.doubt = null; }
+      return changed ? load(w) : again(w);
+    }
     // lib/hub-client.js answers {kind: 'none'} also when the hub did not answer: one such look says nothing.
     if (kind !== 'session' || !C.isSessionId(sessionId)) return result(empty('gone'));
     w.agent = agent; w.session = sessionId;
@@ -251,7 +264,10 @@ function createWatch(deps = {}) {
     let st = null, missing = false;
     try { st = await stat(w.file); } catch (error) { missing = isMissing(error); }
     if (!live(w)) return NOTHING;
-    if (missing) return result(empty('not-yet'), MISSING);
+    if (missing) {
+      if (w.child) w.file = '';
+      return result(empty('not-yet'), MISSING);
+    }
     if (st && typeof st === 'object') {
       let key = '';
       try { key = keyOf(st.size, st.mtimeMs); } catch { key = ''; }
@@ -277,10 +293,10 @@ function createWatch(deps = {}) {
     }
     // Claude Code's transcript is read as it always was, with no options; another tool's in its own format.
     const pending = Promise.resolve().then(async () => {
-      const answer = w.format ? await read(w.file, { format: w.format }) : await read(w.file);
+      const answer = w.child ? await read(w.file, w.child) : w.format ? await read(w.file, { format: w.format }) : await read(w.file);
       if (w.content && readContent && live(w)) {
         try {
-          const content = await readContent(w.file, { agent: w.agent, session: w.session });
+          const content = await readContent(w.file, { agent: w.agent, session: w.session, sub: w.child?.sub, inline: w.child?.inline });
           if (live(w) && content) post({ type: 'session-content', id: w.id, ...content });
         } catch { /* never log session text */ }
       }
@@ -310,7 +326,7 @@ function createWatch(deps = {}) {
   function watch(id, content = false) {
     stop();
     if (typeof id !== 'string') return;
-    const w = { id, content, file: '', format: '', seen: '', doubt: null, said: '', shownThoughts: false, slow: false, cancel: null };
+    const w = { id, content, subagent: SUBAGENT_ID.test(id), file: '', format: '', seen: '', doubt: null, said: '', shownThoughts: false, slow: false, cancel: null };
     now = w;
     next(w, FIRST_MS);
   }

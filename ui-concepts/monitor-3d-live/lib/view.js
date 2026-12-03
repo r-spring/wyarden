@@ -20,7 +20,7 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const C = require('./contract.js');
 const actions = require('./actions.js');
-const { callRequest, readCall } = require('./call-details.js');
+const { callRequest, readCall, subagentRecord } = require('./call-details.js');
 const { readFileHistory } = require('./file-history.js');
 const { readSession } = require('./session-content.js');
 const thinking = require('./thinking.js');
@@ -84,6 +84,7 @@ class MonitorView {
       session: id => deps.session?.('claude:' + id),
       record: (agent, id) => deps.record?.(agent, id),
       claudeRecord: (id, cwd) => deps.record?.('claude', id, cwd),
+      subagentRecord: target => this.findSubagentRecord(target),
       readContent: readSession,
       read: thinking.readThinking, post: m => this.post(m), schedule: deps.schedule
     });
@@ -242,23 +243,35 @@ class MonitorView {
   async showCall(request) {
     let details = {};
     try {
-      const { agent, session } = request, key = agent + ':' + session;
-      const target = await this.deps.client.resolve({ class: 'agent', id: 'a:' + key });
+      const { agent, session, sub } = request, key = agent + ':' + session;
+      const target = await this.deps.client.resolve(sub ? { class: 'subagent', id: 's:' + key + ':' + sub }
+        : { class: 'agent', id: 'a:' + key });
       if (this.callRequest !== request) return;
-      if (target?.kind === 'session' && target.agent === agent && target.session === session) {
-        const transcript = agent === 'claude' ? this.deps.session?.(key)?.transcript : undefined;
-        const file = transcript || (await this.deps.record?.(agent, session, target.cwd))?.file;
+      if (target?.kind === (sub ? 'subagent' : 'session') && target.agent === agent && target.session === session && target.sub === sub) {
+        const record = sub ? await this.findSubagentRecord(target) : { file: await this.findSessionFile(target) };
+        const file = record?.file;
         if (file && this.callRequest === request) {
-          details = await readCall(file, request);
+          const selection = { ...request, ...record };
+          details = await readCall(file, selection);
           // Tool hooks can arrive just before the provider appends its transcript line.
           if (this.callRequest === request && (details.input === undefined || (request.finished && details.output === undefined))) {
             await delay(400);
-            if (this.callRequest === request) details = { ...details, ...await readCall(file, request) };
+            if (this.callRequest === request) details = { ...details, ...await readCall(file, selection) };
           }
         }
       }
     } catch { /* a lookup failure has no display text */ }
     if (this.callRequest === request) this.post({ type: 'call-details', request: request.request, ...details });
+  }
+
+  async findSessionFile({ agent, session, cwd }) {
+    const transcript = agent === 'claude' ? this.deps.session?.('claude:' + session)?.transcript : undefined;
+    return transcript || (await this.deps.record?.(agent, session, cwd))?.file;
+  }
+
+  async findSubagentRecord(target) {
+    const parent = target.agent === 'claude' ? await this.findSessionFile(target) : undefined;
+    return subagentRecord(target, parent, (agent, id) => this.deps.record?.(agent, id));
   }
 
   async showFileHistory(id, request, signal) {

@@ -1,9 +1,11 @@
 'use strict';
 
 const fs = require('node:fs/promises');
+const { createReadStream } = require('node:fs');
 const path = require('node:path');
 const C = require('./contract.js');
 const { LIMITS, readRange } = require('./thinking.js');
+const { claudeSessionRow } = require('./thinking-formats.js');
 const { displayText, presentation, shellTools, toolKey } = require('./inspection.js');
 
 const CALL = /^[A-Za-z0-9_.:-]{1,80}$/;
@@ -18,7 +20,7 @@ function callRequest(message) {
       typeof message.call !== 'string' || !CALL.test(message.call)) return null;
   return { agent: target[1], session: target[2], call: message.call, request: message.request, finished: message.finished === true,
     tool: C.safeName(message.tool),
-    ...(target[1] === 'claude' && C.isSessionId(message.sub) && { sub: message.sub }) };
+    ...(C.isSessionId(message.sub) && { sub: message.sub }) };
 }
 
 /** Codex records argv. For a shell wrapper the command line is its script argument. */
@@ -43,8 +45,8 @@ function shellOutput(value) {
   return undefined;
 }
 
-function claudeFields(row, session, call) {
-  if ((row.sessionId ?? row.session_id) !== session || !Array.isArray(row.message?.content)) return {};
+function claudeFields(row, target, call) {
+  if (!claudeSessionRow(row, target) || !Array.isArray(row.message?.content)) return {};
   const blocks = row.message.content;
   if (row.type === 'assistant') {
     const block = blocks.find(b => b?.type === 'tool_use' && sameCall(b.id, call));
@@ -65,6 +67,7 @@ function claudeFields(row, session, call) {
 
 function codexFields(row, session, call) {
   const event = row.payload;
+  if (event?.thread_id && event.thread_id !== session) return {};
   if (row.type === 'event_msg' && event?.thread_id === session && ['item_started', 'item_completed'].includes(event.type)) {
     const item = event.item;
     if (!sameCall(item?.id, call)) return {};
@@ -138,23 +141,69 @@ async function readRecords(file, match = () => true) {
   return { records, whole: start === 0 };
 }
 
-async function readCall(file, { agent, session, call, sub, tool }) {
-  if (!isLocal(file)) return {};
-  // A Claude subagent has its own transcript beside the session's. Use the parent as a fallback
-  // when its records are inlined.
-  if (agent === 'claude' && sub) {
-    const child = path.join(path.dirname(file), session, 'subagents', 'agent-' + sub + '.jsonl');
-    const details = await readCall(child, { agent, session, call, tool });
-    if (details.input !== undefined && details.output !== undefined) return details;
-    return { ...await readCall(file, { agent, session, call, tool }), ...details };
+/** Read the whole, verified child record in file order, without retaining raw rows. */
+async function* scanRecords(file, match = () => true) {
+  if (!isLocal(file) || C.relativeIn(file, await fs.realpath(file)) !== '.') return;
+  const stat = await fs.stat(file);
+  if (!stat.isFile() || !stat.size) return;
+  function parse(line) {
+    if (!match(line)) return null;
+    try { return JSON.parse(line); } catch { return null; }
   }
+  let tail = '';
+  for await (const chunk of createReadStream(file, { encoding: 'utf8', end: stat.size - 1 })) {
+    const lines = chunk.split('\n');
+    lines[0] = tail + lines[0];
+    tail = lines.pop();
+    for (const line of lines) {
+      const row = parse(line);
+      if (row && typeof row === 'object') yield row;
+    }
+  }
+  const row = parse(tail);
+  if (row && typeof row === 'object') yield row;
+}
 
+async function subagentRecord({ agent, session, sub }, parentFile, record) {
+  if (!C.isSessionId(session) || !C.isSessionId(sub) || sub === session) return null;
+  if (agent === 'claude' && isLocal(parentFile)) {
+    const dir = await fs.realpath(path.dirname(parentFile));
+    if (!isLocal(dir)) return null;
+    const file = path.join(dir, session, 'subagents', 'agent-' + sub + '.jsonl');
+    const actual = await fs.realpath(file).catch(() => '');
+    if (isLocal(actual) && C.relativeIn(file, actual) === '.' && (await fs.stat(actual)).isFile()) {
+      return { file: actual, session, sub };
+    }
+    const parent = path.join(dir, path.basename(parentFile));
+    if (C.relativeIn(parent, await fs.realpath(parent).catch(() => '')) === '.') {
+      return { file: parent, session, sub, inline: true };
+    }
+  } else if (agent === 'codex') {
+    const found = await record(agent, sub);
+    if (found?.format !== agent || !isLocal(found.file) || C.relativeIn(found.file, await fs.realpath(found.file)) !== '.') return null;
+    const stat = await fs.stat(found.file);
+    if (!stat.isFile() || !stat.size) return null;
+    // WARNING: read at most 256 KiB for the first metadata line. A larger or incomplete header is unavailable.
+    const header = await readRange(found.file, 0, Math.min(stat.size, 256 * 1024));
+    const newline = header.indexOf(10);
+    if (newline < 0) return null;
+    let row;
+    try { row = JSON.parse(header.subarray(0, newline).toString('utf8')); } catch { return null; }
+    if (row?.type === 'session_meta' && row.payload?.id === sub && row.payload.source?.subagent?.thread_spawn?.parent_thread_id === session) {
+      return { file: found.file, session: sub, sub, format: agent };
+    }
+  }
+  return null;
+}
+
+async function readCall(file, { agent, session, call, sub, inline, tool }) {
+  if (!isLocal(file)) return {};
   const fields = {};
   try {
-    const window = await readRecords(file, line => /tool_use|tool_result|tool_call|toolCallId|item_started|item_completed|function_call|"step_index"/.test(line));
-    if (!window) return {};
-    for (const row of window.records) {
-      const next = agent === 'claude' ? claudeFields(row, session, call) :
+    const match = line => /tool_use|tool_result|tool_call|toolCallId|item_started|item_completed|function_call|"step_index"/.test(line);
+    const records = sub ? scanRecords(file, match) : (await readRecords(file, match))?.records ?? [];
+    for await (const row of records) {
+      const next = agent === 'claude' ? claudeFields(row, { session, sub, inline }, call) :
         agent === 'codex' ? codexFields(row, session, call) :
         agent === 'grok' ? grokFields(row, session, call, fields) : antigravityFields(row, call, fields);
       for (const [name, value] of Object.entries(next)) if (value != null) fields[name] = value;
@@ -169,4 +218,4 @@ async function readCall(file, { agent, session, call, sub, tool }) {
   }
 }
 
-module.exports = { callRequest, readCall, readRecords, commandText, shellOutput, isLocal };
+module.exports = { callRequest, readCall, readRecords, scanRecords, subagentRecord, commandText, shellOutput, isLocal };

@@ -624,6 +624,11 @@ test('resolve: individual files and scoped file history, directory, outside file
   h.win('B', [P], null);
   assert.deepEqual(h.core.resolve(history, 'B'), { kind: 'none' });
   assert.deepEqual(h.core.resolve({ ...history, id: 'r:claude:s1:file:src/other.js' }, 'A'), { kind: 'none' });
+  h.hook('s1', ROOT, { ev: 'subagent.start', sub: 'child', type: 'Reviewer' });
+  const subagent = { id: 's:claude:s1:child', class: 'subagent' };
+  assert.deepEqual(h.core.resolve(subagent, 'A'), { kind: 'subagent', agent: 'claude', session: 's1', sub: 'child', cwd: ROOT });
+  assert.deepEqual(h.core.resolve(subagent, 'B'), { kind: 'none' });
+  assert.deepEqual(h.core.resolve({ ...subagent, id: 's:claude:s1:other-child' }, 'A'), { kind: 'none' });
   assert.deepEqual(r({ id: 'r:claude:s1:file:lib/' }), { kind: 'dir', path: ROOT + '\\lib' });
   assert.deepEqual(r({ id: 'r:claude:s1:outside:(outside the workspace)/x.txt' }), { kind: 'outside' });
   assert.deepEqual(r({ id: 'r:claude:s1:url:example.com' }), { kind: 'url', urls: ['https://example.com/docs/a'] });

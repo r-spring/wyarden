@@ -134,7 +134,7 @@ function readerIn(lines, reader, limits) {
     let r;
     try { r = JSON.parse(line); } catch { continue; }
     if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
-    const items = reader.items(r);
+    const items = reader.items(r, limits);
     for (const item of Array.isArray(items) ? items : []) {
       if (!item || typeof item !== 'object') continue;
       const text = typeof item.text === 'string' ? cleanThought(item.text) : '';

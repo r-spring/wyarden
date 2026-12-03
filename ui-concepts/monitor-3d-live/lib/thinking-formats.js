@@ -75,12 +75,17 @@ function msOf(value) {
   return Number.isFinite(t) ? t : null;
 }
 
-/**
- * Claude Code: each `thinking` or `redacted_thinking` block of an `assistant` record that is not a subagent's,
- * counted once by its signature, else its redacted data, else its message id and text. Blank when no text was recorded.
- */
-function claudeItems(record) {
-  if (!isObject(record) || record.type !== 'assistant' || record.isSidechain === true) return [];
+/** A parent keeps its own rows. An inlined subagent needs an explicit identity on every row. */
+function claudeSessionRow(row, { session, sub, inline } = {}) {
+  if (session && (row.sessionId ?? row.session_id) !== session) return false;
+  if (!sub) return row.isSidechain !== true;
+  if (inline) return row.isSidechain === true && row.agentId === sub;
+  return row.agentId == null || row.agentId === sub;
+}
+
+/** Claude Code thinking blocks from the selected agent, counted once per signature. */
+function claudeItems(record, opts) {
+  if (!isObject(record) || record.type !== 'assistant' || !claudeSessionRow(record, opts)) return [];
   const m = record.message;
   if (!isObject(m) || !Array.isArray(m.content)) return [];
   const id = typeof m.id === 'string' ? m.id : '';
@@ -143,4 +148,4 @@ const READERS = Object.freeze({
   antigravity: reader('"thinking"', antigravityItems, false)
 });
 
-module.exports = { FORMATS, READERS, claudeItems, codexItems, grokItems, antigravityItems };
+module.exports = { FORMATS, READERS, claudeSessionRow, claudeItems, codexItems, grokItems, antigravityItems };

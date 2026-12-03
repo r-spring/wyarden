@@ -140,6 +140,113 @@ test('file history reads the full record and isolates each applied change by fil
   assert.deepEqual(await read('antigravity', 'agy-session'), [{ at: Date.parse(at), label: 'Written', diff: '+file text' }]);
 });
 
+test('selecting a subagent shows only its own conversation, terminal and tools', { timeout: 35000, skip: !browser.path && browser.why }, async t => {
+  const noRecord = 'unrelated-thread', codexChild = 'codex-child', claudeChild = 'claude-child';
+  const claudeRow = (type, block, agentId = claudeChild) => ({ ...claudeRecord(type, block), isSidechain: true, agentId });
+  const codexMessage = (role, message) => ({ type: 'response_item', payload: { type: 'message', role,
+    content: [{ type: 'input_text', text: '<environment_context>PRIVATE CONTEXT</environment_context>' }, { type: 'output_text', text: message }] } });
+  const codexMeta = (id, parent_thread_id) => ({ type: 'session_meta', payload: { id,
+    source: { subagent: { thread_spawn: { parent_thread_id } } } } });
+  const files = await fixtures(t, {
+    codex: [codexMeta(codexChild, codex), codexMessage('user', 'Check the notes.'), codexMessage('assistant', 'The notes are ready.'),
+      { type: 'event_msg', payload: { type: 'item_completed', thread_id: codexChild, item: { type: 'CommandExecution', id: complete,
+        command: 'echo codex-child-output', aggregated_output: 'codex-child-output\n' } } },
+      { type: 'response_item', payload: { type: 'function_call', name: 'WebSearch', call_id: 'child-search', arguments: '{"query":"field notes"}' } },
+      { type: 'response_item', payload: { type: 'function_call_output', call_id: 'child-search', output: 'Search returned a sample.' } }],
+    unrelated: [codexMeta(noRecord, 'different-parent'), codexMessage('assistant', 'Unrelated thread message')]
+  });
+  const project = await fs.mkdtemp(path.join(os.tmpdir(), 'wyarden-subagents-'));
+  const parentFile = path.join(project, claude + '.jsonl');
+  const parentFolder = path.join(project, claude);
+  const childFolder = path.join(parentFolder, 'subagents');
+  const childFile = path.join(childFolder, 'agent-' + claudeChild + '.jsonl');
+  await fs.mkdir(childFolder, { recursive: true });
+  t.after(async () => {
+    await fs.unlink(childFile);
+    await fs.rmdir(childFolder);
+    await fs.rmdir(parentFolder);
+    await fs.unlink(parentFile);
+    await fs.rmdir(project);
+  });
+  await fs.writeFile(parentFile, jsonl([claudeRecord('assistant', { type: 'text', text: 'Parent-only message' })]));
+  await fs.writeFile(childFile, jsonl([
+    claudeRow('user', { type: 'text', text: 'Read the sample report.' }),
+    claudeRow('assistant', { type: 'tool_use', id: 'child-bash', name: 'Bash', input: { command: 'echo child-output' } }),
+    claudeRow('user', { type: 'tool_result', tool_use_id: 'child-bash', content: 'child-output\n' }),
+    { type: 'attachment', ignored: 'x'.repeat(4 * 1024 * 1024) },
+    claudeRow('assistant', { type: 'text', text: 'The report looks good.' }),
+    claudeRow('assistant', { type: 'text', text: 'Sibling-only message' }, 'sibling')
+  ]));
+
+  const model = M.create(), targets = new Map();
+  for (const [agent, parent, sub] of [['claude', claude, claudeChild], ['codex', codex, codexChild], ['codex', codex, noRecord]]) {
+    const event = { v: 1, agent, session: parent, ws: 'example', t: Date.now(), grade: 'exact', src: 'hook:Example' };
+    model.apply({ ...event, ev: 'session.start' });
+    model.apply({ ...event, ev: 'subagent.start', sub, type: 'Reviewer' });
+    targets.set('s:' + agent + ':' + parent + ':' + sub, { kind: 'subagent', agent, session: parent, sub });
+  }
+  const h = await Harness.start(browser.path);
+  t.after(() => h.close());
+  await h.open();
+  await h.deliver({ v: 1, type: 'records', scope: 'all', records: [{ ctl: 'snapshot', state: model.serialize() }] });
+  const view = new MonitorView({}, {}, {
+    client: { resolve: async target => target.class === 'subagent' ? targets.get(target.id) : null },
+    session: () => ({ transcript: parentFile }),
+    record: async (agent, id) => ({ format: agent, file: id === codexChild ? files.codex : files.unrelated })
+  });
+  view.ready = true;
+  let notify, response;
+  t.after(() => view.thinking.stop());
+  view.panel = { webview: { postMessage: message => {
+    if (message.type === 'call-details') response = message;
+    notify?.(message);
+  } } };
+  const inspector = () => h.eval("document.getElementById('inspector').innerText");
+  const press = key => h.eval(`document.querySelector('[data-inspector-control="${key}"]').click()`);
+  const select = async (id, type = 'session-content') => {
+    await h.clearPosted();
+    await h.eval(`Monitor3D.select(${JSON.stringify(id)}, 'scene')`);
+    const watch = (await h.posted()).findLast(m => m.type === 'thinking');
+    assert.deepEqual(watch?.target, { class: 'subagent', id });
+    const next = new Promise(resolve => { notify = message => { if (message.type === type) resolve(message); }; });
+    await view.fromPage(watch);
+    const message = await next;
+    await h.deliver(message);
+    return message;
+  };
+  const tool = async id => {
+    await press('tools');
+    const request = (await h.posted()).findLast(m => m.type === 'call-details');
+    assert.equal(request.call, id);
+    await view.fromPage(request);
+    assert.equal(response.request, request.request);
+    await h.deliver(response);
+  };
+
+  const claudeContent = await select('s:claude:' + claude + ':' + claudeChild);
+  assert.match(await inspector(), /The report looks good\.[\s\S]*Read the sample report\./);
+  assert.doesNotMatch(await inspector(), /Parent-only|Sibling-only|most recent part/);
+  await press('terminal');
+  assert.match(await inspector(), /echo child-output[\s\S]*Output\s+child-output/);
+  await tool('child-bash');
+  assert.match(await inspector(), /echo child-output[\s\S]*Output\s+child-output/);
+
+  await select('s:codex:' + codex + ':' + codexChild);
+  await h.deliver(claudeContent);
+  assert.match(await inspector(), /The notes are ready\.[\s\S]*Check the notes\./);
+  assert.doesNotMatch(await inspector(), /PRIVATE CONTEXT|report/);
+  await press('terminal');
+  assert.match(await inspector(), /echo codex-child-output[\s\S]*Output\s+codex-child-output/);
+  await tool('child-search');
+  assert.match(await inspector(), /field notes[\s\S]*Search returned a sample/);
+
+  await select('s:codex:' + codex + ':' + noRecord, 'thinking');
+  assert.match(await inspector(), /No separate session record is available/);
+  assert.doesNotMatch(await inspector(), /Unrelated thread message|The notes are ready/);
+  assert.doesNotMatch(JSON.stringify(await h.eval('window.__states')), /Read the sample report|codex-child-output|field notes/);
+  assert.deepEqual(h.errors, []);
+});
+
 test('the inspector shows commands, file changes, searches, questions and conversation from provider records', { timeout: 35000, skip: !browser.path && browser.why }, async t => {
   const bash = process.env.WYARDEN_TEST_BASH || (process.platform === 'win32'
     ? path.join(process.env.ProgramFiles || '', 'Git', 'bin', 'bash.exe') : '/bin/bash');

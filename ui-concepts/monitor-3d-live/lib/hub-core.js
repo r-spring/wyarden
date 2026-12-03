@@ -615,6 +615,11 @@ function createHubCore(options = {}) {
       return { kind: 'session', agent: s.agent, session: s.session, cwd: s.cwd, root: s.root ? s.root.root : null, pid: s.pid,
         ...(windowId && { ownsWorkspace: s.owners.includes(windows.get(windowId)?.own) }) };
     }
+    if (parsed.cls === 's' && target.class === 'subagent') {
+      const node = models.get(windows.get(windowId)?.scope)?.nodes.get(id);
+      if (node?.cls !== 'subagent' || !contract.isSessionId(node.sub)) return none;
+      return { kind: 'subagent', agent: s.agent, session: s.session, sub: node.sub, cwd: s.cwd };
+    }
     if (parsed.cls !== 'r' || parsed.rest === undefined) return none;
     const rest = parsed.rest;
     const history = target.class === 'file-history';

@@ -350,10 +350,10 @@
   function renderOperation(n, d) {
     const panel = el('div', 'activity-operation');
     const observed = d.lists.flatMap(list => list.items).filter(item => typeof item !== 'string');
-    const native = n.cls === 'agent' && sessionReadout.content?.tools || [];
+    const native = isSession(n) && sessionReadout.content?.tools || [];
     const known = new Set(observed.map(row => row.call));
     const rows = observed.sort((a, b) => b.at - a.at).concat(native.filter(item => item?.call && !known.has(item.call)).map(item => ({
-      key: 'recorded:' + item.call, session: n.owner, call: item.call, tool: item.tool, member: item.title
+      key: 'recorded:' + item.call, session: n.owner, sub: n.sub, call: item.call, tool: item.tool, member: item.title, finished: item.finished
     })));
     const active = followCall(n, rows);
     if (!active) {
@@ -380,7 +380,7 @@
       question: 'Question and answer', terminal: 'Shell command' })[presentation?.type]
       || active.tool || ({ read: 'Read', write: 'File change', search: 'Search' })[active.op] || 'Resource activity';
     content.append(el('h3', '', title));
-    const detail = [active.member !== d.title ? active.member : '', n.cls !== 'agent' ? active.actor : ''].filter(Boolean).join('  ·  ');
+    const detail = [active.member !== d.title ? active.member : '', !isSession(n) ? active.actor : ''].filter(Boolean).join('  ·  ');
     if (detail) content.append(el('p', 'activity-context', detail));
     if (active.state === 'open') content.append(el('p', 'activity-context', 'In progress'));
     else if (active.state?.startsWith('failed') || active.state === 'end not observed') content.append(el('p', 'activity-outcome', active.state));
@@ -414,6 +414,8 @@
     return panel;
   }
 
+  const isSession = n => n?.cls === 'agent' || n?.cls === 'subagent';
+
   function renderSession(n, d) {
     const panel = el('div', 'activity-session');
     const controls = el('div', 'activity-controls');
@@ -431,14 +433,16 @@
     const items = terminal ? content?.commands : content?.messages;
     if (!items?.length) {
       panel.append(el('p', 'empty', sessionReadout.loading ? 'Reading the session record…' :
-        terminal ? 'No shell commands were recorded.' : 'No conversation was recorded.'));
+        !content && n.cls === 'subagent' ? 'No separate session record is available for this subagent.' :
+          terminal ? 'No shell commands were recorded.' : 'No conversation was recorded.'));
       return panel;
     }
     for (const item of items.slice(0, sessionReadout.visible)) {
       const article = el('article', 'activity-card');
       if (terminal) article.append(activityField('Command', item.command, 'code', 'Command not recorded.'),
         activityField('Output', item.output, 'code', 'Output not recorded.'));
-      else article.append(activityField(item.role === 'user' ? 'You' : N.providerName(n.kind), item.text, 'text'));
+      else article.append(activityField(item.role === 'user' ? (n.sub ? 'Parent agent' : 'You') :
+        (n.sub ? d.title : N.providerName(n.kind)), item.text, 'text'));
       panel.append(article);
     }
     if (items.length > sessionReadout.visible) {
@@ -464,7 +468,7 @@
     const box = $('inspector'), n = model.nodes.get(state.selected);
     followFile(n?.cls === 'resource' && n.file ? n : null);
     const focused = box.contains(document.activeElement) ? document.activeElement.dataset.inspectorControl : '';
-    const sessionContext = n?.cls === 'agent' ? JSON.stringify([state.scope, n.id]) : '';
+    const sessionContext = isSession(n) ? JSON.stringify([state.scope, n.id]) : '';
     if (sessionContext !== sessionReadout.context) {
       sessionReadout.context = sessionContext;
       sessionReadout.content = null; sessionReadout.loading = true; sessionReadout.visible = SESSION_PAGE;
@@ -476,7 +480,8 @@
       return;
     }
     const d = N.describe(n, model, state.expanded === n.id), v = view.visual(n), head = el('div', 'insp-head'), names = el('div');
-    const caption = n.cls === 'agent' ? [N.providerName(n.kind), n.space || n.root].filter(Boolean).join(' · ') : d.className;
+    const caption = n.cls === 'agent' ? [N.providerName(n.kind), n.space || n.root].filter(Boolean).join(' · ') :
+      n.cls === 'subagent' ? [d.className, N.providerName(N.providerOf(n, model)), d.stateName].join(' · ') : d.className;
     names.append(el('p', 'insp-class', caption), el('h2', '', (n.cls === 'agent' && n.title) || d.title));
     head.append(icon(v.mesh, v.color, 34), names);
     if (n.cls === 'resource' && n.file) {
@@ -485,7 +490,7 @@
       else box.replaceChildren(head, fileReadout.panel);
       return;
     }
-    box.replaceChildren(head, n.cls === 'agent' ? renderSession(n, d) : renderOperation(n, d));
+    box.replaceChildren(head, isSession(n) ? renderSession(n, d) : renderOperation(n, d));
     if (focused) [...box.querySelectorAll('[data-inspector-control]')].find(el => el.dataset.inspectorControl === focused)?.focus({ preventScroll: true });
   }
 
@@ -496,6 +501,7 @@
    * selection leaves the agent. Nothing here asks for a frame or starts a timer: the host polls. */
   const THINKING_STATES = ['recorded', 'unrecorded', 'none', 'not-yet', 'ended', 'gone', 'unreadable'];
   const AGENT_ID = /^a:[a-z]+:[A-Za-z0-9_-]{1,128}$/;     // what the host takes (lib/thinking-watch.js checkThinking)
+  const SUBAGENT_ID = /^s:[a-z]+:[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/;
   const THOUGHTS_MAX = 40, THOUGHT_MAX = 12000;            // lib/thinking.js LIMITS: a message past them is not the host's
   const DATE_MAX = 8.64e15;                                // the latest time a Date holds; a later one would make N.clock throw
   /** The tools whose thinking the host reads: Claude Code's transcript, and the others' own records. */
@@ -516,20 +522,21 @@
   }
   /**
    * Start, move or stop the watch to match the selection: one message for each change, none when nothing changed.
-   * Only the agent of a tool in THINKING_KINDS is asked about: the host reads those tools' records and no
-   * other, so an agent of another kind gets no section and no message, as a tool gets none.
+   * Only agent and subagent selections have session records.
    */
   function followThinking() {
     if (!thinkingBox) return;
     const n = state.selected ? model.nodes.get(state.selected) : null;
-    const want = n && n.cls === 'agent' && THINKING_KINDS.includes(n.kind) && typeof n.id === 'string' && n.id.length <= 200 && AGENT_ID.test(n.id) ? n.id : '';
+    const kind = isSession(n) ? N.providerOf(n, model) : '';
+    const pattern = n?.cls === 'subagent' ? SUBAGENT_ID : AGENT_ID;
+    const want = THINKING_KINDS.includes(kind) && typeof n.id === 'string' && pattern.test(n.id) ? n.id : '';
     if (want === watched && (!want || watchedScope === state.scope)) return;
     watched = want;
     watchedScope = state.scope;
-    watchedKind = want ? n.kind : '';
+    watchedKind = want ? kind : '';
     thinkingList.replaceChildren();
     if (want) {
-      feed.post({ type: 'thinking', target: { class: 'agent', id: want }, content: true });
+      feed.post({ type: 'thinking', target: { class: n.cls, id: want }, content: true });
       setText(thinkingStatus, watchedKind === 'claude' ? 'Reading this session\'s transcript…' : 'Reading this session\'s record…');
       thinkingBox.hidden = false;
     } else {

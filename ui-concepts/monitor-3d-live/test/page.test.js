@@ -900,7 +900,7 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(h.errors, []);
   });
 
-  it('25. a subagent shows its own session; a tool asks for nothing; the help says so', T, async () => {
+  it('25. a subagent opens its parent session and a tool opens nothing', T, async () => {
     await h.open();
     const scene = S.scene({ agents: 4 });
     await h.deliver(scene.message);
@@ -909,7 +909,7 @@ describe('the live page in a headless browser', () => {
     const sessionAgent = id => scene.model.sessions.get(scene.model.nodes.get(id).owner).agentId;
     const keysTo = async id => { await h.eval(`document.getElementById(${JSON.stringify(id)}).focus()`); assert.equal(await h.eval('document.activeElement.id'), id, 'the keys go to #' + id); };
 
-    // A subagent asks to show the session that started it, named by that session's agent node (the host knows no subagent).
+    // Focus still opens the parent session, while selection reads the subagent's record.
     const sub = [...scene.model.nodes.values()].find(n => n.cls === 'subagent' && !n.folded);
     assert.ok(sub, 'the scene has a standing subagent');
     const owner = sessionAgent(sub.id);
@@ -931,7 +931,7 @@ describe('the live page in a headless browser', () => {
     let posted = await h.posted();
     assert.deepEqual(posted.filter(m => m.type === 'act'), focus(sessionAgent(picked.id)), 'a double-click on a subagent asks to show its session, once');
     assert.ok(posted.filter(m => m.type === 'select').length <= 1, 'one select for the two clicks of a double-click');
-    assert.equal(posted.filter(m => !['act', 'select', 'call-details'].includes(m.type)).length, 0);
+    assert.equal(posted.filter(m => !['act', 'select', 'call-details', 'thinking'].includes(m.type)).length, 0);
     assert.doesNotMatch(await h.eval(text('#inspector')), /Started by call|UTC/);
     assert.equal(await h.eval(`document.getElementById('inspector').textContent.includes(${JSON.stringify(scene.model.nodes.get(picked.id).sub.slice(0, 6))})`), false);
 
@@ -947,13 +947,16 @@ describe('the live page in a headless browser', () => {
       ];
     })()`), [{ action: 'focus', class: 'agent', id: owner }, null, null, null, null]);
 
-    // A tool: a double-click selects it, and neither it nor Ctrl+Enter asks the host for anything.
+    // A tool selects its own readout and stops the previous session watch.
     const tool = await h.eval(findNode("n => n.cls === 'tool'"));
     assert.ok(tool, 'a tool to double-click');
     await h.clearPosted();
     await h.dblclick(tool.x, tool.y);
     await sleep(400);
-    assert.deepEqual((await h.posted()).filter(m => m.type !== 'call-details'), [{ v: 1, type: 'select', target: { class: 'tool', id: tool.id } }], 'a double-click on a tool only selects it');
+    assert.deepEqual((await h.posted()).filter(m => m.type !== 'call-details'), [
+      { v: 1, type: 'select', target: { class: 'tool', id: tool.id } },
+      { v: 1, type: 'thinking', target: null }
+    ]);
     await keysTo('scene');
     await h.clearPosted();
     await h.key('Enter', 'Enter', 13, 2);

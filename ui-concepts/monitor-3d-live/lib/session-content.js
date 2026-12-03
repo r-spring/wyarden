@@ -1,7 +1,8 @@
 'use strict';
 
-const { readRecords, commandText, shellOutput } = require('./call-details.js');
+const { readRecords, scanRecords, commandText, shellOutput } = require('./call-details.js');
 const { displayText, textBlocks, shellTools, toolKey } = require('./inspection.js');
+const { claudeSessionRow } = require('./thinking-formats.js');
 const { safeId, safeName } = require('./contract.js');
 
 function messageText(content) {
@@ -12,8 +13,9 @@ function messageText(content) {
 }
 
 /** The user-visible conversation and tool traffic in the selected provider's local record. */
-async function readSession(file, { agent, session }) {
-  const window = await readRecords(file);
+async function readSession(file, { agent, session, sub, inline }) {
+  const window = sub ? { whole: true, records: scanRecords(file, line => /"(?:assistant|user|response_item|event_msg)"/.test(line)) }
+    : await readRecords(file);
   if (!window) return null;
   const messages = [], tools = new Map(), commands = new Map(), seen = new Set();
   const addMessage = (role, value, key, chunk = false) => {
@@ -23,9 +25,15 @@ async function readSession(file, { agent, session }) {
     if (chunk && last?.chunk && last.role === role && last.key === key) last.value += value;
     else if (last?.value !== value || last?.role !== role) messages.push({ role, value, key, chunk });
   };
-  const addTool = (id, tool, title) => {
+  const addTool = (id, tool, title, finished) => {
     const call = safeId(id);
-    if (call && typeof tool === 'string' && tool) tools.set(call, { call, tool: safeName(tool), title: displayText(title) || '' });
+    if (call && typeof tool === 'string' && tool) tools.set(call, {
+      call, tool: safeName(tool), title: displayText(title) || '', ...(sub && finished && { finished: true })
+    });
+  };
+  const finishTool = id => {
+    const tool = sub && tools.get(safeId(id));
+    if (tool) tool.finished = true;
   };
   const addCommand = (id, command, output) => {
     if (typeof id !== 'string' || !id) return;
@@ -35,31 +43,44 @@ async function readSession(file, { agent, session }) {
     commands.set(id, entry);
   };
 
-  for (const row of window.records) {
+  for await (const row of window.records) {
     if (agent === 'claude') {
-      if ((row.sessionId ?? row.session_id) !== session || row.isSidechain === true || !['assistant', 'user'].includes(row.type)) continue;
+      if (!['assistant', 'user'].includes(row.type) || !claudeSessionRow(row, { session, sub, inline })) continue;
       if (!row.isMeta && !row.isVisibleInTranscriptOnly) addMessage(row.type, messageText(row.message?.content), row.uuid);
       for (const block of Array.isArray(row.message?.content) ? row.message.content : []) {
         if (row.type === 'assistant' && block?.type === 'tool_use') {
           const args = block.input;
           addTool(block.id, block.name, args?.file_path ?? args?.query ?? args?.url ?? args?.description);
           if (shellTools.has(toolKey(block.name))) addCommand(block.id, commandText(args?.command));
-        } else if (row.type === 'user' && block?.type === 'tool_result' && commands.has(block.tool_use_id)) {
-          const one = row.message.content.filter(item => item?.type === 'tool_result').length === 1;
-          addCommand(block.tool_use_id, undefined, (one ? shellOutput(row.toolUseResult) : undefined) ?? block.content);
+        } else if (row.type === 'user' && block?.type === 'tool_result') {
+          finishTool(block.tool_use_id);
+          if (commands.has(block.tool_use_id)) {
+            const one = row.message.content.filter(item => item?.type === 'tool_result').length === 1;
+            addCommand(block.tool_use_id, undefined, (one ? shellOutput(row.toolUseResult) : undefined) ?? block.content);
+          }
         }
       }
     } else if (agent === 'codex') {
       const event = row.payload, item = event?.item;
+      if (event?.thread_id && event.thread_id !== session) continue;
       if (row.type === 'response_item' && event?.type === 'message' && ['assistant', 'user'].includes(event.role)) {
-        const content = messageText(event.content);
-        if (!/^\s*(?:<environment_context>|# AGENTS\.md instructions)/i.test(content)) addMessage(event.role, content, event.id);
+        const context = /^\s*(?:<environment_context>|# AGENTS\.md instructions)/i;
+        const content = messageText(Array.isArray(event.content) ? event.content.filter(block => !context.test(block?.text)) : event.content);
+        if (!context.test(content)) addMessage(event.role, content, event.id);
+      } else if (sub && row.type === 'response_item' && ['function_call', 'custom_tool_call'].includes(event?.type)) {
+        // The modern exec wrapper emits its individual commands as CommandExecution items.
+        if (event.name !== 'exec') addTool(event.call_id, event.name);
+      } else if (sub && row.type === 'response_item' && ['function_call_output', 'custom_tool_call_output'].includes(event?.type)) {
+        finishTool(event.call_id);
       } else if (row.type === 'event_msg' && event?.thread_id === session && ['item_started', 'item_completed'].includes(event.type)) {
-        if (item?.type === 'CommandExecution') addCommand(item.id, commandText(item.command),
-          event.type === 'item_completed' ? item.aggregated_output ?? shellOutput(item) : undefined);
-        if (item?.type === 'WebSearch') addTool(item.id, 'WebSearch', item.query);
-        if (item?.type === 'FileChange') addTool(item.id, 'FileChange', item.changes?.[0]?.path);
-        if (item?.type === 'McpToolCall') addTool(item.id, item.tool, item.arguments?.url ?? item.arguments?.path);
+        const completed = event.type === 'item_completed';
+        if (item?.type === 'CommandExecution') {
+          addCommand(item.id, commandText(item.command), completed ? item.aggregated_output ?? shellOutput(item) : undefined);
+          if (sub) addTool(item.id, 'CommandExecution', undefined, completed);
+        }
+        if (item?.type === 'WebSearch') addTool(item.id, 'WebSearch', item.query, completed);
+        if (item?.type === 'FileChange') addTool(item.id, 'FileChange', item.changes?.[0]?.path, completed);
+        if (item?.type === 'McpToolCall') addTool(item.id, item.tool, item.arguments?.url ?? item.arguments?.path, completed);
       }
     } else if (agent === 'grok') {
       if (row.method !== 'session/update' || row.params?.sessionId !== session) continue;
