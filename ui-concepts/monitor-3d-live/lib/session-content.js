@@ -23,7 +23,8 @@ async function readSession(file, { agent, session, sub, inline }, signal) {
     if (key && !chunk) seen.add(key);
     const last = messages[messages.length - 1];
     if (chunk && last?.chunk && last.role === role && last.key === key) last.value += value;
-    else if (last?.value !== value || last?.role !== role) messages.push({ role, value, key, chunk });
+    // Keep distinct subagent records even when a reply repeats the previous wording.
+    else if (sub || last?.value !== value || last?.role !== role) messages.push({ role, value, key, chunk });
   };
   const addTool = (id, tool, title, finished) => {
     const call = safeId(id);

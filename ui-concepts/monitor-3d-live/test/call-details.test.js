@@ -143,6 +143,7 @@ test('file history reads the full record and isolates each applied change by fil
 test('selecting a subagent shows only its own conversation, terminal and tools', { timeout: 35000, skip: !browser.path && browser.why }, async t => {
   const noRecord = 'unrelated-thread', codexChild = 'codex-child', claudeChild = 'claude-child';
   const claudeRow = (type, block, agentId = claudeChild) => ({ ...claudeRecord(type, block), isSidechain: true, agentId });
+  const claudeReply = claudeRow('assistant', { type: 'text', text: 'The report looks good.' });
   const codexMessage = (role, message) => ({ type: 'response_item', payload: { type: 'message', role,
     content: [{ type: 'input_text', text: '<environment_context>PRIVATE CONTEXT</environment_context>' }, { type: 'output_text', text: message }] } });
   const codexMeta = (id, parent_thread_id) => ({ type: 'session_meta', payload: { id,
@@ -174,7 +175,9 @@ test('selecting a subagent shows only its own conversation, terminal and tools',
     claudeRow('assistant', { type: 'tool_use', id: 'child-bash', name: 'Bash', input: { command: 'echo child-output' } }),
     claudeRow('user', { type: 'tool_result', tool_use_id: 'child-bash', content: 'child-output\n' }),
     { type: 'attachment', ignored: 'x'.repeat(4 * 1024 * 1024) },
-    claudeRow('assistant', { type: 'text', text: 'The report looks good.' }),
+    { ...claudeReply, uuid: 'first-reply' },
+    { ...claudeReply, uuid: 'second-reply' },
+    { ...claudeReply, uuid: 'second-reply' },
     claudeRow('assistant', { type: 'text', text: 'Sibling-only message' }, 'sibling')
   ]));
 
@@ -239,6 +242,7 @@ test('selecting a subagent shows only its own conversation, terminal and tools',
 
   const claudeContent = await select('s:claude:' + claude + ':' + claudeChild);
   assert.match(await inspector(), /The report looks good\.[\s\S]*Read the sample report\./);
+  assert.equal((await inspector()).match(/The report looks good\./g)?.length, 2, 'each reply appears once, even when its wording repeats');
   assert.doesNotMatch(await inspector(), /Parent-only|Sibling-only|most recent part/);
   await h.eval("window.selectedReadout = document.querySelector('.activity-session')");
   await h.deliver({ v: 1, type: 'records', scope: 'all', records: [{ v: 1, agent: 'claude', session: claude,
