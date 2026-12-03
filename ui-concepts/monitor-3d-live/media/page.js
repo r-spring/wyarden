@@ -49,6 +49,7 @@
   const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let model = M.create();
+  let isolatedKey = '';                      // the session key of the isolated column (setIsolated), so Isolate follows the session
   const feed = H.create(api);
   const callReadout = { context: '', choice: '', file: '', key: '', request: 0, pending: false, details: {} };
   const SESSION_PAGE = 30;                 // show older recorded entries on request, keeping live redraws small
@@ -73,10 +74,13 @@
     try { next = M.load(text); } catch (error) { model.counts.rejected++; view.dataChanged(); return; }
     const first = state.snapshots === 0, changed = scope !== state.scope;
     const iso = view.isolated, back = view.savedCamera;
-    model = next; state.scope = scope; state.snapshots++; state.attention = ''; state.memo = {};
+    // The "needs you" memory is kept: a reconnect's snapshot must not announce every agent that was already waiting.
+    model = next; state.scope = scope; state.snapshots++; state.memo = {};
     view.setModel(model);
-    // A snapshot of the scope already shown keeps the camera, and the isolated column while it stands.
-    if (!changed && iso != null && model.columns[iso] != null) { view.isolated = iso; view.savedCamera = back; }
+    // A snapshot of the scope already shown keeps the camera, and the isolated session while it stands (by its key:
+    // the hub's column numbers need not be the ones this page had after a Tidy).
+    const col = iso != null && isolatedKey ? model.columns.indexOf(isolatedKey) : -1;
+    if (!changed && col >= 0) { view.isolated = col; view.savedCamera = back; if (col !== iso) view.frame([col]); }
     else if (iso != null && back) { view.camera = back; view.savedCamera = null; }
     if (first && restoreView()) { /* the camera came back from the saved state */ }
     else if (first || changed) frameAll(true);
@@ -90,12 +94,14 @@
   feed.subscribe((event, scope) => {
     if (!state.snapshots || scope !== state.scope) return;        // an event belongs to the model of its scope
     try { model.apply(event); } catch (error) { model.counts.rejected++; }
+    keepIsolated();
     followNew();
     view.dataChanged();
   });
   feed.onDrop = (key, why, scope) => {
     if (!state.snapshots || scope !== state.scope) return;
     model.drop(key);
+    keepIsolated();
     followNew();
     view.dataChanged();
   };
@@ -197,15 +203,20 @@
       // A space whose sessions lie one above another exchanges the two pairs (walk: 'swap'): Up and Down then walk
       // across the sessions, Left and Right through one session's classes. nav.js walks by address, as ever.
       const space = E.spaceOf(view.look), swap = space && space.walk === 'swap' && view.spaceInfo.id === space.id;
-      select(N.move(model, state.selected, swap && WALK_SWAP[e.key] || e.key, state.memo), 'keys');
+      // While a column is isolated the keys walk that column and the dock alone: a hidden node is never selected.
+      const iso = view.isolated, shown = iso == null ? model : Object.assign(Object.create(model), {
+        columns: model.columns.map((key, col) => (col === iso ? key : null)), columnsInUse: () => (model.columns[iso] != null ? [iso] : [])
+      });
+      select(N.move(shown, state.selected, swap && WALK_SWAP[e.key] || e.key, state.memo), 'keys');
       return true;
     }
     if (e.key.toLowerCase() === 'i' && state.selected) { inspect(state.selected, 'keys'); return true; }
     if (e.key === 'Escape') { if (view.isolated != null) setIsolated(false); else select('', 'keys'); return true; }
     if (e.key === 'Enter') { setIsolated(view.isolated == null); return true; }
     // F and R hand the camera back to the page, as Frame all does, so new sessions are framed in again.
-    if (e.key === 'f') { if (view.isolated == null) frameAll(false); else view.frame([view.isolated]); return true; }
-    if (e.key === 'r') { if (view.isolated == null) frameAll(true); else view.resetCamera([view.isolated]); return true; }
+    // Either case: with Caps Lock on the key is "F" or "R".
+    if (e.key.toLowerCase() === 'f') { if (view.isolated == null) frameAll(false); else view.frame([view.isolated]); return true; }
+    if (e.key.toLowerCase() === 'r') { if (view.isolated == null) frameAll(true); else view.resetCamera([view.isolated]); return true; }
     return false;
   }
   canvas.addEventListener('dblclick', e => {
@@ -857,7 +868,7 @@
     document.documentElement.style.colorScheme = look.theme;
     document.documentElement.dataset.look = state.look;
     document.documentElement.dataset.theme = look.themeId;
-    press('[data-look]', b => b.dataset.look === state.look);
+    press('button[data-look]', b => b.dataset.look === state.look);      // buttons only: <html> carries data-look too
     switcher.show(state.look);
     themeSwitcher.rebuild(); themeSwitcher.show(look.themeId);
     state.lookSignature = K.signature(look);
@@ -876,7 +887,7 @@
     const n = model.nodes.get(state.selected);
     $('isolate').disabled = !(n && n.col !== L.DOCK);
     // What was saved belongs to the space that was left: the first snapshot must not put its camera back.
-    saved.camera = null; saved.savedCamera = null; saved.isolated = null;
+    saved.camera = null; saved.savedCamera = null; saved.isolated = null; saved.isolatedKey = '';
     frameAll(true);
   }
   /** The owner chose a look: a button of the list, or "previous" or "next". It comes in its theme: the one the owner
@@ -909,10 +920,18 @@
   }
   function setIsolated(on) {
     const n = model.nodes.get(state.selected);
-    if (on && n && n.col !== L.DOCK) view.isolate(n.col); else view.release();
+    if (on && n && n.col !== L.DOCK) { view.isolate(n.col); isolatedKey = model.columns[n.col] || ''; } else view.release();
     $('isolate').setAttribute('aria-pressed', String(view.isolated != null));
     $('isolate').disabled = view.isolated == null && !(n && n.col !== L.DOCK);
     save();
+  }
+  /** Isolate follows its session, not a column number: it is released when the session leaves (or its column goes to
+      another session), and it follows the session when Tidy renumbers the columns. */
+  function keepIsolated() {
+    if (view.isolated == null) return;
+    const col = isolatedKey ? model.columns.indexOf(isolatedKey) : -1;
+    if (col < 0) setIsolated(false);
+    else if (col !== view.isolated) { view.isolated = col; view.frame([col]); save(); }
   }
   function setSpread(on) {
     view.setSpread(on ? L.SPREAD : 1); $('spread').setAttribute('aria-pressed', String(on));
@@ -939,12 +958,12 @@
     save();
   });
   $('isolate').addEventListener('click', () => setIsolated(view.isolated == null));
-  $('tidy').addEventListener('click', () => { model.tidy(); view.dataChanged(); });
+  $('tidy').addEventListener('click', () => { model.tidy(); keepIsolated(); view.dataChanged(); });
 
   /* ---------- state across reloads: VS Code destroys a hidden tab's page ---------- */
 
   function readSaved(s) {
-    const out = { look: '', themes: {}, kind: '', camera: null, savedCamera: null, isolated: null, spread: false, motion: false, selected: '', scope: null, follow: false };
+    const out = { look: '', themes: {}, kind: '', camera: null, savedCamera: null, isolated: null, isolatedKey: '', spread: false, motion: false, selected: '', scope: null, follow: false };
     if (!s || typeof s !== 'object' || s.v !== 1) return out;
     const camera = c => (c && Number.isFinite(c.yaw) && Number.isFinite(c.pitch) && Number.isFinite(c.distance) && Array.isArray(c.target) && c.target.length === 3 && c.target.every(Number.isFinite)
       ? Object.assign({ yaw: c.yaw, pitch: c.pitch, distance: c.distance, target: c.target.slice() }, Number.isFinite(c.lens) && c.lens > 0 ? { lens: c.lens } : {}) : null);
@@ -954,6 +973,7 @@
     if (s.kind === 'dark' || s.kind === 'light') out.kind = s.kind;
     out.camera = camera(s.camera); out.savedCamera = camera(s.savedCamera);
     out.isolated = Number.isInteger(s.isolated) ? s.isolated : null;
+    out.isolatedKey = out.isolated != null && typeof s.isolatedKey === 'string' && s.isolatedKey.length <= 300 ? s.isolatedKey : '';
     out.spread = s.spread === true; out.motion = s.motion === true;
     out.selected = typeof s.selected === 'string' ? s.selected : '';
     out.scope = typeof s.scope === 'string' ? s.scope : null;
@@ -965,13 +985,16 @@
     const c = view.camera, b = view.savedCamera;
     // The camera's fields, by hand: its four, and a lens only where a space gave it one (an optional field of v 1).
     const kept = cam => Object.assign({ yaw: cam.yaw, pitch: cam.pitch, distance: cam.distance, target: cam.target.slice() }, cam.lens === undefined ? {} : { lens: cam.lens });
+    // Until the first snapshot the page has no selection or isolated column of its own: what was saved stands, so a
+    // second reload before the hub answers loses nothing.
+    const early = !state.snapshots;
     const s = {
       v: 1, look: state.look, themes: state.themes, kind: state.kind,
       camera: kept(c),
-      savedCamera: b ? kept(b) : null,
-      isolated: view.isolated, spread: view.spread !== 1, motion: view.motion,
-      selected: state.selected, scope: state.snapshots ? state.scope : saved.scope,
-      follow: view.isolated == null && cameraKey() === framed.key        // the camera still stands where the page framed it
+      savedCamera: early ? (saved.savedCamera ? kept(saved.savedCamera) : null) : b ? kept(b) : null,
+      isolated: early ? saved.isolated : view.isolated, isolatedKey: early ? saved.isolatedKey : view.isolated != null ? isolatedKey : '', spread: view.spread !== 1, motion: view.motion,
+      selected: early ? saved.selected : state.selected, scope: early ? saved.scope : state.scope,
+      follow: early ? saved.follow : view.isolated == null && cameraKey() === framed.key        // the camera still stands where the page framed it
     };
     const text = JSON.stringify(s);
     if (text === lastSaved) return;
@@ -982,7 +1005,9 @@
   function restoreView() {
     if (!saved.camera || saved.scope !== state.scope) return false;
     view.camera = saved.camera;
-    if (saved.isolated != null && model.columns[saved.isolated] != null && saved.savedCamera) { view.isolated = saved.isolated; view.savedCamera = saved.savedCamera; }
+    // The isolated session by its key when one was saved (a Tidy may have numbered this page's columns otherwise than the hub's).
+    const isoCol = saved.isolatedKey ? model.columns.indexOf(saved.isolatedKey) : saved.isolated != null && model.columns[saved.isolated] != null ? saved.isolated : -1;
+    if (saved.isolated != null && isoCol >= 0 && saved.savedCamera) { view.isolated = isoCol; view.savedCamera = saved.savedCamera; isolatedKey = model.columns[isoCol]; if (isoCol !== saved.isolated) view.frame([isoCol]); }
     else if (saved.isolated != null && saved.savedCamera) view.camera = saved.savedCamera;
     // A camera the page had framed itself goes on following new sessions; one the owner had moved stays theirs.
     framed = saved.follow && view.isolated == null ? { key: cameraKey(), cols: [] } : { key: '', cols: model.columnsInUse() };
@@ -1002,6 +1027,9 @@
   countLegend(); renderInspector(); renderEmpty(); renderChips(); renderStatus();
   keepClear();
   new ResizeObserver(() => { view.resize(); keepClear(); }).observe(canvas.parentElement);
+  const clear = new ResizeObserver(keepClear);
+  clear.observe(document.querySelector('.scopes'));
+  clear.observe($('view-buttons'));        // its buttons can change width without a resize: a look's font that loads late
   K.watchTheme(document, refreshLook);
   feed.start();
 

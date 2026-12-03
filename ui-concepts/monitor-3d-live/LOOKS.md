@@ -150,7 +150,7 @@ fromPage(read) { this.palette.bg = read('--vscode-editor-background', '#1e1e1e')
 | `{ dots: [[x, y, z], ...], color, alpha, size }` | discs of `size` px (0.4 to 6) |
 | `{ text: 'short', at: [x, y, z], color, alpha, size, align }` | one line in the look's font, 6 to 48 px |
 
-- **`scene` holds only where the floors are:** `bounds: { min, max }`, the box round every floor; `floors: { agent, mcp, tool, resource }`, each floor's height; `columns: [{ dock, x, z, half, tiles: { floor: [4 corners] } }]`, one for each column shown (lift shafts stand there); `cell`, `pitch`, `rowPitch`.
+- **`scene` holds only where the floors are:** `bounds: { min, max }`, the box round every floor; `floors: { agent, mcp, tool, resource }`, each floor's height; `columns: [{ dock, col, x, z, half, tiles: { floor: [4 corners] } }]`, one for each column shown (`col` is the column's index, -1 for the dock) (lift shafts stand there); `cell`, `pitch`, `rowPitch`.
 - **Helpers:** `E.strokes.ring(center, radius, segments, tiltX, tiltZ)` gives one closed polyline; `E.strokes.grid(x0, z0, x1, z1, y, step)` gives a list of them; `E.seeded(seed)` gives a fixed sequence from 0 to 1, for stars.
 - **Limits, for all items together:** 1,500 segments, 500 dots, 40 texts, 12 paths (items of lines or dots). What is over a limit is not drawn, and the test fails.
 - **Still:** no clock, no `Math.random` (the test makes both throw), nothing that depends on a node or a state. Asked twice, it must give the same items.
