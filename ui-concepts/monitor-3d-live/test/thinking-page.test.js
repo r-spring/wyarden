@@ -360,7 +360,9 @@ describe('the thinking section in a headless browser', () => {
     assert.ok(!JSON.stringify(states).includes(CANARY), 'not in the saved state');
     assert.ok(!JSON.stringify(posted).includes(CANARY), 'not posted to the host');
     assert.ok(!JSON.stringify(posted).includes('newest'), 'nothing derived from it either');
-    for (const m of thinkingPosted(posted)) assert.ok(m.target === null || (Object.keys(m).join() === 'type,target,v' && Object.keys(m.target).join() === 'class,id'), 'a request holds a node id and nothing else');
+    for (const m of thinkingPosted(posted)) {
+      assert.deepEqual(m, m.target === null ? stop : start(m.target.id), 'only the selected node and session content opt-in cross the request');
+    }
     for (const selector of ['#live', '#status-live', '#status', '#inspector']) {
       assert.ok(!(await h.eval(`document.querySelector(${JSON.stringify(selector)}).textContent`)).includes(CANARY), 'not in ' + selector);
     }
