@@ -788,19 +788,37 @@ test("the size rule names the look and each changed dimension", () => {
   ]);
 });
 
+function meshFillOf(palette, color, emphasis = 1) {
+  const channels = value => {
+    const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(value)?.[1];
+    if (hex) return (hex.length === 3 ? [...hex].map(n => n + n) : hex.match(/../g)).map(n => parseInt(n, 16));
+    return /^rgb\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*\)$/i.exec(value)?.slice(1).map(Number);
+  };
+  const ink = channels(color), backing = channels(palette.bg), opacity = Math.min(palette.fill * emphasis, 1);
+  if (!ink || !backing || !palette.solid || !opacity) return { color, alpha: opacity };
+  const weight = palette.solid * (1 - opacity), alpha = opacity + weight;
+  const result = backing.map((value, i) => Math.round((value * weight + ink[i] * opacity) / alpha));
+  return { color: 'rgb(' + result.join(',') + ')', alpha };
+}
+
 test('the contract: an outline colour apart from the fill, faces, and a caption size', () => {
   const { view, drawn } = sceneIn(KNOBS), pal = KNOBS.palette;
   // Every mesh edge is stroked in the outline colour; the class's colour is the fill.
   const edges = drawn.strokes.filter(s => s.color === pal.outline && s.width === KNOBS.lineWidth);
   assert.ok(edges.length >= view.stats.nodes, 'each node\'s edges are in the outline colour: ' + edges.length);
   assert.ok(!drawn.strokes.some(s => s.width === KNOBS.lineWidth && Object.values(pal.cls).includes(s.color) && s.alpha === 1 && s.dash.length === 0 && s.lines > 2), 'no mesh is outlined in its class\'s colour');
-  for (const cls of ['agent', 'tool', 'resource', 'mcp']) assert.ok(drawn.fills.some(f => f.color === pal.cls[cls] && f.alpha === pal.fill) || cls === 'tool', cls + ' is filled in its class\'s colour');
-  // A mesh with `faces: []` (the cross) fills nothing: each standing tool's fill has an empty path. A pile of folded tools is a box, and is filled.
-  const model = FIXED.model(), tools = [...model.nodes.values()].filter(n => n.cls === 'tool' && !n.folded).length, piles = [...model.nodes.values()].filter(n => n.cls === 'stack' && n.of === 'tool').length;
-  const toolFills = drawn.fills.filter(f => f.color === pal.cls.tool && f.alpha === pal.fill);
-  assert.deepEqual([toolFills.filter(f => f.moves === 0).length, toolFills.filter(f => f.moves > 0).length], [tools, piles], 'the cross is two strokes and no fill');
+  const hasFill = cls => {
+    const paint = meshFillOf(pal, pal.cls[cls]);
+    return f => f.color === paint.color && f.alpha === paint.alpha;
+  };
+  for (const cls of ['agent', 'resource', 'mcp']) assert.ok(drawn.fills.some(hasFill(cls)), cls + ' is filled in its class\'s colour');
+  // A mesh with `faces: []` (the cross) is only stroked. A pile of folded tools is a box, and is filled.
+  const piles = [...FIXED.model().nodes.values()].filter(n => n.cls === 'stack' && n.of === 'tool').length;
+  const toolFills = drawn.fills.filter(hasFill('tool'));
+  assert.equal(toolFills.length, piles, 'only a tool pile gets a fill');
+  assert.ok(toolFills.every(f => f.moves > 0));
   // A flat polygon is filled as drawn: one face, as many corners as the mesh.
-  assert.ok(drawn.fills.some(f => f.color === pal.cls.agent && f.alpha === pal.fill && f.moves === 1 && f.lines === 2), 'the triangle is filled by its one face');
+  assert.ok(drawn.fills.filter(hasFill('agent')).some(f => f.moves === 1 && f.lines === 2), 'the triangle is filled by its one face');
   // The caption size: 15 px at rest (16.5 selected, 13.5 for the state's line), and a caption's box grows with it.
   const sizes = new Set(drawn.texts.map(t => /(\d+(?:\.\d+)?)px/.exec(t.font)[1]));
   assert.ok(sizes.has('15') && sizes.has('13.5'), [...sizes].join(' '));
@@ -1075,8 +1093,8 @@ function coloursOf(look) {
   for (let i = 0; i < 12; i++) add(E.decor(look.palette, i));
   return out;
 }
-/** Every colour a drawing asked the canvas for. */
-const drawnColours = drawn => [...drawn.strokes, ...drawn.fills, ...drawn.texts, ...drawn.rects].map(d => d.color)
+/** Colours drawn outside path fills, which can use a blended colour. */
+const drawnColours = drawn => [...drawn.strokes, ...drawn.texts, ...drawn.rects].map(d => d.color)
   .concat(drawn.gradients.flatMap(g => g.stops.map(stop => stop[1]))).filter(c => typeof c === 'string').map(c => c.toLowerCase());
 
 test('the themes: each look\'s own colours and Glasshouse, in the list\'s order, each named, light or dark, and all hex', () => {
@@ -1114,10 +1132,20 @@ for (const id of IDS) {
       if (look.claims.classes) assert.equal(new Set(M.CLASSES.map(c => look.palette.cls[c].toLowerCase())).size, 5, what + ': claims a colour for each class');
       assert.equal(look.glow, !!LOOKS[id].glow && theme.kind === 'dark', what + ': a glow on a dark theme only');
       const allowed = coloursOf(look), out = new Set();
+      const tintColours = [...Object.values(look.palette.cls), ...Object.values(look.palette.provider || {}),
+        ...Object.values(E.TOOL_KINDS).map(kind => kind.color)];
+      const blended = new Set(tintColours.flatMap(color => [1, 2].map(emphasis => {
+        const fill = meshFillOf(look.palette, color, emphasis);
+        return fill.color.toLowerCase() + '|' + fill.alpha;
+      })));
       for (const selected of ['', FIXED.SELECTED]) {
         const { view, drawn, frame } = sceneIn(look);
         if (selected) { view.setSelected(selected); frame(); }
         for (const c of drawnColours(drawn)) if (!allowed.has(c)) out.add(c);
+        for (const fill of drawn.fills) {
+          const color = fill.color?.toLowerCase();
+          if (color && !allowed.has(color) && !blended.has(color + '|' + fill.alpha)) out.add(color);
+        }
         // Drawn through its own space: a space that throws on a theme's colours is refused, and the look falls to the floors.
         assert.deepEqual([view.spaceInfo.id, view.spaceInfo.error], [E.spaceId(LOOKS[id]), ''], what + (selected ? ', selected' : ''));
       }
