@@ -103,7 +103,7 @@ function sceneIn(look, model = FIXED.model()) {
   return { view, drawn, frame, model };
 }
 /* A look's space (LOOKS.md, "Spaces"): the models it is asked on, and how its answer is compared. */
-const BIG = () => S.scene({ agents: 12, ms: 900000 }).model;                       // 12 sessions, about 265 standing nodes
+const BIG = () => S.scene({ agents: 12, ms: 900000 }).model;                       // 12 sessions with hundreds of file nodes
 const standingOf = m => [...m.nodes.values()].filter(n => !n.folded);
 /** The five inputs a space is asked with: none, a selection, Separate, Isolate, Isolate with Separate. */
 const inputsFor = m => {
@@ -1688,9 +1688,9 @@ describe('the looks in a headless browser', () => {
     await noErrors('a ground on a real canvas');
   });
 
-  it('every built look draws a frame at about 200 nodes inside the plan\'s budget, and so does a backdrop at the engine\'s limits', T, async () => {
+  it('every built look draws a frame at about 500 nodes inside the plan\'s budget, including a backdrop at the engine\'s limits', T, async () => {
     await h.open();
-    await h.deliver(S.scene({ agents: 12, ms: 900000 }).message);
+    await h.deliver(S.scene({ agents: 12, ms: 360000 }).message);
     await sleep(600);
     await h.eval(KNOBS_SOURCE);
     // NEXUS's own meshes behind the test look's backdrop: 1,500 segments in 10 paths, 500 dots, 40 texts.
@@ -1704,7 +1704,7 @@ describe('the looks in a headless browser', () => {
       const turning = await h.eval(FRAME_MS.replace('v.draw(new Set([\'input\'])); out.push', 'v.camera.yaw += .01; v.draw(new Set([\'input\'])); out.push'));
       const budget = nodes <= 200 ? 8 : 8 + (Math.min(nodes, 500) - 200) * (16 - 8) / 300;
       measured.frame200[id] = { nodes, medianMs: +median(still).toFixed(2), turningMs: +median(turning).toFixed(2), budgetMs: +budget.toFixed(2) };
-      assert.ok(nodes >= 180, id + ': about 200 nodes: ' + nodes);
+      assert.ok(nodes >= 450 && nodes <= 500, id + ': about 500 nodes: ' + nodes);
       assert.ok(median(still) < budget, id + ': median frame ' + median(still).toFixed(2) + ' ms at ' + nodes + ' nodes, budget ' + budget.toFixed(2) + ' ms');
       assert.ok(median(turning) < budget, id + ': median frame while the camera turns ' + median(turning).toFixed(2) + ' ms, budget ' + budget.toFixed(2) + ' ms');
     }

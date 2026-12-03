@@ -425,17 +425,16 @@ describe('the live page in a headless browser', () => {
     assert.equal(pairs, 0);
   });
 
-  it('12. a frame at about 200 nodes stays inside the plan\'s budget (median; 8 ms at 200 nodes, 16 ms at 500)', T, async () => {
+  it('12. a frame at about 500 nodes stays inside the plan\'s budget', T, async () => {
     await h.open();
-    await h.deliver(S.scene({ agents: 12, ms: 900000 }).message);
+    await h.deliver(S.scene({ agents: 12, ms: 360000 }).message);
     await sleep(600);
     // Five frames first, not counted: the script engine compiles the drawing code on its first runs, and a cold frame is not a frame at rest.
     const ms = await h.eval(`(() => { const v = Monitor3D.view, out = []; for (let i = 0; i < 5; i++) v.draw(new Set(['input'])); for (let i = 0; i < 41; i++) { v.draw(new Set(['input'])); out.push(v.stats.ms); } return out; })()`);
     const nodes = await h.eval('Monitor3D.view.stats.nodes');
     measured.frame200 = { nodes, frames: ms.length, medianMs: +median(ms).toFixed(2), worstMs: +Math.max(...ms).toFixed(2) };
-    assert.ok(nodes >= 180, 'about 200 nodes: ' + nodes);
-    // The plan's budget (04 section 8) is 8 ms at 200 nodes and 16 ms at 500. This scene has more than 200 nodes, so it is
-    // held to the budget for the number it really draws, on the line between those two points (9.7 ms at 265 nodes).
+    assert.ok(nodes >= 450 && nodes <= 500, 'about 500 nodes: ' + nodes);
+    // The plan's budget is 8 ms at 200 nodes and 16 ms at 500. The 12-agent stress fixture above exercises more nodes.
     const budget = nodes <= 200 ? 8 : 8 + (Math.min(nodes, 500) - 200) * (16 - 8) / 300;
     measured.frame200.budgetMs = +budget.toFixed(2);
     assert.ok(median(ms) < budget, 'median frame ' + median(ms).toFixed(2) + ' ms at ' + nodes + ' nodes, budget ' + budget.toFixed(2) + ' ms');
