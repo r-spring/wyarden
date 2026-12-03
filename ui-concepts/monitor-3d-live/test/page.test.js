@@ -969,6 +969,20 @@ describe('the live page in a headless browser', () => {
 
     // The scene help describes Ctrl+Enter.
     assert.equal(await h.eval(text('#scene-help')), 'Arrow keys move the selection: Left and Right along a floor, Up and Down between floors. Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected agent\'s column alone, Ctrl+Enter opens the selected file or address, or shows the selected session. Shift with an arrow key turns the camera, plus and minus zoom, F frames everything, R resets the camera. To move in 3D in any look: Alt-drag looks around, the middle button or Alt-Shift-drag slides through the scene, Alt and the wheel dolly, and W, A, S, D, Q and E fly.');
+    await h.cdp.send('Emulation.setDeviceMetricsOverride', { width: 560, height: 720, deviceScaleFactor: 1, mobile: false });
+    await h.eval(`Monitor3D.select(${JSON.stringify(sub.id)}, 'scene')`);
+    await h.deliver({ v: 1, type: 'session-content', id: sub.id, messages: [], tools: [],
+      commands: [{ command: 'node --test review.test.js', output: 'PASS first case\nPASS second case\n2 passed, 0 failed' }] });
+    await h.eval('document.querySelector("[data-inspector-control=terminal]").click()');
+    const compact = await h.eval(`({
+      inspector: document.getElementById('inspector').getBoundingClientRect().bottom,
+      output: document.querySelector('#inspector .activity-card > :last-child pre').getBoundingClientRect().bottom,
+      scene: document.getElementById('scene').clientHeight,
+      width: document.documentElement.scrollWidth
+    })`);
+    assert.ok(compact.output <= compact.inspector, 'the command output is visible in a narrow window');
+    assert.ok(compact.scene >= 300, 'the compact readout keeps the scene usable');
+    assert.equal(compact.width, 560);
     assert.deepEqual(h.errors, []);
   });
 

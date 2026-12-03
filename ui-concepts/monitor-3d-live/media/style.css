@@ -162,6 +162,7 @@ pre.activity-text { padding: 5px 7px; background: color-mix(in srgb, var(--panel
    whole width; the inspector goes under it; the legend, which is reference and not live, waits for a wider tab. */
 @media (max-width: 640px) {
   .work { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 32%); }
+  .work:has(#inspector .activity-session) { grid-template-rows: minmax(0, 1fr) minmax(0, 48%); }
   .side { border-left: 0; border-top: 1px solid var(--line); }
   #legend { display: none; }
   .bar { gap: 4px 10px; padding: 4px 8px; }
