@@ -247,19 +247,19 @@ class MonitorView {
     let details = {};
     try {
       const { agent, session, sub } = request, key = agent + ':' + session;
-      const target = await this.deps.client.resolve(sub ? { class: 'subagent', id: 's:' + key + ':' + sub }
-        : { class: 'agent', id: 'a:' + key });
+      const id = sub ? 's:' + key + ':' + sub : 'a:' + key;
+      const target = await this.deps.client.resolve({ class: sub ? 'subagent' : 'agent', id });
       if (signal.aborted) return;
       if (target?.kind === (sub ? 'subagent' : 'session') && target.agent === agent && target.session === session && target.sub === sub) {
-        const record = sub ? await this.findSubagentRecord(target) : { file: await this.findSessionFile(target) };
-        const file = record?.file;
-        if (file && !signal.aborted) {
-          const selection = { ...request, ...record };
-          details = await readCall(file, selection, signal);
+        const watched = sub && this.thinking.childRecord(id);
+        let record = watched || (sub ? await this.findSubagentRecord(target) : { file: await this.findSessionFile(target) });
+        if (record?.file && !signal.aborted) {
+          details = await readCall(record.file, { ...request, ...record }, signal);
           // Tool hooks can arrive just before the provider appends its transcript line.
           if (!signal.aborted && (details.input === undefined || (request.finished && details.output === undefined))) {
             await delay(400, undefined, { signal });
-            details = { ...details, ...await readCall(file, selection, signal) };
+            if (watched) record = await this.findSubagentRecord(target) || watched;
+            if (!signal.aborted) details = { ...details, ...await readCall(record.file, { ...request, ...record }, signal) };
           }
         }
       }

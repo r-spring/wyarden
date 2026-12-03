@@ -141,7 +141,7 @@ async function readRecords(file, match = () => true) {
   return { records, whole: start === 0 };
 }
 
-/** Read the whole, verified child record in file order, without retaining raw rows. */
+/** Read a whole local record in file order, without retaining raw rows. */
 async function* scanRecords(file, match, signal) {
   signal?.throwIfAborted();
   if (!isLocal(file) || C.relativeIn(file, await fs.realpath(file)) !== '.') return;
@@ -152,8 +152,9 @@ async function* scanRecords(file, match, signal) {
     try { return JSON.parse(line); } catch { return null; }
   }
   let tail = '';
-  for await (const chunk of createReadStream(file, { encoding: 'utf8', end: stat.size - 1, signal })) {
+  for await (const chunk of createReadStream(file, { encoding: 'utf8', end: stat.size - 1, highWaterMark: 256 * 1024, signal })) {
     const lines = chunk.split('\n');
+    if (lines.length === 1) { tail += chunk; continue; }
     lines[0] = tail + lines[0];
     tail = lines.pop();
     for (const line of lines) {

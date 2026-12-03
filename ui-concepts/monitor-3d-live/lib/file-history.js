@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const C = require('./contract.js');
-const { isLocal } = require('./call-details.js');
+const { isLocal, scanRecords } = require('./call-details.js');
 const { displayText, fileDiff, replacements, textBlocks } = require('./inspection.js');
 
 const timestamp = value => {
@@ -173,31 +173,16 @@ function antigravityEdits(row, state) {
   }
 }
 
-const readers = { claude: claudeEdits, codex: codexEdits, grok: grokEdits, antigravity: antigravityEdits };
-
-/** Stream the whole record in file order, retaining only edits that match the selected path. */
-async function scan(file, state, reader, signal) {
-  const { size } = await fs.promises.stat(file);
-  if (!size) return;
-  const stream = fs.createReadStream(file, { encoding: 'utf8', end: size - 1, signal });
-  let tail = '';
-  const accept = line => {
-    let row;
-    try { row = JSON.parse(line); } catch { return; } // a provider can be in the middle of appending its last row
-    if (row && typeof row === 'object') reader(row, state);
-  };
-  for await (const chunk of stream) {
-    const lines = chunk.split('\n');
-    if (lines.length === 1) { tail += chunk; continue; }
-    accept(tail + lines[0]);
-    for (let i = 1; i < lines.length - 1; i++) accept(lines[i]);
-    tail = lines[lines.length - 1];
-  }
-  if (tail) accept(tail);
-}
+// These markers let us pass over attachments, reasoning and chat text before JSON parsing.
+const readers = {
+  claude: { read: claudeEdits, marker: /"(?:tool_use|tool_result)"/ },
+  codex: { read: codexEdits, marker: /"(?:session_meta|turn_context|FileChange|patch_apply_begin|patch_apply_end|apply_patch|custom_tool_call_output)"/ },
+  grok: { read: grokEdits, marker: /"tool_call(?:_update)?"/ },
+  antigravity: { read: antigravityEdits, marker: /"(?:PLANNER_RESPONSE|GENERIC)"/ }
+};
 
 async function readFileHistory(record, target, signal) {
-  const reader = readers[target.agent];
+  const reader = Object.hasOwn(readers, target.agent) ? readers[target.agent] : null;
   if (!reader || !C.isSessionId(target.session) || !C.isAbsolute(target.root) || !C.isAbsolute(target.file) || !isLocal(record)) return null;
   const real = await fs.promises.realpath(record);
   if (!isLocal(real) || !(await fs.promises.stat(real)).isFile()) return null;
@@ -206,7 +191,10 @@ async function readFileHistory(record, target, signal) {
     if (id == null || !changes?.length || edits.get(id)?.native) return;
     edits.set(id, { at: timestamp(at), native, changes });
   };
-  const read = file => scan(file, { session: target.session, cwd: target.cwd, matches, keep, pending: new Map() }, reader, signal);
+  const read = async file => {
+    const state = { session: target.session, cwd: target.cwd, matches, keep, pending: new Map() };
+    for await (const row of scanRecords(file, line => reader.marker.test(line), signal)) reader.read(row, state);
+  };
   await read(real);
   if (target.agent === 'claude') {
     const folder = path.join(path.dirname(real), target.session, 'subagents');

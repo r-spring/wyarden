@@ -419,10 +419,11 @@
   function renderSession(n, d) {
     const { mode, content, visible, loading, panel: cached } = sessionReadout;
     const waiting = n.wait?.why === 'question';
+    const speaker = n.sub ? d.title : N.providerName(n.kind);
     if (mode !== 'tools' && cached?.mode === mode && cached.content === content && cached.visible === visible &&
-        cached.loading === loading && cached.waiting === waiting) return cached.node;
+        cached.loading === loading && cached.waiting === waiting && cached.speaker === speaker) return cached.node;
     const panel = el('div', 'activity-session');
-    sessionReadout.panel = mode === 'tools' ? null : { mode, content, visible, loading, waiting, node: panel };
+    sessionReadout.panel = mode === 'tools' ? null : { mode, content, visible, loading, waiting, speaker, node: panel };
     const controls = el('div', 'activity-controls');
     for (const [mode, name] of [['conversation', 'Conversation'], ['terminal', 'Terminal'], ['tools', 'Tool activity']]) {
       controls.append(inspectorButton(name, mode, () => { sessionReadout.mode = mode; renderInspector(); }, sessionReadout.mode === mode));
@@ -446,8 +447,7 @@
       const article = el('article', 'activity-card');
       if (terminal) article.append(activityField('Command', item.command, 'code', 'Command not recorded.'),
         activityField('Output', item.output, 'code', 'Output not recorded.'));
-      else article.append(activityField(item.role === 'user' ? (n.sub ? 'Prompt' : 'You') :
-        (n.sub ? d.title : N.providerName(n.kind)), item.text, 'text'));
+      else article.append(activityField(item.role === 'user' ? (n.sub ? 'Prompt' : 'You') : speaker, item.text, 'text'));
       panel.append(article);
     }
     if (items.length > visible) {

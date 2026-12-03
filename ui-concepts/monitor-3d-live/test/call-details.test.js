@@ -189,10 +189,14 @@ test('selecting a subagent shows only its own conversation, terminal and tools',
   t.after(() => h.close());
   await h.open();
   await h.deliver({ v: 1, type: 'records', scope: 'all', records: [{ ctl: 'snapshot', state: model.serialize() }] });
+  let codexLookups = 0;
   const view = new MonitorView({}, {}, {
     client: { resolve: async target => target.class === 'subagent' ? targets.get(target.id) : null },
     session: () => ({ transcript: parentFile }),
-    record: async (agent, id) => ({ format: agent, file: id === codexChild ? files.codex : files.unrelated })
+    record: async (agent, id) => {
+      if (id === codexChild) codexLookups++;
+      return { format: agent, file: id === codexChild ? files.codex : files.unrelated };
+    }
   });
   view.ready = true;
   let notify, response;
@@ -202,6 +206,15 @@ test('selecting a subagent shows only its own conversation, terminal and tools',
     notify?.(message);
   } } };
   const inspector = () => h.eval("document.getElementById('inspector').innerText");
+  const waitForInspector = value => h.eval(`new Promise(resolve => {
+    const node = document.getElementById('inspector');
+    const marker = ${JSON.stringify(value)};
+    if (node.innerText.includes(marker)) return resolve(true);
+    const finish = found => { clearTimeout(timeout); observer.disconnect(); resolve(found); };
+    const observer = new MutationObserver(() => { if (node.innerText.includes(marker)) finish(true); });
+    observer.observe(node, { childList: true, subtree: true });
+    const timeout = setTimeout(() => finish(false), 3000);
+  })`);
   const press = key => h.eval(`document.querySelector('[data-inspector-control="${key}"]').click()`);
   const select = async (id, type = 'session-content') => {
     await h.clearPosted();
@@ -229,7 +242,12 @@ test('selecting a subagent shows only its own conversation, terminal and tools',
   await h.eval("window.selectedReadout = document.querySelector('.activity-session')");
   await h.deliver({ v: 1, type: 'records', scope: 'all', records: [{ v: 1, agent: 'claude', session: claude,
     sub: claudeChild, ws: 'example', ev: 'subagent.stop', t: Date.now() + 100, grade: 'exact', src: 'hook:Example' }] });
+  assert.equal(await waitForInspector('Subagent · Claude · done'), true);
   assert.equal(await h.eval("window.selectedReadout === document.querySelector('.activity-session')"), true);
+  await h.deliver({ v: 1, type: 'records', scope: 'all', records: [{ v: 1, agent: 'claude', session: claude,
+    sub: claudeChild, ws: 'example', ev: 'subagent.start', type: 'Auditor', t: Date.now() + 200, grade: 'exact', src: 'hook:Example' }] });
+  assert.equal(await waitForInspector('Auditor'), true);
+  assert.match(await inspector(), /Auditor\s+The report looks good\./);
   await press('terminal');
   assert.match(await inspector(), /echo child-output[\s\S]*Output\s+child-output/);
   await tool('child-bash');
@@ -243,6 +261,7 @@ test('selecting a subagent shows only its own conversation, terminal and tools',
   assert.match(await inspector(), /echo codex-child-output[\s\S]*Output\s+codex-child-output/);
   await tool('child-search');
   assert.match(await inspector(), /field notes[\s\S]*Search returned a sample/);
+  assert.equal(codexLookups, 1, 'the selected subagent record also serves its tool details');
 
   await select('s:codex:' + codex + ':' + noRecord, 'thinking');
   assert.match(await inspector(), /No separate session record is available/);

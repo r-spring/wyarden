@@ -340,8 +340,9 @@ function createWatch(deps = {}) {
   }
   /** The node id being watched, or null. */
   const current = () => (now ? now.id : null);
+  const childRecord = id => now?.child && now.id === id && now.child.file === now.file && !now.child.inline ? now.child : null;
 
-  return { watch, stop, current };
+  return { watch, stop, current, childRecord };
 }
 
 module.exports = { checkThinking, createWatch, EVERY_MS, FIRST_MS, SLOW_TICKS, STATES, RECORD_AGENTS };
