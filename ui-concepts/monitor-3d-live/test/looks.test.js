@@ -516,7 +516,7 @@ for (const id of BUILT) test('look ' + id + ': its camera keeps its words, movin
   if (!sp) {                                         // a floors look: the new entry points are today's calls, number for number
     const twin = sceneIn(look).view;
     view.dragBy(40, 25, false); twin.orbit(40 * .006, 25 * .005); view.dragBy(40, 25, true); twin.pan(40, 25);
-    view.wheelBy(Math.exp(.2)); twin.zoom(Math.exp(.2)); view.keyStep('+'); twin.zoom(.88); view.keyStep('-'); twin.zoom(1.14);
+    view.keyStep('+'); twin.zoom(.88); view.keyStep('-'); twin.zoom(1.14);
     view.keyStep('ArrowLeft'); twin.orbit(-.1, 0); view.keyStep('ArrowUp'); twin.orbit(0, .08);
     view.focus(FIXED.SELECTED);
     assert.equal(cam(), JSON.stringify(twin.camera), id + ': a floors camera moved otherwise than today');
@@ -527,8 +527,8 @@ for (const id of BUILT) test('look ' + id + ': its camera keeps its words, movin
   const pose = Object.assign({ yaw: W.start.yaw, pitch: W.start.pitch }, S0.view || {});
   assert.ok(Math.abs(start.yaw - pose.yaw) < 1e-9 && Math.abs(start.pitch - pose.pitch) < 1e-9, id + ': the starting turn and tilt');
   const within = (x, r) => x >= r[0] - 1e-9 && x <= r[1] + 1e-9;
-  for (const move of [() => view.dragBy(300, 200, false), () => view.dragBy(-900, -40, true), () => view.wheelBy(Math.exp(.2)),
-    () => view.wheelBy(Math.exp(-.6)), () => view.wheelBy(.88), () => view.keyStep('+'), () => view.keyStep('ArrowLeft'), () => view.keyStep('ArrowUp'), () => view.orbit(9, 9)]) {
+  for (const move of [() => view.dragBy(300, 200, false), () => view.dragBy(-900, -40, true), () => view.keyStep('-'),
+    () => view.keyStep('+'), () => view.keyStep('ArrowLeft'), () => view.keyStep('ArrowUp'), () => view.orbit(9, 9)]) {
     move(); frame();
     const c = view.camera;
     if (W.turn === 'locked') assert.equal(c.yaw, start.yaw, id + ': the turn is locked');
@@ -563,7 +563,7 @@ for (const id of BUILT) test('look ' + id + ': its camera keeps its words, movin
   }
 });
 
-/* Free 3D movement ignores a look's camera words. The expected directions are written out here; they are not read
+/* The shared 3D controls ignore a look's orientation limits. The expected directions are written out here; they are not read
    back from faceBasis, which is what freeFly and freePan use. */
 test('free move: every look can turn, tilt, slide and fly in 3D, and a locked drag still locks', () => {
   const near = (v, want, id) => assert.ok(Math.abs(v - want) < 1e-6, id + ': ' + v + ' expected ' + want);
@@ -628,7 +628,7 @@ test('free move: W flies and Alt-drag looks around, through the canvas listeners
 });
 
 /* Then the words themselves, on a look made for the test: NEXUS with a space that stands every node where the floors do. */
-test('the camera\'s words: each drag word and each wheel word moves what it says and nothing else, the limits hold, and a selection moves the view only as the space says', () => {
+test('the camera\'s words: drag and zoom key actions, view limits, and selection', () => {
   const AXIS = { origin: [0, 0, 0], dir: [1, 0, 0], min: -3000, max: 5000, step: 150 };
   const worded = (camera, more) => sceneIn(Object.assign({}, LOOKS.nexus, { id: 'worded', space: { id: 'worded', camera,
     layout: i => Object.assign({ places: new Map(standingOf(i.model).map(n => [n.id, { at: L.position(n, 1) }])) }, more) } }));
@@ -657,25 +657,24 @@ test('the camera\'s words: each drag word and each wheel word moves what it says
   }
   { const { view } = worded({ drag: 'none', altDrag: 'roll' }); assert.equal(moved(view, () => view.dragBy(60, 30, true)), 'yaw', 'the other drag has its own word'); }
 
-  // The wheel, and + and - with it. Ctrl+wheel and the pinch call zoom(): they zoom whatever the word (a view that widens, widens).
+  // Plus and minus follow the camera's wheel word. A touch pinch always zooms.
   for (const [wheel, more, wanted, zoomed] of [['zoom', {}, 'distance', 'distance'], ['fly', { axis: AXIS }, 'target', 'distance'], ['scroll', {}, 'target', 'distance'],
     ['step', { axis: Object.assign({}, AXIS, { stops: [-2500, 4500], distance: 700 }) }, 'distance target', 'distance'], ['lean', { lean: 200 }, 'distance target', 'distance target'], ['widen', {}, 'lens', 'lens']]) {
     // (Leaning out past the fitted distance leaves the target on the centre, so - is not asked of 'lean'.)
-    for (const act of [v => v.wheelBy(Math.exp(-.2), -.2), v => v.keyStep('+')].concat(wheel === 'lean' ? [] : [v => v.keyStep('-')])) {
+    for (const key of wheel === 'lean' ? ['+'] : ['+', '-']) {
       const { view } = worded({ wheel }, more);
       assert.equal(view.spaceInfo.error, '', wheel);
-      assert.equal(moved(view, () => act(view)), wanted, 'wheel ' + wheel);
+      assert.equal(moved(view, () => view.keyStep(key)), wanted, wheel + ': ' + key);
     }
     const { view } = worded({ wheel }, more), a = copy(view);
-    assert.equal(moved(view, () => view.zoom(.9)), zoomed, 'wheel ' + wheel + ': Ctrl+wheel and the pinch zoom');
+    assert.equal(moved(view, () => view.zoom(.9)), zoomed, wheel + ': touch pinch zoom');
     if (wheel === 'widen') assert.ok(view.camera.lens > a.lens, 'widen: nearer is a larger lens'); else assert.equal(view.camera.lens, undefined, wheel + ': no lens');
   }
-  { // fly: one notch is one step of the axis; step: one notch is one stop, and its distance; a half notch is counted, not lost.
+  { // Fly moves one axis step, and step goes to the next stop and applies its distance.
     const fly = worded({ wheel: 'fly' }, { axis: AXIS }).view, x = fly.camera.target[0];
-    fly.wheelBy(Math.exp(-.2), -.2); assert.ok(Math.abs(fly.camera.target[0] - (x + 150)) < 1e-9, 'fly: one step in');
+    fly.keyStep('+'); assert.ok(Math.abs(fly.camera.target[0] - (x + 150)) < 1e-9, 'fly: one step in');
     const step = worded({ wheel: 'step' }, { axis: Object.assign({}, AXIS, { stops: [-2500, 4500], distance: 700 }) }).view;
-    assert.equal(moved(step, () => step.wheelBy(Math.exp(-.1), -.1)), '', 'step: half a notch moves nothing');
-    step.wheelBy(Math.exp(-.1), -.1); assert.ok(Math.abs(step.camera.target[0] - 4500) < 1e-9 && step.camera.distance === 700, 'step: the second half lands on the stop, at its distance');
+    step.keyStep('+'); assert.ok(Math.abs(step.camera.target[0] - 4500) < 1e-9 && step.camera.distance === 700, 'step: lands on the stop, at its distance');
     step.keyStep('-'); assert.ok(Math.abs(step.camera.target[0] + 2500) < 1e-9, 'step: back one stop');
   }
 
@@ -694,7 +693,7 @@ test('the camera\'s words: each drag word and each wheel word moves what it says
   { // A word that is not one takes its default, and a space that says nothing has the floors' camera.
     const W = E.wordsOf({ camera: { turn: 'sideways', tilt: [1, 0], drag: 7, wheel: 'spin', zoom: [5], select: 'explode' } }), plain = worded(undefined).view, floors = sceneIn(LOOKS.nexus).view;
     assert.deepEqual([W.turn, W.tilt, W.drag, W.altDrag, W.wheel, W.zoom, W.flat, W.select], ['free', [-.1, 1.5], 'turn', 'pan', 'zoom', [260, 14000], false, 'none']);
-    for (const v of [plain, floors]) { v.resetCamera(); v.dragBy(40, 25, false); v.dragBy(-30, 12, true); v.wheelBy(Math.exp(.2), .2); v.keyStep('ArrowRight'); v.keyStep('-'); }
+    for (const v of [plain, floors]) { v.resetCamera(); v.dragBy(40, 25, false); v.dragBy(-30, 12, true); v.keyStep('ArrowRight'); v.keyStep('-'); }
     for (const key of ['yaw', 'pitch']) assert.equal(plain.camera[key], floors.camera[key], 'a space with no camera turns as the floors do: ' + key);
     assert.deepEqual(Object.keys(plain.camera), ['yaw', 'pitch', 'distance', 'target'], 'and its camera has the four fields'); }
 
@@ -1309,6 +1308,65 @@ describe('the looks in a headless browser', () => {
     assert.deepEqual(await h.eval('__m.errors'), [], what);
     assert.deepEqual(await h.eval('__m.csp'), [], what + ': the policy');
   };
+
+  it('universal mouse controls in every look', T, async () => {
+    await openScene({ width: 1280, height: 720 }, { v: 1, look: IDS[0], selected: FIXED.SELECTED });
+    const pose = () => h.eval('Monitor3D.view.camera');
+    const zoomScale = c => (c.lens || 1) / (c.distance || 1);
+    const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
+
+    for (const [index, id] of IDS.entries()) {
+      if (index) await clickOn('#look-next');
+      assert.equal((await h.eval(LOOK_STATE)).look, id);
+      assert.match(await h.eval('document.getElementById("scene-help").textContent'),
+        /Left-drag rotates.*mouse wheel to zoom.*Right-drag or Shift-drag pans/);
+
+      const { x, y, onTop } = await h.eval(centre('#scene'));
+      assert.ok(onTop, id + ': scene receives mouse input');
+      const mouse = (type, x, y, button, buttons) =>
+        h.cdp.send('Input.dispatchMouseEvent', { type, x, y, button, buttons, clickCount: 1 });
+      async function drag(button, dx, dy) {
+        const buttons = button === 'right' ? 2 : 1;
+        await mouse('mouseMoved', x, y, 'none', 0);
+        await mouse('mousePressed', x, y, button, buttons);
+        if (dx || dy) await mouse('mouseMoved', x + dx, y + dy, 'none', buttons);
+        await mouse('mouseReleased', x + dx, y + dy, button, 0);
+      }
+      async function wheel(deltaY) {
+        await h.cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
+        return pose();
+      }
+
+      const start = await pose();
+      const closer = await wheel(-100);
+      const farther = await wheel(100);
+      assert.ok(zoomScale(closer) > zoomScale(start), id + ': wheel zooms in');
+      assert.ok(zoomScale(farther) < zoomScale(closer), id + ': wheel zooms out');
+      assert.ok(farther.target.every((value, i) => Math.abs(value - start.target[i]) < 1e-8),
+        id + ': centred zoom keeps the pan position');
+
+      await drag('left', 48, -36);
+      const turned = await pose();
+      assert.ok(turned.yaw > farther.yaw && turned.pitch < farther.pitch, id + ': left-drag turns and tilts');
+      assert.deepEqual(turned.target, farther.target, id + ': rotation keeps its pivot');
+
+      const { r, u, f } = E.faceBasis(turned);
+      for (const [dx, dy, along, across, sign] of [[40, 0, r, u, -1], [0, 40, u, r, 1]]) {
+        const before = await pose();
+        await drag('right', dx, dy);
+        const after = await pose();
+        const shift = after.target.map((value, i) => value - before.target[i]);
+        assert.ok(sign * dot(shift, along) > 0, id + ': right-drag follows the pointer');
+        assert.ok(Math.abs(dot(shift, across)) < 1e-8 && Math.abs(dot(shift, f)) < 1e-8,
+          id + ': panning stays on its screen axis');
+        assert.deepEqual([after.yaw, after.pitch, after.distance, after.lens],
+          [before.yaw, before.pitch, before.distance, before.lens], id + ': pan keeps rotation and zoom');
+      }
+      await drag('right', 0, 0);
+      assert.equal(await h.eval('Monitor3D.state.selected'), FIXED.SELECTED, id + ': dragging and right-click keep the selection');
+    }
+    await noErrors('mouse controls across all looks');
+  });
 
   it('the switcher is built from the list: a button for each look in order, grouped, stubs marked "not built", and buttons only', T, async () => {
     await openScene();

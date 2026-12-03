@@ -7,7 +7,7 @@
  * Its files, addresses and context lie on lanes of their own beside its thread, one lane for each kind, and
  * are drawn at 60 % of the other heddles' size (the owner, 30 November 2026), so their names have room.
  *
- * Drag pans the cloth. Selecting an agent puts the eye behind that thread, looking through the cloth.
+ * Selecting an agent puts the eye behind that thread, looking through the cloth.
  */
 (function (root) {
   'use strict';
@@ -71,7 +71,7 @@
       separate: { label: 'Spread warp', title: 'More room between the threads' },
       help: 'Each session is a warp thread. Left and Right walk from thread to thread. Up and Down walk along a thread. ' +
         'Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection or leaves One warp, ' +
-        'Enter shows one thread, Ctrl+Enter opens a file or address. Drag pans across the cloth. Shift-drag turns it. The wheel zooms. ' +
+        'Enter shows one thread, Ctrl+Enter opens a file or address. Plus and minus zoom. ' +
         'Selecting an agent stands you behind that thread, looking through the cloth. F frames the loom, R returns to the start.'
     },
     camera: {

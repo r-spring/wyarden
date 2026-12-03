@@ -21,8 +21,8 @@
  * The look has a space of its own (LOOKS.md, "Spaces"): the Star chart. You stand at the centre of a dark dome and
  * never move. Each session is a constellation in its own patch of sky, chosen by its column: the agent the brightest
  * star at the heart, its subagents a crown above, its tools two arms and its files, addresses and context the legs,
- * joined by faint figure lines. The MCP servers hang in an arc at the top of the chart. A drag looks round and the
- * wheel widens or narrows the view (a lens). A place comes from the node's address alone, so nothing moves on an event.
+ * joined by faint figure lines. The MCP servers hang in an arc at the top of the chart. The wheel zooms the lens.
+ * A place comes from the node's address alone, so nothing moves on an event.
  */
 (function (root) {
   'use strict';
@@ -182,7 +182,7 @@
     words: {
       isolate: { label: 'Constellation', title: 'The selected star’s constellation alone, with the MCP servers brought above it' },
       separate: { label: 'Spread stars', title: 'Every constellation and the servers’ arc stand 1.4 times farther apart' },
-      help: 'Drag to look round; the wheel, plus and minus widen or narrow the view, and you never move. Shift with an arrow ' +
+      help: 'Plus and minus zoom. Shift with an arrow ' +
         'key turns your head a step. Left and Right go through one class, constellation by constellation; Up and Down go ' +
         'from the agents and subagents to the MCP servers, the tools and the files. Selecting a star turns your head to it. ' +
         'Page Up and Page Down step through everything, Home and End go to the ends. Enter shows the constellation alone, ' +
@@ -191,7 +191,7 @@
     camera: {
       start: { yaw: 0, pitch: -.6367 },     // the chart's centre; layout.view aims at what stands
       turn: 'free', tilt: [-1.40, .20],      // all the way round; from 11 degrees below the horizon to 80 up
-      drag: 'look', altDrag: 'look',         // the eye stays: a drag turns your head
+      drag: 'look', altDrag: 'look',         // touch or pen turns the view in place
       wheel: 'widen', lens: [.30, 6],        // the wheel is a lens
       zoom: [0, 0],                          // the eye stands at the dome's centre
       select: 'focus'                        // the owner's selection turns the head to the star

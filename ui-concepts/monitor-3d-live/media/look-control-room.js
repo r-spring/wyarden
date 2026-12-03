@@ -129,11 +129,10 @@
       help: "Arrow keys move the selection: Left and Right to the same kind of thing in the next session's column, " +
         'Up and Down between a column\'s head, tools, files and the MCP servers. Page Up and Page Down step through ' +
         'everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected session\'s ' +
-        'column alone, Ctrl+Enter opens the selected file or address. The selected row comes to the middle. A drag, or ' +
-        'Shift with an arrow key, moves the wall; plus and minus zoom; nothing turns. F frames everything, R resets the ' +
-        'view.'
+        'column alone, Ctrl+Enter opens the selected file or address. The selected row comes to the middle. ' +
+        'Shift with an arrow key pans, and plus and minus zoom. F frames everything, R resets the view.'
     },
-    // A wall seen straight on that never turns: every drag pans, the wheel zooms, an owner's selection centres it.
+    // The wall starts straight on. Touch and the arrow shortcuts pan, and a selection centres its row.
     camera: {
       start: { yaw: 0, pitch: 0 }, turn: 'locked', tilt: 'locked',
       drag: 'pan', altDrag: 'pan', wheel: 'zoom', zoom: [260, 30000], flat: true, select: 'focus'

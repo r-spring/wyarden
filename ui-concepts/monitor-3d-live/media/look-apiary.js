@@ -3,7 +3,7 @@
  * subagents, tools and resources stand in the columns beside it, and the MCP servers hang under the comb.
  * Nothing is taken from Entridir.
  *
- * The eye stays in front of the comb: a drag looks across it, the wheel widens the view, and selecting
+ * The eye starts in front of the comb. Selecting
  * brings that cell to the middle.
  */
 (function (root) {
@@ -67,8 +67,8 @@
       separate: { label: 'Open comb', title: 'More room between the cells of every patch' },
       help: 'Each session is a patch of honeycomb. Left and Right walk from patch to patch. Up and Down walk the cells of a patch. ' +
         'Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection or leaves One patch, ' +
-        'Enter shows one patch, Ctrl+Enter opens a file or address. Drag turns the comb. Shift-drag or the right button pans. ' +
-        'The wheel zooms toward the pointer. Selecting brings that cell to the middle. F frames the comb, R returns to the start.'
+        'Enter shows one patch, Ctrl+Enter opens a file or address. Selecting brings that cell to the middle. ' +
+        'F frames the comb, R returns to the start.'
     },
     camera: {
       start: { yaw: 0, pitch: 0 }, turn: 'free', tilt: [-0.6, 1.05],

@@ -341,12 +341,12 @@ test('the wheel zooms toward the pointer: the node under it stays under it, in a
     const at = id => view.hit.find(h => h.id === id);
     const far = view.hit.reduce((a, b) => (Math.hypot(b.x - 640, b.y - 360) > Math.hypot(a.x - 640, a.y - 360) ? b : a));
     const before = { x: far.x, y: far.y }, distance = view.camera.distance;
-    view.wheelBy(Math.exp(-.4), -.4, before.x, before.y); frame();
+    view.zoomAt(Math.exp(-.4), before.x, before.y); frame();
     assert.ok(view.camera.distance < distance, look.id + ': it came nearer');
     const after = at(far.id);
     assert.ok(after && Math.hypot(after.x - before.x, after.y - before.y) < (look.space && look.space.camera && look.space.camera.flat ? .5 : 12), look.id + ': ' + far.id + ' moved from ' + JSON.stringify(before) + ' to ' + JSON.stringify(after && { x: after.x, y: after.y }));
     const target = view.camera.target.slice();
-    view.wheelBy(Math.exp(.2), .2); frame();
-    assert.deepEqual(view.camera.target, target, look.id + ': + and - (no pointer) zoom round the middle');
+    view.zoomAt(Math.exp(.2)); frame();
+    assert.deepEqual(view.camera.target, target, look.id + ': zoom without a pointer stays centred');
   }
 });

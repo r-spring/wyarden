@@ -4,7 +4,7 @@
  * that droops between its jacks. The MCP servers are the row of sleeves under the bay.
  * Nothing is taken from Entridir.
  *
- * Drag slides up the bay. The wheel flies along it. Selecting aims the eye at that jack.
+ * Touch and the plus and minus keys move along the bay. Selecting aims the eye at that jack.
  */
 (function (root) {
   'use strict';
@@ -62,8 +62,8 @@
       separate: { label: 'Slack cords', title: 'More room between the jacks, and the cords hang lower' },
       help: 'Each session is a strip of jacks. Left and Right walk from strip to strip. Up and Down walk a strip. ' +
         'Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection or leaves One strip, ' +
-        'Enter shows one strip, Ctrl+Enter opens a file or address. Drag slides up or down the bay. The wheel flies along it. ' +
-        'Shift-drag tips the panel. Selecting aims the eye at that jack. A cord droops between the jacks it joins. F frames the bay, R returns to the start.'
+        'Enter shows one strip, Ctrl+Enter opens a file or address. Plus and minus move up or down the bay. ' +
+        'Selecting aims the eye at that jack. A cord droops between the jacks it joins. F frames the bay, R returns to the start.'
     },
     camera: {
       start: { yaw: 0, pitch: 0 }, turn: 'locked', tilt: [-0.2, 0.85],

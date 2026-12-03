@@ -197,8 +197,8 @@
       help: "Arrow keys move the selection: Left and Right along one class across the sessions, Up and Down through a " +
         "session's classes. Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears " +
         "the selection, Enter shows the selected session's block alone, Ctrl+Enter opens the selected file or address. " +
-        "A drag pans the map; Shift-drag, right-drag or Shift with Left or Right turns it a quarter; Shift with Up or " +
-        "Down pans; the wheel or plus and minus zoom. F frames everything, R goes back to the first corner. The list " +
+        "Shift with Left or Right turns the map a quarter. Shift with Up or Down pans. Plus and minus zoom. " +
+        "F frames everything, R goes back to the first corner. The list " +
         "next to the scene holds the same items as text."
     },
     // A map with no perspective, seen from the front-right corner (true isometric), turned only a quarter at a time.

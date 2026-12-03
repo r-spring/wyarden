@@ -222,8 +222,8 @@
       help: 'Arrow keys move the selection: Left and Right along one class across the sessions, Up and Down through a ' +
         'session’s classes. Page Up and Page Down step through everything, Home and End jump to the ends, Escape ' +
         'clears the selection and turns back to the star, Enter shows the selected session’s system alone, Ctrl+Enter ' +
-        'opens the selected file or address. Selecting turns the view onto it from where you stand. A drag orbits, ' +
-        'Shift-drag pans, Shift and an arrow turn, the wheel, plus and minus zoom, F frames everything, R resets the view. ' +
+        'opens the selected file or address. Selecting turns the view onto it from where you stand. ' +
+        'Shift and an arrow turn, plus and minus zoom, F frames everything, R resets the view. ' +
         'The list beside the scene holds the same items as text.'
     },
     // The view starts on the star; a drag orbits what it looks at, a little below the plane too; the owner's own

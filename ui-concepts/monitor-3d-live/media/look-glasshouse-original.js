@@ -28,7 +28,7 @@
  * The look has a space of its own (LOOKS.md, "Spaces"): One tower. A storey is a session, counted from the bottom by
  * arrival; across a storey the resources' wing (left), the lift lobby with the agent and its subagents, and the tools'
  * wing (right). The MCP servers stand in the plant room underneath. A call runs under its storey's ceiling, an MCP call
- * down a lift shaft. A drag walks round the tower and the wheel rides the lift a storey at a time. The slabs, shafts,
+ * down a lift shaft. Plus and minus ride the lift a storey at a time. The slabs, shafts,
  * cars, ticks and signs are the space's scenery; the backdrop keeps the still frame: the corner mullions, the plumb
  * line and the building's name. When a session is removed, the storeys above it come down one.
  */
@@ -156,8 +156,7 @@
       help: 'Arrow keys move the selection: Up and Down from storey to storey, Left and Right through a session’s ' +
         'agent, MCP servers, tools and resources. Page Up and Page Down step through everything, Home and End jump to ' +
         'the ends, Escape clears the selection, Enter slides the selected storey out, Ctrl+Enter opens the selected ' +
-        'file or address. Drag to walk round the tower; Shift-drag rides the lift by hand. The wheel or plus and minus ' +
-        'ride the lift a storey at a time; Ctrl+wheel or a pinch zooms. F frames everything, R goes back to the start. ' +
+        'file or address. Plus and minus ride the lift a storey at a time. F frames everything, R goes back to the start. ' +
         'The list beside the scene holds the same items as text.'
     },
     camera: {
@@ -165,7 +164,7 @@
       turn: 'free', tilt: [0.08, 1.10],            // below 0.08 the slabs collapse into lines; above 1.10 the storeys stack up
       drag: 'turn',                                // walks round the tower
       altDrag: 'slide',                            // rides the lift by hand, along layout.axis (upright on screen)
-      wheel: 'step',                               // rides the lift from stop to stop; Ctrl+wheel and the pinch zoom
+      wheel: 'step',                               // plus and minus ride the lift from stop to stop
       select: 'focus'                              // the owner's selection takes the lift to its storey
     },
     walk: 'swap',                                  // the sessions lie one above another

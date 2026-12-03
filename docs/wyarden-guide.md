@@ -68,6 +68,7 @@ Wyarden uses the nearest open folder that contains the session’s working direc
 
 ## Read and navigate the scene
 
+- **Move around in any look.** Left-drag to rotate, scroll the mouse wheel to zoom in or out, and right-drag to pan horizontally or vertically.
 - **Find an agent.** Each provider has its own colour. Hover over a node for its title and its current or most recent call. As you zoom in, more labels appear. **Frame all** brings the session nodes back into view.
 - **Follow its calls.** The lines connect agents to their tools, MCP servers, and touched resources. Select a workspace file for its edit history, or a tool or server for its calls. **Earlier** and **Later** move between calls on a tool.
 - **Return to work.** Double-click an agent or press **Ctrl+Enter** to bring its editor window forward. Wyarden also shows the matching session’s terminal or known chat panel when it can identify it. **Ctrl+Enter** on a file opens it beside the monitor. Wyarden asks before opening a URL.

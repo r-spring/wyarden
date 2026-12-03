@@ -139,11 +139,10 @@
       help: 'Each session is a staff. Up and Down walk one kind of thing (agents and subagents, tools, or files, addresses ' +
         'and context), this staff’s and then the next’s. Left and Right change kind inside the session, by way of the ' +
         'MCP servers. Page Up and Page Down step through everything, Home and End go to the ends, Escape clears the ' +
-        'selection or leaves One staff, Enter shows one staff, Ctrl+Enter opens the selected file or address. Drag, the ' +
-        'wheel, plus and minus move along the page; Shift and an arrow moves it a step; Ctrl+wheel or a pinch zooms. F ' +
-        'frames all, R goes back to the start.'
+        'selection or leaves One staff, Enter shows one staff, Ctrl+Enter opens the selected file or address. ' +
+        'Plus and minus scroll the page. Shift and an arrow moves it a step. F frames all, R goes back to the start.'
     },
-    // A flat page that never turns: every drag and the wheel move along it, Ctrl+wheel and the pinch zoom.
+    // A flat page that starts tilted. Touch drags and the plus and minus keys move along it.
     camera: {
       start: { yaw: 0, pitch: 1.1 }, turn: 'locked', tilt: 'locked',
       drag: 'ground', altDrag: 'ground', wheel: 'scroll', zoom: [260, 14000], flat: true, select: 'none'

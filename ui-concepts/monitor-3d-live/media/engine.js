@@ -1021,9 +1021,9 @@
       if (space && space.camera && space.camera.start) { this.camera.yaw = space.camera.start.yaw; this.camera.pitch = space.camera.start.pitch; }
       // Only a space whose wheel widens the field of view gives its camera a lens: every other camera keeps its four fields.
       if (space) { const W = wordsOf(space); if (W.wheel === 'widen') this.camera.lens = within(1, W.lens); }
-      // What the camera's words count between two inputs (a quarter turn, a storey), and the distance the last fit set
+      // The unfinished part of a quarter turn, and the distance the last fit set
       // (the wheel word 'lean' measures from it). None of them is saved, and none is counted in time.
-      this.rest = { turn: 0, step: 0 }; this.fitDistance = null; this.savedFit = null;
+      this.rest = { turn: 0 }; this.fitDistance = null; this.savedFit = null;
       this.spaceKept = null; this.spaceGeometry = null; this.spaceBackdropKept = null; this.drawnLinks = []; this.drawnArcs = [];
       this.spaceInfo = { id: spaceId(options.look), asked: 0, ms: 0, places: 0, error: '', over: {}, routeErrors: 0 };
       this.width = 1; this.height = 1; this.ratio = 1;
@@ -1043,7 +1043,7 @@
     setLook(look) {
       const changed = spaceId(look) !== spaceId(this.look);
       this.look = look; this.meshes.clear(); this.backdropKept = null; this.spaceKept = null; this.spaceGeometry = null; this.spaceBackdropKept = null;
-      if (changed) { this.release(); this.spread = 1; delete this.camera.lens; this.rest = { turn: 0, step: 0 }; this.fitDistance = null; }
+      if (changed) { this.release(); this.spread = 1; delete this.camera.lens; this.rest = { turn: 0 }; this.fitDistance = null; }
       this.spaceInfo = Object.assign({}, this.spaceInfo, { id: spaceId(look), error: '' });
       this.redraw.request('input');
       return changed;
@@ -1088,17 +1088,14 @@
     /** Zoom toward the point under the pointer, as a map does (the owner, 30 November 2026): the picture grows round
         (x, y), so zooming in is also a way to reach any part of the scene. With no point, round the middle. */
     zoomAt(factor, x, y) {
-      const c = this.camera, before = c.distance / (c.lens || 1);
-      this.zoom(factor);
-      const grew = before / (c.distance / (c.lens || 1));
+      const c = this.camera, before = this.navigationDepth() / (c.lens || 1);
+      // An eye inside a scene zooms with its lens. The other views dolly without changing the orbit target.
+      if (this.activeWords()?.wheel === 'widen') this.zoom(factor);
+      else this.freeZoom(factor);
+      const grew = before / (this.navigationDepth() / (c.lens || 1));
       if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(grew - 1) < 1e-9) return;
       // Shift the target in the screen's own plane, so what was under the pointer stays under it.
-      const dx = (x - this.width / 2) * (1 - grew), dy = (y - this.height / 2) * (1 - grew);
-      const k = c.distance / (Math.min(this.width, this.height) * 1.28 * (c.lens || 1));
-      const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
-      const right = [cy, 0, -sy], up = [sy * sp, cp, cy * sp];
-      for (let i = 0; i < 3; i++) c.target[i] += (-dx * right[i] + dy * up[i]) * k;
-      this.redraw.request('input');
+      this.freePan((x - this.width / 2) * (1 - grew), (y - this.height / 2) * (1 - grew));
     }
     pan(dx, dy) {
       const W = this.activeWords(); if (W) return this.panBy(W, dx, dy);            // and its lens
@@ -1129,7 +1126,7 @@
           const W = S.camera;
           this.camera.yaw = W.start.yaw; this.camera.pitch = W.start.pitch;
           if (W.wheel === 'widen') this.camera.lens = within(1, W.lens);
-          this.rest = { turn: 0, step: 0 };
+          this.rest = { turn: 0 };
           return this.fitSpace(S);
         }
       }
@@ -1181,7 +1178,7 @@
     }
 
     /* ----- the camera's words: a space says how its view moves (LOOKS.md, "The camera's words") -----
-     * Every move here is the owner's: a drag, the wheel, a key, or a selection the owner made. Each is one frame.
+     * Every move here is the owner's: a touch gesture, a key, or a selection the owner made. Each is one frame.
      * None asks the space: they read the words and the build as it was last kept.
      */
     /** The words in force: null for a look without a space, and for a space that was refused (both have the floors' camera). */
@@ -1263,13 +1260,13 @@
       } else return;
       this.leanIn(S); this.redraw.request('input');
     }
-    /** A drag of (dx, dy) pixels: the plain one, or the other one (Shift, or the right button). */
+    /** A non-mouse drag of (dx, dy) pixels, with the look's alternate action when Shift is held. */
     dragBy(dx, dy, alt) {
       const W = this.activeWords();
       if (!W) { if (alt) this.pan(dx, dy); else this.orbit(dx * .006, dy * .005); return; }
       this.moveBy(W, alt ? W.altDrag : W.drag, dx, dy);
     }
-    /** Wheel word 'scroll': the view moves `px` pixels up the screen; over the ground where the drag is over the ground. */
+    /** The 'scroll' key action moves the view `px` pixels up the screen, over the ground for a ground drag. */
     scrollBy(W, px) {
       const c = this.camera, k = c.distance / (Math.min(this.width, this.height) * 1.28 * (c.lens || 1));
       const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
@@ -1291,27 +1288,6 @@
         if (ax.distance !== undefined) c.distance = within(ax.distance, S.camera.zoom);
       }
     }
-    /**
-     * The wheel, by today's zoom factor (below 1 is nearer); `amount` is its logarithm when the caller has it exact.
-     * Ctrl+wheel and the pinch do not come here: they always zoom (bind).
-     */
-    wheelBy(factor, amount, x, y) {
-      const W = this.activeWords(), S = this.builtNow();
-      if (W && W.wheel === 'lean') return this.zoom(factor);                          // its target is the lean's own
-      if (!W || W.wheel === 'zoom' || W.wheel === 'widen' || ((W.wheel === 'fly' || W.wheel === 'step') && !(S && S.axis))) return this.zoomAt(factor, x, y);
-      const a = amount === undefined ? Math.log(factor) : amount;
-      if (W.wheel === 'fly') this.alongAxis(S, -(a / .2) * S.axis.step);       // one notch is one step; the eye moves with the target
-      else if (W.wheel === 'scroll') this.scrollBy(W, -(a / .2) * 60);         // one notch moves the page 60 px
-      else {
-        // 'step': counted in the wheel's own distance, never in time. Each notch's worth is one stop.
-        this.rest.step += a;
-        const n = Math.trunc(this.rest.step / .2 + (this.rest.step < 0 ? -1e-9 : 1e-9));
-        if (!n) return;
-        this.rest.step -= n * .2;
-        this.stepBy(S, -n);
-      }
-      this.redraw.request('input');
-    }
     /** A camera key: Shift with an arrow, or + = -. With no words, today's keys to the digit. */
     keyStep(key) {
       const W = this.activeWords();
@@ -1322,7 +1298,7 @@
       }
       const S = this.builtNow(), c = this.camera;
       if (key === '+' || key === '=' || key === '-') {
-        // The wheel's word, one notch a press: nearer, in, up for + and =.
+        // The camera's wheel word still defines the keyboard action for +, = and -.
         const way = key === '-' ? -1 : 1, lined = S && S.axis;
         if (W.wheel === 'fly' && lined) this.alongAxis(S, way * S.axis.step);
         else if (W.wheel === 'step' && lined) this.stepBy(S, way);
@@ -1360,9 +1336,16 @@
       c.pitch = Math.max(-1.55, Math.min(1.55, c.pitch + pitch));
       this.redraw.request('input');
     }
+    /** A view inside a scene uses the scene centre for its pan and zoom scale. */
+    navigationDepth() {
+      const c = this.camera, S = this.builtNow();
+      if (c.distance >= 1 || !S) return Math.max(1, c.distance);
+      const centre = projectSpace(S.center, c, this.width, this.height, false);
+      return centre?.depth ?? Math.max(20, Math.hypot(...S.center.map((value, i) => value - c.target[i])));
+    }
     freePan(dx, dy) {
       const c = this.camera, b = faceBasis(c), t = c.target;
-      const k = c.distance / (Math.min(this.width, this.height) * 1.28 * (c.lens || 1));
+      const k = this.navigationDepth() / (Math.min(this.width, this.height) * 1.28 * (c.lens || 1));
       for (let i = 0; i < 3; i++) t[i] += k * (-dx * b.r[i] + dy * b.u[i]);
       this.redraw.request('input');
     }
@@ -2110,18 +2093,22 @@
       canvas.addEventListener('contextmenu', e => e.preventDefault());
       canvas.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
       canvas.addEventListener('pointerdown', e => {
+        if (e.button > 2) return;
         canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]);
-        // Alt, or the middle button, moves in 3D in every look: drag looks around, Shift or the right button slides.
-        const free = e.altKey || e.button === 1;
-        if (free) e.preventDefault();
-        drag = { x: e.clientX, y: e.clientY, total: 0, pan: e.shiftKey || e.button === 2, free };
+        const alternate = e.altKey || e.button === 1;
+        if (alternate) e.preventDefault();
+        drag = {
+          x: e.clientX, y: e.clientY, total: 0, pan: e.shiftKey || e.button === 2,
+          free: e.pointerType === 'mouse' || e.button === 2 || alternate,
+          select: e.button === 0 && !e.altKey && !e.shiftKey
+        };
         if (pointers.size === 2) { const p = [...pointers.values()]; pinch = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); }
       });
       canvas.addEventListener('pointermove', e => {
         if (pointers.has(e.pointerId)) pointers.set(e.pointerId, [e.clientX, e.clientY]);
         if (pointers.size === 2) {
           const p = [...pointers.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]);
-          if (pinch && d > 0) this.zoom(pinch / d);      // the pinch always zooms, whatever the wheel's word
+          if (pinch && d > 0) this.zoom(pinch / d);
           pinch = d; if (drag) drag.total = 99;
           return;
         }
@@ -2139,8 +2126,8 @@
         if (id !== this.hover) { this.hover = id; canvas.classList.toggle('pointing', !!id); this.redraw.request('input'); if (this.onHover) this.onHover(id); }
       });
       const release = e => {
-        if (drag && drag.total < 4 && !drag.free) { const at = local(e); if (this.onSelect) this.onSelect(this.pick(at[0], at[1]) || ''); }
-        pointers.delete(e.pointerId);
+        if (!pointers.delete(e.pointerId)) return;
+        if (drag && drag.total < 4 && drag.select) { const at = local(e); if (this.onSelect) this.onSelect(this.pick(at[0], at[1]) || ''); }
         if (!pointers.size) { drag = null; pinch = null; canvas.classList.remove('dragging'); }
         else if (pointers.size === 1) { const p = [...pointers.values()][0]; drag = { x: p[0], y: p[1], total: 99, pan: false }; pinch = null; }
       };
@@ -2149,11 +2136,10 @@
       canvas.addEventListener('pointerleave', () => { if (this.hover) { this.hover = ''; canvas.classList.remove('pointing'); this.redraw.request('input'); if (this.onHover) this.onHover(''); } });
       canvas.addEventListener('wheel', e => {
         e.preventDefault();
-        // The wheel does what the space's wheel word says; with Ctrl (and so a trackpad's pinch) it always zooms.
-        const amount = Math.max(-100, Math.min(100, e.deltaY)) * .002, r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-        if (e.altKey) this.freeZoom(Math.exp(amount));
-        else if (e.ctrlKey) { const W = this.activeWords(); if (W && W.wheel === 'lean') this.zoom(Math.exp(amount)); else this.zoomAt(Math.exp(amount), x, y); }
-        else this.wheelBy(Math.exp(amount), amount, x, y);
+        if (!e.deltaY) return;
+        const factor = Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * .002);
+        if (e.altKey) this.freeZoom(factor);
+        else this.zoomAt(factor, ...local(e));
       }, { passive: false });
       canvas.addEventListener('keydown', e => {
         if (this.onKey && this.onKey(e)) { e.preventDefault(); return; }

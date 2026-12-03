@@ -257,23 +257,25 @@ Plain data. Reading them asks nothing.
 
 - **`words.isolate` and `words.separate`** are `{ label, title }`: the button's name (1 to 18 characters) and its title (up to 90). **`words.help`** is the scene's help text, up to 600. What the two buttons do is said by `layout`, through `input.isolated` and `input.separated`. Isolate stays one session by its column, and Separate stays a two-state switch.
 - **Where they go:** the page writes them on the Isolate and Separate buttons (their text is their accessible name) and into the scene's help, when the look is applied. A look without a space, a space without words, and a space that was refused have the floors' words: "Isolate", "Separate floors" and the page's own help.
-- **Write the help for your space:** which keys walk where, what a drag and the wheel do, what F and R do. A screen reader reads it.
+- **Write the help for your space:** which keys walk where and what F and R do. The page adds the shared mouse controls to this screen-reader help.
 - **`walk: 'swap'`** (a member of the space, beside `words`): for a space whose sessions lie one above another. Up and Down then walk across the sessions, and Left and Right through one session's classes. The keys still walk by address; say in `help` which keys do what.
 
 ### The camera's words
 
-`space.camera` is plain data. A space that gives none has the floors' camera: a drag turns, Shift-drag pans, the wheel zooms. A word that is not written as below takes its default. `E.wordsOf(space)` gives every word over its default.
+Left-drag rotates, the mouse wheel zooms toward the pointer, and right-drag or Shift-drag pans in the screen plane in every look.
+
+`space.camera` defines the starting view, keyboard and touch navigation, and selection behavior. A space that gives none uses the floors' camera defaults. `E.wordsOf(space)` gives every word over its default.
 
 | Word | What it says | Default |
 |---|---|---|
 | `start: { yaw, pitch }` | The starting view's turn and tilt, the pitch from -PI/2 to PI/2. Taken at start, on R, and when the look is switched to. `layout.view` may replace either. | The floors': -0.42, 0.36 |
 | `turn` | How far the view turns: `'free'`, `'locked'`, `'quarter'` (quarter turns only), or a range `[from, to]` in radians. | `'free'` |
 | `tilt` | How far it tilts: a range `[from, to]`, `'locked'`, or `'free'` (no "up": over the top, and a sideways turn then goes the other way so the picture follows the hand). | `[-0.1, 1.5]` |
-| `drag` | What a plain drag does: one of the drag words below. | `'turn'` |
-| `altDrag` | What Shift-drag and the right button do: a drag word. | `'pan'` |
-| `wheel` | What the wheel does, and + and - with it: one of the wheel words below. Ctrl+wheel and the pinch always zoom. | `'zoom'` |
-| `zoom: [near, far]` | The range of the distance, for zooming and for the fit's search. `[0, 0]` keeps the eye at what it looks at (a view from inside). | `[260, 14000]` |
-| `lens: [narrow, wide]` | The range of wheel `'widen'`, as a factor on the engine's lens. | `[0.25, 4]` |
+| `drag` | What a touch or pen drag does. | `'turn'` |
+| `altDrag` | What a touch or pen drag with Shift held does. | `'pan'` |
+| `wheel` | The camera action for +, = and -. The mouse wheel and trackpad pinch zoom regardless of this setting. | `'zoom'` |
+| `zoom: [near, far]` | The distance range for keyboard and touch zoom, focusing, and fitting. `[0, 0]` places the eye inside the scene. | `[260, 14000]` |
+| `lens: [narrow, wide]` | With `'widen'`, this range limits the lens used to zoom from inside the scene. | `[0.25, 4]` |
 | `flat: true` | No perspective: far things are not smaller, and nothing is cut for being near. Needs `zoom[0]` of 1 or more. | `false` |
 | `select` | What the owner's own selection does to the view: one of the select words below. | `'none'` |
 
@@ -289,16 +291,16 @@ Plain data. Reading them asks nothing.
 | `'slide'` | slides the target along `layout.axis`, inside its ends, by the part of the drag that runs along the axis on screen. Where the axis lies across the screen, the up-and-down part tilts inside `tilt`. |
 | `'none'` | does nothing, and draws no frame. |
 
-**Wheel words.** One notch of a wheel is one "step" below; + and = are one notch in, - one notch out.
+**Zoom key actions.** + and = move one step in, and - moves one step out.
 
-| Word | The wheel |
+| Word | The zoom keys |
 |---|---|
 | `'zoom'` | changes the distance, inside `zoom`. |
-| `'fly'` | moves the target one `axis.step` along `layout.axis` a notch, inside its ends. The eye goes with it: the distance stays. |
-| `'scroll'` | moves the view 60 px up or down the screen a notch; over the ground when `drag` is `'ground'`. |
+| `'fly'` | moves the target one `axis.step` along `layout.axis`, inside its ends. The eye goes with it at the same distance. |
+| `'scroll'` | moves the view 60 px up or down the screen, or over the ground when `drag` is `'ground'`. |
 | `'step'` | moves the target to the next or the previous of `axis.stops` (one storey at a time), or by `axis.step` when there are no stops. With `axis.distance`, landing on a stop sets that distance, and a step past the highest stop frames the whole space as F does. |
 | `'lean'` | zooms, and carries the target toward the viewer as it comes nearer: by `layout.lean` when the distance reaches `zoom[0]`, and not at all at the fitted distance. |
-| `'widen'` | widens or narrows the field of view: the camera gets a `lens`, inside `lens`, and the distance stays. The fit searches the lens. The pinch and Ctrl+wheel widen too. |
+| `'widen'` | adjusts the field of view through the camera's `lens` at a fixed distance. Fitting, the mouse wheel and pinch zoom use the lens too. |
 
 **Select words.** They act only on a selection the owner makes: in the scene, by keys, or in the list. A selection that comes from data never moves the view. Each move is one frame.
 
@@ -344,7 +346,7 @@ When a look is chosen whose space differs from the one shown (by the owner or by
 - `E.basis(up, forward)` gives a place's three directions. `E.strokes` and `E.seeded` work here as in a backdrop.
 - `E.askSpace(look, model, { selected, isolated, separated })` asks a space outside a page and returns `{ S, error }`. `E.spaceId(look)` is its space's id, or `'floors'`.
 - `E.wordsOf(space)` gives the camera's words over their defaults. `E.projectSpace(point, camera, width, height, flat)` is where a point falls on the canvas in a space's view (its lens, and no perspective when `flat`).
-- `media/look-event-horizon.js` is a complete example of a camera of its own: a tunnel that rolls and is flown along.
+- `media/look-event-horizon.js` shows how a look sets its starting view and selection behavior for a tunnel.
 
 ### The rules of a space
 

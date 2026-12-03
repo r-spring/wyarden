@@ -131,8 +131,8 @@
       help: 'Arrow keys move the selection: Left and Right along one class across the sessions, Up and Down through a ' +
         'session’s classes. Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears ' +
         'the selection, Enter shows the selected session alone, Ctrl+Enter opens the selected file or address. Selecting ' +
-        'takes you to the corner behind that session’s agent. A drag turns round the arena, Shift-drag pans, the wheel or ' +
-        'plus and minus zoom, Shift with an arrow turns or tilts. F frames everything, R resets the view. The list next to ' +
+        'takes you to the corner behind that session’s agent. Plus and minus zoom, Shift with an arrow turns or tilts. ' +
+        'F frames everything, R resets the view. The list next to ' +
         'the scene holds the same items as text.'
     },
     camera: {

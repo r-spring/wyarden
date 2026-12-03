@@ -188,8 +188,7 @@
    *     things by when they were last used stands on ring floor(log2(r + 1)), so each ring holds twice as many as the
    *     one before (1-2, 3-6, 7-14 ... other things used since). Using a thing brings it to the front.
    *   - The MCP servers stand round the mouth, outside the ring of the present, and face the viewer.
-   * The camera looks straight down the axis and never tilts: a drag rolls the tunnel (the roll is the camera's turn),
-   * the wheel flies along the axis, and the owner's selection turns its wedge to 3 o'clock. No clock, no memory: the
+   * The camera starts facing down the axis, and the owner's selection turns its wedge to 3 o'clock. The
    * rank comes from the model's own `last` each time the space is asked.
    */
   look.space = {
@@ -200,13 +199,10 @@
       help: 'Left and Right move through one kind of thing, slice after slice clockwise; Up and Down between a ' +
         'session\'s agent, the MCP servers, its tools and its files. Page Up and Page Down step through everything, ' +
         'Home and End jump to the ends, Escape clears the selection, Enter gives the session its own tunnel, ' +
-        'Ctrl+Enter opens a file or address. Selecting turns its slice to the right. A drag turns and tilts the ' +
-        'tunnel, Shift-drag or the right button pans, the wheel zooms toward the pointer. F goes back to the mouth, ' +
-        'R to the start.'
+        'Ctrl+Enter opens a file or address. Selecting turns its slice to the right. F goes back to the mouth, R to the start.'
     },
     camera: {
       start: { yaw: 0, pitch: Math.PI / 2 },       // above the mouth, straight down the axis, roll 0
-      // Free to move round (the owner, 30 November 2026): a drag turns and tilts, a pan and the wheel go anywhere in the tunnel.
       turn: 'free', tilt: [0.2, Math.PI / 2],
       drag: 'turn', altDrag: 'pan',
       wheel: 'zoom', zoom: [120, 16000],
@@ -302,7 +298,7 @@
         box: { min: [-RF, 0, -RF], max: [RF, 0, RF] },
         anchors: { mouth: [0, 0, 0] },                 // for the still backdrop; it never changes, so the backdrop is asked once
         center: [0, 0, 0],
-        // The wheel flies along the axis, half a ring a notch: from well in front of the mouth to past the last ring.
+        // The axis runs from well in front of the mouth to past the last ring.
         axis: { origin: [0, 0, 0], dir: [0, -1, 0], min: -1100, max: ZM + 8 * Z + 1820, step: Z / 2 },
         view: one ? { yaw: 0 } : undefined,            // a session's own tunnel opens at roll 0
         // The owner's selection of a session's thing turns its wedge to 3 o'clock, where the rim is clear of the page's overlays.

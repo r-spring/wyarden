@@ -156,8 +156,8 @@
       help: 'Arrow keys move the selection: Left and Right through one kind of thing, storey by storey and on to the ' +
         'next tower; Up and Down between kinds in one tower (spire and subagents, the rail’s stations, tools, files). ' +
         'Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection, ' +
-        'Enter shows the selected tower alone, Ctrl+Enter opens the selected file or address. A drag slides along the ' +
-        'street and climbs, Shift-drag turns a little, Shift with an arrow key slides, plus and minus zoom. Selecting ' +
+        'Enter shows the selected tower alone, Ctrl+Enter opens the selected file or address. ' +
+        'Shift with an arrow key slides the view, and plus and minus zoom. Selecting ' +
         'centres it. F frames everything, R goes back to the start.'
     },
     camera: {

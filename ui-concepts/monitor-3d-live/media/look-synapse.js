@@ -173,12 +173,11 @@
       help: 'Arrow keys move the selection: Left and Right along one kind of thing, cell after cell, Up and Down ' +
         'through a cell\'s agent, the MCP servers, its tools and its files. Page Up and Page Down step through ' +
         'everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected cell alone, ' +
-        'Ctrl+Enter opens the selected file or address. A drag slides along the gap and tilts, Shift- or right-drag ' +
-        'turns round the cells, Shift with Left or Right slides, plus and minus zoom, F frames everything, R goes ' +
-        'back to the start.'
+        'Ctrl+Enter opens the selected file or address. Shift with Left or Right slides the view, plus and minus zoom, ' +
+        'F frames everything, and R goes back to the start.'
     },
-    // The camera's words. At the starting turn no two beads of a cell fall on one point of the screen. A drag slides
-    // along the gap (layout.axis) and tilts, Shift- or right-drag turns round the cells, the wheel zooms, and
+    // At the starting turn no two beads of a cell fall on one point of the screen. Touch drags slide
+    // along the gap (layout.axis) and tilt. Plus and minus zoom, and
     // selecting lights a path and never moves the view.
     camera: {
       start: { yaw: -0.45, pitch: 0.10 },

@@ -21,7 +21,7 @@
  * end; the MCP servers stand in a row across the pass at the valley's head. A thing stands on the ground at a height that
  * is how much it has been used, 20 for every doubling of its calls or touches, and the ground is drawn through the
  * things, so a busy session is a high ridge. Data moves a thing only up; x and z come from its address alone. The camera
- * stands low behind the pass and looks down the valley; a drag walks the land. The land is the space's scenery, worked
+ * stands low behind the pass and looks down the valley. The land is the space's scenery, worked
  * out again only when the model, the selection, Isolate or Separate changes; the original's clock is gone.
  * On the floors (a space that was refused) the backdrop is the original's fixed landscape, still, under the lowest floor.
  */
@@ -208,14 +208,14 @@
       help: 'Arrow keys move the selection: Left and Right across the sessions, Up and Down through a session’s ' +
         'classes and the MCP servers. Page Up and Page Down step through everything, Home and End jump to the ends, ' +
         'Escape clears the selection, Enter surveys the selected session alone, Ctrl+Enter opens the selected file or ' +
-        'address. Selecting walks the view to its ridge. A drag walks the land, Shift-drag turns, Shift with an arrow ' +
-        'walks a step, the wheel and plus and minus zoom, F frames everything, R goes back to the pass. The list beside ' +
+        'address. Selecting walks the view to its ridge. Shift with an arrow walks a step. Plus and minus zoom, ' +
+        'F frames everything, R goes back to the pass. The list beside ' +
         'the scene holds the same items as text.'
     },
     camera: {
       start: { yaw: 1.40, pitch: 0.85 },       // behind and above the pass, looking east down the valley; north is to the left
       turn: [0.5, 2.3], tilt: [0.2, 0.9],      // across the valley from either shoulder; never from overhead, never level
-      drag: 'ground', altDrag: 'turn',         // a drag walks the land; Shift-drag and the right button turn and tilt
+      drag: 'ground', altDrag: 'turn',         // touch and pen drag along the ground
       wheel: 'zoom', zoom: [300, 9000],
       select: 'focus'                          // the owner's selection walks the view along the valley to the node's ridge
     },

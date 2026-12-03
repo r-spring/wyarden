@@ -192,15 +192,15 @@
       separate: { label: 'Wide lanes', title: "Wider steps between the six state columns, and wider gaps between a card's three blocks" },
       help: "Arrows move the selection: Up and Down walk one kind of thing across the cards, Left and Right go along a card " +
         "from its agent to the MCP servers, tools and resources. Page Up and Page Down step through everything, Home and End " +
-        "jump to the ends, Escape clears the selection, Enter shows the selected session's card alone. Drag to pan, " +
-        "Shift-drag to tilt; choosing something pans to it. Shift with Left or Right moves one column, Shift with Up or Down " +
-        "pans; the wheel, plus and minus zoom, F frames the table, R resets the view. The list beside the scene holds the " +
+        "jump to the ends, Escape clears the selection, Enter shows the selected session's card alone. " +
+        "Choosing something pans to it. Shift with Left or Right moves one column, and Shift with Up or Down pans. " +
+        "Plus and minus zoom, F frames the table, R resets the view. The list beside the scene holds the " +
         "same items as text."
     },
     camera: {
       start: { yaw: 0, pitch: 0.95 },   // square to the table, from its near edge
       turn: 'locked', tilt: [0.70, 1.40],
-      drag: 'ground', altDrag: 'turn',  // with the turn locked, Shift-drag and the right button tilt only
+      drag: 'ground', altDrag: 'turn',  // the alternate touch or pen drag tilts
       wheel: 'zoom', zoom: [300, 9000],
       select: 'focus'                   // the owner's selection pans to the card's middle; turn, tilt and distance kept
     },

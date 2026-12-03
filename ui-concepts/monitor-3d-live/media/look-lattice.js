@@ -16,7 +16,7 @@
  * The look has a space of its own (LOOKS.md, "Spaces"): the Disc, the original's hub grown into the whole floor. A
  * ring is a class (agents, tools, resources, and the MCP servers on the rim), a fixed 30° slice is a session, the first
  * ones nearest the viewer, and each slot is one point of a 3 x 3 patch in its slice and ring. Every thing hovers over
- * its own dot on a drop line. The view is a turntable: a drag turns the disc and never tilts, and the wheel leans in
+ * its own dot on a drop line. A touch drag turns the disc, and the plus key leans in
  * over the near edge. The band edges, the rim, the slice edges, the cell arcs, the drop lines, the lattice dots and the
  * ring names are the space's scenery; the backdrop keeps the original's three still rings at the hub. On the floors
  * (a space that was refused) the backdrop is the ground grid as it was, drawn round the floors.
@@ -180,15 +180,15 @@
       separate: { label: 'Widen rings', title: 'The rings of tools, resources and MCP servers stand farther apart' },
       help: 'Arrow keys move the selection: Left and Right along a ring, Up and Down between rings. Page Up and ' +
         'Page Down step through everything, Home and End jump to the ends, Escape clears the selection, Enter opens ' +
-        'the selected session’s slice into a fan, Ctrl+Enter opens the selected file or address. A drag turns ' +
-        'the disc like a turntable; it never tilts. Shift with Left or Right turns it a little. The wheel, plus and ' +
-        'minus lean you in over the near edge. F frames the whole disc, R goes back to the starting view. The list ' +
+        'the selected session’s slice into a fan, Ctrl+Enter opens the selected file or address. ' +
+        'Shift with Left or Right turns the disc a little. Plus and minus lean you in or out. ' +
+        'F frames the whole disc, R goes back to the starting view. The list ' +
         'next to the scene holds the same items as text.'
     },
     camera: {
       start: { yaw: Math.PI / 6, pitch: .80 },     // 30°, so the first four slices stand round the front; steeper than the original's .53, so the agents near the hub part
       turn: 'free', tilt: 'locked',                // a turntable: all the way round, and never tilted
-      drag: 'turn', altDrag: 'turn',               // every drag turns; there is no pan
+      drag: 'turn', altDrag: 'turn',               // both touch or pen drag actions turn
       wheel: 'lean',                               // zooming in carries the view out over the near edge (layout.lean)
       zoom: [800, 14000],
       select: 'none'                               // selecting lights a slice and moves nothing

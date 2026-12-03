@@ -2,7 +2,7 @@
  * Each session is one rod. The agent and its subagents sit above the beam, tools on the beam,
  * files and addresses below it, and the MCP servers on the left post. Nothing is taken from Entridir.
  *
- * Drag slides from rod to rod. The wheel steps to the next rod. Selecting centres that bead.
+ * Touch drag slides along the rods. Plus and minus step from rod to rod. Selecting centres that bead.
  */
 (function (root) {
   'use strict';
@@ -55,8 +55,8 @@
       separate: { label: 'Wide beads', title: 'More room between the beads on every rod' },
       help: 'Each session is one rod of an abacus. Up and Down walk from rod to rod. Left and Right walk the beads on a rod. ' +
         'Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection or leaves One rod, ' +
-        'Enter shows one rod, Ctrl+Enter opens a file or address. Drag up or down to slide from rod to rod. The wheel, plus and minus ' +
-        'step to the next rod. Shift-drag pans. Selecting centres that bead. F frames every rod, R returns to the start.'
+        'Enter shows one rod, Ctrl+Enter opens a file or address. Plus and minus step between rods. ' +
+        'Selecting centres that bead. F frames every rod, R returns to the start.'
     },
     camera: {
       start: { yaw: 0, pitch: 0 }, turn: 'locked', tilt: 'locked',

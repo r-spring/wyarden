@@ -911,9 +911,8 @@
       button.textContent = word && said(word.label, E.WORDS.label) ? word.label : FLOORS_WORDS[key];
       if (word && said(word.label, E.WORDS.label) && said(word.title, E.WORDS.title)) button.title = word.title; else button.removeAttribute('title');
     }
-    // The same 3D move in every look, including one whose own drag is a plan, a page or a wall.
-    const freeMove = ' To move in 3D in any look: Alt-drag looks around, the middle button or Alt-Shift-drag slides through the scene, Alt and the wheel dolly, and W, A, S, D, Q and E fly.';
-    $('scene-help').textContent = (words && said(words.help, E.WORDS.help) ? words.help : FLOORS_WORDS.help) + freeMove;
+    const mouseHelp = ' Left-drag rotates the scene. Scroll the mouse wheel to zoom in or out. Right-drag or Shift-drag pans horizontally and vertically. W, A, S, D, Q and E move through the scene.';
+    $('scene-help').textContent = (words && said(words.help, E.WORDS.help) ? words.help : FLOORS_WORDS.help) + mouseHelp;
     keepClear();        // a longer name makes the overlay wider, and no ResizeObserver sees that
   }
   function press(selector, test) { for (const b of document.querySelectorAll(selector)) b.setAttribute('aria-pressed', String(test(b))); }
