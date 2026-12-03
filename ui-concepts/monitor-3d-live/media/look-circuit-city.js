@@ -128,8 +128,10 @@
     let n = 0;
     for (const col of scene.columns || []) {
       const h = col.half * 1.18;
+      // Numbered by the column's own index, as the list's "Column N" is: a gap or an isolated column keeps its number.
+      const number = Number.isInteger(col.col) && col.col >= 0 ? col.col + 1 : ++n;
       districts.push(rect(col.x - h, col.z - h, col.x + h, col.z + h, -1));
-      if (!col.dock) items.push({ text: 'DISTRICT ' + String(++n).padStart(2, '0'), at: [col.x + h, -1, col.z - h - 16], color: PLATE, alpha: .7, size: 8, align: 'right' });
+      if (!col.dock) items.push({ text: 'DISTRICT ' + String(number).padStart(2, '0'), at: [col.x + h, -1, col.z - h - 16], color: PLATE, alpha: .7, size: 8, align: 'right' });
     }
     if (districts.length) items.push({ lines: districts, color: KERB, alpha: .36, width: .8 });
     // The low skyline at the back: outlined blocks of varied height, as in the source.

@@ -467,7 +467,7 @@ describe('the live page in a headless browser', () => {
     const theme = 'document.documentElement.dataset.theme';
     await h.deliver({ v: 1, type: 'look', kind: 'light' });
     assert.deepEqual([await h.eval('Monitor3D.state.look'), await h.eval(theme)], ['nexus', 'glasshouse'], 'NEXUS in a light editor');
-    assert.equal(await h.eval('document.querySelector("[data-theme=glasshouse]").getAttribute("aria-pressed")'), 'true');
+    assert.equal(await h.eval('document.querySelector("button[data-theme=glasshouse]").getAttribute("aria-pressed")'), 'true');
     await h.deliver({ v: 1, type: 'look', kind: 'dark' });
     assert.equal(await h.eval(theme), 'nexus');
     await h.deliver({ v: 1, type: 'look', kind: 'light' });
@@ -517,7 +517,7 @@ describe('the live page in a headless browser', () => {
     await h.deliver(scene.message);
     await sleep(400);
     assert.equal(await h.eval('document.documentElement.dataset.theme'), 'glasshouse', 'the owner\'s theme still wins');
-    assert.equal(await h.eval('document.querySelector("[data-theme=glasshouse]").getAttribute("aria-pressed")'), 'true');
+    assert.equal(await h.eval('document.querySelector("button[data-theme=glasshouse]").getAttribute("aria-pressed")'), 'true');
     assert.equal(await h.eval('document.getElementById("spread").getAttribute("aria-pressed")'), 'true');
     assert.equal(await h.eval('Monitor3D.view.spread'), L.SPREAD);
     assert.equal(await h.eval('Monitor3D.state.selected'), tool.id);
@@ -593,6 +593,48 @@ describe('the live page in a headless browser', () => {
     const reset = await h.eval(camera);
     await h.eval('(Monitor3D.view.resetCamera([Monitor3D.view.isolated]), 1)');
     assert.equal(await h.eval(camera), reset, 'R while isolated frames the isolated column alone');
+    assert.deepEqual(h.errors, []);
+  });
+
+  it('16c. bug sweep 2: the list keeps the "Needs you" row chosen, a snapshot does not announce again, Isolate follows its session', T, async () => {
+    await h.open();
+    await h.deliver(S.snapshotRecords(K.shop, M.create(), 0));
+    await sleep(400);
+    const t0 = 1795689600000, id = n => 'a:claude:iso-000' + n;
+    const start = n => ({ v: 1, t: t0 + n * 1000, agent: 'claude', session: 'iso-000' + n, ws: 'w1', ev: 'session.start', grade: 'exact', src: 'hook:UserPromptSubmit', root: { name: 'folder-' + n }, seq: n });
+    const wait = n => ({ v: 1, t: t0 + 10000 + n * 1000, agent: 'claude', session: 'iso-000' + n, ws: 'w1', ev: 'wait.start', why: 'permission', grade: 'exact', seq: 10 + n });
+    const events = [start(1), start(2), start(3), wait(1), wait(2)];
+    await h.deliver(S.eventRecords(K.shop, events));
+    await sleep(500);
+    assert.equal(await h.eval("document.documentElement.hasAttribute('aria-pressed')"), false, '<html> is not a pressed button');
+    // The first "Needs you" row, then Down: the second "Needs you" row, not the row after the agent's column copy.
+    await h.eval(`(document.querySelector('.twin-row[data-key="attention ${id(1)}"]').click(), 1)`);
+    assert.equal(await h.eval("document.querySelector('#twin [aria-selected=\"true\"]').dataset.key"), 'attention ' + id(1));
+    await h.eval("(document.getElementById('twin').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })), 1)");
+    assert.equal(await h.eval("document.querySelector('#twin [aria-selected=\"true\"]').dataset.key"), 'attention ' + id(2));
+    // A reconnect's snapshot of the same scope says nothing about agents that were already waiting.
+    const same = M.create();
+    for (const e of events) same.apply(e);
+    await h.eval("(document.getElementById('live').textContent = '', 1)");
+    await h.deliver(S.snapshotRecords(K.shop, same, 1));
+    await sleep(500);
+    assert.doesNotMatch(await h.eval(text('#live')), /needs you/, 'no second announcement');
+    // Isolate the second session; the arrows stay in its column; Tidy renumbers and Isolate follows; its drop releases it.
+    await h.eval(`(Monitor3D.select('${id(2)}', 'model'), document.getElementById('scene').focus(), 1)`);
+    await h.key('Enter', 'Enter', 13);
+    await sleep(300);
+    assert.equal(await h.eval('Monitor3D.view.isolated'), 1);
+    await h.key('ArrowRight', 'ArrowRight', 39);
+    assert.equal(await h.eval('Monitor3D.state.selected'), id(2), 'Right does not walk into a hidden column');
+    await h.deliver(S.dropRecords(K.shop, 'claude:iso-0001', 'ended'));
+    await h.eval("(document.getElementById('tidy').click(), 1)");
+    await sleep(300);
+    assert.equal(await h.eval(`Monitor3D.model.nodes.get('${id(2)}').col`), 0, 'Tidy moved the session to column 0');
+    assert.equal(await h.eval('Monitor3D.view.isolated'), 0, 'Isolate follows its session');
+    await h.deliver(S.dropRecords(K.shop, 'claude:iso-0002', 'ended'));
+    await sleep(300);
+    assert.equal(await h.eval('Monitor3D.view.isolated'), null, 'Isolate is released when its session leaves');
+    assert.equal(await h.eval("document.getElementById('isolate').getAttribute('aria-pressed')"), 'false');
     assert.deepEqual(h.errors, []);
   });
 
