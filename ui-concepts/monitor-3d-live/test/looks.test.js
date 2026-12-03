@@ -1364,6 +1364,12 @@ describe('the looks in a headless browser', () => {
       }
       await drag('right', 0, 0);
       assert.equal(await h.eval('Monitor3D.state.selected'), FIXED.SELECTED, id + ': dragging and right-click keep the selection');
+      if (id === 'paper-dark') {
+        const beforeFlight = await pose();
+        await h.eval('document.getElementById("scene").focus()');
+        await h.key('w', 'KeyW', 87);
+        assert.notDeepEqual((await pose()).target, beforeFlight.target, 'Star Chart can fly from the interior view');
+      }
     }
     await noErrors('mouse controls across all looks');
   });

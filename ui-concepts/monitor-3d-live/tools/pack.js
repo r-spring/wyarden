@@ -12,6 +12,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const { execFileSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const REPO = path.resolve(ROOT, '..', '..');
@@ -27,10 +28,12 @@ const TYPES = { '.json': 'application/json', '.js': 'application/javascript', '.
 
 function filesUnder(rel) {
   const full = path.join(ROOT, rel);
-  if (fs.statSync(full).isFile()) return [rel];
+  const stat = fs.lstatSync(full);
+  if (stat.isFile()) return [rel];
+  if (!stat.isDirectory()) throw new Error('Cannot package a non-regular entry: ' + rel);
   // A name that starts with a dot (an editor's or a system's own file) never ships.
   return fs.readdirSync(full, { withFileTypes: true }).filter(entry => !entry.name.startsWith('.')).sort((a, b) => (a.name < b.name ? -1 : 1))
-    .flatMap(entry => (entry.isDirectory() ? filesUnder(path.join(rel, entry.name)) : [path.join(rel, entry.name)]));
+    .flatMap(entry => filesUnder(path.join(rel, entry.name)));
 }
 const xml = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -125,6 +128,12 @@ function zip(entries) {
 function build() {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const names = SHIPPED.flatMap(filesUnder).map(name => name.split(path.sep).join('/'));
+  if (fs.existsSync(path.join(REPO, '.git'))) {
+    const tracked = new Set(execFileSync('git', ['ls-files', '-z', '--', ...SHIPPED],
+      { cwd: ROOT, encoding: 'utf8', windowsHide: true }).split('\0'));
+    const extra = names.find(name => !tracked.has(name));
+    if (extra) throw new Error('Cannot package an untracked file: ' + extra);
+  }
   const license = path.join(REPO, 'LICENSE'), changelog = path.join(REPO, 'CHANGELOG.md');
   for (const file of [license, changelog]) if (!fs.existsSync(file)) throw new Error('the repository\'s ' + path.basename(file) + ' was not found at ' + file);
   const entries = [

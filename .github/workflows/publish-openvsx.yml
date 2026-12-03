@@ -19,23 +19,54 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
-  id-token: write
+permissions: {}
 
 jobs:
-  publish:
+  verify-release:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.verify.outputs.digest }}
     steps:
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
       - name: Download the release's VSIX and check it
+        id: verify
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.vsix' --pattern SHA256SUMS
-          sha256sum -c SHA256SUMS
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          asset="wyarden-monitor-3d-${TAG#v}.vsix"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --pattern SHA256SUMS
+          awk -v name="$asset" '$2 == name || $2 == "*" name' SHA256SUMS > intended.sha256
+          [[ "$(wc -l < intended.sha256)" -eq 1 ]]
+          sha256sum --check --strict intended.sha256
+          sha256sum "$asset" | awk '{print "digest=" $1}' >> "$GITHUB_OUTPUT"
+  publish:
+    needs: verify-release
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install the locked publishing CLI
+        working-directory: .github/open-vsx
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Publish
-        run: npx --yes ovsx@1.4.0 publish wyarden-monitor-3d-*.vsix --trusted-publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          DIGEST: ${{ needs.verify-release.outputs.digest }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          asset="wyarden-monitor-3d-${TAG#v}.vsix"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset"
+          printf '%s  %s\n' "$DIGEST" "$asset" | sha256sum --check --strict
+          .github/open-vsx/node_modules/.bin/ovsx publish "$asset" --trusted-publishing

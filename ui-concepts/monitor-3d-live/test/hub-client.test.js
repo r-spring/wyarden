@@ -35,6 +35,7 @@ async function setup(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wym-'));
   const userHome = fs.mkdtempSync(path.join(os.tmpdir(), 'wym-'));
   const hub = { v: 1, port: await freePort(), ingest: crypto.randomBytes(32).toString('base64url'), control: crypto.randomBytes(32).toString('base64url'), created: 1 };
+  contract.ensureHubFile(home);
   fs.writeFileSync(path.join(home, 'hub.json'), JSON.stringify(hub));
   const clients = [];
   const make = (id, folders, extra = {}) => {

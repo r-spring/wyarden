@@ -136,7 +136,7 @@ function invokeHook(command, payload, shell) {
 }
 
 test('the floating monitor opens local and peer resources, shows a peer terminal, and manages the collector', async t => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wym profiles-'));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wym profiles-')));
   const home = path.join(base, 'home'), monitor = path.join(base, 'monitor'), project = path.join(base, 'example-project'), tools = path.join(base, 'example-tools');
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   fs.mkdirSync(path.join(project, 'src'), { recursive: true });
@@ -151,7 +151,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   const saved = {};
   const codexDir = path.join(home, 'codex'), grokDir = path.join(home, 'grok'), antiDir = path.join(home, '.gemini', 'config');
   for (const [key, value] of Object.entries({ WYARDEN_MONITOR_HOME: monitor, USERPROFILE: home, HOME: home, CLAUDE_CONFIG_DIR: undefined,
-    CODEX_HOME: codexDir, GROK_HOME: grokDir, PATH: path.dirname(process.execPath), WYARDEN_MONITOR_E2E: undefined })) {
+    CODEX_HOME: codexDir, GROK_HOME: grokDir, PATH: path.dirname(process.execPath) })) {
     saved[key] = process.env[key];
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
@@ -335,7 +335,12 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   const after = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
   assert.deepEqual(after.permissions, { allow: ['Read'] });
   assert.equal(after.hooks.Stop[0].hooks[0].command, 'example-notify', 'the other hook is still there, and first');
-  assert.equal(after.hooks.PreToolUse[0].hooks[0].url, C.hookUrl(hub, 'claude'));
+  const claudeHook = after.hooks.PreToolUse[0].hooks[0];
+  assert.equal(claudeHook.type, 'command');
+  assert.ok(C.isBridgeCommand(claudeHook.command, 'claude', 'PreToolUse'));
+  assert.deepEqual(await invokeHook(claudeHook.command, { ...common, hook_event_name: 'PreToolUse', tool_name: 'Read',
+    tool_input: { file_path: file }, tool_use_id: 'toolu_authenticated' }), {});
+  await until('authenticated Claude hook event', () => events().find(e => e.call === 'toolu_authenticated'));
   assert.equal(after.hooks.SessionStart, undefined); assert.equal(after.hooks.SessionEnd, undefined);
   const told = await until('the page to hear the collector is installed', () => [...panel.posted].reverse().find(m => m.type === 'hub' && m.collectors.claude.state === 'installed'));
   assert.deepEqual(told.collectors.claude, { state: 'installed', folders: 1, installed: 1 });
@@ -346,7 +351,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   pressed = () => undefined;                                    // the owner closes the question
   await vscode.commands_.get('wyardenMonitor.removeCollectors')();
   assert.equal(vscode.modals.length, 2);
-  assert.ok(fs.readFileSync(settingsFile, 'utf8').includes(C.MARK), 'nothing was removed without a yes');
+  assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile, 'utf8')), after, 'nothing was removed without a yes');
   pressed = buttons => buttons[0];
   await vscode.commands_.get('wyardenMonitor.removeCollectors')();
   assert.equal(fs.readFileSync(settingsFile, 'utf8'), original, 'after removal the file is byte for byte what it was');
@@ -368,14 +373,14 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   await vscode.commands_.get('wyardenMonitor.setupCollectors')();
   assert.deepEqual([settingsFile, codexFile, antiFile].map(file => fs.readFileSync(file, 'utf8')), beforeCancel);
   assert.equal(fs.existsSync(grokFile), false);
-  assert.equal(fs.existsSync(bridgeFile), false);
-  const diffs = vscode.calls.filter(c => c[0] === 'command' && c[1] === 'vscode.diff').slice(-5);
-  assert.equal(diffs.length, 5);
+  assert.equal(fs.existsSync(bridgeFile), true, 'Claude has already installed the shared bridge');
+  const diffs = vscode.calls.filter(c => c[0] === 'command' && c[1] === 'vscode.diff').slice(-4);
+  assert.equal(diffs.length, 4);
   const contents = vscode.providers.get('wyarden-monitor-change');
   const previews = diffs.flatMap(call => call.slice(2, 4).map(file => contents.provideTextDocumentContent(vscode.Uri.from({ scheme: 'wyarden-monitor-change', path: file }))));
-  assert.equal(previews.filter(Boolean).length, 9, 'all redacted previews plus the bridge source');
+  assert.equal(previews.filter(Boolean).length, 8, 'all redacted previews');
   for (const value of [secret, 'example-notify', hub.ingest, hub.control]) assert.ok(previews.every(p => !p.includes(value)));
-  assert.ok(previews.some(p => p.includes('Token hidden') || p.includes('token hidden')));
+  assert.ok(previews.some(p => p.includes('collector-v2.js')));
 
   pressed = buttons => buttons[0];
   await vscode.commands_.get('wyardenMonitor.setupCollectors')();
@@ -408,11 +413,11 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
 
   const grokBase = { sessionId: session, session_id: session, cwd: other, workspaceRoot: other, timestamp: '2026-11-28T00:00:00Z' };
   const grokTool = { ...grokBase, toolName: 'read_file', toolUseId: 'fixture-grok', toolInput: { target_file: remoteFile } };
-  const grokPost = (event, snake, payload) => post(hub.port, new URL(grok[event][0].hooks[0].url).pathname,
+  const grokPost = (event, snake, payload) => invokeHook(grok[event][0].hooks[0].command,
     { ...payload, hook_event_name: event, hookEventName: snake });
-  assert.equal(await grokPost('SessionStart', 'session_start', { ...grokBase, source: 'new' }), 200);
-  assert.equal(await grokPost('PreToolUse', 'pre_tool_use', grokTool), 200);
-  assert.equal(await grokPost('PostToolUse', 'post_tool_use', { ...grokTool, toolResult: { status: 'success' } }), 200);
+  assert.deepEqual(await grokPost('SessionStart', 'session_start', { ...grokBase, source: 'new' }), {});
+  assert.deepEqual(await grokPost('PreToolUse', 'pre_tool_use', grokTool), { decision: 'defer' });
+  assert.deepEqual(await grokPost('PostToolUse', 'post_tool_use', { ...grokTool, toolResult: { status: 'success' } }), {});
   for (const provider of ['codex', 'grok', 'antigravity']) {
     const start = await until(provider + ' native tool start', () => events().find(e => e.agent === provider && e.ev === 'tool.start'));
     assert.deepEqual([start.session, start.grade, start.src], [session, 'exact', 'hook:PreToolUse']);

@@ -136,7 +136,7 @@ test('native setup, repeat setup, stale replacement and exact removal preserve o
   assert.deepEqual(grok.configDirs({ home, env: { GROK_HOME: path.join(home, 'missing') } }), []);
   const hub = { port: 23456, ingest: 'synthetic-ingest' };
 
-  const planned = router().planConfig('grok', hub, { dirs, mode: 'add', commandFor: () => assert.fail('Grok uses HTTP') });
+  const planned = router().planConfig('grok', hub, { dirs, mode: 'add' });
   const [add] = planned.changes;
   assert.equal(add.state, 'missing');
   assert.equal(add.added, 11);
@@ -148,16 +148,19 @@ test('native setup, repeat setup, stale replacement and exact removal preserve o
   assert.equal(grok.status(dirs, hub).state, 'installed');
   assert.equal(grok.planConfig(hub, { dirs })[0].changed, false);
 
-  const restart = { ...hub, port: 23457 };
-  const [stale] = grok.planConfig(restart, { dirs });
+  const commandFor = (provider, event) => "node '/fixture/collector-v2.js' " + provider + ' ' + event;
+  const [stale] = grok.planConfig(hub, { dirs, commandFor });
   assert.equal(stale.state, 'stale');
   assert.equal(stale.replaced, 11);
   assert.equal(grok.apply([stale])[0].written, true);
-  const [remove] = grok.planConfig(restart, { dirs, mode: 'remove' });
+  assert.deepEqual(JSON.parse(stale.after).hooks.PreToolUse,
+    [{ hooks: [{ type: 'command', command: commandFor('grok', 'PreToolUse'), timeout: 2 }] }]);
+  assert.equal(grok.planConfig(hub, { dirs, commandFor })[0].changed, false);
+  const [remove] = grok.planConfig(hub, { dirs, mode: 'remove' });
   assert.equal(remove.removed, 11);
   assert.equal(grok.apply([remove])[0].written, true);
   assert.equal(fs.existsSync(add.file), false);
-  assert.equal(grok.planConfig(restart, { dirs, mode: 'remove' })[0].changed, false);
+  assert.equal(grok.planConfig(hub, { dirs, mode: 'remove' })[0].changed, false);
   assert.deepEqual(fs.readdirSync(path.dirname(add.file)), ['private.json']);
   assert.equal(fs.readFileSync(sibling, 'utf8'), other);
 });

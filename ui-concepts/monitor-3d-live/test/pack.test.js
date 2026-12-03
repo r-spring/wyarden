@@ -3,6 +3,7 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 
 /** The names in a zip's central directory (the VSIX that tools/pack.js wrote). */
 function zipNames(buffer) {
@@ -21,6 +22,13 @@ function zipNames(buffer) {
 }
 
 describe('the VSIX', () => {
+  it('refuses a local untracked file in a shipping directory', t => {
+    const pathToFile = path.join(__dirname, '..', 'media', 'local-only-' + process.pid + '.txt');
+    t.after(() => fs.unlinkSync(pathToFile));
+    fs.writeFileSync(pathToFile, 'synthetic local-only content', { flag: 'wx' });
+    assert.throws(() => require('../tools/pack.js').build(), /untracked file/);
+  });
+
   it('produces the same archive for LF and CRLF source without rewriting binary assets', () => {
     const { packageBytes, zip } = require('../tools/pack.js');
     const image = Buffer.from([137, 80, 78, 71, 13, 10, 255]);

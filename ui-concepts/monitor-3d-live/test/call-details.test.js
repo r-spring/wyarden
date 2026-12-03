@@ -7,7 +7,7 @@ const { existsSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { readCall } = require('../lib/call-details.js');
+const { readCall, scanRecords } = require('../lib/call-details.js');
 const { readFileHistory } = require('../lib/file-history.js');
 const { MonitorView } = require('../lib/view.js');
 const M = require('../media/model.js');
@@ -22,6 +22,13 @@ const command = "printf '%s\\n' 'hello from Bash' '<literal output>'";
 const expected = 'hello from Bash\n<literal output>\n';
 
 const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n') + '\n';
+test('streaming skips an oversized record and reads the following valid record', async t => {
+  const files = await fixtures(t, { large: [{ value: 'a'.repeat(5 * 1024 * 1024) }, { value: 'next' }] });
+  const records = [];
+  for await (const row of scanRecords(files.large, () => true)) records.push(row);
+  assert.deepEqual(records, [{ value: 'next' }]);
+});
+
 async function fixtures(t, rows) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wyarden-calls-'));
   const files = {};

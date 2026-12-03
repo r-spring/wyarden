@@ -13,6 +13,7 @@
  */
 'use strict';
 const fs = require('node:fs');
+const path = require('node:path');
 const C = require('./contract.js');
 
 const CLASSES = ['agent', 'subagent', 'tool', 'resource', 'mcp', 'stack'];
@@ -51,6 +52,7 @@ async function open(vscode, deps, request) {
     return 'no-answer';
   }
   const here = file => deps.folders().some(folder => C.isInside(folder, file));
+  const roots = file => [found.root, ...deps.folders()].filter(root => typeof root === 'string' && C.isInside(root, file));
   const forward = async member => {
     const result = await deps.elsewhere?.('open', { id: request.target.id, member });
     if (result === 'failed') throw new Error('the other editor window could not complete the action');
@@ -72,23 +74,31 @@ async function open(vscode, deps, request) {
       if (!chosen) return 'cancelled';
       pick = chosen.member;
     }
-    if (!isFile(pick.path)) {
-      if (!deps.claim) void vscode.window.showInformationMessage('3D Monitor: ' + pick.name + ' is not on disk (any more).');
-      return 'missing';
+    const verified = localTarget(pick.path, roots(pick.path), 'file');
+    if (!verified) {
+      if (!deps.claim) void vscode.window.showInformationMessage(verified === false
+        ? '3D Monitor: the selected path is outside its local workspace.'
+        : '3D Monitor: ' + pick.name + ' is not on disk (any more).');
+      return verified === false ? 'outside' : 'missing';
     }
     if (!here(pick.path) && await forward(pick.name) === 'opened') return 'opened';
     if (deps.claim && !await deps.claim()) return 'nothing';
     await deps.focusWindow?.();
-    await vscode.window.showTextDocument(vscode.Uri.file(pick.path), { preview: true, viewColumn: deps.viewColumn ?? vscode.ViewColumn.Beside });
+    const current = localTarget(verified, roots(pick.path), 'file');
+    if (current !== verified) return 'outside';
+    await vscode.window.showTextDocument(vscode.Uri.file(current), { preview: true, viewColumn: deps.viewColumn ?? vscode.ViewColumn.Beside });
     return 'opened';
   }
 
   if (found.kind === 'dir' && typeof found.path === 'string' && C.isAbsolute(found.path)) {
-    const uri = vscode.Uri.file(found.path);
+    const verified = localTarget(found.path, roots(found.path), 'dir');
+    if (!verified) return verified === false ? 'outside' : 'missing';
+    const uri = vscode.Uri.file(verified);
     const local = here(found.path);
     if (deps.claim && (!local || !await deps.claim())) return 'nothing';
     if (!local && await forward() === 'revealed') return 'revealed';
     if (local) await deps.focusWindow?.();
+    if (localTarget(verified, roots(found.path), 'dir') !== verified) return 'outside';
     await vscode.commands.executeCommand(local ? 'revealInExplorer' : 'revealFileInOS', uri);
     return 'revealed';
   }
@@ -112,7 +122,45 @@ async function open(vscode, deps, request) {
   void vscode.window.showInformationMessage('3D Monitor: there is nothing to open for this node.');
   return 'nothing';
 }
-function isFile(file) { try { return fs.statSync(file).isFile(); } catch { return false; } }
+const local = C.isLocalPath;
+
+/** Read link destinations before following them so an explicit network target is never accessed. */
+function localReal(file) {
+  let target = path.normalize(file);
+  for (let hop = 0; hop < C.MAX_CLIMB; hop++) {
+    const drive = path.parse(target).root;
+    const parts = target.slice(drive.length).split(path.sep).filter(Boolean);
+    let at = drive, redirected = false;
+    for (const [index, part] of parts.entries()) {
+      at = path.join(at, part);
+      if (!fs.lstatSync(at).isSymbolicLink()) continue;
+      const link = fs.readlinkSync(at).replace(/^\\\\\?\\(?=[a-z]:\\)/i, '');
+      const destination = path.resolve(path.dirname(at), link);
+      if (!local(destination)) return false;
+      target = path.join(destination, ...parts.slice(index + 1));
+      redirected = true;
+      break;
+    }
+    if (!redirected) return fs.realpathSync.native(target);
+  }
+  return false;
+}
+
+function localTarget(file, roots, kind) {
+  if (!local(file) || !roots.some(local)) return false;
+  try {
+    const resolved = localReal(file);
+    if (!resolved || !local(resolved)) return false;
+    for (const base of roots.filter(local)) {
+      const root = localReal(base);
+      if (root && local(root) && (resolved === root || resolved.startsWith(root.endsWith(path.sep) ? root : root + path.sep))) {
+        const entry = fs.lstatSync(resolved);
+        return (kind === 'dir' ? entry.isDirectory() : entry.isFile()) ? resolved : null;
+      }
+    }
+    return false;
+  } catch { return null; }
+}
 
 /**
  * Show a session that runs in this window: its terminal, or its Claude Code chat panel.

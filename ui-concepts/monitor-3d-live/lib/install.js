@@ -19,6 +19,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const contract = require('./contract.js');
+const { EVENTS: { claude: CLAUDE_EVENTS } } = require('./hook-bridge.js');
 
 const AGENT = 'claude';
 const FILE = 'settings.json';
@@ -35,19 +36,8 @@ const MAX_DEPTH = 256;
  * on the session's stderr, address and token included. The session file gives both instead.
  * An entry of ours under any other event (an older set-up) is removed by set-up and by removal.
  */
-const EVENTS = Object.freeze([
-  ['UserPromptSubmit', false],
-  ['Stop', false],
-  ['StopFailure', false],
-  ['PreToolUse', true],
-  ['PostToolUse', true],
-  ['PostToolUseFailure', true],
-  ['PermissionRequest', true],
-  ['PermissionDenied', false],
-  ['Notification', false],
-  ['SubagentStart', false],
-  ['SubagentStop', false]
-].map(([name, matcher]) => Object.freeze({ name, matcher })));
+const MATCHED_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest'];
+const EVENTS = Object.freeze(CLAUDE_EVENTS.map(name => Object.freeze({ name, matcher: MATCHED_EVENTS.includes(name) })));
 const EVENT_NAMES = new Set(EVENTS.map(e => e.name));
 
 /** The one entry this monitor writes. The one place to change when its shape changes. */
@@ -55,7 +45,9 @@ const entryFor = hub => ({ type: 'http', url: contract.hookUrl(hub, AGENT), time
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-const isOurs = h => isObject(h) && h.type === 'http' && contract.isHookUrl(h.url);
+const isOurs = (h, event) => isObject(h) && (
+  (h.type === 'http' && contract.isHookUrl(h.url) && h.url.endsWith('/claude')) ||
+  (h.type === 'command' && contract.isBridgeCommand(h.command, AGENT, event)));
 /** The same keys and values as the current entry, in any order: a reordered entry is not rewritten. */
 function isCurrent(h, want) {
   if (!want) return true;
@@ -260,8 +252,8 @@ function stateOf(hooks, want) {
   for (const ev of Object.keys(hooks || {})) {
     for (const g of hooks[ev]) {
       for (const h of g.hooks) {
-        if (!isOurs(h)) continue;
-        if (!EVENT_NAMES.has(ev) || !isCurrent(h, want)) stale = true;
+        if (!isOurs(h, ev)) continue;
+        if (!EVENT_NAMES.has(ev) || !isCurrent(h, want?.(ev))) stale = true;
         else current.set(ev, (current.get(ev) || 0) + 1);
       }
     }
@@ -353,7 +345,7 @@ function removeFromEvent(hooks, ev) {
   for (let gi = groups.length - 1; gi >= 0; gi--) {
     const g = groups[gi], n = g.hooks.length;
     if (n === 0) continue;                       // already empty: left alone
-    const kept = g.hooks.filter(h => !isOurs(h));
+    const kept = g.hooks.filter(h => !isOurs(h, ev));
     if (kept.length === n) continue;
     removed += n - kept.length;
     if (kept.length === 0) groups.splice(gi, 1);
@@ -376,13 +368,14 @@ function setUp(hooks, want, c) {
     if (n) { c.collapsed += n; dirty = true; }
   }
   for (const { name, matcher } of EVENTS) {
+    const wanted = want(name);
     const groups = own(hooks, name) ? hooks[name] : null;
     let first = null;
     if (groups) {
       for (let gi = 0; gi < groups.length; gi++) {
         const g = groups[gi];
         for (let hi = 0; hi < g.hooks.length; hi++) {
-          if (!isOurs(g.hooks[hi])) continue;
+          if (!isOurs(g.hooks[hi], name)) continue;
           if (!first) { first = { g, hi }; continue; }
           g.hooks[hi] = EXTRA;                   // a second one of ours: marked, removed below
         }
@@ -397,10 +390,10 @@ function setUp(hooks, want, c) {
       }
     }
     if (first) {
-      if (!isCurrent(first.g.hooks[first.hi], want)) { first.g.hooks[first.hi] = { ...want }; c.replaced++; dirty = true; }
+      if (!isCurrent(first.g.hooks[first.hi], wanted)) { first.g.hooks[first.hi] = wanted; c.replaced++; dirty = true; }
       continue;
     }
-    const entry = { ...want };
+    const entry = wanted;
     c.added++; dirty = true;
     if (!groups) { hooks[name] = [matcher ? { matcher: '*', hooks: [entry] } : { hooks: [entry] }]; continue; }
     // Never into an empty group: removal could not tell it from one set-up made, and would delete it.
@@ -541,7 +534,8 @@ function planProvider(provider, hub, dirs, options) {
 }
 
 function planBridge(dir, file) {
-  const target = targetOf(file, dir, 'bridge');
+  let target;
+  try { contract.checkedEntry(dir, true); target = targetOf(file, dir, 'bridge'); } catch { /* unsafe directory */ }
   const source = fs.readFileSync(require.resolve('./hook-bridge.js'), 'utf8').replace(/\r\n/g, '\n');
   const c = { dir, file, exists: false, before: '', after: source, changed: false };
   if (!target || file !== path.join(dir, 'collector-v2.js')) c.error = 'The local collector command cannot be installed safely.';
@@ -550,17 +544,27 @@ function planBridge(dir, file) {
       const st = fs.lstatSync(file, { throwIfNoEntry: false });
       c.exists = !!st;
       if (!st) c.changed = true;
-      else if (!st.isFile() || st.size > MAX_BYTES || fs.readFileSync(file, 'utf8') !== c.after) c.error = 'The existing local collector command differs from Wyarden’s copy.';
-      else c.before = c.after;
+      else if (!st.isFile() || st.size > MAX_BYTES) c.error = 'The existing local collector command differs from Wyarden’s copy.';
+      else {
+        contract.checkedEntry(file);
+        c.before = fs.readFileSync(file, 'utf8');
+        const previous = crypto.createHash('sha256').update(c.before.replace(/\r\n/g, '\n')).digest('hex');
+        // The v0.6.6 bridge can be upgraded in place without changing any approved command string.
+        if (c.before === c.after) c.changed = false;
+        else if (previous === 'b23fe55869aff882a64b318a5343a70dee5b7f8a1ad812c66da62b18ae29b6ab') c.changed = true;
+        else c.error = 'The existing local collector command differs from Wyarden’s copy.';
+      }
     } catch { c.error = 'The local collector command could not be read.'; }
   }
   return remember(c, 'bridge', file, dir, target);
 }
 
 /** What set-up would write in each folder. Nothing is written. */
-function plan(dirs, hub) {
+function plan(dirs, hub, { commandFor } = {}) {
   checkHub(hub);
-  const want = entryFor(hub);
+  const want = commandFor
+    ? event => ({ type: 'command', command: commandFor(AGENT, event), timeout: 2, onFailure: 'continue' })
+    : () => entryFor(hub);
   return Array.from(dirs || [], dir => guarded(dir, () => {
     const { c, doc } = readFolder(dir);
     if (c.error) return c;
@@ -584,7 +588,7 @@ function plan(dirs, hub) {
  */
 function planRemoval(dirs, hub) {
   let want = null;
-  if (hub !== undefined) { checkHub(hub); want = entryFor(hub); }
+  if (hub !== undefined) { checkHub(hub); want = () => entryFor(hub); }
   return Array.from(dirs || [], dir => guarded(dir, () => {
     const { c, doc } = readFolder(dir);
     if (c.error || doc === null) return c;
@@ -605,8 +609,8 @@ function rollUp(changes) {
   return { state, folders, installed, stale, unreadable: count('unreadable') };
 }
 
-function status(dirs, hub) {
-  return rollUp(plan(dirs, hub));
+function status(dirs, hub, options) {
+  return rollUp(plan(dirs, hub, options));
 }
 
 /* ---------- writing ---------- */
@@ -669,6 +673,7 @@ function applyOne(c, io) {
     }
     tmp = path.join(path.dirname(target), path.basename(target) + '.' + process.pid + '.' + crypto.randomBytes(6).toString('hex') + '.tmp');
     fd = io.openSync(tmp, 'wx', mode === null ? 0o600 : mode);
+    if (approved.provider === 'bridge') contract.protectMonitorFile(tmp);
     io.writeFileSync(fd, c.after, 'utf8');
     if (mode !== null && process.platform !== 'win32') io.fchmodSync(fd, mode);   // the umask would narrow it
     io.fsyncSync(fd);

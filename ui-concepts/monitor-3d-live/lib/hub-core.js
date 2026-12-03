@@ -649,7 +649,7 @@ function createHubCore(options = {}) {
     const directory = node.file ? group.slice(0, group.lastIndexOf('/') + 1) : group;
     const folder = contract.lexical(f.join(root, ...directory.split('/').filter(Boolean)));
     if (!contract.isInside(root, folder)) return { kind: 'outside' };
-    if (!names.length) return member !== undefined ? none : { kind: 'dir', path: folder };
+    if (!names.length) return member !== undefined ? none : { kind: 'dir', root, path: folder };
     const members = [];
     for (const m of chosen) {
       if (!m || /[\\/]/.test(m) || m === '.' || m === '..') continue;

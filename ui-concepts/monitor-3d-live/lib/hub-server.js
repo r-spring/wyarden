@@ -500,11 +500,12 @@ function startHub(options = {}) {
     };
 
     const ingestPrefix = '/' + contract.MARK + '/h/';
+    const localRequest = req => req.headers.origin === undefined && req.headers['sec-fetch-site'] === undefined &&
+      req.headers.host === HOST + ':' + port;
     const server = http.createServer({ connectionsCheckingInterval: timings.checkMs }, (req, res) => {
       try {
         // These checks come first, and every refusal is the same 404: a wrong token reads as a wrong path.
-        if (req.headers.origin !== undefined || req.headers['sec-fetch-site'] !== undefined) return notFound(res);
-        if (req.headers.host !== HOST + ':' + port) return notFound(res);
+        if (!localRequest(req)) return notFound(res);
         const url = req.url || '';
         if (url.startsWith(ingestPrefix)) {
           const m = /^([A-Za-z0-9_-]+)\/([a-z]+)$/.exec(url.slice(ingestPrefix.length));
@@ -546,6 +547,17 @@ function startHub(options = {}) {
     server.on('clientError', (error, socket) => { socket.destroy(); });
     // An `Expect:` header Node does not know would get its own 417 page; it gets the same 404 as the rest.
     server.on('checkExpectation', (req, res) => notFound(res));
+    server.on('checkContinue', (req, res) => {
+      if (!localRequest(req) || req.method !== 'POST') return notFound(res);
+      const match = /^\/v1\/collect\/([a-z]+)$/.exec(req.url || '');
+      if (!match || !contract.AGENTS.includes(match[1])) return notFound(res);
+      const nonce = contract.checkRequest(hub.control, req.method, req.url, req.headers.authorization);
+      if (!nonce || !firstUse(nonce, Date.now())) return notFound(res);
+      // Node's HTTP/1.1 early hints carry the proof on the same connection, before the client sends data.
+      res.writeEarlyHints({ link: '</v1/collect>; rel="related"', [PROOF_HEADER]: contract.hubProof(hub.control, nonce) });
+      res.writeContinue();
+      ingest(req, res, match[1]);
+    });
 
     const port = hub.port;
     let listening = false;

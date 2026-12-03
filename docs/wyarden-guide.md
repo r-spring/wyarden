@@ -111,14 +111,14 @@ Collectors give Wyarden direct events from providers. Claude Code can also suppl
 | Grok Build | `hooks/wyarden-monitor.json` in the Grok profile. | Restart Grok Build and start a turn. Review the provider’s workspace trust prompt if it appears. |
 | Antigravity | A `wyarden-monitor-antigravity` group in `~/.gemini/config/hooks.json`. | Restart Antigravity and start a turn. Review the provider’s workspace trust prompt if it appears. |
 
-Codex and Antigravity command hooks require Node.js 18 or later on the editor’s PATH and Windows PowerShell on Windows. On Linux, Wyarden can discover idle Grok Build and Antigravity sessions and look up Codex threads when the editor runtime can read the local SQLite index.
+Collector commands require Node.js 18 or later on the editor’s PATH and Windows PowerShell on Windows. On Linux, Wyarden can discover idle Grok Build and Antigravity sessions and look up Codex threads when the editor runtime can read the local SQLite index.
 
-Use collectors on a single-user machine and keep an editor window with Wyarden open. If its local hub stops, another local program could listen on the port and receive hook payloads, or respond to Claude Code or Grok Build hooks. To remove Wyarden’s entries, use **Wyarden 3D Monitor: Remove Collectors**, review the preview, confirm, and restart the providers.
+Collector commands verify the local Wyarden hub before sending event data. If you previously set up HTTP collectors, run **Set Up Collectors…** again and restart those provider sessions to replace the older entries. Keep an editor window with Wyarden open to receive events. To remove Wyarden’s entries, use **Wyarden 3D Monitor: Remove Collectors**, review the preview, confirm, and restart the providers.
 
 ## Privacy and local state
 
 - The shared hub listens on loopback where the editor extension runs. It holds scene metadata such as names, relative paths, times and call outcomes.
-- The editor reads up to the last 4 MiB for a parent agent’s conversation, commands, thinking and call details. It reads the selected subagent’s full record for conversation, commands and tool activity, and the selected file’s full edit history. The text stays in the selected monitor window and clears when selection changes. Some fields may be unavailable.
+- The editor reads up to the last 4 MiB for a parent agent’s conversation, commands, thinking and call details. It scans the selected subagent’s record and the selected file’s edit history for matching entries, then limits the amount shown. The text stays in the selected monitor window and clears when selection changes. Some fields may be unavailable.
 - Wyarden writes connection information in `~/.wyarden-monitor/hub.json` and remembers the view and workspace scope in the editor. It pauses session and transcript polling when no monitor tab is open.
 - Opening a session from its node checks the local process list to find its terminal or chat. The lookup keeps the results in memory while it runs.
 

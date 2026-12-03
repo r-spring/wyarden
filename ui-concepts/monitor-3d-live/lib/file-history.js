@@ -180,6 +180,35 @@ const readers = {
   grok: { read: grokEdits, marker: /"tool_call(?:_update)?"/ },
   antigravity: { read: antigravityEdits, marker: /"(?:PLANNER_RESPONSE|GENERIC)"/ }
 };
+const MAX_EDITS = 100;
+const MAX_DIFF = 16000;
+const MAX_PENDING_BYTES = 8 * 1024 * 1024;
+const shortChanges = changes => changes.slice(-10).map(({ label, diff }) => {
+  const safe = displayText(diff || undefined);
+  return { label, diff: typeof safe === 'string' && safe.length > MAX_DIFF ? safe.slice(0, MAX_DIFF) + '\n[truncated]' : safe };
+});
+
+function pendingEdits() {
+  const records = new Map();
+  let bytes = 0;
+  const remove = id => {
+    const record = records.get(id);
+    if (record) { bytes -= record.bytes; records.delete(id); }
+  };
+  return {
+    has: id => records.has(id),
+    get: id => records.get(id)?.value,
+    delete: remove,
+    set(id, value) {
+      const size = Buffer.byteLength(JSON.stringify([id, value]));
+      remove(id);
+      if (size > MAX_PENDING_BYTES) return;
+      while (records.size >= MAX_EDITS || bytes + size > MAX_PENDING_BYTES) remove(records.keys().next().value);
+      records.set(id, { value, bytes: size });
+      bytes += size;
+    }
+  };
+}
 
 async function readFileHistory(record, target, signal) {
   const reader = Object.hasOwn(readers, target.agent) ? readers[target.agent] : null;
@@ -189,10 +218,11 @@ async function readFileHistory(record, target, signal) {
   const edits = new Map(), matches = fileMatch(target);
   const keep = (id, changes, at, native = false) => {
     if (id == null || !changes?.length || edits.get(id)?.native) return;
-    edits.set(id, { at: timestamp(at), native, changes });
+    edits.set(id, { at: timestamp(at), native, changes: shortChanges(changes) });
+    if (edits.size > MAX_EDITS) edits.delete(edits.keys().next().value);
   };
   const read = async file => {
-    const state = { session: target.session, cwd: target.cwd, matches, keep, pending: new Map() };
+    const state = { session: target.session, cwd: target.cwd, matches, keep, pending: pendingEdits() };
     for await (const row of scanRecords(file, line => reader.marker.test(line), signal)) reader.read(row, state);
   };
   await read(real);
@@ -209,7 +239,7 @@ async function readFileHistory(record, target, signal) {
     }
   }
   return [...edits.values()].reverse().sort((a, b) => (b.at ?? -8.64e15) - (a.at ?? -8.64e15))
-    .flatMap(({ at, changes }) => changes.map(({ label, diff }) => ({ at, label, diff: displayText(diff || undefined) })));
+    .flatMap(({ at, changes }) => changes.map(({ label, diff }) => ({ at, label, diff })));
 }
 
 module.exports = { readFileHistory };

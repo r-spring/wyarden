@@ -215,7 +215,7 @@ function activate(context) {
     const steps = kind === 'add' ? selected.map(provider => collectors.providers[provider].restart).join('\n') :
       'Restart affected provider sessions to unload hooks that were already running.';
     const detail = 'The preview lists Wyarden entries and hides private settings and tokens.' +
-      (kind === 'add' ? ' These hooks send events to 127.0.0.1. Use collectors on a single-user machine with the editor open: while no editor runs the monitor, another program could take its port and answer Claude Code and Grok Build hooks.' : '') +
+      (kind === 'add' ? ' The collector command verifies the local monitor before sending events. Restart existing provider sessions to replace any older HTTP hooks they loaded.' : '') +
       '\n\n' + todo.map(({ provider, change }) => (collectors.providers[provider]?.label || 'Local command') + ' — ' + change.file).join('\n') +
       '\n\n' + steps + (refused.length ? '\n\nSkipped:\n' + refused.join('\n') : '');
     let answer = await vscode.window.showWarningMessage(title + '?', { modal: true, detail }, yes, ...(n > 1 ? [all] : []));
@@ -270,56 +270,6 @@ function activate(context) {
     out.show(true);
   }));
 
-  e2e(context, { view, client, open, log, bar: () => barText });
-}
-
-/**
- * For the check that drives a real editor (test/e2e): only in a development or test host, and only
- * when WYARDEN_MONITOR_E2E names a file. It opens the tab and writes what this window sees to that
- * file, as counts and names only.
- */
-function e2e(context, parts) {
-  const file = process.env.WYARDEN_MONITOR_E2E;
-  if (!file || context.extensionMode === vscode.ExtensionMode.Production) return;
-  const seen = { started: Date.now(), editor: vscode.env.appName + ' ' + vscode.version, platform: process.platform, states: [], messages: {}, events: {}, sources: {},
-    drops: 0, snapshots: 0, nodes: 0, sessions: 0, workspaces: [], scope: '', role: '', opened: '' };
-  const write = () => { try { fs.writeFileSync(file, JSON.stringify(seen, null, 2)); } catch { /* the check reads what is there */ } };
-  const onState = parts.client.onState, onMessage = parts.client.onMessage;
-  let tried = false;
-  /** Once, for the first file the scene holds: do what a double-click does, and note whether an editor opened on it. */
-  const tryOpen = id => {
-    if (tried) return;
-    tried = true;
-    parts.view.fromPage({ v: C.VERSION, type: 'act', action: 'open', target: { class: 'resource', id } });
-    setTimeout(() => { const editor = vscode.window.activeTextEditor; seen.opened = editor ? 'an editor opened on a ' + (editor.document.uri.scheme) + ' document' : 'no editor opened'; write(); }, 2500);
-  };
-  parts.client.onState = state => { seen.states.push(state); seen.role = parts.client.role || ''; onState(state); write(); };
-  parts.client.onMessage = message => {
-    seen.messages[message.type] = (seen.messages[message.type] || 0) + 1;
-    if (message.type === 'workspaces') {
-      seen.workspaces = message.list.map(w => ({ name: w.name, sessions: w.sessions, windows: w.windows, apps: w.apps, folders: w.folders, key: w.key }));
-      seen.scope = message.scope; seen.own = message.own; seen.watching = message.watching; seen.total = message.total;
-    }
-    if (message.type === 'records') for (const r of message.records) {
-      if (r.ctl === 'snapshot') { seen.snapshots++; try { const s = JSON.parse(r.state).state; seen.nodes = s.nodes.$map.length; seen.sessions = s.sessions.$map.length; } catch { /* counted anyway */ } }
-      else if (r.ctl === 'drop') seen.drops++;
-      else if (r.ev) {
-        seen.events[r.ev] = (seen.events[r.ev] || 0) + 1;
-        const source = String(r.src || '?').split(':')[0];
-        seen.sources[source] = (seen.sources[source] || 0) + 1;
-        if (process.env.WYARDEN_MONITOR_E2E_OPEN && r.ev === 'resource.touch' && r.kind === 'file' && typeof r.path === 'string' && r.session) {
-          const cut = r.path.lastIndexOf('/');
-          tryOpen('r:' + r.agent + ':' + r.session + ':file:' + (cut < 0 ? './' : r.path.slice(0, cut + 1)));
-        }
-      }
-    }
-    onMessage(message);
-    seen.bar = parts.bar();                      // the status bar's hover text, as it reads after this message
-    write();
-  };
-  parts.log('e2e', 'writing what this window sees to the file the check named');
-  // The tab opens after a pause, so the hover text from before any tab was open is on record too.
-  setTimeout(() => { seen.barBeforeTab = parts.bar(); parts.open(); write(); }, Number(process.env.WYARDEN_MONITOR_E2E_WAIT) || 1500);
 }
 
 function deactivate() { /* everything is disposed through context.subscriptions */ }

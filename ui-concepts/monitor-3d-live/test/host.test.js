@@ -10,7 +10,7 @@ const C = require('../lib/contract.js');
 const { MonitorView, VIEW_TYPE, policy, fillTemplate, validScope, SCOPE_KEY, THEMES_SETTING, checkThemeEdit } = require('../lib/view.js');
 const actions = require('../lib/actions.js');
 
-const temp = t => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wym-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir; };
+const temp = t => { const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wym-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir; };
 
 /**
  * As much of `vscode` as the two files touch. Everything it is asked to do is written to `calls`.
@@ -388,7 +388,7 @@ test('open: a folder group of several files asks which one', async t => {
   const dir = temp(t), a = path.join(dir, 'a.js'), b = path.join(dir, 'b.js');
   fs.writeFileSync(a, ''); fs.writeFileSync(b, '');
   const request = { action: 'open', target: { class: 'resource', id: 'r:claude:s1:file:src/' } };
-  const answer = { kind: 'file', folder: 'src/', members: [{ name: 'a.js', path: a }, { name: 'b.js', path: b }] };
+  const answer = { kind: 'file', root: dir, folder: 'src/', members: [{ name: 'a.js', path: a }, { name: 'b.js', path: b }] };
   let vscode = fakeVscode({ pick: items => items[1] });
   assert.equal(await actions.open(vscode, { resolve: async () => answer, folders: () => [] }, request), 'opened');
   assert.deepEqual(vscode.calls, [['showQuickPick', ['a.js', 'b.js']], ['showTextDocument', 'file:' + b, { preview: true, viewColumn: -2 }]]);
@@ -397,15 +397,31 @@ test('open: a folder group of several files asks which one', async t => {
   assert.equal(vscode.calls.length, 1, 'no file opens when the list is dismissed');
 });
 
-test('open: a searched folder is revealed, in the Explorer when it is in this window', async () => {
+test('open: a searched folder is revealed, in the Explorer when it is in this window', async t => {
   const request = { action: 'open', target: { class: 'resource', id: 'r:claude:s1:file:src/' } };
-  const answer = { kind: 'dir', path: '/home/example/proj/src' };
+  const root = temp(t), child = path.join(root, 'src');
+  fs.mkdirSync(child);
+  const answer = { kind: 'dir', root, path: child };
   let vscode = fakeVscode();
-  await actions.open(vscode, { resolve: async () => answer, folders: () => ['/home/example/proj'] }, request);
-  assert.deepEqual(vscode.calls, [['executeCommand', 'revealInExplorer', 'file:/home/example/proj/src']]);
+  await actions.open(vscode, { resolve: async () => answer, folders: () => [root] }, request);
+  assert.deepEqual(vscode.calls, [['executeCommand', 'revealInExplorer', 'file:' + child]]);
   vscode = fakeVscode();
-  await actions.open(vscode, { resolve: async () => answer, folders: () => ['/home/example/other'] }, request);
-  assert.deepEqual(vscode.calls, [['executeCommand', 'revealFileInOS', 'file:/home/example/proj/src']]);
+  await actions.open(vscode, { resolve: async () => answer, folders: () => [temp(t)] }, request);
+  assert.deepEqual(vscode.calls, [['executeCommand', 'revealFileInOS', 'file:' + child]]);
+});
+
+test('open: a linked folder in a workspace does not open its external destination', async t => {
+  const root = temp(t), outside = temp(t), link = path.join(root, 'linked');
+  fs.writeFileSync(path.join(outside, 'a.js'), '// fixture');
+  fs.symlinkSync(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
+  const vscode = fakeVscode();
+  const request = { action: 'open', target: { class: 'resource', id: 'r:claude:s1:file:linked/' } };
+  const folders = () => [root];
+  for (const result of [{ kind: 'dir', root, path: link },
+    { kind: 'file', root, members: [{ name: 'a.js', path: path.join(link, 'a.js') }] }]) {
+    assert.equal(await actions.open(vscode, { resolve: async () => result, folders }, request), 'outside');
+  }
+  assert.ok(vscode.calls.every(([name]) => ['info', 'showInformationMessage'].includes(name)));
 });
 
 test('open: an address opens only after it was shown and confirmed, and only a clean http(s) one', async () => {

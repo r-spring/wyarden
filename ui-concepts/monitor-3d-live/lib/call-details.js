@@ -10,8 +10,7 @@ const { displayText, presentation, shellTools, toolKey } = require('./inspection
 
 const CALL = /^[A-Za-z0-9_.:-]{1,80}$/;
 const SESSION = /^([a-z]+):([A-Za-z0-9_-]{1,128})$/;
-const isLocal = file => typeof file === 'string' && file.length <= C.MAX_PATH && !file.includes('\0') &&
-  path.isAbsolute(file) && C.isAbsolute(file) && !C.isNetworkPath(file) && C.flavour(file) === path;
+const isLocal = C.isLocalPath;
 const sameCall = (id, call) => C.safeId(id) === call;
 
 function callRequest(message) {
@@ -152,17 +151,20 @@ async function* scanRecords(file, match, signal) {
     try { return JSON.parse(line); } catch { return null; }
   }
   let tail = '';
+  let skipping = false;
   for await (const chunk of createReadStream(file, { encoding: 'utf8', end: stat.size - 1, highWaterMark: 256 * 1024, signal })) {
     const lines = chunk.split('\n');
-    if (lines.length === 1) { tail += chunk; continue; }
-    lines[0] = tail + lines[0];
-    tail = lines.pop();
-    for (const line of lines) {
-      const row = parse(line);
+    const remainder = lines.pop();
+    for (const piece of lines) {
+      const row = skipping || tail.length + piece.length > LIMITS.lookback ? null : parse(tail + piece);
+      tail = '';
+      skipping = false;
       if (row && typeof row === 'object') yield row;
     }
+    if (!skipping && tail.length + remainder.length <= LIMITS.lookback) tail += remainder;
+    else { tail = ''; skipping = true; } // Resume at the next newline after an oversized record.
   }
-  const row = parse(tail);
+  const row = skipping ? null : parse(tail);
   if (row && typeof row === 'object') yield row;
 }
 

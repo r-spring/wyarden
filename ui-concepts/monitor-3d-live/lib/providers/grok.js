@@ -2,15 +2,10 @@
 
 const contract = require('../contract.js');
 const { EVENTS, configDirs, planConfig, status, apply } = require('./grok-config.js');
+const { grokEventName } = require('../hook-bridge.js');
 
 const own = (value, name) => value && typeof value === 'object' && Object.hasOwn(value, name) ? value[name] : undefined;
 const aliased = (value, name, alias) => own(value, name) ?? own(value, alias);
-const eventNames = new Map();
-for (const name of EVENTS) {
-  eventNames.set(name, name);
-  eventNames.set(name[0].toLowerCase() + name.slice(1), name);
-  eventNames.set(name.replace(/[A-Z]/g, (letter, index) => (index ? '_' : '') + letter.toLowerCase()), name);
-}
 
 const classes = new Map([
   ['read_file', 'read'], ['list_dir', 'read'],
@@ -33,8 +28,8 @@ const maxWaiting = 200;
 function eventName(payload) {
   const nativeName = own(payload, 'hookEventName');
   const compatibleName = own(payload, 'hook_event_name');
-  const name = eventNames.get(nativeName ?? compatibleName);
-  return nativeName !== undefined && compatibleName !== undefined && eventNames.get(compatibleName) !== name ? undefined : name;
+  const name = grokEventName(nativeName ?? compatibleName);
+  return nativeName !== undefined && compatibleName !== undefined && grokEventName(compatibleName) !== name ? undefined : name;
 }
 
 function matches(payload, context) {

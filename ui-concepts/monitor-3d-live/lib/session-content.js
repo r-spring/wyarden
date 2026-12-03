@@ -4,6 +4,9 @@ const { readRecords, scanRecords, commandText, shellOutput } = require('./call-d
 const { displayText, textBlocks, shellTools, toolKey } = require('./inspection.js');
 const { claudeSessionRow } = require('./thinking-formats.js');
 const { safeId, safeName } = require('./contract.js');
+const MAX_ENTRIES = 120;
+const MAX_TEXT = 16000;
+const clip = value => typeof value === 'string' && value.length > MAX_TEXT ? value.slice(0, MAX_TEXT) + '\n[truncated]' : value;
 
 function messageText(content) {
   if (typeof content === 'string') return content;
@@ -18,18 +21,31 @@ async function readSession(file, { agent, session, sub, inline }, signal) {
     : await readRecords(file);
   if (!window) return null;
   const messages = [], tools = new Map(), commands = new Map(), seen = new Set();
+  let whole = window.whole;
+  const recent = (map, key, value) => {
+    map.set(key, value);
+    if (map.size > MAX_ENTRIES) { map.delete(map.keys().next().value); whole = false; }
+  };
   const addMessage = (role, value, key, chunk = false) => {
     if (typeof value !== 'string' || !value.trim() || (key && seen.has(key) && !chunk)) return;
-    if (key && !chunk) seen.add(key);
+    if (typeof key === 'string' && key.length > 256) key = '';
+    if (key && !chunk) {
+      seen.add(key);
+      if (seen.size > MAX_ENTRIES) seen.delete(seen.values().next().value);
+    }
+    value = clip(displayText(value));
     const last = messages[messages.length - 1];
-    if (chunk && last?.chunk && last.role === role && last.key === key) last.value += value;
+    if (chunk && last?.chunk && last.role === role && last.key === key) {
+      last.value = value === null || last.value === null ? null : clip(displayText(last.value + value));
+    }
     // Keep distinct subagent records even when a reply repeats the previous wording.
     else if (sub || last?.value !== value || last?.role !== role) messages.push({ role, value, key, chunk });
+    if (messages.length > MAX_ENTRIES) { messages.shift(); whole = false; }
   };
   const addTool = (id, tool, title, finished) => {
     const call = safeId(id);
-    if (call && typeof tool === 'string' && tool) tools.set(call, {
-      call, tool: safeName(tool), title: displayText(title) || '', ...(sub && finished && { finished: true })
+    if (call && typeof tool === 'string' && tool) recent(tools, call, {
+      call, tool: safeName(tool), title: clip(displayText(title)) || '', ...(sub && finished && { finished: true })
     });
   };
   const finishTool = id => {
@@ -37,11 +53,11 @@ async function readSession(file, { agent, session, sub, inline }, signal) {
     if (tool) tool.finished = true;
   };
   const addCommand = (id, command, output) => {
-    if (typeof id !== 'string' || !id) return;
+    if (typeof id !== 'string' || !id || id.length > 256) return;
     const entry = commands.get(id) || {};
-    if (command !== undefined) entry.command = command;
-    if (output != null) entry.output = output;
-    commands.set(id, entry);
+    if (command !== undefined) entry.command = clip(displayText(command));
+    if (output != null) entry.output = clip(displayText(textBlocks(output)));
+    recent(commands, id, entry);
   };
 
   for await (const row of window.records) {
@@ -111,9 +127,9 @@ async function readSession(file, { agent, session, sub, inline }, signal) {
   }
 
   return {
-    whole: window.whole,
-    messages: messages.reverse().map(message => ({ role: message.role, text: displayText(message.value) })),
-    commands: [...commands.values()].reverse().map(entry => ({ command: displayText(entry.command), output: displayText(textBlocks(entry.output)) })),
+    whole,
+    messages: messages.reverse().map(message => ({ role: message.role, text: message.value })),
+    commands: [...commands.values()].reverse().map(entry => ({ command: entry.command, output: entry.output })),
     tools: [...tools.values()].reverse()
   };
 }

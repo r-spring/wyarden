@@ -11,12 +11,12 @@ const antigravity = require('./providers/antigravity.js');
 
 const fileIn = (...parts) => dir => path.join(dir, ...parts);
 const providers = Object.freeze({
-  claude: { label: 'Claude Code', configDirs: discover.claudeConfigDirs, status: install.status, events: install.EVENTS.map(e => e.name),
+  claude: { label: 'Claude Code', configDirs: discover.claudeConfigDirs, status: install.status, events: install.EVENTS.map(e => e.name), command: true,
     restart: 'Restart an existing Claude Code session if its calls are still derived.' },
   codex: { ...codex, label: 'Codex', fileIn: fileIn('hooks.json'), events: codex.EVENTS, command: true,
     restart: 'Restart Codex, open /hooks, and review and approve the Wyarden commands there.' },
-  grok: { ...grok, label: 'Grok Build', fileIn: fileIn('hooks', 'wyarden-monitor.json'), events: require('./providers/grok-config.js').EVENTS,
-    restart: 'Restart Grok Build to load Wyarden’s HTTP hooks.' },
+  grok: { ...grok, label: 'Grok Build', fileIn: fileIn('hooks', 'wyarden-monitor.json'), events: require('./providers/grok-config.js').EVENTS, command: true,
+    restart: 'Restart Grok Build to load the Wyarden commands.' },
   antigravity: { ...antigravity, label: 'Antigravity', fileIn: fileIn('hooks.json'), events: antigravity.EVENTS, command: true,
     restart: 'Restart Antigravity to load the wyarden-monitor-antigravity hook group.' }
 });
@@ -81,7 +81,7 @@ async function status(provider, hub, bridge) {
   function result(state, installed) {
     if (spec.command && ['installed', 'partly', 'awaiting-approval', 'approval-unknown', 'inactive'].includes(state)) {
       const change = install.planBridge(bridge.dir, bridge.file);
-      if (change.error || !change.exists) return { state: 'bridge-unavailable', folders: dirs.length, installed: 0 };
+      if (change.error || change.changed) return { state: 'bridge-unavailable', folders: dirs.length, installed: 0 };
     }
     return { state, folders: dirs.length, installed };
   }
@@ -92,12 +92,12 @@ async function status(provider, hub, bridge) {
 }
 
 function plan(provider, dirs, hub, bridge, mode) {
-  if (provider === 'claude') return mode === 'add' ? install.plan(dirs, hub) : install.planRemoval(dirs);
-  // Codex and Antigravity removal find their entries without a command (an earlier bridge command is theirs).
   if (dirs.length && providers[provider].command && mode === 'add' &&
       !bridge.commandFor(provider, providers[provider].events[0])) {
-    return dirs.map(dir => ({ file: providers[provider].fileIn(dir), error: 'The collector needs Node.js on the editor’s PATH and Windows PowerShell on Windows.' }));
+    return dirs.map(dir => ({ file: provider === 'claude' ? path.join(dir, install.FILE) : providers[provider].fileIn(dir),
+      error: 'The collector needs Node.js on the editor’s PATH and Windows PowerShell on Windows.' }));
   }
+  if (provider === 'claude') return mode === 'add' ? install.plan(dirs, hub, bridge) : install.planRemoval(dirs);
   return install.planProvider(provider, hub, dirs, { mode, commandFor: bridge.commandFor });
 }
 
@@ -114,10 +114,11 @@ function preview(provider, change, mode, bridge) {
       const owned = provider === 'antigravity' ? Object.hasOwn(config['wyarden-monitor-antigravity'] || {}, event) :
         Array.isArray(groups) && groups.some(group => group.hooks?.some(h => provider === 'codex'
           ? h?.type === 'command' && h.statusMessage === require('./providers/codex-config.js').MARKER
-          : h?.type === 'http' && C.isHookUrl(h.url)));
+          : (h?.type === 'http' && C.isHookUrl(h.url) && h.url.endsWith('/' + provider)) ||
+            (h?.type === 'command' && C.isBridgeCommand(h.command, provider, event))));
       if (owned) events.push(event);
     }
-    const result = { collector: spec.label, entries: events, delivery: spec.command ? 'Local Wyarden command' : 'HTTP to 127.0.0.1 (token hidden)' };
+    const result = { collector: spec.label, entries: events };
     if (after && events.length && spec.command) result.command = [bridge.node, bridge.file, provider, '<event>'];
     // The diff shows only Wyarden's entries, so say when the rest of the file's layout changes too.
     if (after && change.reformatted) result.layout = 'This change also rewrites the rest of the file in one indent style.';

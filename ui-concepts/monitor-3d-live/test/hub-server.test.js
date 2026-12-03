@@ -3,6 +3,7 @@
 // is shown, the worker entry, and one end-to-end run with the real normaliser. Every home folder is
 // temporary and every path and id is invented.
 'use strict';
+const { forward } = require('../lib/hook-bridge.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -81,6 +82,26 @@ function request(port, { method = 'POST', path: p = '/', headers = {}, body } = 
 const sign = (s, method, p, nonce = contract.newNonce(), token = s.hub.control) => contract.signRequest(token, method, p, nonce);
 const control = (s, method, p, body) => request(s.port, { method, path: p, headers: { Authorization: sign(s, method, p), 'Content-Type': 'application/json' }, body });
 const post = (s, payload) => request(s.port, { path: contract.hookPath(s.hub.ingest, 'claude'), headers: { 'Content-Type': 'application/json' }, body: payload });
+
+test('a collector only sends its body after the loopback hub proves its identity', async t => {
+  let accept;
+  const received = new Promise(resolve => { accept = resolve; });
+  const { hub } = await setup(t, { feedHook: accept });
+  const body = { session: 'fixture', data: 'synthetic' };
+  await forward('claude', hub, Buffer.from(JSON.stringify(body)));
+  assert.deepEqual(await Promise.race([received, delay(800)]), body);
+
+  let bytes = 0;
+  const unrelated = http.createServer();
+  unrelated.on('checkContinue', (req, res) => {
+    req.on('data', chunk => { bytes += chunk.length; });
+    res.writeContinue();
+  });
+  await new Promise((resolve, reject) => unrelated.once('error', reject).listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => unrelated.close(resolve)));
+  await forward('claude', { ...hub, port: unrelated.address().port }, Buffer.from(JSON.stringify(body)));
+  assert.equal(bytes, 0);
+});
 
 /** A window's open connection: every message it got, and a way to wait for one. */
 function open(s, body, { onResponse } = {}) {

@@ -13,6 +13,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 
 const VERSION = 1;
 /** In every collector address. It is how set-up and removal recognise their own entries. */
@@ -41,8 +42,75 @@ const token = () => crypto.randomBytes(32).toString('base64url');
 const pickPort = () => 21000 + crypto.randomInt(9000);
 const validHub = h => !!h && h.v === VERSION && Number.isInteger(h.port) && h.port > 1023 && h.port < 65536 &&
   typeof h.ingest === 'string' && h.ingest.length >= 32 && typeof h.control === 'string' && h.control.length >= 32;
+const WINDOWS_ACL = Buffer.from(String.raw`
+$ErrorActionPreference = 'Stop'
+$entry = $env:WYARDEN_ACL_ENTRY
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$folder = $env:WYARDEN_ACL_MODE -eq 'folder'
+$acl = if ($folder) { [IO.Directory]::GetAccessControl($entry) } else { [IO.File]::GetAccessControl($entry) }
+if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { exit 1 }
+if ($env:WYARDEN_ACL_MODE -eq 'protect') {
+  $acl.SetAccessRuleProtection($true, $false)
+  foreach ($rule in $acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])) {
+    $acl.RemoveAccessRuleSpecific($rule)
+  }
+  foreach ($identity in @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')) {
+    $principal = [Security.Principal.SecurityIdentifier]::new($identity)
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($principal, 'FullControl', 'Allow'))
+  }
+  [IO.File]::SetAccessControl($entry, $acl)
+}
+foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+  if ($rule.AccessControlType -ne 'Allow' -or $rule.IdentityReference.Value -in @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')) { continue }
+  if ($folder) {
+    if ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
+    $writes = [Security.AccessControl.FileSystemRights]'Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+    if (!(($rule.FileSystemRights -band $writes))) { continue }
+  }
+  exit 1
+}
+`, 'utf16le').toString('base64');
+const aclChecked = new Map();
+
+function windowsAcl(file, mode) {
+  const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  try {
+    execFileSync(shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', WINDOWS_ACL], {
+      timeout: 5000, windowsHide: true, stdio: 'ignore',
+      env: { ...process.env, WYARDEN_ACL_ENTRY: file, WYARDEN_ACL_MODE: mode }
+    });
+  } catch { throw new Error('The monitor profile permissions could not be secured.'); }
+}
+
+function protectMonitorFile(file) {
+  if (process.platform === 'win32') windowsAcl(file, 'protect');
+}
+
+function checkedEntry(file, folder = false) {
+  const stat = fs.lstatSync(file, { bigint: true });
+  if (!(folder ? stat.isDirectory() : stat.isFile())) throw new Error('Unsafe monitor profile entry');
+  if (process.platform !== 'win32') {
+    if (stat.uid !== BigInt(process.getuid()) || (stat.mode & (folder ? 0o022n : 0o077n))) throw new Error('Unsafe monitor profile permissions');
+  } else {
+    const stamp = [stat.dev, stat.ino, stat.ctimeNs].join(':');
+    if (aclChecked.get(file) !== stamp) {
+      windowsAcl(file, folder ? 'folder' : 'file');
+      if (aclChecked.size >= 64) aclChecked.clear();
+      aclChecked.set(file, stamp);
+    }
+  }
+  return stat;
+}
+
 function readHubFile(home) {
-  try { const h = JSON.parse(fs.readFileSync(hubFile(home), 'utf8')); return validHub(h) ? h : null; } catch { return null; }
+  const file = hubFile(home);
+  try {
+    checkedEntry(path.dirname(file), true);
+    const stat = checkedEntry(file);
+    if (stat.size > 4096n) return null;
+    const h = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return validHub(h) ? h : null;
+  } catch { return null; }
 }
 /**
  * The port and the two tokens, made once. The collectors' addresses hold the port and the ingest
@@ -53,14 +121,25 @@ function ensureHubFile(home) {
   const had = readHubFile(dir);
   if (had) return had;
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  checkedEntry(dir, true);
   const hub = { v: VERSION, port: pickPort(), ingest: token(), control: token(), created: Date.now() };
-  try { fs.writeFileSync(file, JSON.stringify(hub, null, 2) + '\n', { flag: 'wx', mode: 0o600 }); return hub; }
+  const temp = path.join(dir, '.hub-' + crypto.randomBytes(12).toString('hex'));
+  let created = false;
+  try {
+    fs.writeFileSync(temp, '', { flag: 'wx', mode: 0o600 });
+    created = true;
+    protectMonitorFile(temp);
+    fs.writeFileSync(temp, JSON.stringify(hub, null, 2) + '\n', { flush: true });
+    fs.linkSync(temp, file);
+    return hub;
+  }
   catch (error) {
     if (error.code !== 'EEXIST') throw error;
     const other = readHubFile(dir);                 // another window made it at the same moment
     if (other) return other;
-    throw new Error('The 3D monitor\'s file ' + file + ' cannot be read. Remove the collectors, delete it, and set the collectors up again.');
+    throw new Error('The 3D monitor\'s file ' + file + ' cannot be read. Check that its permissions allow only your account and the operating system administrators.');
   }
+  finally { if (created) { try { fs.unlinkSync(temp); } catch { /* no longer present */ } } }
 }
 
 /* ---------- collector addresses ---------- */
@@ -209,6 +288,8 @@ function sessionRoot(cwd) {
 const MAX_CLIMB = 64;
 /** No folder or file path is longer than this on either system (Linux allows 4096). A longer "path" in a payload is not one. */
 const MAX_PATH = 4096;
+const isLocalPath = value => isAbsolute(value) && value.length <= MAX_PATH && !value.includes('\0') &&
+  path.isAbsolute(value) && !isNetworkPath(value) && flavour(value) === HOST;
 
 const rootCache = new Map();
 /**
@@ -337,9 +418,10 @@ function safeName(value) {
 module.exports = {
   VERSION, MARK, AGENTS, ALL, LIMITS,
   monitorHome, hubFile, readHubFile, ensureHubFile, validHub, token,
+  checkedEntry, protectMonitorFile,
   hookPath, hookUrl, isHookUrl,
   isBridgeCommand, newNonce, nonceFresh, signRequest, checkRequest, hubProof, sameText, actionPath, ACTION_WAIT_MS,
-  isWinPath, isAbsolute, isNetworkPath, isFsRoot, flavour, lexical, realOf, normPath, wsKey, relativeIn, isInside, MAX_PATH, MAX_CLIMB,
+  isWinPath, isAbsolute, isNetworkPath, isLocalPath, isFsRoot, flavour, lexical, realOf, normPath, wsKey, relativeIn, isInside, MAX_PATH, MAX_CLIMB,
   windowKey, windowKeyOf, windowName,
   sessionRoot, rootInfo, keptPath,
   cleanText, cleanName, cleanUrl, inputHash, isSessionId, safeId, safeName

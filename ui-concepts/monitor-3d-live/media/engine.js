@@ -1354,7 +1354,7 @@
       this.redraw.request('input');
     }
     freeFly(right, up, forward) {
-      const c = this.camera, b = faceBasis(c), k = c.distance * 0.08, t = c.target;
+      const c = this.camera, b = faceBasis(c), k = this.navigationDepth() * 0.08, t = c.target;
       for (let i = 0; i < 3; i++) t[i] += k * (right * b.r[i] + forward * b.f[i]);
       t[1] += k * up;
       this.redraw.request('input');
