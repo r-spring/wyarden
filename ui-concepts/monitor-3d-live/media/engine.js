@@ -258,7 +258,7 @@
       columns: cols.map(col => {
         const origin = L.columnOrigin(col), tiles = {};
         for (const floor of L.floorsOf(col)) tiles[floor] = L.tile(col, floor, spread);
-        return { dock: col === L.DOCK, x: origin[0], z: origin[1], half: L.CELL / 2, tiles };
+        return { dock: col === L.DOCK, col, x: origin[0], z: origin[1], half: L.CELL / 2, tiles };      // col: the column's own index (the dock's is L.DOCK)
       })
     };
   }
@@ -541,6 +541,9 @@
       base.columns = model.columns.slice(0, 12);
       base.sessions = new Map([...model.sessions].filter(([, s]) => s.col < 12));
       for (const n of extra) base.nodes.delete(n.id);
+      // The cells as the space sees them: only the first twelve columns' and the dock's, and no slot that names a node left out.
+      base.cells = new Map();
+      for (const [key, cell] of model.cells) if (cell.col < 12) base.cells.set(key, Object.assign({}, cell, { slots: cell.slots.map(id => (id != null && base.nodes.has(id) ? id : null)) }));
     }
     let out;
     try {
@@ -2060,7 +2063,7 @@
       canvas.addEventListener('keydown', e => {
         if (this.onKey && this.onKey(e)) { e.preventDefault(); return; }
         if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
-          const fly = { w: [0, 0, 1], s: [0, 0, -1], a: [-1, 0, 0], d: [1, 0, 0], q: [0, -1, 0], e: [0, 1, 0] }[e.key];
+          const fly = { w: [0, 0, 1], s: [0, 0, -1], a: [-1, 0, 0], d: [1, 0, 0], q: [0, -1, 0], e: [0, 1, 0] }[e.key.toLowerCase()];      // Caps Lock too
           if (fly) { e.preventDefault(); this.freeFly(fly[0], fly[1], fly[2]); return; }
         }
         if (e.altKey && !e.ctrlKey && !e.metaKey) {

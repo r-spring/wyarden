@@ -213,8 +213,9 @@
     if (e.key === 'Escape') { if (view.isolated != null) setIsolated(false); else select('', 'keys'); return true; }
     if (e.key === 'Enter') { setIsolated(view.isolated == null); return true; }
     // F and R hand the camera back to the page, as Frame all does, so new sessions are framed in again.
-    if (e.key === 'f') { if (view.isolated == null) frameAll(false); else view.frame([view.isolated]); return true; }
-    if (e.key === 'r') { if (view.isolated == null) frameAll(true); else view.resetCamera([view.isolated]); return true; }
+    // Either case: with Caps Lock on the key is "F" or "R".
+    if (e.key.toLowerCase() === 'f') { if (view.isolated == null) frameAll(false); else view.frame([view.isolated]); return true; }
+    if (e.key.toLowerCase() === 'r') { if (view.isolated == null) frameAll(true); else view.resetCamera([view.isolated]); return true; }
     return false;
   }
   canvas.addEventListener('dblclick', e => {
@@ -763,7 +764,7 @@
     const n = model.nodes.get(state.selected);
     $('isolate').disabled = !(n && n.col !== L.DOCK);
     // What was saved belongs to the space that was left: the first snapshot must not put its camera back.
-    saved.camera = null; saved.savedCamera = null; saved.isolated = null;
+    saved.camera = null; saved.savedCamera = null; saved.isolated = null; saved.isolatedKey = '';
     frameAll(true);
   }
   /** The owner chose a look: a button of the list, or "previous" or "next". It comes in its theme: the one the owner
@@ -844,7 +845,7 @@
   /* ---------- state across reloads: VS Code destroys a hidden tab's page ---------- */
 
   function readSaved(s) {
-    const out = { look: '', themes: {}, kind: '', camera: null, savedCamera: null, isolated: null, spread: false, motion: false, list: false, selected: '', scope: null, follow: false };
+    const out = { look: '', themes: {}, kind: '', camera: null, savedCamera: null, isolated: null, isolatedKey: '', spread: false, motion: false, list: false, selected: '', scope: null, follow: false };
     if (!s || typeof s !== 'object' || s.v !== 1) return out;
     const camera = c => (c && Number.isFinite(c.yaw) && Number.isFinite(c.pitch) && Number.isFinite(c.distance) && Array.isArray(c.target) && c.target.length === 3 && c.target.every(Number.isFinite)
       ? Object.assign({ yaw: c.yaw, pitch: c.pitch, distance: c.distance, target: c.target.slice() }, Number.isFinite(c.lens) && c.lens > 0 ? { lens: c.lens } : {}) : null);
@@ -854,6 +855,7 @@
     if (s.kind === 'dark' || s.kind === 'light') out.kind = s.kind;
     out.camera = camera(s.camera); out.savedCamera = camera(s.savedCamera);
     out.isolated = Number.isInteger(s.isolated) ? s.isolated : null;
+    out.isolatedKey = out.isolated != null && typeof s.isolatedKey === 'string' && s.isolatedKey.length <= 300 ? s.isolatedKey : '';
     out.spread = s.spread === true; out.motion = s.motion === true; out.list = s.list === true;
     out.selected = typeof s.selected === 'string' ? s.selected : '';
     out.scope = typeof s.scope === 'string' ? s.scope : null;
@@ -872,7 +874,7 @@
       v: 1, look: state.look, themes: state.themes, kind: state.kind,
       camera: kept(c),
       savedCamera: early ? (saved.savedCamera ? kept(saved.savedCamera) : null) : b ? kept(b) : null,
-      isolated: early ? saved.isolated : view.isolated, spread: view.spread !== 1, motion: view.motion, list: document.body.classList.contains('show-list'),
+      isolated: early ? saved.isolated : view.isolated, isolatedKey: early ? saved.isolatedKey : view.isolated != null ? isolatedKey : '', spread: view.spread !== 1, motion: view.motion, list: document.body.classList.contains('show-list'),
       selected: early ? saved.selected : state.selected, scope: early ? saved.scope : state.scope,
       follow: early ? saved.follow : view.isolated == null && cameraKey() === framed.key        // the camera still stands where the page framed it
     };
@@ -885,7 +887,9 @@
   function restoreView() {
     if (!saved.camera || saved.scope !== state.scope) return false;
     view.camera = saved.camera;
-    if (saved.isolated != null && model.columns[saved.isolated] != null && saved.savedCamera) { view.isolated = saved.isolated; view.savedCamera = saved.savedCamera; isolatedKey = model.columns[saved.isolated]; }
+    // The isolated session by its key when one was saved (a Tidy may have numbered this page's columns otherwise than the hub's).
+    const isoCol = saved.isolatedKey ? model.columns.indexOf(saved.isolatedKey) : saved.isolated != null && model.columns[saved.isolated] != null ? saved.isolated : -1;
+    if (saved.isolated != null && isoCol >= 0 && saved.savedCamera) { view.isolated = isoCol; view.savedCamera = saved.savedCamera; isolatedKey = model.columns[isoCol]; if (isoCol !== saved.isolated) view.frame([isoCol]); }
     else if (saved.isolated != null && saved.savedCamera) view.camera = saved.savedCamera;
     // A camera the page had framed itself goes on following new sessions; one the owner had moved stays theirs.
     framed = saved.follow && view.isolated == null ? { key: cameraKey(), cols: [] } : { key: '', cols: model.columnsInUse() };
@@ -906,7 +910,9 @@
   rebuildTwin(); countLegend(); renderInspector(); renderEmpty(); renderChips(); renderStatus();
   keepClear();
   new ResizeObserver(() => { view.resize(); keepClear(); }).observe(canvas.parentElement);
-  new ResizeObserver(keepClear).observe(document.querySelector('.scopes'));
+  const clear = new ResizeObserver(keepClear);
+  clear.observe(document.querySelector('.scopes'));
+  clear.observe($('view-buttons'));        // its buttons can change width without a resize: a look's font that loads late
   K.watchTheme(document, refreshLook);
   feed.start();
 
