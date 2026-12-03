@@ -171,8 +171,7 @@
         'order hall, yard, workshop, library. Page Up and Page Down step through everything, Home and End jump to the ' +
         'ends, Escape clears the selection, Enter shows the selected session’s bay alone, Ctrl+Enter opens the ' +
         'selected file or address. A drag or Shift with an arrow key pans, the wheel or plus and minus zoom, and the ' +
-        'plan never turns. Selecting steps the view into its room; F frames the house, R goes back to the start. The ' +
-        'list next to the scene holds the same items as text.'
+        'plan never turns. Selecting steps the view into its room; F frames the house, R goes back to the start.'
     },
     camera: {
       start: { yaw: 0, pitch: PITCH },  // the porch at the foot of the stage, the yard at the top

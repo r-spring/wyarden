@@ -32,7 +32,7 @@
     let started = false, listening = false;
 
     const feed = {
-      onSnapshot: null, onDrop: null, onWorkspaces: null, onHub: null, onKind: null, onThemes: null, onThinking: null, onCallDetails: null,
+      onSnapshot: null, onDrop: null, onWorkspaces: null, onHub: null, onKind: null, onThemes: null, onThinking: null, onCallDetails: null, onSessionContent: null,
       errors: 0, lastError: '', received: 0, ignored: 0,
       subscribe(onEvent) { listeners.add(onEvent); return () => listeners.delete(onEvent); },
       post(message) { api.postMessage(Object.assign({}, message, { v: VERSION })); },
@@ -86,6 +86,8 @@
         call(feed.onThinking, [m]);
       } else if (m.type === 'call-details') {
         call(feed.onCallDetails, [m]);
+      } else if (m.type === 'session-content') {
+        call(feed.onSessionContent, [m]);
       } else feed.ignored++;
     }
     function onMessage(e) {

@@ -1,10 +1,10 @@
 /* Wyarden 3D monitor: the page. It joins the host's feed, the model and the view,
- * and fills the workspace chips, the status line, the inspector, the legend and the list twin.
+ * and fills the workspace chips, the inspector, the legend and the screen reader status.
  *
  * Started from ui-concepts/monitor-3d/app.js. Changed (docs/monitor-3d/05-working-mockup.md 8.2):
  *   - the source is host-feed.js, not the simulator: a snapshot replaces the model, an event is
  *     applied to it, a drop removes one session; the simulated-feed buttons are gone;
- *   - the workspace chips and the status line are new, and both only show what the host says;
+ *   - the workspace chips and status announcements reflect what the host reports;
  *   - a double-click or Ctrl+Enter on a file or an address asks the host to open it, and on a session
  *     or one of its subagents asks the host to show that session's terminal or chat panel (only to show
  *     it: nothing is started or changed); a click tells the host what was selected, and on the agent of
@@ -50,8 +50,10 @@
 
   let model = M.create();
   const feed = H.create(api);
-  const callReadout = { context: '', choice: '', collapsed: '', key: '', request: 0, pending: false, details: {} };
-  const canvas = $('scene'), twin = $('twin'), chips = $('chips');
+  const callReadout = { context: '', choice: '', file: '', key: '', request: 0, pending: false, details: {} };
+  const SESSION_PAGE = 30;                 // show older recorded entries on request, keeping live redraws small
+  const sessionReadout = { context: '', mode: 'conversation', content: null, loading: true, visible: SESSION_PAGE };
+  const canvas = $('scene'), chips = $('chips');
   const SHIPPED = T.shipped(LOOKS);
   let themes = SHIPPED;                      // the shipped themes with the owner's laid over them
   /** The id of the theme the look `id` is drawn in now. A look registered after the page loaded (the tests' own) brings its theme then. */
@@ -82,7 +84,7 @@
     $('isolate').setAttribute('aria-pressed', String(view.isolated != null));
     if (state.pending && state.pending === scope) clearPending();
     keepSelection(true);
-    rebuildTwin(); countLegend(); renderEmpty(); renderChips(); renderStatus();
+    countLegend(); renderEmpty(); renderChips(); renderStatus();
     save();
   };
   feed.subscribe((event, scope) => {
@@ -144,19 +146,18 @@
   function select(id, from) {
     const n = id ? model.nodes.get(id) : null, before = state.selected;
     state.selected = n ? id : '';
-    // A click, in the scene or the list, gives the whole readout at once (the owner, 30 November 2026): no double-click.
-    if (state.selected !== before) state.expanded = from === 'scene' || from === 'twin' ? state.selected : '';
+    // A click in the scene gives the whole readout at once.
+    if (state.selected !== before) state.expanded = from === 'scene' ? state.selected : '';
     state.owner = n ? (n.owner || '') : '';
     view.setSelected(state.selected);
-    // The owner's own selection (in the scene, by keys, in the list) may move the view, as the look's space says
+    // The owner's own selection may move the view, as the look's space says
     // (LOOKS.md, `select`). One that comes from data never does: data never moves the camera.
-    if (state.selected !== before && (from === 'scene' || from === 'keys' || from === 'twin')) view.focus(state.selected);
+    if (state.selected !== before && (from === 'scene' || from === 'keys')) view.focus(state.selected);
     renderInspector();
-    markTwin(from !== 'twin');
     $('isolate').disabled = view.isolated == null && !(n && n.col !== L.DOCK);
     if (from === 'scene' || from === 'keys') $('live').textContent = n ? 'Selected. ' + N.line(n, model) : 'Nothing selected.';
     // The owner's own selection is told to the host; one the model made (a node left) is not.
-    if (n && state.selected !== before && (from === 'scene' || from === 'twin' || from === 'keys')) feed.post({ type: 'select', target: { class: n.cls, id: n.id } });
+    if (n && state.selected !== before && (from === 'scene' || from === 'keys')) feed.post({ type: 'select', target: { class: n.cls, id: n.id } });
     if (state.selected !== before) save();
     followThinking();        // every change of the selection comes through here, the model's own and a restored one too
   }
@@ -234,14 +235,13 @@
     c.setAttribute('aria-hidden', 'true');
     return backed(c);
   }
-  function followCall(node, lists) {
+  function followCall(node, rows, preferEdit) {
     const context = node ? JSON.stringify([state.scope, node.id]) : '';
     if (context !== callReadout.context) {
       callReadout.context = context;
-      callReadout.choice = callReadout.collapsed = '';
+      callReadout.choice = callReadout.file = '';
     }
-    const rows = lists.flatMap(list => list.items).filter(item => typeof item !== 'string');
-    const row = rows.find(item => item.key === callReadout.choice) || rows[0];
+    const row = rows.find(item => item.key === callReadout.choice) || (preferEdit && rows.find(item => item.op === 'write')) || rows[0];
     const key = row?.call ? JSON.stringify([context, row.session, row.call, row.sub, row.finished]) : '';
     if (key !== callReadout.key) {
       callReadout.key = key;
@@ -249,7 +249,8 @@
       callReadout.pending = !!key;
       callReadout.details = {};
       feed.post(key
-        ? { type: 'call-details', request: callReadout.request, target: row.session, call: row.call, sub: row.sub, finished: row.finished }
+        ? { type: 'call-details', request: callReadout.request, target: row.session, call: row.call, sub: row.sub,
+          finished: row.finished, tool: row.tool?.split(' / ').pop() }
         : { type: 'call-details', target: null });
     }
     return row;
@@ -257,74 +258,188 @@
 
   feed.onCallDetails = message => {
     if (message.request !== callReadout.request || !callReadout.pending) return;
-    const { input, output } = message;
-    callReadout.details = { input, output };
+    const { input, output, presentation } = message;
+    callReadout.details = { input, output, presentation };
     callReadout.pending = false;
     renderInspector();
   };
 
-  function callPayload(title, value, missing, empty) {
-    const field = el('div', 'call-payload');
-    field.append(el('div', 'call-heading', title));
-    if (typeof value === 'string' && value !== '') field.append(el('pre', '', value));
-    else {
-      const status = callReadout.pending ? 'Reading the session record…' :
-        value === null ? 'Hidden because it may contain credentials.' : value === '' ? empty : missing;
-      field.append(el('p', 'empty', status));
+  function activityField(label, text, kind, missing = 'Not recorded.') {
+    const section = el('section', 'activity-field');
+    if (label) section.append(el('h4', '', label));
+    if (typeof text !== 'string' || !text) {
+      section.append(el('p', 'empty', text === null ? 'Hidden because it may contain credentials.' : text === '' ? 'No output.' : missing));
+    } else if (kind === 'diff') {
+      const diff = el('pre', 'activity-text activity-diff');
+      // WARNING: large patches keep their exact text without per-line DOM highlighting.
+      if (text.length > 65536) diff.textContent = text;
+      else for (const line of text.split(/(?<=\n)/)) {
+        diff.append(el('span', line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '', line));
+      }
+      section.append(diff);
+    } else if (['code', 'add', 'remove'].includes(kind)) {
+      section.append(el('pre', 'activity-text' + (kind === 'add' ? ' added' : kind === 'remove' ? ' removed' : ''), text));
+    } else {
+      section.append(el('div', 'activity-text', text));
     }
-    return field;
+    return section;
   }
 
-  function renderCall(item, active) {
-    const li = el('li', 'call-row'), details = el('details'), summary = el('summary', '', item.label);
-    li.append(details);
-    details.append(summary);
-    if (item === active) {
-      const { input, output } = callReadout.details;
-      details.open = item.key !== callReadout.collapsed;
-      details.append(callPayload('What the agent sent', input, 'Input not recorded.', 'Empty input.'),
-        callPayload('What came back', output, 'Output not recorded.', 'No output.'));
-    }
-    details.addEventListener('toggle', () => {
-      if (!details.isConnected) return;
-      if (details.open) {
-        callReadout.collapsed = '';
-        if (item !== active) { callReadout.choice = item.key; renderInspector(); }
-      } else if (item === active) callReadout.collapsed = item.key;
-    });
-    return li;
+  function inspectorButton(label, key, action, active) {
+    const button = el('button', 'activity-button', label);
+    button.type = 'button'; button.dataset.inspectorControl = key;
+    if (active !== undefined) button.setAttribute('aria-pressed', String(active));
+    button.addEventListener('click', action);
+    return button;
   }
+
+  function renderOperation(n, d) {
+    const panel = el('div', 'activity-operation');
+    const observed = d.lists.flatMap(list => list.items).filter(item => typeof item !== 'string');
+    const native = n.cls === 'agent' && sessionReadout.content?.tools || [];
+    const known = new Set(observed.map(row => row.call));
+    const rows = observed.sort((a, b) => b.at - a.at).concat(native.filter(item => item?.call && !known.has(item.call)).map(item => ({
+      key: 'recorded:' + item.call, session: n.owner, call: item.call, tool: item.tool, member: item.title
+    })));
+    const context = JSON.stringify([state.scope, n.id]);
+    const files = n.cls === 'resource' && n.kind === 'file' ? [...new Set(rows.map(row => row.member).filter(Boolean))] : [];
+    const file = callReadout.context === context && files.includes(callReadout.file) ? callReadout.file : '';
+    const visible = file ? rows.filter(row => row.member === file) : rows;
+    const active = followCall(n, visible, n.cls === 'resource' && n.kind === 'file');
+    if (files.length > 1) {
+      const label = el('label', 'activity-file', 'File'), select = el('select');
+      select.dataset.inspectorControl = 'file';
+      for (const name of ['', ...files]) { const option = el('option', '', name || 'All files'); option.value = name; select.append(option); }
+      select.value = file;
+      select.addEventListener('change', () => {
+        callReadout.file = select.value; callReadout.choice = ''; renderInspector();
+      });
+      label.append(select); panel.append(label);
+    }
+    if (!active) {
+      const source = n.cls === 'agent' && n.kind !== 'claude' && !n.collector
+        ? (n.kind === 'codex' ? 'Session activity can be discovered through the Codex app server. ' : '') + collectorStep(n.kind)
+        : 'No tool activity was recorded for this selection.';
+      panel.append(el('p', 'empty', source));
+      return panel;
+    }
+    const navigation = el('div', 'activity-controls');
+    const index = visible.indexOf(active);
+    for (const [key, label, neighbor] of [['earlier', 'Earlier', visible[index + 1]], ['later', 'Later', visible[index - 1]]]) {
+      if (visible.length < 2) break;
+      const button = inspectorButton(label, key, () => { if (neighbor) { callReadout.choice = neighbor.key; renderInspector(); } });
+      button.disabled = !neighbor;
+      navigation.append(button);
+    }
+    if (navigation.childNodes.length) panel.append(navigation);
+
+    const content = el('article', 'activity-card');
+    const { input, output, presentation } = callReadout.details;
+    const attempted = active.state === 'open' || active.state?.startsWith('failed') || active.state === 'end not observed';
+    const title = ({ file: attempted ? 'Requested file change' : 'File change', search: 'Web search',
+      question: 'Question and answer', terminal: 'Shell command' })[presentation?.type]
+      || active.tool || ({ read: 'Read', write: 'File change', search: 'Search' })[active.op] || 'Resource activity';
+    content.append(el('h3', '', title));
+    const detail = [active.member !== d.title ? active.member : '', n.cls !== 'agent' ? active.actor : ''].filter(Boolean).join('  ·  ');
+    if (detail) content.append(el('p', 'activity-context', detail));
+    if (active.state === 'open') content.append(el('p', 'activity-context', 'In progress'));
+    else if (active.state?.startsWith('failed') || active.state === 'end not observed') content.append(el('p', 'activity-outcome', active.state));
+    if (callReadout.pending) content.append(el('p', 'empty', 'Reading the session record…'));
+    else {
+      for (const section of presentation?.sections || []) {
+        content.append(activityField(section.label, section.text, section.kind));
+      }
+      if (Array.isArray(presentation?.links) && presentation.links.length) {
+        const links = el('section', 'activity-field activity-results');
+        links.append(el('h4', '', 'Returned URLs'));
+        for (const result of presentation.links) {
+          const item = el('div', 'activity-result');
+          if (result.title) item.append(el('strong', '', result.title));
+          item.append(el('div', 'activity-url', result.url));
+          if (result.snippet) item.append(el('p', '', result.snippet));
+          links.append(item);
+        }
+        content.append(links);
+      }
+      if (input === undefined && !presentation?.sections?.some(s => ['File', 'Search query', 'Question'].includes(s.label))) {
+        content.append(activityField('Input', undefined, 'text', 'Input not recorded.'));
+      }
+      if (output === undefined && !presentation?.links?.length && !presentation?.sections?.some(s => s.label === 'Recorded changes')) {
+        content.append(activityField('Result', undefined, 'text', 'Result not recorded.'));
+      }
+      if (!presentation && input !== undefined) content.append(activityField('Input', input, 'code'));
+      if (!presentation && output !== undefined) content.append(activityField('Result', output, 'code'));
+    }
+    panel.append(content);
+    return panel;
+  }
+
+  function renderSession(n, d) {
+    const panel = el('div', 'activity-session');
+    const controls = el('div', 'activity-controls');
+    for (const [mode, name] of [['conversation', 'Conversation'], ['terminal', 'Terminal'], ['tools', 'Tool activity']]) {
+      controls.append(inspectorButton(name, mode, () => { sessionReadout.mode = mode; renderInspector(); }, sessionReadout.mode === mode));
+    }
+    panel.append(controls);
+    if (n.wait?.why === 'question' && sessionReadout.mode !== 'tools') panel.append(el('p', 'activity-outcome', 'Waiting for your answer'));
+    if (sessionReadout.mode === 'tools') {
+      panel.append(renderOperation(n, d));
+      return panel;
+    }
+    followCall(null, []);
+    const terminal = sessionReadout.mode === 'terminal', content = sessionReadout.content;
+    const items = terminal ? content?.commands : content?.messages;
+    if (!items?.length) {
+      panel.append(el('p', 'empty', sessionReadout.loading ? 'Reading the session record…' :
+        terminal ? 'No shell commands were recorded.' : 'No conversation was recorded.'));
+      return panel;
+    }
+    for (const item of items.slice(0, sessionReadout.visible)) {
+      const article = el('article', 'activity-card');
+      if (terminal) article.append(activityField('Command', item.command, 'code', 'Command not recorded.'),
+        activityField('Output', item.output, 'code', 'Output not recorded.'));
+      else article.append(activityField(item.role === 'user' ? 'You' : N.providerName(n.kind), item.text, 'text'));
+      panel.append(article);
+    }
+    if (items.length > sessionReadout.visible) {
+      panel.append(inspectorButton(terminal ? 'Show older commands' : 'Show older messages', 'show-older', () => {
+        sessionReadout.visible += SESSION_PAGE; renderInspector();
+      }));
+    }
+    if (content.whole === false) panel.append(el('p', 'empty', 'Showing the most recent part of this session.'));
+    return panel;
+  }
+
+  feed.onSessionContent = message => {
+    if (message.id !== watched || message.id !== state.selected ||
+      !Array.isArray(message.messages) || !Array.isArray(message.commands) || !Array.isArray(message.tools)) return;
+    const first = sessionReadout.loading;
+    sessionReadout.content = message;
+    sessionReadout.loading = false;
+    if (first && thinkingBox && (message.messages.length || message.commands.length)) thinkingBox.open = false;
+    renderInspector();
+  };
 
   function renderInspector() {
     const box = $('inspector'), n = model.nodes.get(state.selected);
-    const focusedCall = box.contains(document.activeElement) && document.activeElement.tagName === 'SUMMARY';
+    const focused = box.contains(document.activeElement) ? document.activeElement.dataset.inspectorControl : '';
+    const sessionContext = n?.cls === 'agent' ? JSON.stringify([state.scope, n.id]) : '';
+    if (sessionContext !== sessionReadout.context) {
+      sessionReadout.context = sessionContext;
+      sessionReadout.content = null; sessionReadout.loading = true; sessionReadout.visible = SESSION_PAGE;
+      sessionReadout.mode = n?.wait?.why === 'question' ? 'tools' : 'conversation';
+    }
     if (!n) {
       followCall(null, []);
-      box.replaceChildren(el('h2', '', 'Inspector'), el('p', 'empty', 'Nothing is selected. Click a shape, or put the focus on the scene and press an arrow key.'));
+      box.replaceChildren(el('h2', '', 'Inspector'), el('p', 'empty', 'Select a node to see what happened.'));
       return;
     }
     const d = N.describe(n, model, state.expanded === n.id), v = view.visual(n), head = el('div', 'insp-head'), names = el('div');
-    const activeCall = followCall(n, d.lists);
-    if (n.cls === 'agent' && n.kind !== 'claude' && !n.collector) {
-      const calls = d.facts.find(fact => fact[0] === 'Calls');
-      if (calls) calls[1] = (n.kind === 'codex' ? 'Session activity can be discovered through the Codex app server. ' : '') + collectorStep(n.kind);
-    }
-    names.append(el('p', 'insp-class', d.className + (d.kindName ? ': ' + d.kindName : '')), el('h2', '', d.title));
-    head.append(icon(v.mesh, v.color, 40), names);
-    const parts = [head];
-    if (d.stateLine) { const line = el('p', 'insp-state'); if (M.STATES[d.status].shape) line.append(badge(d.status, 18)); line.append(el('span', '', d.stateLine)); parts.push(line); }
-    const facts = el('dl', 'facts');
-    for (const [label, value] of d.facts) facts.append(el('dt', '', label), el('dd', '', value));
-    parts.push(facts);
-    for (const list of d.lists) {
-      const ul = el('ul', 'plain');
-      for (const item of list.items) {
-        ul.append(typeof item === 'string' ? el('li', '', item) : renderCall(item, activeCall));
-      }
-      parts.push(el('h3', '', list.title), ul);
-    }
-    box.replaceChildren(...parts);
-    if (focusedCall) box.querySelector('.call-row details[open] summary')?.focus({ preventScroll: true });
+    const caption = n.cls === 'agent' ? [N.providerName(n.kind), n.space || n.root].filter(Boolean).join(' · ') : d.className;
+    names.append(el('p', 'insp-class', caption), el('h2', '', (n.cls === 'agent' && n.title) || d.title));
+    head.append(icon(v.mesh, v.color, 34), names);
+    box.replaceChildren(head, n.cls === 'agent' ? renderSession(n, d) : renderOperation(n, d));
+    if (focused) [...box.querySelectorAll('[data-inspector-control]')].find(el => el.dataset.inspectorControl === focused)?.focus({ preventScroll: true });
   }
 
   /* ---------- thinking: the selected session's own, read by this window's host ----------
@@ -340,6 +455,7 @@
   const THINKING_KINDS = ['claude', 'codex', 'grok', 'antigravity'];
   let thinkingBox = null, thinkingStatus = null, thinkingList = null;
   let watched = '';                                         // the agent whose thinking is asked for, or ''
+  let watchedScope = null;
   let watchedKind = '';                                     // its tool, for the status line's words; never sent
   /** The section, after #inspector and not in it, so renderInspector's replaceChildren never touches it. */
   function buildThinking() {
@@ -360,12 +476,13 @@
     if (!thinkingBox) return;
     const n = state.selected ? model.nodes.get(state.selected) : null;
     const want = n && n.cls === 'agent' && THINKING_KINDS.includes(n.kind) && typeof n.id === 'string' && n.id.length <= 200 && AGENT_ID.test(n.id) ? n.id : '';
-    if (want === watched) return;
+    if (want === watched && (!want || watchedScope === state.scope)) return;
     watched = want;
+    watchedScope = state.scope;
     watchedKind = want ? n.kind : '';
     thinkingList.replaceChildren();
     if (want) {
-      feed.post({ type: 'thinking', target: { class: 'agent', id: want } });
+      feed.post({ type: 'thinking', target: { class: 'agent', id: want }, content: true });
       setText(thinkingStatus, watchedKind === 'claude' ? 'Reading this session\'s transcript…' : 'Reading this session\'s record…');
       thinkingBox.hidden = false;
     } else {
@@ -450,65 +567,9 @@
       if (!m || !watched || m.id !== watched) return;          // an answer for an earlier selection, or none asked for
       setText(thinkingStatus, thinkingLine(m, watchedKind));
       showThoughts(m.state === 'recorded' ? m.thoughts : []);
+      if (sessionReadout.loading) { sessionReadout.loading = false; renderInspector(); }
     } catch (error) { /* not counted with its message: feed.lastError and the console must never hold any of it */ }
   };
-
-  /* ---------- the list twin ---------- */
-
-  const rowOf = new Map();      // row key -> element
-  const groupOf = new Map();    // column -> { box, title }: a column's title names its workspace, which session.info can change
-  let rowSeq = 0;
-  function rebuildTwin() {
-    rowOf.clear(); groupOf.clear();
-    const parts = [];
-    for (const group of N.rows(model)) {
-      const box = el('div'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', group.title);
-      const title = el('div', 'twin-title', group.title); title.setAttribute('aria-hidden', 'true');
-      box.append(title);
-      if (group.col !== undefined) groupOf.set(group.col, { box, title });
-      for (const row of group.rows) {
-        const item = el('div', 'twin-row', row.text);
-        item.id = 'row-' + (++rowSeq); item.setAttribute('role', 'option'); item.dataset.node = row.id; item.setAttribute('aria-selected', 'false');
-        rowOf.set(row.key, item); box.append(item);
-      }
-      parts.push(box);
-    }
-    if (!parts.length) parts.push(el('p', 'hint', state.snapshots ? 'No live session.' : 'Waiting for the hub…'));
-    twin.replaceChildren(...parts);
-    markTwin(false);
-  }
-  function refreshTwin(ids) {
-    for (const id of ids) {
-      const n = model.nodes.get(id);
-      if (!n || n.folded) continue;
-      const text = N.line(n, model);
-      for (const key of [id, 'attention ' + id]) { const item = rowOf.get(key); if (item && item.textContent !== text) item.textContent = text; }
-      const group = n.cls === 'agent' && groupOf.get(n.col);
-      if (group) {
-        const title = N.columnTitle(model, n.col);
-        if (group.title.textContent !== title) { group.title.textContent = title; group.box.setAttribute('aria-label', title); }
-      }
-    }
-  }
-  function markTwin(scroll) {
-    for (const item of twin.querySelectorAll('[aria-selected="true"]')) item.setAttribute('aria-selected', 'false');
-    const item = rowOf.get(state.selected);
-    if (!item) { twin.removeAttribute('aria-activedescendant'); return; }
-    item.setAttribute('aria-selected', 'true'); twin.setAttribute('aria-activedescendant', item.id);
-    if (scroll) item.scrollIntoView({ block: 'nearest' });
-  }
-  twin.addEventListener('click', e => { const item = e.target.closest('.twin-row'); if (item) select(item.dataset.node, 'twin'); });
-  twin.addEventListener('dblclick', e => { const item = e.target.closest('.twin-row'); if (item) inspect(item.dataset.node, 'twin'); });
-  twin.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (state.selected) act(state.selected); return; }
-    const items = [...twin.querySelectorAll('.twin-row')], at = items.findIndex(item => item.getAttribute('aria-selected') === 'true');
-    const to = { ArrowDown: Math.min(items.length - 1, at + 1), ArrowUp: Math.max(0, at - 1), Home: 0, End: items.length - 1 }[e.key];
-    if (to === undefined || !items.length) { if (e.key === 'Escape') select('', 'twin'); return; }
-    e.preventDefault();
-    select(items[to].dataset.node, 'twin');
-    items[to].scrollIntoView({ block: 'nearest' });
-    twin.setAttribute('aria-activedescendant', items[to].id);
-  });
 
   /* ---------- the legend: shape, colour and name ---------- */
 
@@ -753,13 +814,13 @@
     if (reasons.has('data')) syncPanels();
     if (reasons.has('input') || reasons.has('size')) save();        // the camera moves only by input
   }
-  /** Bring the inspector, the list, the legend and the status line up to date with what changed in the model. */
+  /** Bring the inspector, the legend and the status announcements up to date. */
   function syncPanels() {
     const changes = model.takeChanges();
     keepSelection(false);
     const waiting = [...model.nodes.values()].filter(n => n.cls === 'agent' && n.status === 'needs').sort((a, b) => a.since - b.since);
     const attention = waiting.map(n => n.id).join(' ');
-    if (changes.structure || attention !== state.attention) { rebuildTwin(); countLegend(); renderEmpty(); renderStatus(); } else refreshTwin(changes.ids);
+    if (changes.structure || attention !== state.attention) { countLegend(); renderEmpty(); renderStatus(); }
     if (attention !== state.attention) {
       const before = state.attention.split(' '), fresh = waiting.filter(n => !before.includes(n.id));
       if (fresh.length) $('live').textContent = fresh.map(n => N.agentName(n) + (typeof n.title === 'string' && n.title.trim() ? ', “' + n.title.trim() + '”,' : '') + ' needs you' + (n.wait ? ': ' + n.wait.why : '')).join('. ') + '.';
@@ -859,13 +920,9 @@
   function setMotion(on) {
     view.setMotion(on); $('motion').textContent = view.motion ? 'Motion on' : 'Motion off'; $('motion').setAttribute('aria-pressed', String(view.motion));
   }
-  function setList(on) {
-    document.body.classList.toggle('show-list', on); $('list-toggle').setAttribute('aria-pressed', String(on));
-  }
   function keepClear() {
     const base = canvas.getBoundingClientRect();
     view.keepClear = [$('view-buttons')].map(box => { const r = box.getBoundingClientRect(); return { x: r.left - base.left - 4, y: r.top - base.top - 4, w: r.width + 8, h: r.height + 8 }; });
-    document.documentElement.style.setProperty('--bar-height', document.querySelector('.scopes').getBoundingClientRect().bottom + 'px');
   }
 
   const switcher = K.switcher(document, { looks: LOOKS, current: () => state.look, choose: chooseLook });      // one button for each look, built from the list
@@ -883,12 +940,11 @@
   });
   $('isolate').addEventListener('click', () => setIsolated(view.isolated == null));
   $('tidy').addEventListener('click', () => { model.tidy(); view.dataChanged(); });
-  $('list-toggle').addEventListener('click', () => { const on = !document.body.classList.contains('show-list'); setList(on); if (on) twin.focus(); save(); });
 
   /* ---------- state across reloads: VS Code destroys a hidden tab's page ---------- */
 
   function readSaved(s) {
-    const out = { look: '', themes: {}, kind: '', camera: null, savedCamera: null, isolated: null, spread: false, motion: false, list: false, selected: '', scope: null, follow: false };
+    const out = { look: '', themes: {}, kind: '', camera: null, savedCamera: null, isolated: null, spread: false, motion: false, selected: '', scope: null, follow: false };
     if (!s || typeof s !== 'object' || s.v !== 1) return out;
     const camera = c => (c && Number.isFinite(c.yaw) && Number.isFinite(c.pitch) && Number.isFinite(c.distance) && Array.isArray(c.target) && c.target.length === 3 && c.target.every(Number.isFinite)
       ? Object.assign({ yaw: c.yaw, pitch: c.pitch, distance: c.distance, target: c.target.slice() }, Number.isFinite(c.lens) && c.lens > 0 ? { lens: c.lens } : {}) : null);
@@ -898,7 +954,7 @@
     if (s.kind === 'dark' || s.kind === 'light') out.kind = s.kind;
     out.camera = camera(s.camera); out.savedCamera = camera(s.savedCamera);
     out.isolated = Number.isInteger(s.isolated) ? s.isolated : null;
-    out.spread = s.spread === true; out.motion = s.motion === true; out.list = s.list === true;
+    out.spread = s.spread === true; out.motion = s.motion === true;
     out.selected = typeof s.selected === 'string' ? s.selected : '';
     out.scope = typeof s.scope === 'string' ? s.scope : null;
     out.follow = s.follow === true;
@@ -913,7 +969,7 @@
       v: 1, look: state.look, themes: state.themes, kind: state.kind,
       camera: kept(c),
       savedCamera: b ? kept(b) : null,
-      isolated: view.isolated, spread: view.spread !== 1, motion: view.motion, list: document.body.classList.contains('show-list'),
+      isolated: view.isolated, spread: view.spread !== 1, motion: view.motion,
       selected: state.selected, scope: state.snapshots ? state.scope : saved.scope,
       follow: view.isolated == null && cameraKey() === framed.key        // the camera still stands where the page framed it
     };
@@ -942,12 +998,10 @@
   applyLook();
   if (saved.spread) setSpread(true);
   if (saved.motion && !reducedMotion) setMotion(true);
-  if (saved.list) setList(true);
   if (saved.camera) view.camera = saved.camera;          // shown over the empty floors until the first snapshot decides
-  rebuildTwin(); countLegend(); renderInspector(); renderEmpty(); renderChips(); renderStatus();
+  countLegend(); renderInspector(); renderEmpty(); renderChips(); renderStatus();
   keepClear();
   new ResizeObserver(() => { view.resize(); keepClear(); }).observe(canvas.parentElement);
-  new ResizeObserver(keepClear).observe(document.querySelector('.scopes'));
   K.watchTheme(document, refreshLook);
   feed.start();
 

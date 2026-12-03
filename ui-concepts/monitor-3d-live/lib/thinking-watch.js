@@ -167,6 +167,7 @@ function createWatch(deps = {}) {
   const session = typeof deps.session === 'function' ? deps.session : () => null;
   const record = typeof deps.record === 'function' ? deps.record : async () => null;
   const read = typeof deps.read === 'function' ? deps.read : async () => null;
+  const readContent = typeof deps.readContent === 'function' ? deps.readContent : null;
   const stat = typeof deps.stat === 'function' ? deps.stat : statOf;
   const post = typeof deps.post === 'function' ? deps.post : () => {};
   const schedule = typeof deps.schedule === 'function' ? deps.schedule : later;
@@ -209,11 +210,17 @@ function createWatch(deps = {}) {
     try { kind = found.kind; agent = found.agent; sessionId = found.session; } catch { return NOTHING; }
     // lib/hub-client.js answers {kind: 'none'} also when the hub did not answer: one such look says nothing.
     if (kind !== 'session' || !C.isSessionId(sessionId)) return result(empty('gone'));
+    w.agent = agent; w.session = sessionId;
     if (RECORD_AGENTS.includes(agent)) return findRecord(w, agent, sessionId);
     if (agent !== 'claude') return OTHER;
     let entry;
     try { entry = await session(sessionId); } catch { return NOTHING; }
     if (!live(w)) return NOTHING;
+    if (!entry && typeof deps.claudeRecord === 'function') {
+      const foundRecord = await deps.claudeRecord(sessionId, found.cwd);
+      if (!live(w)) return NOTHING;
+      if (foundRecord) entry = { transcript: foundRecord.file };
+    }
     if (!entry || typeof entry !== 'object') return result(empty('ended'));   // no session file, or one caught half-written
     let file;
     try { file = entry.transcript; } catch { return NOTHING; }
@@ -269,7 +276,16 @@ function createWatch(deps = {}) {
       if (!live(w)) return undefined;
     }
     // Claude Code's transcript is read as it always was, with no options; another tool's in its own format.
-    const pending = Promise.resolve().then(() => (w.format ? read(w.file, { format: w.format }) : read(w.file)));
+    const pending = Promise.resolve().then(async () => {
+      const answer = w.format ? await read(w.file, { format: w.format }) : await read(w.file);
+      if (w.content && readContent && live(w)) {
+        try {
+          const content = await readContent(w.file, { agent: w.agent, session: w.session });
+          if (live(w) && content) post({ type: 'session-content', id: w.id, ...content });
+        } catch { /* never log session text */ }
+      }
+      return answer;
+    });
     reading = pending;
     try { return await pending; } finally { if (reading === pending) reading = null; }
   }
@@ -291,10 +307,10 @@ function createWatch(deps = {}) {
   }
 
   /** Watch the agent node `id`, in place of any earlier watch. Its first look is FIRST_MS away. */
-  function watch(id) {
+  function watch(id, content = false) {
     stop();
     if (typeof id !== 'string') return;
-    const w = { id, file: '', format: '', seen: '', doubt: null, said: '', shownThoughts: false, slow: false, cancel: null };
+    const w = { id, content, file: '', format: '', seen: '', doubt: null, said: '', shownThoughts: false, slow: false, cancel: null };
     now = w;
     next(w, FIRST_MS);
   }

@@ -1,5 +1,18 @@
 # Wyarden changelog
 
+## 0.6.5
+
+- The inspector opens on the work itself. File changes show the recorded diff, web searches show the query and returned URLs and results, and tool selections show the recorded request and response.
+- Select an agent to read its conversation, shell commands and output, or recorded tool activity in the monitor. Thinking remains available below the conversation.
+
+## 0.6.4
+
+- Show the recorded command line for Codex Bash calls.
+
+## 0.6.3
+
+- Removed the List view and footer from the monitor. The scene supports keyboard navigation and announces the selected node and collector status to screen readers.
+
 ## 0.6.2
 
 - Floor layouts reuse the projected corners and hit areas of stationary nodes during live updates. Camera movement, resizing, and changes to a node’s size or position refresh its geometry.

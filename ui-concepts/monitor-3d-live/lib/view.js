@@ -21,6 +21,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const C = require('./contract.js');
 const actions = require('./actions.js');
 const { callRequest, readCall } = require('./call-details.js');
+const { readSession } = require('./session-content.js');
 const thinking = require('./thinking.js');
 const { checkThinking, createWatch } = require('./thinking-watch.js');
 
@@ -81,6 +82,8 @@ class MonitorView {
       resolve: target => this.deps.client.resolve(target),
       session: id => deps.session?.('claude:' + id),
       record: (agent, id) => deps.record?.(agent, id),
+      claudeRecord: (id, cwd) => deps.record?.('claude', id, cwd),
+      readContent: readSession,
       read: thinking.readThinking, post: m => this.post(m), schedule: deps.schedule
     });
   }
@@ -172,6 +175,7 @@ class MonitorView {
   setScope(scope) {
     if (!validScope(scope)) return;
     this.callRequest = null;
+    this.thinking.stop();
     void this.context.workspaceState.update(SCOPE_KEY, scope);
     if (this.ready) this.deps.client.update({ scope });
   }
@@ -201,7 +205,7 @@ class MonitorView {
       // The page names a node, never a path; the answer goes to this page only. checkThinking and the watch never throw.
       const request = checkThinking(message);
       if (!request) return;
-      if (request.target && this.ready) this.thinking.watch(request.target.id); else this.thinking.stop();
+      if (request.target && this.ready) this.thinking.watch(request.target.id, message.content === true); else this.thinking.stop();
     } else if (message.type === 'act') {
       const request = actions.checkAct(message);
       if (!request) return;

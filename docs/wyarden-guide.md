@@ -1,22 +1,22 @@
 # Wyarden user guide
 
-Wyarden 0.6.2 shows live Claude Code, Codex, Grok Build, and Antigravity sessions. A session's working directory determines which workspace chip it appears under. **All open** shows the sessions across connected editor windows.
+Wyarden 0.6.5 shows live Claude Code, Codex, Grok Build, and Antigravity sessions. A session's working directory determines which workspace chip it appears under. **All open** shows the sessions across connected editor windows.
 
 ## Install and check the download
 
-For the four-provider source build, run `node ui-concepts/monitor-3d-live/tools/pack.js` from the repository root. The packer writes `wyarden-monitor-3d-0.6.2.vsix` in `ui-concepts/monitor-3d-live/dist/`. In the Command Palette, choose **Extensions: Install from VSIX…** and select that file. After an update, reload each connected window once its active work is finished. Published previews list their own version, supported providers, and downloads. [Release downloads](https://github.com/r-spring/wyarden/releases)
+For the four-provider source build, run `node ui-concepts/monitor-3d-live/tools/pack.js` from the repository root. The packer writes `wyarden-monitor-3d-0.6.5.vsix` in `ui-concepts/monitor-3d-live/dist/`. In the Command Palette, choose **Extensions: Install from VSIX…** and select that file. After an update, reload each connected window once its active work is finished. Published previews list their own version, supported providers, and downloads. [Release downloads](https://github.com/r-spring/wyarden/releases)
 
-You can also install the 0.6.2 build from a shell in the directory containing the VSIX.
+You can also install the 0.6.5 build from a shell in the directory containing the VSIX.
 
 ```sh
-code --install-extension wyarden-monitor-3d-0.6.2.vsix
-codium --install-extension wyarden-monitor-3d-0.6.2.vsix
+code --install-extension wyarden-monitor-3d-0.6.5.vsix
+codium --install-extension wyarden-monitor-3d-0.6.5.vsix
 ```
 
 Use the command for your editor. Install the extension in each editor profile whose windows you want Wyarden to see. On Windows, the following command prints the local build's SHA-256. For a published VSIX, compare its hash with the checksum supplied for that version.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\wyarden-monitor-3d-0.6.2.vsix
+Get-FileHash -Algorithm SHA256 -LiteralPath .\wyarden-monitor-3d-0.6.5.vsix
 ```
 
 For a release that supplies `SHA256SUMS`, run this command in the download directory.
@@ -47,7 +47,8 @@ Run **Wyarden 3D Monitor: Choose Workspace** if you prefer a list. A chip repres
 
 - In NEXUS, an agent is an icosahedron and a subagent is a dodecahedron. Other looks draw them in their own shapes, and the legend shows which. Zoomed out, each agent is named by its model and effort, such as "Opus 5.5 · xhigh". Zoom in for the first 30 characters of its session title, and closer still for its state, the workspace names and the names of tools, files and servers. The wheel zooms toward the pointer. Point to an agent to see more of its title and the call it is making now, or the last one it made.
 - In NEXUS the view arranges each session's activity in a column, with its tools, MCP servers, and resources on floors. Each of the other 18 looks arranges the scene its own way: a street map, a tower, a page of music, a wall chart, and so on. In every look, lines show calls between nodes. As more elements arrive, floor tiles extend and the other looks add rows of elements to their layouts.
-- Click any node to open its inspector, then click a call to see **What the agent sent** and **What came back**. For Bash, these are the command line and its output. The inspector marks missing inputs or results as unrecorded. **List** opens the scene as text. A resource's access feed shows its 50 latest accesses, including the operation, member, grade, tool, caller and outcome when available. Workspace folders and URL hosts group accesses across sessions in the current scope. Press **Ctrl+Enter** on a file to open it beside the monitor. Wyarden offers a picker for grouped files and asks before opening a URL in your browser.
+- Click a resource or tool to see its recorded work. File changes display a diff or the original and replacement text. Web searches show the query, URLs and results. Shell commands show their output. The inspector includes the agent's purpose when its tool call supplies one. Use **Earlier**, **Later** or the file selector to inspect other work on the same node.
+- Click an agent to read its **Conversation**. Switch to **Terminal** for recorded shell commands and output, or **Tool activity** for the tools it used. Press **Ctrl+Enter** on a file to open it beside the monitor. Wyarden offers a picker for grouped files and asks before opening a URL in your browser.
 - Since 0.1.7, select a Claude Code agent to see the thinking its session has done, newest first, in the **Thinking** section under its details. It stays current while the agent is selected. In the 14 transcripts measured, most thinking left only a count. In six probe sessions, Claude Code wrote thinking text only when the session was started with the hidden `--thinking-display summarized` flag. For a session that has thought without that flag, the section counts the thoughts and says no text was recorded. A subagent's thinking is not shown.
 - Since 0.2.1, select a Codex, Grok Build, or Antigravity agent to see its reasoning in the same **Thinking** section. Wyarden reads it from that tool's own record of the session. What you see depends on the tool:
   - **Codex** keeps reasoning text only while its reasoning summaries are on (the `model_reasoning_summary` setting in Codex's config), and not for every step. With summaries off, the section counts the reasoning and shows no text. In the Codex sessions measured on one machine, every turn since October ran with summaries off.
@@ -75,7 +76,7 @@ To undo the settings changes, run **Wyarden 3D Monitor: Remove Collectors**. Rev
 
 ## Privacy and local state
 
-Wyarden's hub listens on loopback on the machine where the editor extension runs. It keeps scene metadata such as names, relative paths, timestamps and call outcomes. The editor window separately reads the selected call's input and output from the last 4 MiB of its provider session record. The inspector displays them as text in that window and clears them when the selection changes. Check call details, session titles and the **Thinking** section before sharing screenshots.
+Wyarden's hub listens on loopback on the machine where the editor extension runs. It keeps scene metadata such as names, relative paths, timestamps and call outcomes. The editor window reads the last 4 MiB of the selected provider's local session record for conversation, commands and call details. The inspector displays that material in the selected window and clears it when the selection changes. Terminal shows commands and output the provider recorded. Check the inspector before sharing screenshots.
 
 The hub keeps connection details in `~/.wyarden-monitor/hub.json`. The editor remembers the scope and view for each workspace. When no monitor tab is open, Wyarden pauses its session and transcript polling. Remote editor environments have their own sessions and hub.
 

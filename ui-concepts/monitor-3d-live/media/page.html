@@ -2,7 +2,7 @@
 <!--
   Wyarden 3D monitor: the page's markup, a template the extension host fills.
   It is ui-concepts/monitor-3d/index.html with the simulated-feed controls taken out and a workspace
-  toolbar and a status line put in (docs/monitor-3d/05-working-mockup.md section 8.2).
+  toolbar put in (docs/monitor-3d/05-working-mockup.md section 8.2).
   The host replaces three placeholders by plain text: the policy, the nonce and the address of the
   media folder (no trailing slash). No inline script, no inline style and no "on" attribute, so the
   policy needs neither 'unsafe-inline' nor 'unsafe-eval'.
@@ -16,7 +16,7 @@
 <link rel="stylesheet" nonce="{{nonce}}" href="{{base}}/style.css">
 </head>
 <body>
-<a class="skip" href="#twin">Skip to the list of everything in the scene</a>
+<a class="skip" href="#scene">Skip to the scene</a>
 
 <header class="bar">
   <div class="brand"><strong>Monitor 3D</strong><span>Live agent sessions in the open workspaces. A click selects; nothing here edits.</span></div>
@@ -44,24 +44,19 @@
 </div>
 
 <main class="work">
-  <nav class="twin-panel" aria-label="Everything in the scene, as a list">
-    <h2>List</h2>
-    <p class="hint" id="twin-help">The scene as text. Up and Down move the selection; Ctrl+Enter opens a file or address, or shows a session.</p>
-    <div id="twin" role="listbox" tabindex="0" aria-label="Everything in the scene" aria-describedby="twin-help"></div>
-  </nav>
-
   <section class="stage" aria-label="Scene">
     <canvas id="scene" tabindex="0" role="application" aria-label="3D scene: agents, tools, resources and MCP servers" aria-describedby="scene-help"></canvas>
-    <p id="scene-help" class="sr-only">Arrow keys move the selection: Left and Right along a floor, Up and Down between floors. Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected agent's column alone, Ctrl+Enter opens the selected file or address, or shows the selected session. Shift with an arrow key turns the camera, plus and minus zoom, F frames everything, R resets the camera. The list next to the scene holds the same items as text.</p>
+    <p id="scene-help" class="sr-only">Arrow keys move the selection: Left and Right along a floor, Up and Down between floors. Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected agent's column alone, Ctrl+Enter opens the selected file or address, or shows the selected session. Shift with an arrow key turns the camera, plus and minus zoom, F frames everything, R resets the camera.</p>
     <p id="empty" class="empty-scene" role="note">Waiting for the hub…</p>
     <div class="view-buttons" id="view-buttons" role="group" aria-label="View">
       <button type="button" id="frame">Frame all</button>
       <button type="button" id="spread" aria-pressed="false">Separate floors</button>
       <button type="button" id="isolate" aria-pressed="false">Isolate</button>
       <button type="button" id="tidy">Tidy</button>
-      <button type="button" id="list-toggle" aria-pressed="false">List</button>
     </div>
     <p id="live" class="sr-only" role="status" aria-live="polite"></p>
+    <p id="status" class="sr-only">Hub: starting…</p>
+    <p id="status-live" class="sr-only" role="status" aria-live="polite"></p>
   </section>
 
   <aside class="side" aria-label="Details">
@@ -72,13 +67,6 @@
     </details>
   </aside>
 </main>
-
-<!-- No status line on screen (the owner, 30 November 2026). The hub and the collectors are still said to a screen reader,
-     and the Status command prints them in the Output panel. -->
-<footer class="sr-only">
-  <p id="status">Hub: starting…</p>
-  <p id="status-live" class="sr-only" role="status" aria-live="polite"></p>
-</footer>
 
 <script nonce="{{nonce}}" src="{{base}}/layout.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/model.js"></script>

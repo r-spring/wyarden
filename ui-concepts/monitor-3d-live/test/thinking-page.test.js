@@ -31,7 +31,7 @@ const SECTION = `(() => {
     items: [...b.querySelectorAll('.thoughts li')].map(li => [(li.querySelector('time') || { textContent: '' }).textContent, li.querySelector('.thought-text').textContent]),
     after: b.previousElementSibling && b.previousElementSibling.id, shown: !b.hidden && b.getClientRects().length > 0 };
 })()`;
-const start = id => ({ v: 1, type: 'thinking', target: { class: 'agent', id } });
+const start = id => ({ v: 1, type: 'thinking', target: { class: 'agent', id }, content: true });
 const stop = { v: 1, type: 'thinking', target: null };
 const thinkingPosted = posted => posted.filter(m => m.type === 'thinking');
 const T1 = Date.parse('2026-01-02T03:04:05.000Z'), T2 = Date.parse('2026-01-02T03:04:09.000Z'), T3 = Date.parse('2026-01-02T13:20:00.000Z');
@@ -361,7 +361,7 @@ describe('the thinking section in a headless browser', () => {
     assert.ok(!JSON.stringify(posted).includes(CANARY), 'not posted to the host');
     assert.ok(!JSON.stringify(posted).includes('newest'), 'nothing derived from it either');
     for (const m of thinkingPosted(posted)) assert.ok(m.target === null || (Object.keys(m).join() === 'type,target,v' && Object.keys(m.target).join() === 'class,id'), 'a request holds a node id and nothing else');
-    for (const selector of ['#live', '#status-live', '#status', '#inspector', '#twin']) {
+    for (const selector of ['#live', '#status-live', '#status', '#inspector']) {
       assert.ok(!(await h.eval(`document.querySelector(${JSON.stringify(selector)}).textContent`)).includes(CANARY), 'not in ' + selector);
     }
     assert.ok((await h.eval("document.getElementById('thinking').textContent")).includes(CANARY), 'it is on screen, where it belongs');

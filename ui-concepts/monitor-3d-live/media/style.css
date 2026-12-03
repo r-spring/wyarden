@@ -16,7 +16,7 @@ body { margin: 0; display: flex; flex-direction: column; overflow: hidden; backg
 /* A panel may have its own ink (dark panels beside a light stage): --panel-ink and its four relatives.
    The stage's values are kept under other names on <body>, because a variable cannot fall back on itself. */
 body { --stage-ink: var(--ink); --stage-text: var(--text); --stage-muted: var(--muted); --stage-line: var(--line); --stage-accent: var(--accent); }
-.bar, .scopes, .twin-panel, .side, .view-buttons, .empty-scene {
+.bar, .scopes, .side, .view-buttons, .empty-scene {
   --ink: var(--panel-ink, var(--stage-ink)); --text: var(--panel-text, var(--stage-text)); --muted: var(--panel-muted, var(--stage-muted));
   --line: var(--panel-line, var(--stage-line)); --accent: var(--panel-accent, var(--stage-accent));
   color: var(--text);
@@ -82,21 +82,10 @@ button:disabled { opacity: .5; cursor: default; }
 .chip-needs { flex: none; color: var(--needs); font-weight: 600; white-space: nowrap; }
 .chip-note { flex: none; color: var(--muted); font-style: italic; white-space: nowrap; }
 
-.work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 276px; }
-/* The list is folded away at every width (the owner, 30 November 2026): it stays in the page for screen readers and the
-   keyboard, and "List" shows it over the scene. */
-.twin-panel { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
-body.show-list .twin-panel { position: fixed; z-index: 20; left: 0; bottom: 0; top: var(--bar-height, 44px); width: 240px; height: auto; margin: 0; clip-path: none; overflow: auto; box-shadow: 4px 0 18px #0006; }
-.twin-panel, .side { background: var(--panel); min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.twin-panel { border-right: 1px solid var(--line); padding: 10px 0 0; display: flex; flex-direction: column; }
-.twin-panel h2, .side h2 { font: 600 12px/1.3 var(--head-font, var(--ui)); color: var(--ink); }
-.twin-panel h2, .twin-panel .hint { padding: 0 12px; }
+.work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(305px, 35vw, 520px); }
+.side { background: var(--panel); min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.side h2 { font: 600 12px/1.3 var(--head-font, var(--ui)); color: var(--ink); }
 .hint { font-size: 11px; color: var(--muted); }
-#twin { flex: 1; min-height: 0; overflow: auto; margin-top: 8px; padding-bottom: 12px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.twin-title { padding: 8px 12px 3px; font-size: 11px; font-weight: 600; color: var(--muted); position: sticky; top: 0; background: var(--panel); }
-.twin-row { padding: 2px 12px 2px 20px; font-size: 11px; cursor: pointer; overflow-wrap: anywhere; border-left: 2px solid transparent; }
-.twin-row:hover { color: var(--ink); }
-.twin-row[aria-selected="true"] { color: var(--ink); border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 
 .stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
 canvas#scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
@@ -118,19 +107,28 @@ canvas#scene:focus-visible { outline-offset: -3px; }
 .insp-head canvas { flex: none; }
 .insp-class { font-size: 11px; color: var(--muted); }
 .insp-head h2 { font-size: 14px; overflow-wrap: anywhere; }
-.insp-state { display: flex; align-items: center; gap: 6px; margin: 8px 0 2px; color: var(--ink); }
-.insp-state canvas { flex: none; }
-.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin-top: 8px; }
-.facts dt { color: var(--muted); }
-.facts dd { color: var(--ink); overflow-wrap: anywhere; }
 /* The small spaced headings may have a font of their own (--label-font): small monospace under serif headings. */
 .side h3 { margin: 12px 0 4px; font: 600 11px/1.3 var(--label-font, var(--head-font, var(--ui))); color: var(--muted); text-transform: var(--label-case, uppercase); letter-spacing: var(--label-spacing, .6px); }
-.plain li { font: 11px/1.5 var(--font); overflow-wrap: anywhere; }
-.plain .call-row { margin-bottom: 7px; color: var(--muted); }
-.call-row summary { cursor: pointer; color: var(--ink); }
-.call-payload { margin: 5px 0 7px 12px; }
-.call-heading { font-weight: 600; }
-.call-payload pre { margin: 2px 0; padding: 4px 6px; border-left: 2px solid var(--line); max-height: 14em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; color: var(--ink); font: 11px/1.5 var(--vscode-editor-font-family, monospace); }
+.activity-session, .activity-operation { margin-top: 10px; min-width: 0; }
+.activity-controls { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; }
+.activity-button { font-size: 11px; }
+.activity-file { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--muted); }
+.activity-file select { max-width: 100%; min-width: 0; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); padding: 3px 5px; }
+.activity-card { margin: 8px 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius, 3px); }
+.activity-card h3 { margin: 0 0 3px; color: var(--ink); text-transform: none; letter-spacing: normal; font: 600 14px/1.4 var(--ui); }
+.activity-context { color: var(--muted); overflow-wrap: anywhere; }
+.activity-outcome { color: var(--needs); margin: 3px 0; }
+.activity-field { margin-top: 8px; }
+.activity-field:first-child { margin-top: 0; }
+.activity-field h4 { margin: 0 0 3px; color: var(--muted); font: 600 11px/1.4 var(--ui); overflow-wrap: anywhere; }
+.activity-text { margin: 0; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+pre.activity-text { padding: 5px 7px; background: color-mix(in srgb, var(--panel) 85%, var(--ink)); font: 11px/1.5 var(--vscode-editor-font-family, monospace); }
+.activity-diff span { display: inline; }
+.activity-text .added, .activity-text.added { background: color-mix(in srgb, var(--panel) 77%, #36a878); }
+.activity-text .removed, .activity-text.removed { background: color-mix(in srgb, var(--panel) 77%, #cb5261); }
+.activity-result { padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.activity-result:last-child { border-bottom: 0; }
+.activity-url { color: var(--accent); user-select: text; }
 .empty { color: var(--muted); }
 /* Thinking: a selected session's own, as text. Its height is bounded and it scrolls on its own, so a long list
    never pushes the legend off the panel or squeezes the inspector shut. A thought keeps its line breaks. */
@@ -142,8 +140,8 @@ canvas#scene:focus-visible { outline-offset: -3px; }
 .thoughts time { display: block; font: 10px/1.4 var(--font); color: var(--muted); }
 .thought-text { font-size: 11px; line-height: 1.5; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Give the call readout and thinking room above the legend. */
-#inspector:has(.call-row details[open]) ~ #legend,
-#thinking:not([hidden]) ~ #legend { max-height: 30%; }
+#inspector:has(.activity-session, .activity-operation) ~ #legend,
+#thinking:not([hidden]) ~ #legend { max-height: 22%; }
 
 #legend { flex: none; max-height: 46%; overflow: auto; border-top: 1px solid var(--line); padding: 7px 12px 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 #legend h3 { margin-top: 7px; }
@@ -156,7 +154,7 @@ canvas#scene:focus-visible { outline-offset: -3px; }
 .legend-wide { grid-template-columns: 1fr; }
 
 @media (max-width: 1100px) {
-  .work { grid-template-columns: minmax(0, 1fr) 244px; }
+  .work { grid-template-columns: minmax(0, 1fr) clamp(244px, 33vw, 365px); }
   .brand span { display: none; }
 }
 /* A narrow tab: the monitor beside an editor, which is where a file opened from the scene goes. The scene keeps the

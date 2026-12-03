@@ -1,13 +1,13 @@
 /* Wyarden 3D monitor, working mock-up: everything about a node that is not drawing.
  *
  * - the reading order and the keyboard moves from node to node;
- * - the list twin of the scene (the same nodes as rows of text, for screen readers);
+ * - the screen reader description of the selected node;
  * - the inspector's facts and lists.
  *
  * Copied from ui-concepts/monitor-3d/nav.js. Changed for live data: an agent shows its folder and
  * where its calls come from (Claude Code's hooks, exact, or the transcript, derived).
  * Changed again at the owner's word: an agent is named by its provider (the scene's caption says
- * "CLAUDE"), so the list and the inspector name the provider, its tab's title and its workspace.
+ * "CLAUDE"), so the inspector names the provider, its tab's title and its workspace.
  * In the scene the title shows only under the pointer; here it is always written out.
  *
  * Pure functions of the model: no DOM here, so they can be tested in Node.
@@ -88,7 +88,7 @@
     return id;
   }
 
-  /* ---------- the list twin ---------- */
+  /* ---------- the screen reader description ---------- */
 
   /** One line of text that says what a node is, its state in words, and its counts. An agent's first
       sentence says, in this order: its provider, its tab's title in quotes, its workspace, its state. */
@@ -107,33 +107,6 @@
     const what = { subagent: 'subagent', tool: 'tool', resource: 'resource', mcp: 'MCP server' }[n.of];
     return 'Stack: ' + plural(n.count, what) + ' folded' + (n.open ? ', ' + n.open + ' in use' : '') + '.';
   }
-  /**
-   * The scene as groups of rows. Agents waiting for the owner come first, longest wait first; then
-   * each session's column; then the MCP servers. Every standing node has exactly one row in the
-   * column and server groups (`key` equals its id); an attention row repeats an agent (`key` differs).
-   */
-  function rows(model) {
-    const groups = [], waiting = [];
-    for (const n of model.nodes.values()) if (n.cls === 'agent' && n.status === 'needs') waiting.push(n);
-    waiting.sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1));
-    if (waiting.length) groups.push({ title: 'Needs you (' + waiting.length + ')', rows: waiting.map(n => ({ key: 'attention ' + n.id, id: n.id, text: line(n, model) })) });
-    for (const col of model.columnsInUse()) {
-      const list = [];
-      for (const floor of L.floorsOf(col)) for (const id of cellNodes(model, col, floor)) list.push({ key: id, id, text: line(model.nodes.get(id), model) });
-      groups.push({ col, title: columnTitle(model, col), rows: list });
-    }
-    const servers = cellNodes(model, L.DOCK, 'mcp');
-    if (servers.length) groups.push({ title: 'MCP servers, at the boundary', rows: servers.map(id => ({ key: id, id, text: line(model.nodes.get(id), model) })) });
-    return groups;
-  }
-  /** A column's group title: its agent's provider and the workspace it works in (its folder when no workspace is named). */
-  function columnTitle(model, col) {
-    const session = model.sessions.get(model.columns[col]), agent = session && model.nodes.get(session.agentId);
-    if (!agent) return 'Column ' + (col + 1);
-    const space = text(agent.space);
-    return 'Column ' + (col + 1) + ': ' + (space ? providerName(agent.kind) + ' in ' + space : agentName(agent));
-  }
-
   /* ---------- the inspector ---------- */
 
   /** Whether a double-click or Ctrl+Enter on this node asks the host to open something. */
@@ -168,10 +141,10 @@
   const duration = c => c.ms == null ? '' : c.ms + ' ms';
   const newestFirst = (a, b) => b.t - a.t;
 
-  // The identifiers travel with the row for the host lookup. Only its label is rendered.
-  function callRow(session, call, caller, finished, label, access) {
-    return { key: JSON.stringify([session.key, call, access]), session: session.key, call, sub: caller?.sub, finished,
-      label: label.filter(Boolean).join('  ·  ') };
+  // The identifiers travel with the row for the host lookup.
+  function callRow(session, call, caller, finished, label, info) {
+    return { key: JSON.stringify([session.key, call, info.access]), session: session.key, call, sub: caller?.sub, finished,
+      label: label.filter(Boolean).join('  ·  '), ...info };
   }
 
   function callLists(n, model, lists, expanded) {
@@ -180,15 +153,16 @@
     const matches = c => n.cls === 'agent' || c.target === n.id || c.caller === n.id;
     for (const s of sessions) {
       if (!s) continue;
-      const actor = n.cls === 'mcp' ? sessionName(model.nodes.get(s.agentId)) : '';
+      const actor = sessionName(model.nodes.get(s.agentId));
       for (const [id, c] of s.calls) if (matches(c)) {
         const tool = c.port || model.nodes.get(c.target)?.label || 'Tool';
-        const row = callRow(s, id, model.nodes.get(c.caller), false, [tool, actor, 'open']);
+        const row = callRow(s, id, model.nodes.get(c.caller), false, [tool, n.cls === 'mcp' && actor, 'open'], { tool, actor, state: 'open', at: c.t });
         open.push({ t: c.t, row });
       }
       const failures = (s.failures || []).filter(matches);
       for (const c of [...s.history].reverse()) if (matches(c) && !failures.some(f => f.call === c.call && f.t === c.t)) {
-        const row = callRow(s, c.call, model.nodes.get(c.caller), c.ok != null, [c.what, actor, callStatus(c), duration(c)]);
+        const row = callRow(s, c.call, model.nodes.get(c.caller), c.ok != null, [c.what, n.cls === 'mcp' && actor, callStatus(c), duration(c)],
+          { tool: c.what, actor, state: callStatus(c), at: c.t });
         recent.push({ t: c.t, row });
       }
       for (const c of failures) {
@@ -196,7 +170,9 @@
           const res = model.nodes.get(id), a = res?.access?.find(x => x.call === c.call);
           return a ? a.member || res.group : '';
         }).filter(Boolean);
-        const row = callRow(s, c.call, model.nodes.get(c.caller), true, [c.what, actor, ...new Set(names), callStatus({ ...c, ok: false }), duration(c)]);
+        const state = callStatus({ ...c, ok: false });
+        const row = callRow(s, c.call, model.nodes.get(c.caller), true, [c.what, n.cls === 'mcp' && actor, ...new Set(names), state, duration(c)],
+          { tool: c.what, actor, member: names[0], state, at: c.t });
         failed.push({ t: c.t, row });
       }
     }
@@ -262,8 +238,9 @@
         const current = session.calls.get(a.call);
         const finished = session.history.findLast(c => c.call === a.call && (c.t === a.t || c.t > a.t && c.touched?.includes(resource.id)));
         const outcome = finished ? callStatus(finished) : current && current.t <= a.t ? 'open' : '';
+        const tool = a.tool || finished?.what, member = a.member || n.group;
         return callRow(session, a.call, caller, finished?.ok != null,
-          [actor, a.tool || finished?.what, a.op, a.member || n.group, a.grade, outcome], [a.t, a.member]);
+          [actor, tool, a.op, member, a.grade, outcome], { tool, actor, member, op: a.op, state: outcome, at: a.t, access: [a.t, a.member] });
       });
       out.lists.push({ title: 'Access feed', items: rows.length ? rows : ['Waiting for the next reported access.'] });
       if (touches > rows.length) fact('Earlier accesses', touches - rows.length);
@@ -292,6 +269,6 @@
     return out;
   }
 
-  const api = { order, move, rows, line, describe, clock, opens, act, sourceOf, providerName, providerOf, agentName, columnTitle };
+  const api = { order, move, line, describe, clock, opens, act, sourceOf, providerName, providerOf, agentName };
   if (inNode) module.exports = api; else root.MonitorNav = api;
 })(typeof window === 'undefined' ? globalThis : window);

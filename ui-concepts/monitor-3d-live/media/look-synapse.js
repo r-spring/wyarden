@@ -175,7 +175,7 @@
         'everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected cell alone, ' +
         'Ctrl+Enter opens the selected file or address. A drag slides along the gap and tilts, Shift- or right-drag ' +
         'turns round the cells, Shift with Left or Right slides, plus and minus zoom, F frames everything, R goes ' +
-        'back to the start. The list next to the scene holds the same items as text.'
+        'back to the start.'
     },
     // The camera's words. At the starting turn no two beads of a cell fall on one point of the screen. A drag slides
     // along the gap (layout.axis) and tilts, Shift- or right-drag turns round the cells, the wheel zooms, and

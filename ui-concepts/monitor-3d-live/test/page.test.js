@@ -85,7 +85,7 @@ describe('the live page in a headless browser', () => {
     assert.ok(source.includes('content="{{csp}}"'));
   });
 
-  it('a single resource click follows new accesses and keeps the last result at rest', T, async () => {
+  it('a resource click follows edits and can select another file in the group', T, async () => {
     await h.open();
     const scope = S.KEYS.shop, base = { v: 1, agent: 'claude', session: 'feed-fixture', ws: 'scope-fixture', grade: 'exact', src: 'hook:test' };
     let seq = 0;
@@ -95,26 +95,27 @@ describe('the live page in a headless browser', () => {
     await sleep(250);
     const resource = await h.eval(findNode("n => n.cls === 'resource'"));
     await h.click(resource.x, resource.y);
-    assert.match(await h.eval(text('#inspector')), /Access feed.*read.*before.js/);
+    assert.match(await h.eval(text('#inspector')), /Read.*before\.js/i);
     const call = 'fixture-edit', tool = 'Edit';
     await h.deliver(S.eventRecords(scope, [
       event({ ev: 'tool.start', call, tool }),
       event({ ev: 'resource.touch', kind: 'file', op: 'write', path: 'src/after.js', call })
     ]));
     await sleep(250);
-    assert.match(await h.eval(text('#inspector')), /Edit.*write.*after.js.*open/);
+    assert.match(await h.eval(text('#inspector')), /Edit.*after\.js.*In progress/);
     await h.deliver(S.eventRecords(scope, [event({ ev: 'tool.end', call, tool, ok: false, error: 'denied' })]));
     await sleep(250);
-    assert.match(await h.eval(text('#inspector')), /write.*after.js.*failed: denied.*read.*before.js/);
+    assert.match(await h.eval(text('#inspector')), /Edit.*after\.js.*failed: denied/);
     await h.deliver(S.eventRecords(scope, [
       event({ session: 'peer-fixture', ev: 'session.info', title: 'Check the report' }),
       event({ session: 'peer-fixture', ev: 'resource.touch', kind: 'file', op: 'search', path: 'src/peer.js' }),
       event({ session: 'unrelated', ws: 'another-project', ev: 'resource.touch', kind: 'file', op: 'read', path: 'src/other.js' })
     ]));
     await sleep(250);
+    await h.eval("(() => { const file = document.querySelector('#inspector select'); file.value = 'peer.js'; file.dispatchEvent(new Event('change')); })()");
     const feed = await h.eval(text('#inspector'));
-    assert.match(feed, /Check the report.*search.*peer.js/);
-    assert.doesNotMatch(feed, /other.js|fixture-edit|peer-fixture|feed-fixture|UTC/);
+    assert.match(feed, /peer\.js.*Check the report/);
+    assert.doesNotMatch(feed, /Access feed|other.js|fixture-edit|peer-fixture|feed-fixture|UTC/);
     assert.equal(await h.eval('Monitor3D.state.selected'), resource.id);
   });
 
@@ -214,7 +215,7 @@ describe('the live page in a headless browser', () => {
     const acts = posted.filter(m => m.type === 'act');
     assert.deepEqual(acts, []);
     assert.equal(await h.eval('Monitor3D.state.expanded'), file.id);
-    assert.match(await h.eval(text('#inspector')), /Access feed/);
+    assert.equal(await h.eval(text('#inspector .insp-class')), 'Resource');
     assert.doesNotMatch(await h.eval(text('#inspector')), /First observed|Last observed|UTC/);
     assert.ok(posted.filter(m => m.type === 'select').length <= 1, 'one select for the two clicks of a double-click');
     assert.equal(posted.filter(m => !['act', 'select', 'call-details'].includes(m.type)).length, 0);
@@ -229,7 +230,7 @@ describe('the live page in a headless browser', () => {
     const focus = [{ v: 1, type: 'act', action: 'focus', target: { class: 'agent', id: agent.id } }];
     assert.deepEqual(posted.filter(m => m.type === 'act'), focus, 'a double-click on an agent asks to show its session, once');
     assert.ok(posted.filter(m => m.type === 'select').length <= 1, 'one select for the two clicks of a double-click');
-    assert.deepEqual(posted.filter(m => !['act', 'select', 'call-details'].includes(m.type)), [{ v: 1, type: 'thinking', target: { class: 'agent', id: agent.id } }], 'and its thinking is asked for, once');
+    assert.deepEqual(posted.filter(m => !['act', 'select', 'call-details'].includes(m.type)), [{ v: 1, type: 'thinking', target: { class: 'agent', id: agent.id }, content: true }], 'its session record is asked for once');
 
     await h.click(file.x, file.y);
     await sleep(200);
@@ -332,13 +333,30 @@ describe('the live page in a headless browser', () => {
     assert.equal(await h.eval(visible('#empty')), false, 'the sentence goes when a session is live');
   });
 
-  it('9. the status line: hub in this window with no collector; connected with one; port held by another program', T, async () => {
+  it('9. no list, footer or In VS Code section, with status still announced', T, async () => {
     await h.open();
     assert.equal(await h.eval(text('#status')), 'Hub: starting…');
     const scene = S.scene({ agents: 3, ms: 60000 });
     const sessions = scene.model.sessions.size;
     await h.deliver(S.workspaces({ hidden: 2 }));
     await h.deliver(scene.message);
+    const chrome = await h.eval(`(() => {
+      const nodes = [...Monitor3D.model.nodes.values()].filter(n => !n.folded);
+      const inspector = document.querySelector('#inspector');
+      const inspected = new Set();
+      const oldSections = [];
+      for (const node of nodes) {
+        const kind = node.cls === 'resource' ? node.kind : node.cls;
+        if (inspected.has(kind)) continue;
+        Monitor3D.select(node.id, 'scene');
+        inspected.add(kind);
+        if (/In VS Code|What is wired now|A click selects it/.test(inspector.textContent)) oldSections.push(kind);
+      }
+      return { inspected: [...inspected], oldSections, listOrFooter: !!document.querySelector('#list-toggle, #twin, footer') };
+    })()`);
+    assert.ok(chrome.inspected.includes('tool') && chrome.inspected.includes('file'), chrome.inspected.join(', '));
+    assert.deepEqual(chrome.oldSections, []);
+    assert.equal(chrome.listOrFooter, false);
     await h.deliver(S.hub('up', 'hub', { state: 'missing', folders: 2, installed: 0 }));
     await sleep(200);
     const install = 'Claude Code collector: not installed. Calls are read from transcripts (derived). To install: run “Wyarden 3D Monitor: Set Up Collectors…” from the Command Palette.';
@@ -355,7 +373,7 @@ describe('the live page in a headless browser', () => {
 
     await h.deliver(S.hub('blocked', 'client', { state: 'installed', folders: 3, installed: 3 }));
     assert.match(await h.eval(text('#status')), /^Hub: another program holds its port\./);
-    assert.equal(await h.eval("getComputedStyle(document.getElementById('status').parentElement).clipPath"), 'inset(50%)', 'said to a screen reader, never shown: the page has no status line');
+    assert.equal(await h.eval("getComputedStyle(document.getElementById('status')).clipPath"), 'inset(50%)', 'said to a screen reader, never shown: the page has no status line');
   });
 
   it('reports native collector availability and Codex approval in the page and the selected session', T, async () => {
@@ -368,7 +386,8 @@ describe('the live page in a headless browser', () => {
       grok: { state: 'installed', folders: 1, installed: 1 },
       antigravity: { state: 'partly', folders: 1, installed: 0 }
     } });
-    await h.eval('document.querySelector("[data-node=\\"a:codex:fixture-thread\\"]").click()');
+    await h.eval('Monitor3D.select("a:codex:fixture-thread", "scene")');
+    await h.eval("document.querySelector('[data-inspector-control=tools]').click()");
     assert.match(await h.eval(text('#status')), /Codex collector: awaiting hook approval in \/hooks\. Grok Build collector: installed\. Antigravity collector: partially configured\./);
     assert.match(await h.eval(text('#status-live')), /awaiting hook approval/);
     assert.match(await h.eval(text('#inspector')), /Session activity can be discovered through the Codex app server\. Awaiting hook approval/);
@@ -376,7 +395,7 @@ describe('the live page in a headless browser', () => {
     assert.match(await h.eval(text('#inspector')), /Live calls appear on the next hook event/);
   });
 
-  it('10. no editing control anywhere: no input, select, textarea, form or contenteditable', T, async () => {
+  it('10. the selected agent offers conversation, terminal and tool activity in a read-only inspector', T, async () => {
     await h.open();
     await h.deliver(S.workspaces({}));
     await h.deliver(S.scene({ agents: 4 }).message);
@@ -386,15 +405,12 @@ describe('the live page in a headless browser', () => {
     assert.ok(agent, 'an agent to click');
     await h.click(agent.x, agent.y);
     await sleep(200);
-    assert.equal(await h.eval('document.querySelectorAll("input, select, textarea, form, [contenteditable]").length'), 0);
-    assert.equal(await h.eval('document.querySelectorAll("#inspector button, #inspector a").length'), 0, 'the inspector has labels, not controls');
+    assert.equal(await h.eval('document.querySelectorAll("input, textarea, form, [contenteditable]").length'), 0);
+    assert.deepEqual(await h.eval("[...document.querySelectorAll('#inspector button')].map(button => button.textContent)"),
+      ['Conversation', 'Terminal', 'Tool activity']);
     // The inspector has no "In VS Code" section (the owner, 30 November 2026: it can go for good).
     assert.equal(await h.eval("[...document.querySelectorAll('#inspector h3')].filter(e => e.textContent === 'In VS Code').length + document.querySelectorAll('#inspector .actions').length"), 0);
-    const facts = await h.eval("[...document.querySelectorAll('#inspector .facts dt')].map(d => d.textContent + ': ' + d.nextElementSibling.textContent)");
-    assert.ok(facts.some(f => /^Folder: /.test(f)), facts.join(' | '));
-    assert.doesNotMatch(await h.eval(text('#inspector')), /Session id|\bTurn:|UTC/);
-    assert.ok(facts.some(f => /^Calls: (exact, from (Claude Code's|the agent's) hooks|derived, read from the transcript; set up the collector for exact calls)$/.test(f)), facts.join(' | '));
-    assert.match(await h.eval(text('#inspector .insp-state')), /\((exact|derived)\)/, 'the grade stays visible');
+    assert.doesNotMatch(await h.eval(text('#inspector')), /Session id|\bTurn:|UTC|Calls made/);
   });
 
   it('11. captions: 0 overlapping pairs after a 12-agent snapshot', T, async () => {
@@ -827,35 +843,26 @@ describe('the live page in a headless browser', () => {
     assert.ok((await h.eval('window.__drawn.texts')).some(t => t.text === 'AGENTS'), 'the floor keeps its title');
   });
 
-  it('24. session.info: a new tab title reaches the inspector and the list; a new workspace name relabels the tile and the column', T, async () => {
+  it('24. session.info: a new tab title reaches the inspector; a new workspace name relabels the tile', T, async () => {
     await h.open();
     const scene = S.scene({ agents: 4 });
     await h.deliver(scene.message);
     await sleep(600);
     const s = [...scene.model.sessions.values()][0], agent = scene.model.nodes.get(s.agentId);
     await h.eval(`Monitor3D.select(${JSON.stringify(agent.id)}, 'model')`);
-    const facts = () => h.eval("Object.fromEntries([...document.querySelectorAll('#inspector .facts dt')].map(d => [d.textContent, d.nextElementSibling.textContent]))");
-    let f = await facts();
-    assert.equal(f['Tab title'], agent.title);
-    assert.equal(f.Workspace, agent.space);
-    assert.equal(f.Provider, 'Claude');
-    assert.equal(await h.eval(text('#inspector h2')), 'Claude ' + agent.root);
-    const row = () => h.eval(`(() => { const r = document.querySelector('#twin .twin-row[data-node=${JSON.stringify(agent.id)}]'); return r ? r.textContent : ''; })()`);
-    assert.match(await row(), new RegExp('^Agent: Claude, “' + agent.title + '”, in ' + agent.space + ', '));
+    assert.equal(await h.eval(text('#inspector h2')), agent.title);
+    assert.equal(await h.eval(text('#inspector .insp-class')), 'Claude · ' + agent.space);
 
     const info = { v: 1, t: scene.model.now + 1000, seq: scene.stream.lastSeq() + 1, agent: 'claude', session: s.session, ev: 'session.info', grade: 'derived', src: 'sessions-file', title: 'Ship the new invoice page', space: 'Billing Desk' };
     await h.deliver(S.eventRecords(scene.scope, [info]));
     await sleep(500);
-    f = await facts();
-    assert.equal(f['Tab title'], 'Ship the new invoice page');
-    assert.equal(f.Workspace, 'Billing Desk');
-    assert.match(await row(), /^Agent: Claude, “Ship the new invoice page”, in Billing Desk, /);
-    assert.ok((await h.eval('[...document.querySelectorAll("#twin .twin-title")].map(t => t.textContent)')).includes('Column ' + (s.col + 1) + ': Claude in Billing Desk'), 'the column names its new workspace');
+    assert.equal(await h.eval(text('#inspector h2')), 'Ship the new invoice page');
+    assert.equal(await h.eval(text('#inspector .insp-class')), 'Claude · Billing Desk');
     assert.ok((await h.eval('Monitor3D.view.tileLabels.map(t => t.text)')).includes('BILLING DESK'), 'the tile is relabelled');
     assert.deepEqual(h.errors, []);
   });
 
-  it('25. a subagent shows its own session; the list\'s double-click and Ctrl+Enter do as the scene\'s; a tool asks for nothing; the help says so', T, async () => {
+  it('25. a subagent shows its own session; a tool asks for nothing; the help says so', T, async () => {
     await h.open();
     const scene = S.scene({ agents: 4 });
     await h.deliver(scene.message);
@@ -902,35 +909,7 @@ describe('the live page in a headless browser', () => {
       ];
     })()`), [{ action: 'focus', class: 'agent', id: owner }, null, null, null, null]);
 
-    // The list: a double-click on an agent's row, then Ctrl+Enter with the focus on the list. It is folded away until "List" opens it.
-    assert.equal(await h.eval("getComputedStyle(document.querySelector('.twin-panel')).clipPath"), 'inset(50%)', 'the list starts folded away');
-    await h.eval("document.getElementById('list-toggle').click()");
-    await sleep(100);
-    const agentId = [...scene.model.sessions.values()][0].agentId;
-    const row = await h.eval(`(() => {
-      const r = document.querySelector('#twin .twin-row[data-node=${JSON.stringify(agentId)}]');
-      if (!r) return null;
-      r.scrollIntoView({ block: 'center' });        // not 'nearest': a group's title sticks to the top of the list and can cover the row
-      const b = r.getBoundingClientRect(), x = b.left + Math.min(40, b.width / 2), y = b.top + b.height / 2, at = document.elementFromPoint(x, y);
-      return at && at.closest('.twin-row') === r ? { x, y } : null;
-    })()`);
-    assert.ok(row, 'the agent\'s row can be pointed at');
-    await h.clearPosted();
-    await h.dblclick(row.x, row.y);
-    await sleep(400);
-    posted = await h.posted();
-    assert.deepEqual(posted.filter(m => m.type === 'act'), focus(agentId), 'a double-click on an agent\'s row asks to show its session, once');
-    assert.deepEqual(posted.filter(m => m.type === 'select'), [{ v: 1, type: 'select', target: { class: 'agent', id: agentId } }]);
-    assert.deepEqual(posted.filter(m => m.type === 'thinking'), [{ v: 1, type: 'thinking', target: { class: 'agent', id: agentId } }], 'its thinking is asked for, once');
-    assert.equal(posted.filter(m => m.type !== 'call-details').length, 3);
-    await h.eval(`Monitor3D.select(${JSON.stringify(sub.id)}, 'model')`);
-    await keysTo('twin');
-    await h.clearPosted();
-    await h.key('Enter', 'Enter', 13, 2);
-    await sleep(200);
-    assert.deepEqual(await h.posted(), focus(owner), 'Ctrl+Enter in the list on a subagent asks to show its session, once');
-
-    // A tool: a double-click selects it. Neither gesture asks the host to open anything.
+    // A tool: a double-click selects it, and neither it nor Ctrl+Enter asks the host for anything.
     const tool = await h.eval(findNode("n => n.cls === 'tool'"));
     assert.ok(tool, 'a tool to double-click');
     await h.clearPosted();
@@ -943,9 +922,8 @@ describe('the live page in a headless browser', () => {
     await sleep(200);
     assert.deepEqual(await h.posted(), [], 'Ctrl+Enter on a tool asks for nothing');
 
-    // The help for the list and for the scene says what Ctrl+Enter does now.
-    assert.equal(await h.eval(text('#twin-help')), 'The scene as text. Up and Down move the selection; Ctrl+Enter opens a file or address, or shows a session.');
-    assert.equal(await h.eval(text('#scene-help')), 'Arrow keys move the selection: Left and Right along a floor, Up and Down between floors. Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected agent\'s column alone, Ctrl+Enter opens the selected file or address, or shows the selected session. Shift with an arrow key turns the camera, plus and minus zoom, F frames everything, R resets the camera. The list next to the scene holds the same items as text. To move in 3D in any look: Alt-drag looks around, the middle button or Alt-Shift-drag slides through the scene, Alt and the wheel dolly, and W, A, S, D, Q and E fly.');
+    // The scene help describes Ctrl+Enter.
+    assert.equal(await h.eval(text('#scene-help')), 'Arrow keys move the selection: Left and Right along a floor, Up and Down between floors. Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected agent\'s column alone, Ctrl+Enter opens the selected file or address, or shows the selected session. Shift with an arrow key turns the camera, plus and minus zoom, F frames everything, R resets the camera. To move in 3D in any look: Alt-drag looks around, the middle button or Alt-Shift-drag slides through the scene, Alt and the wheel dolly, and W, A, S, D, Q and E fly.');
     assert.deepEqual(h.errors, []);
   });
 

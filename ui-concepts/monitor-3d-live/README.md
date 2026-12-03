@@ -51,9 +51,9 @@ Use the look and theme switchers, view buttons and keyboard controls in the moni
 
 ## What you can see
 
-Select a node and open a call in its inspector to see **What the agent sent** and **What came back**. For Bash this shows the command line and its output. For other tools the inspector shows the recorded arguments and result. Each missing field is marked as unrecorded.
+Select a resource or tool to see the recorded work. The inspector shows file diffs, search queries and returned URLs, shell commands and output, questions and answers, and the actual inputs and results of other tools. Use **Earlier** and **Later** to inspect more work on the selected node.
 
-A failed tool or MCP server carries a small cross. **Failed calls** lists the tool, the files it touched and why the call failed.
+Select an agent to read its **Conversation**, **Terminal** or **Tool activity**. A failed tool or MCP server carries a small cross.
 
 ![The Bash tool selected, with a cross, and its one failed call listed in the inspector](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/failed-calls.png)
 
@@ -84,7 +84,7 @@ Since 0.5.0 a look and its colours are chosen apart. A **look** is where things 
 - **Selecting a Claude Code agent reads its transcript** (since 0.1.7), in the editor window that opened the monitor, for its thinking. The transcript is found once, through Claude Code's session files; then its last 4 MB is read, and read again only when the file's size or time has changed, looked at every 3 seconds while the agent stays selected and that monitor is showing. Nothing of it is kept: the text is shown on that monitor's page and is gone when the selection moves.
 - **Selecting a Codex, Grok Build or Antigravity agent reads that tool's own record of the session** (since 0.2.1) for its reasoning. The host finds the record by listing the provider's session folders. A record that has yet to appear is looked for again every 15 seconds. Once found, the host checks for changes every 3 seconds and reads the last 4 MiB when it changes.
 - **Polling follows the monitor.** While a monitor shows a workspace, the hub reads Claude Code session files every 3 seconds, on Linux lists which Codex, Grok Build and Antigravity processes hold a session's own file open (process names, their folders and the names of their open files; no file is opened), checks available Codex discovery independently and reads available Claude transcripts every 0.7 seconds. The status bar shows live session counts during polling.
-- **Privacy.** The shared hub keeps scene metadata such as tool names, relative paths, times and call outcomes. The editor window reads the selected call's input and output directly from the provider's recent local session record. Call details and thinking appear as text in that window and are cleared when the selection moves. They stay out of the hub, logs and saved view state. Review them before sharing a screenshot.
+- **Privacy.** The shared hub keeps scene metadata such as tool names, relative paths, times and call outcomes. The editor reads recent conversation, commands, tool inputs and results, and thinking from the selected provider's local record. That text appears in the selected window and stays out of the hub, logs and saved view state. Review it before sharing a screenshot.
 - **Collector review.** Claude Code profiles include `~/.claude`, folders in `~/.claude-accounts`, and `CLAUDE_CONFIG_DIR` when set. Codex honors `CODEX_HOME` and Grok Build honors `GROK_HOME`. The previews show Wyarden’s own entries and hide settings values and tokens. Wyarden writes after confirmation and preserves other hooks.
 
 To remove everything: run **Remove Collectors**, uninstall the extension, and delete `~/.wyarden-monitor`.
