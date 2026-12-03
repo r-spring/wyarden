@@ -180,6 +180,7 @@ function createHubCore(options = {}) {
   const startFields = s => Object.assign(rootField(s), typeof s.title === 'string' ? { title: s.title } : {},
     s.owners.length ? { space: spaceOf(s) } : {}, s.status === 'present' && !s.hookSeen ? { source: 'process' } : {},
     s.model ? { model: s.model } : {}, s.effort ? { effort: s.effort } : {});
+  const waitReason = waitingFor => /permission/i.test(waitingFor || '') ? 'permission' : 'question';
   /** The status a session-file session had, as events, so a workspace that opens later shows it as it is. */
   function statusEvents(s, t, src, from, to) {
     const out = [];
@@ -187,7 +188,7 @@ function createHubCore(options = {}) {
     if (to === 'busy') out.push(envelope(s, t, 'turn.start', src, {}));
     else if (to === 'idle' && from === 'present') out.push(envelope(s, t, 'session.start', src, startFields(s)));
     else if (to === 'idle' && from !== undefined) out.push(envelope(s, t, 'turn.end', src, { outcome: 'done', asks: false }));
-    else if (to === 'waiting') out.push(envelope(s, t, 'wait.start', src, { why: /permission/i.test(s.waitingFor || '') ? 'permission' : 'question' }));
+    else if (to === 'waiting') out.push(envelope(s, t, 'wait.start', src, { why: waitReason(s.waitingFor) }));
     return out;
   }
   /** Put a live session into each owner's model and into `all`, wherever it is not yet. */
@@ -316,8 +317,8 @@ function createHubCore(options = {}) {
       if (keptCwd(item.configDir)) s.configDir = item.configDir;
       s.misses = 0;
       better(s, source);
-      const before = s.status;
-      if (!localCodex) s.waitingFor = typeof item.waitingFor === 'string' ? item.waitingFor.slice(0, 200) : undefined;
+      const before = s.status, beforeReason = waitReason(s.waitingFor);
+      if (!localCodex && status !== undefined) s.waitingFor = typeof item.waitingFor === 'string' ? item.waitingFor.slice(0, 200) : undefined;
       const discovered = (provider === 'codex' || byProcess) && !s.hookSeen;
       if (discovered) s.lastAt = t;
       if (fresh || (discovered && s.ended)) {
@@ -336,7 +337,8 @@ function createHubCore(options = {}) {
       }
       if (status === undefined) continue;
       s.status = status;
-      if (s.hookSeen || s.ended || status === before) continue;      // a collector's word is better than the file's
+      const reasonChanged = status === 'waiting' && waitReason(s.waitingFor) !== beforeReason;
+      if (s.hookSeen || s.ended || (status === before && !reasonChanged)) continue;      // a collector's word is better than the file's
       for (const e of statusEvents(s, t, source, before, status)) onEvent(s, e, t);
     }
     for (const s of [...sessions.values()]) {

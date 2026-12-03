@@ -290,6 +290,21 @@ test('setLiveSessions, known with no hook: a status change gives turn and wait e
   assert.deepEqual(step('busy'), ['f turn.start']);
 });
 
+test('desktop discovery updates the reason when a session keeps waiting', () => {
+  const h = harness();
+  h.win('A', [P], 'all');
+  const poll = (status, waitingFor) => {
+    h.clear();
+    h.core.setLiveSessions([{ agent: 'codex', session: 'waiting', cwd: P, status, waitingFor }], h.clock.now(), 'codex');
+    return h.records('A').filter(e => e.ev === 'wait.start').map(e => e.why);
+  };
+  assert.deepEqual(poll('waiting', 'permission'), ['permission']);
+  assert.deepEqual(poll(undefined), []);
+  assert.deepEqual(poll('waiting'), ['question']);
+  assert.deepEqual(poll('waiting'), []);
+  assert.deepEqual(poll('waiting', 'permission'), ['permission']);
+});
+
 test('Codex discovery preserves its source, coexists with Claude, and ages only its own successful misses', () => {
   const h = harness();
   h.win('A', [P], contract.ALL);
