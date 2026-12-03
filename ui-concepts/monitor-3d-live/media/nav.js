@@ -172,6 +172,20 @@
   const failedList = (out, items) => { if (items.length) out.lists.push({ title: 'Failed calls (' + items.length + ')', items }); };
   const ownerLabel = (n, model) => { const s = model.sessions.get(n.owner); const a = s && model.nodes.get(s.agentId); return a ? agentName(a) : ''; };
 
+  function bashCalls(n, session, lists) {
+    const open = [...session.calls].filter(([, call]) => call.target === n.id).map(([id, call]) => ({
+      id, open: true, label: [clock(call.t), 'Bash exec', 'open'].join('  ·  ')
+    }));
+    const recent = session.history.filter(call => call.what === 'Bash').reverse().sort((a, b) => b.t - a.t).map(call => ({
+      id: call.call, open: false, label: [clock(call.t), 'Bash exec',
+        call.ok == null ? 'end not observed' : call.ok ? 'ok' :
+          call.error && call.error !== 'tool_error' ? 'failed: ' + call.error : 'failed',
+        call.ms == null ? '' : call.ms + ' ms'].filter(Boolean).join('  ·  ')
+    }));
+    if (open.length) lists.push({ title: 'Open calls', items: open });
+    if (recent.length) lists.push({ title: 'Recent observed calls', items: recent });
+  }
+
   /** Everything the inspector shows for a node: facts as label and value, and lists. */
   function describe(n, model, expanded = false) {
     const state = stateOf(n), out = {
@@ -180,6 +194,7 @@
       facts: [], lists: []
     };
     const fact = (label, value) => { if (value !== '' && value != null) out.facts.push([label, String(value)]); };
+    const bashSession = n.cls === 'tool' && n.tool === 'Bash' && n.owner?.startsWith('codex:') ? model.sessions.get(n.owner) : null;
     if (n.cls === 'agent') {
       const s = model.sessions.get(n.owner);
       out.title = agentName(n);
@@ -203,6 +218,7 @@
       fact('Tool', n.tool); fact('Kind of call', n.toolClass); fact('Agent', ownerLabel(n, model));
       fact('Calls', n.calls + ', ' + n.open + ' open, ' + n.failed + ' failed'); fact('Last call', result(n));
       failedList(out, failedCalls([model.sessions.get(n.owner)], model, n.id));
+      if (bashSession) bashCalls(n, bashSession, out.lists);
     } else if (n.cls === 'mcp') {
       fact('Server', n.server); fact('Configured in', n.source ? n.source + ' settings' : '');
       fact('Calls', n.calls + ', ' + n.open + ' open, ' + n.failed + ' failed'); fact('Last call', result(n));
@@ -259,6 +275,7 @@
     if (expanded) {
       fact('First observed', clock(n.first)); fact('Last observed', clock(n.last));
       if (n.outcome) fact('Last turn outcome', n.outcome);
+      if (bashSession) return out;
       const sessions = n.cls === 'mcp' ? [...n.usedBy].map(key => model.sessions.get(key)) : [model.sessions.get(n.owner)];
       const matches = c => n.cls === 'agent' || c.target === n.id || c.caller === n.id || c.touched?.includes(n.id);
       const open = [], recent = [];
