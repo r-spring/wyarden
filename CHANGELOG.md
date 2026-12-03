@@ -1,5 +1,12 @@
 # Wyarden changelog
 
+## 0.6.7
+
+- Every look uses the same mouse controls. Left-drag rotates, the mouse wheel zooms toward the pointer, and right-drag pans. Star Chart also supports keyboard movement from its starting view.
+- The inspector shows why an agent is waiting, opens subagent activity sooner, and preserves separate replies that use the same wording.
+- Collector commands verify the local hub before sending event data. Run **Set Up Collectors…** again to update older collectors, then restart the affected providers and review any pending Codex hooks in `/hooks`.
+- File actions check the resolved workspace path. The monitor applies stricter permissions to its local configuration and limits the amount of recorded activity it loads for display.
+
 ## 0.6.6
 
 - Click a Claude Code or Codex subagent to read its recorded conversation, shell commands and output, and tool inputs and results. Thinking summaries remain available when recorded.
