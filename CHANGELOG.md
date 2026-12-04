@@ -1,6 +1,6 @@
 # Wyarden changelog
 
-## Unreleased
+## 0.6.8
 
 - On Windows, the Claude Code collector starts Node.js directly with an argument list. The earlier command line failed on every event where Claude Code runs hooks through Git Bash, so the monitor received no Claude Code events. Run **Set Up Collectors…** again to replace it, then start a fresh Claude Code session.
 
