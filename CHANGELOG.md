@@ -1,5 +1,9 @@
 # Wyarden changelog
 
+## Unreleased
+
+- On Windows, the Claude Code collector starts Node.js directly with an argument list. The earlier command line failed on every event where Claude Code runs hooks through Git Bash, so the monitor received no Claude Code events. Run **Set Up Collectors…** again to replace it, then start a fresh Claude Code session.
+
 ## 0.6.7
 
 - Every look uses the same mouse controls. Left-drag rotates, the mouse wheel zooms toward the pointer, and right-drag pans. Star Chart also supports keyboard movement from its starting view.

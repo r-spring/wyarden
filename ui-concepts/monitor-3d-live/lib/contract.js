@@ -198,6 +198,18 @@ function isBridgeCommand(command, provider, event) {
   return ["collector-v1.js' ", "collector-v2.js' "].some(name => script.endsWith(name + provider + ' ' + event));
 }
 
+/**
+ * A command hook of ours in either form a set-up has written: one command line (isBridgeCommand), or a program with
+ * an argument list, which its provider starts with no shell: `args` is then the collector file, the provider, the event.
+ */
+function isBridgeHook(hook, provider, event) {
+  if (hook === null || typeof hook !== 'object' || hook.type !== 'command') return false;
+  if (!Array.isArray(hook.args)) return isBridgeCommand(hook.command, provider, event);
+  const [file, ...rest] = hook.args;
+  return typeof file === 'string' && /(?:^|[\\/])collector-v[12]\.js$/.test(file) &&
+    rest.length === 2 && rest[0] === provider && rest[1] === event;
+}
+
 /* ---------- paths ---------- */
 
 const isWinPath = p => /^[A-Za-z]:[\\/]/.test(p) || /^\\\\[^\\]/.test(p);
@@ -420,7 +432,7 @@ module.exports = {
   monitorHome, hubFile, readHubFile, ensureHubFile, validHub, token,
   checkedEntry, protectMonitorFile,
   hookPath, hookUrl, isHookUrl,
-  isBridgeCommand, newNonce, nonceFresh, signRequest, checkRequest, hubProof, sameText, actionPath, ACTION_WAIT_MS,
+  isBridgeCommand, isBridgeHook, newNonce, nonceFresh, signRequest, checkRequest, hubProof, sameText, actionPath, ACTION_WAIT_MS,
   isWinPath, isAbsolute, isNetworkPath, isLocalPath, isFsRoot, flavour, lexical, realOf, normPath, wsKey, relativeIn, isInside, MAX_PATH, MAX_CLIMB,
   windowKey, windowKeyOf, windowName,
   sessionRoot, rootInfo, keptPath,

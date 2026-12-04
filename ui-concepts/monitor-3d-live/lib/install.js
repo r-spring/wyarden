@@ -12,7 +12,8 @@
  * not survive that round trip exactly is refused, not rewritten.
  *
  * An entry is ours only when it is an object with `type: "http"` and a `url` that passes
- * `contract.isHookUrl`. Never by position, never by a comment: a user may move, reorder or copy it.
+ * `contract.isHookUrl`, or with `type: "command"` and a collector command that passes
+ * `contract.isBridgeHook`. Never by position, never by a comment: a user may move, reorder or copy it.
  */
 'use strict';
 const crypto = require('node:crypto');
@@ -47,12 +48,14 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const isOurs = (h, event) => isObject(h) && (
   (h.type === 'http' && contract.isHookUrl(h.url) && h.url.endsWith('/claude')) ||
-  (h.type === 'command' && contract.isBridgeCommand(h.command, AGENT, event)));
+  contract.isBridgeHook(h, AGENT, event));
+/** A value of an entry: text, a number, or the argument list, which is the same list when each text in it is. */
+const sameValue = (a, b) => Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((v, i) => v === b[i]) : a === b;
 /** The same keys and values as the current entry, in any order: a reordered entry is not rewritten. */
 function isCurrent(h, want) {
   if (!want) return true;
   const keys = Object.keys(want);
-  return Object.keys(h).length === keys.length && keys.every(k => own(h, k) && h[k] === want[k]);
+  return Object.keys(h).length === keys.length && keys.every(k => own(h, k) && sameValue(h[k], want[k]));
 }
 function checkHub(hub) {
   if (!hub || !contract.isHookUrl(contract.hookUrl(hub, AGENT))) throw new TypeError('install: a hub with a port and an ingest token is needed.');
@@ -560,10 +563,15 @@ function planBridge(dir, file) {
 }
 
 /** What set-up would write in each folder. Nothing is written. */
-function plan(dirs, hub, { commandFor } = {}) {
+function plan(dirs, hub, { commandFor, argvFor } = {}) {
   checkHub(hub);
+  // An argument list where the bridge gives one (Windows): Claude Code then starts Node itself, and no shell reads a path.
+  const run = event => {
+    const argv = argvFor?.(AGENT, event);
+    return argv ? { command: argv[0], args: argv.slice(1) } : { command: commandFor(AGENT, event) };
+  };
   const want = commandFor
-    ? event => ({ type: 'command', command: commandFor(AGENT, event), timeout: 2, onFailure: 'continue' })
+    ? event => ({ type: 'command', ...run(event), timeout: 2, onFailure: 'continue' })
     : () => entryFor(hub);
   return Array.from(dirs || [], dir => guarded(dir, () => {
     const { c, doc } = readFolder(dir);

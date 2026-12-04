@@ -51,15 +51,25 @@ function bridgeFor(home) {
   const node = executable('node');
   const windows = process.platform === 'win32';
   const powershell = windows && path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const known = (provider, event) => !!node && !!providers[provider]?.command && providers[provider].events.includes(event);
   const commandFor = (provider, event) => {
-    if (!node || !providers[provider]?.command || !providers[provider].events.includes(event)) return null;
+    if (!known(provider, event)) return null;
     if (!windows) return [shWord(node), shWord(file), provider, event].join(' ');
     if (!/^[a-z]:\\[a-z0-9_\\.-]+$/i.test(powershell) || !fs.existsSync(powershell)) return null;
     // Codex can choose cmd or PowerShell. A fixed PowerShell launcher passes paths with spaces through either shell.
     const script = '& ' + [psWord(node), psWord(file), provider, event].join(' ');
     return powershell + ' -NoProfile -NonInteractive -EncodedCommand ' + Buffer.from(script, 'utf16le').toString('base64');
   };
-  return { dir: path.dirname(file), file, node, commandFor };
+  // Claude Code on Windows runs a command line through Git Bash, which drops the backslashes of the unquoted launcher
+  // path, so that line never starts. Given a program and its arguments, it starts the program itself, with no shell.
+  const argvFor = (provider, event) => (windows && provider === 'claude' && known(provider, event) ? [node, file, provider, event] : null);
+  return { dir: path.dirname(file), file, node, commandFor, argvFor };
+}
+
+/** True when the bridge can write this provider's command in one of its forms. */
+function runnable(bridge, provider) {
+  const event = providers[provider].events[0];
+  return !!(bridge.argvFor?.(provider, event) || bridge.commandFor(provider, event));
 }
 
 function dirsFor(provider, options) {
@@ -70,11 +80,11 @@ function dirsFor(provider, options) {
 
 async function status(provider, hub, bridge) {
   const spec = providers[provider], dirs = dirsFor(provider);
-  if (dirs.length && spec.command && !bridge.commandFor(provider, spec.events[0])) {
+  if (dirs.length && spec.command && !runnable(bridge, provider)) {
     return { state: 'runtime-unavailable', folders: dirs.length, installed: 0 };
   }
   const binary = provider === 'codex' ? executable('codex') : undefined;
-  const options = { commandFor: bridge.commandFor, executable: binary };
+  const options = { commandFor: bridge.commandFor, argvFor: bridge.argvFor, executable: binary };
   const rows = provider === 'codex' && !binary
     ? await spec.status(dirs, hub, { ...options, inspectHooks: async () => null })
     : await spec.status(dirs, hub, options);
@@ -92,8 +102,7 @@ async function status(provider, hub, bridge) {
 }
 
 function plan(provider, dirs, hub, bridge, mode) {
-  if (dirs.length && providers[provider].command && mode === 'add' &&
-      !bridge.commandFor(provider, providers[provider].events[0])) {
+  if (dirs.length && providers[provider].command && mode === 'add' && !runnable(bridge, provider)) {
     return dirs.map(dir => ({ file: provider === 'claude' ? path.join(dir, install.FILE) : providers[provider].fileIn(dir),
       error: 'The collector needs Node.js on the editor’s PATH and Windows PowerShell on Windows.' }));
   }
@@ -115,7 +124,7 @@ function preview(provider, change, mode, bridge) {
         Array.isArray(groups) && groups.some(group => group.hooks?.some(h => provider === 'codex'
           ? h?.type === 'command' && h.statusMessage === require('./providers/codex-config.js').MARKER
           : (h?.type === 'http' && C.isHookUrl(h.url) && h.url.endsWith('/' + provider)) ||
-            (h?.type === 'command' && C.isBridgeCommand(h.command, provider, event))));
+            C.isBridgeHook(h, provider, event)));
       if (owned) events.push(event);
     }
     const result = { collector: spec.label, entries: events };
