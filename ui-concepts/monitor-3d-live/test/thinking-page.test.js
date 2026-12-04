@@ -47,6 +47,8 @@ describe('the thinking section in a headless browser', () => {
   before(async () => { if (!skip) h = await Harness.start(browser.path); });
   after(async () => { if (h) await h.close(); });
   const posted = async () => (await h.posted()).filter(message => message.type !== 'call-details');
+  /** A thought's time as the page writes it, by the timestamp settings in force (media/nav.js when). */
+  const label = at => h.eval(`MonitorNav.when(${at}, Monitor3D.times, Date.now())`);
 
   /** A fresh page with a scene of four agents. */
   async function scene(options) {
@@ -147,11 +149,12 @@ describe('the thinking section in a headless browser', () => {
     assert.equal(got.shown, true);
     assert.equal(got.status, '6 thoughts recorded. The newest 4 are shown. 1 more left no text.');
     assert.deepEqual(got.items, [
-      ['13:20:00 UTC', 'The newest invented thought.\n\nIt keeps its empty line.'],
-      ['03:04:09 UTC', trap],
+      [await label(T3), 'The newest invented thought.\n\nIt keeps its empty line.'],
+      [await label(T2), trap],
       ['', 'An invented thought with no time.'],
-      ['03:04:05 UTC', 'The oldest invented thought.']
+      [await label(T1), 'The oldest invented thought.']
     ]);
+    assert.match(got.items[0][0], /\d:\d{2}:00 · \d+ (mo|yr) ago$/, 'a time and how long ago, by default');
     assert.equal(await h.eval("document.querySelectorAll('#thinking img, #thinking b').length + document.querySelectorAll('img').length"), 0, 'the markup is text: no img, no b');
     assert.equal(await h.eval("document.querySelectorAll('#thinking .thoughts li')[2].querySelector('time')"), null, 'no time label when the time is not known');
     assert.equal(await h.eval("document.querySelector('#thinking time').dateTime"), '2026-01-02T13:20:00.000Z');
@@ -383,7 +386,7 @@ describe('the thinking section in a headless browser', () => {
       const got = await h.eval(SECTION);
       assert.deepEqual([got.shown, got.status, got.items], [true, reading, []], kind + ': the section is shown');
       await h.deliver(recorded(id, [{ at: T1, text: 'Invented, for ' + kind + '.' }]));
-      assert.deepEqual((await h.eval(SECTION)).items, [['03:04:05 UTC', 'Invented, for ' + kind + '.']]);
+      assert.deepEqual((await h.eval(SECTION)).items, [[await label(T1), 'Invented, for ' + kind + '.']]);
     }
     // An agent of a kind the host reads nothing for: one stop (from the agent before), no section.
     const unknown = kinds.zed;
@@ -500,7 +503,7 @@ describe('the thinking section in a headless browser', () => {
     // The harness's own marker after each message is one unknown message: a thinking message adds nothing to `ignored`.
     const ignored = await h.eval('Monitor3D.feed.ignored');
     await h.deliver(ok);
-    assert.deepEqual((await h.eval(SECTION)).items, [['03:04:09 UTC', 'Would replace it.']], 'a good message after them is shown');
+    assert.deepEqual((await h.eval(SECTION)).items, [[await label(T2), 'Would replace it.']], 'a good message after them is shown');
     assert.equal(await h.eval('Monitor3D.feed.ignored'), ignored + 1, 'a thinking message is handled, not counted as ignored');
   });
 });

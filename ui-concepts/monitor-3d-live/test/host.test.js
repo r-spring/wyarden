@@ -172,11 +172,12 @@ test('ready: the page gets the editor\'s light or dark, the owner\'s themes, hub
   view.show();
   const panel = vscode.panels[0];
   say(panel, { v: 1, type: 'ready' });
-  assert.deepEqual(panel.posted.map(m => m.type), ['look', 'themes', 'hub', 'workspaces']);
+  assert.deepEqual(panel.posted.map(m => m.type), ['look', 'themes', 'settings', 'hub', 'workspaces']);
   assert.ok(panel.posted.every(m => m.v === 1));
   assert.equal(panel.posted[0].kind, 'dark');
   assert.deepEqual(panel.posted[1], { v: 1, type: 'themes', themes: null }, 'an editor with no settings API sends no themes');
-  panel.posted.splice(1, 1);
+  assert.deepEqual(panel.posted[2], { v: 1, type: 'settings', timestamps: {} }, 'and no timestamp settings: the page keeps its defaults');
+  panel.posted.splice(1, 2);
   assert.deepEqual(panel.posted[1], { v: 1, type: 'hub', state: 'up', role: 'hub', collectors: { claude: { state: 'missing', folders: 2, installed: 0 } } });
   assert.deepEqual(panel.posted[2].here, [C.wsKey('/home/example/proj')]);
   assert.equal(panel.posted[2].hidden, 1);

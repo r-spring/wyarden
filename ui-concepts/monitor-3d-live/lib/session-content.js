@@ -7,6 +7,12 @@ const { safeId, safeName } = require('./contract.js');
 const MAX_ENTRIES = 120;
 const MAX_TEXT = 16000;
 const clip = value => typeof value === 'string' && value.length > MAX_TEXT ? value.slice(0, MAX_TEXT) + '\n[truncated]' : value;
+/** A record's own time in ms: Claude Code's and Codex's `timestamp`, Grok Build's agentTimestampMs, Antigravity's created_at. */
+function timeOf(row) {
+  const value = row?.timestamp ?? row?.params?._meta?.agentTimestampMs ?? row?.created_at;
+  const t = typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN;
+  return Number.isFinite(t) && Math.abs(t) <= 8.64e15 ? t : undefined;
+}
 
 function messageText(content) {
   if (typeof content === 'string') return content;
@@ -26,6 +32,7 @@ async function readSession(file, { agent, session, sub, inline }, signal) {
     map.set(key, value);
     if (map.size > MAX_ENTRIES) { map.delete(map.keys().next().value); whole = false; }
   };
+  let at;              // the time of the record being read
   const addMessage = (role, value, key, chunk = false) => {
     if (typeof value !== 'string' || !value.trim() || (key && seen.has(key) && !chunk)) return;
     if (typeof key === 'string' && key.length > 256) key = '';
@@ -39,13 +46,14 @@ async function readSession(file, { agent, session, sub, inline }, signal) {
       last.value = value === null || last.value === null ? null : clip(displayText(last.value + value));
     }
     // Keep distinct subagent records even when a reply repeats the previous wording.
-    else if (sub || last?.value !== value || last?.role !== role) messages.push({ role, value, key, chunk });
+    else if (sub || last?.value !== value || last?.role !== role) messages.push({ role, value, key, chunk, at });
     if (messages.length > MAX_ENTRIES) { messages.shift(); whole = false; }
   };
   const addTool = (id, tool, title, finished) => {
     const call = safeId(id);
+    const started = tools.get(call)?.at ?? at;
     if (call && typeof tool === 'string' && tool) recent(tools, call, {
-      call, tool: safeName(tool), title: clip(displayText(title)) || '', ...(sub && finished && { finished: true })
+      call, tool: safeName(tool), title: clip(displayText(title)) || '', ...(started !== undefined && { at: started }), ...(sub && finished && { finished: true })
     });
   };
   const finishTool = id => {
@@ -54,13 +62,18 @@ async function readSession(file, { agent, session, sub, inline }, signal) {
   };
   const addCommand = (id, command, output) => {
     if (typeof id !== 'string' || !id || id.length > 256) return;
-    const entry = commands.get(id) || {};
+    const entry = commands.get(id) || { call: safeId(id) };
+    if (entry.at === undefined && at !== undefined) entry.at = at;
     if (command !== undefined) entry.command = clip(displayText(command));
-    if (output != null) entry.output = clip(displayText(textBlocks(output)));
+    if (output != null) {
+      entry.output = clip(displayText(textBlocks(output)));
+      if (at !== undefined) entry.end = at;
+    }
     recent(commands, id, entry);
   };
 
   for await (const row of window.records) {
+    at = timeOf(row);
     if (agent === 'claude') {
       if (!['assistant', 'user'].includes(row.type) || !claudeSessionRow(row, { session, sub, inline })) continue;
       if (!row.isMeta && !row.isVisibleInTranscriptOnly) addMessage(row.type, messageText(row.message?.content), row.uuid);
@@ -128,8 +141,8 @@ async function readSession(file, { agent, session, sub, inline }, signal) {
 
   return {
     whole,
-    messages: messages.reverse().map(message => ({ role: message.role, text: message.value })),
-    commands: [...commands.values()].reverse().map(entry => ({ command: entry.command, output: entry.output })),
+    messages: messages.reverse().map(message => ({ role: message.role, text: message.value, at: message.at })),
+    commands: [...commands.values()].reverse().map(entry => ({ command: entry.command, output: entry.output, at: entry.at, end: entry.end, call: entry.call })),
     tools: [...tools.values()].reverse()
   };
 }

@@ -147,6 +147,35 @@
           "scope": "application",
           "markdownDescription": "A command of another extension that can show a session. When a double-click on an agent finds no terminal or tab for it, the window that owns the agent's folder runs this command with `{ agent, session, cwd }`; the command answers `true` when it showed the session. Empty: no command is run."
         },
+        "wyardenMonitor.timestamps.style": {
+          "type": "string",
+          "enum": ["time-and-age", "time", "age", "off"],
+          "enumDescriptions": ["The clock time and how long ago: 14:03:22 · 2 min ago.", "The clock time only: 14:03:22.", "How long ago only: 2 min ago.", "No times. Work that is happening now still says Running now."],
+          "default": "time-and-age",
+          "scope": "application",
+          "markdownDescription": "How the monitor writes the time of each message, command, tool call, thought and file edit. Also set from the gear at the top left of the monitor."
+        },
+        "wyardenMonitor.timestamps.clock": {
+          "type": "string",
+          "enum": ["24-hour", "12-hour"],
+          "default": "24-hour",
+          "scope": "application",
+          "markdownDescription": "A 24-hour clock (14:03) or a 12-hour clock (2:03 PM) for the monitor's times."
+        },
+        "wyardenMonitor.timestamps.seconds": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "Show seconds in the monitor's times."
+        },
+        "wyardenMonitor.timestamps.timeZone": {
+          "type": "string",
+          "enum": ["local", "utc"],
+          "enumDescriptions": ["This computer's time zone.", "Coordinated Universal Time, marked UTC."],
+          "default": "local",
+          "scope": "application",
+          "markdownDescription": "The time zone of the monitor's times."
+        },
         "wyardenMonitor.themes": {
           "type": "object",
           "scope": "application",

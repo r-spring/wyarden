@@ -15,12 +15,16 @@
  *   - a look is drawn in a theme (themes.js): the look's three themes, every other theme, and the owner's own from
  *     the setting wyardenMonitor.themes, which the host sends; "Edit colours…" asks the host to open that setting;
  *   - a selected session's thinking, which this window's host reads from its transcript or record, is
- *     shown under the inspector as text, and is never saved, posted back or said aloud.
+ *     shown under the inspector as text, and is never saved, posted back or said aloud;
+ *   - every message, command, call, thought and edit in the side panel carries its time, and what is
+ *     happening now says "Running now". The gear at the top left opens the settings, which choose how a
+ *     time is written; the host keeps them in the owner's settings (wyardenMonitor.timestamps.*).
  *
  * Nothing here edits information: the chips choose what is shown, the other buttons change how it
  * is shown, and a click or a key selects. The page's own panels are
  * redrawn from a frame caused by data, so they change at most ten times a second and not at all when
- * nothing happens. No timer runs at rest.
+ * nothing happens. The one timer is the side panel's clock: once a second, and only while a time on
+ * the panel says how long ago or how long something has run. It changes text, never the scene.
  */
 (function () {
   'use strict';
@@ -47,6 +51,8 @@
     chipsSignature: '', announced: ''
   };
   const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let times = N.timeSettings(null);           // how a time is written: the owner's settings, from the host (wyardenMonitor.timestamps.*)
+  let ticker = null;                          // the side panel's clock (keepTicking)
 
   let model = M.create();
   let isolatedKey = '';                      // the session key of the isolated column (setIsolated), so Isolate follows the session
@@ -317,11 +323,7 @@
       const article = el('article', 'activity-card');
       const heading = el('header', 'file-edit-heading');
       heading.append(el('h4', '', edit.label));
-      if (typeof edit.at === 'number' && Math.abs(edit.at) <= 8.64e15) {
-        const date = new Date(edit.at), time = el('time', 'activity-context', date.toLocaleString());
-        time.dateTime = date.toISOString();
-        heading.append(time);
-      }
+      if (N.validTime(edit.at)) heading.append(stamp(edit.at));
       article.append(heading, activityField('', edit.diff, 'diff', 'Diff not recorded.'));
       panel.append(article);
     }
@@ -353,7 +355,8 @@
     const native = isSession(n) && sessionReadout.content?.tools || [];
     const known = new Set(observed.map(row => row.call));
     const rows = observed.sort((a, b) => b.at - a.at).concat(native.filter(item => item?.call && !known.has(item.call)).map(item => ({
-      key: 'recorded:' + item.call, session: n.owner, sub: n.sub, call: item.call, tool: item.tool, member: item.title, finished: item.finished
+      key: 'recorded:' + item.call, session: n.owner, sub: n.sub, call: item.call, tool: item.tool, member: item.title, finished: item.finished,
+      at: N.validTime(item.at) ? item.at : undefined
     })));
     const active = followCall(n, rows);
     if (!active) {
@@ -382,8 +385,15 @@
     content.append(el('h3', '', title));
     const detail = [active.member !== d.title ? active.member : '', !isSession(n) ? active.actor : ''].filter(Boolean).join('  ·  ');
     if (detail) content.append(el('p', 'activity-context', detail));
-    if (active.state === 'open') content.append(el('p', 'activity-context', 'In progress'));
-    else if (active.state?.startsWith('failed') || active.state === 'end not observed') content.append(el('p', 'activity-outcome', active.state));
+    // When it ran: an open call says for how long it has been running; a finished one, when it started and how long it took
+    // (a finished row's time is its end, so its start is that less its length).
+    const open = active.state === 'open', took = Number.isFinite(active.ms) ? active.ms : undefined;
+    if (open || N.validTime(active.at)) {
+      const line = el('p', 'activity-when');
+      line.append(open ? stamp(active.at, { live: 'Running now' }) : stamp(took === undefined ? active.at : active.at - took, { ms: took }));
+      content.append(line);
+    }
+    if (!open && (active.state?.startsWith('failed') || active.state === 'end not observed')) content.append(el('p', 'activity-outcome', active.state));
     if (callReadout.pending) content.append(el('p', 'empty', 'Reading the session record…'));
     else {
       for (const section of presentation?.sections || []) {
@@ -421,10 +431,16 @@
     const waiting = n.wait?.why === 'question' ? 'Waiting for your answer' :
       n.wait?.why === 'permission' ? 'Waiting for approval' : '';
     const speaker = n.sub ? d.title : N.providerName(n.kind);
+    // A command is running when the hub has its call open, or, when the hub does not know it, when it is the newest
+    // command of a working session and has no output or end yet. Which ones run is part of what the panel shows.
+    const calls = model.sessions.get(n.owner)?.calls;
+    const isLive = (item, index) => item.output === undefined && !N.validTime(item.end) &&
+      (typeof item.call === 'string' && !!calls?.has(item.call) || (index === 0 && n.status === 'working'));
+    const running = mode === 'terminal' && Array.isArray(content?.commands) ? content.commands.slice(0, visible).map((item, i) => (isLive(item, i) ? 1 : 0)).join('') : '';
     if (mode !== 'tools' && cached?.mode === mode && cached.content === content && cached.visible === visible &&
-        cached.loading === loading && cached.waiting === waiting && cached.speaker === speaker) return cached.node;
+        cached.loading === loading && cached.waiting === waiting && cached.speaker === speaker && cached.running === running) return cached.node;
     const panel = el('div', 'activity-session');
-    sessionReadout.panel = mode === 'tools' ? null : { mode, content, visible, loading, waiting, speaker, node: panel };
+    sessionReadout.panel = mode === 'tools' ? null : { mode, content, visible, loading, waiting, speaker, running, node: panel };
     const controls = el('div', 'activity-controls');
     for (const [mode, name] of [['conversation', 'Conversation'], ['terminal', 'Terminal'], ['tools', 'Tool activity']]) {
       controls.append(inspectorButton(name, mode, () => { sessionReadout.mode = mode; renderInspector(); }, sessionReadout.mode === mode));
@@ -444,10 +460,11 @@
           terminal ? 'No shell commands were recorded.' : 'No conversation was recorded.'));
       return panel;
     }
-    for (const item of items.slice(0, visible)) {
-      const article = el('article', 'activity-card');
+    for (const [index, item] of items.slice(0, visible).entries()) {
+      const article = el('article', 'activity-card'), live = terminal && isLive(item, index);
+      if (live || N.validTime(item.at)) { article.classList.add('stamped'); article.append(stamp(item.at, live ? { live: 'Running now' } : { end: item.end })); }
       if (terminal) article.append(activityField('Command', item.command, 'code', 'Command not recorded.'),
-        activityField('Output', item.output, 'code', 'Output not recorded.'));
+        activityField('Output', item.output, 'code', live ? 'No output yet.' : 'Output not recorded.'));
       else article.append(activityField(item.role === 'user' ? (n.sub ? 'Prompt' : 'You') : speaker, item.text, 'text'));
       panel.append(article);
     }
@@ -470,7 +487,17 @@
     renderInspector();
   };
 
-  function renderInspector() {
+  /** The inspector, then its times brought up to the second. */
+  function renderInspector() { drawInspector(); tick(); }
+  /** What an agent or subagent is doing and since when, under its name: "Working now · since 14:02:10 (3 min)". */
+  const NOW_WORDS = { working: 'Working now', needs: 'Waiting for you' };
+  function sessionWhen(n) {
+    if (!N.validTime(n.since)) return null;
+    const line = el('p', 'insp-when'), name = (M.STATES[n.status] || M.STATES.rest).name;
+    line.append(stamp(n.since, NOW_WORDS[n.status] ? { live: NOW_WORDS[n.status] } : { prefix: name.charAt(0).toUpperCase() + name.slice(1) }));
+    return line;
+  }
+  function drawInspector() {
     const box = $('inspector'), n = model.nodes.get(state.selected);
     followFile(n?.cls === 'resource' && n.file ? n : null);
     const focused = box.contains(document.activeElement) ? document.activeElement.dataset.inspectorControl : '';
@@ -490,6 +517,8 @@
     const caption = n.cls === 'agent' ? [N.providerName(n.kind), n.space || n.root].filter(Boolean).join(' · ') :
       n.cls === 'subagent' ? [d.className, N.providerName(N.providerOf(n, model)), d.stateName].join(' · ') : d.className;
     names.append(el('p', 'insp-class', caption), el('h2', '', (n.cls === 'agent' && n.title) || d.title));
+    const since = isSession(n) ? sessionWhen(n) : null;
+    if (since) names.append(since);
     head.append(icon(v.mesh, v.color, 34), names);
     if (n.cls === 'resource' && n.file) {
       followCall(null, []);
@@ -502,6 +531,73 @@
     else box.replaceChildren(head, body);
     if (focused) [...box.querySelectorAll('[data-inspector-control]')].find(el => el.dataset.inspectorControl === focused)?.focus({ preventScroll: true });
   }
+
+  /* ---------- timestamps: a <time> for each message, command, call, thought and edit ----------
+   * A stamp keeps its facts in data attributes (when it began, when it ended or how long it took, what it is doing now),
+   * so a change of setting or of the clock only writes its text again (paint). The page never parses the text back. */
+
+  /** A <time> for `at`, written by the owner's settings. extra: { live, end, ms, prefix }, as N.when takes them. */
+  function stamp(at, extra = {}) {
+    const t = el('time', 'stamp');
+    if (N.validTime(at)) { t.dataset.at = String(at); t.dateTime = new Date(at).toISOString(); }
+    if (N.validTime(extra.end)) t.dataset.end = String(extra.end);
+    if (Number.isFinite(extra.ms) && extra.ms >= 0) t.dataset.ms = String(extra.ms);
+    if (extra.live) t.dataset.live = extra.live;
+    if (extra.prefix) t.dataset.prefix = extra.prefix;
+    paint(t, Date.now());
+    return t;
+  }
+  const numberOf = value => (value === undefined ? undefined : Number(value));
+  function paint(t, now) {
+    const d = t.dataset, at = numberOf(d.at);
+    const text = N.when(at, times, now, { live: d.live, end: numberOf(d.end), ms: numberOf(d.ms), prefix: d.prefix });
+    if (t.textContent !== text) t.textContent = text;
+    t.hidden = !text;
+    const title = N.fullTime(at, times);
+    if (t.title !== title) t.title = title;
+  }
+  /** Write every time on the side panel again, then run the clock only while one of them changes by itself. */
+  function tick() {
+    const now = Date.now(), all = document.querySelectorAll('.side time.stamp');
+    for (const t of all) paint(t, now);
+    const moving = [...all].some(t => t.dataset.live || (t.dataset.at !== undefined && (times.style === 'age' || times.style === 'time-and-age')));
+    if (moving && ticker === null) ticker = setInterval(tick, 1000);
+    else if (!moving && ticker !== null) { clearInterval(ticker); ticker = null; }
+  }
+
+  /* ---------- the settings: the gear at the top left ---------- */
+
+  const gear = $('settings'), settingsPanel = $('settings-panel');
+  const valueOf = b => (b.dataset.setting === 'seconds' ? b.dataset.value === 'true' : b.dataset.value);
+  function showSettings() {
+    for (const b of settingsPanel.querySelectorAll('button[data-setting]')) b.setAttribute('aria-pressed', String(times[b.dataset.setting] === valueOf(b)));
+    const now = Date.now();
+    setText($('settings-example'), times.style === 'off' ? 'Times are hidden. Work that is happening now still says “Running now”.'
+      : 'For example: ' + N.when(now - 125000, times, now, { ms: 3200 }) + ', and while it runs: ' + N.when(now - 12000, times, now, { live: 'Running now' }) + '.');
+  }
+  function openSettings(open) {
+    settingsPanel.hidden = !open;
+    gear.setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    showSettings();
+    (settingsPanel.querySelector('button[aria-pressed="true"]') || settingsPanel.querySelector('button')).focus();
+  }
+  gear.addEventListener('click', () => openSettings(settingsPanel.hidden));
+  document.addEventListener('pointerdown', e => { if (!settingsPanel.hidden && !settingsPanel.contains(e.target) && !gear.contains(e.target)) openSettings(false); }, true);
+  settingsPanel.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); openSettings(false); gear.focus(); } });
+  settingsPanel.addEventListener('focusout', e => { if (e.relatedTarget && !settingsPanel.contains(e.relatedTarget) && !gear.contains(e.relatedTarget)) openSettings(false); });
+  // A choice shows at once, and goes to the host, which keeps it in the owner's settings and sends it back.
+  settingsPanel.addEventListener('click', e => {
+    const b = e.target.closest ? e.target.closest('button[data-setting]') : null;
+    if (!b) return;
+    const key = b.dataset.setting, value = valueOf(b);
+    if (times[key] === value) return;
+    times = N.timeSettings(Object.assign({}, times, { [key]: value }));
+    feed.post({ type: 'setting', key, value });
+    showSettings(); tick();
+    $('live').textContent = 'Timestamps: ' + b.textContent + '.';
+  });
+  feed.onSettings = value => { times = N.timeSettings(value); showSettings(); tick(); };
 
   /* ---------- thinking: the selected session's own, read by this window's host ----------
    * The page sends only the agent node's id (to start) or null (to stop); the host finds and reads the transcript
@@ -612,18 +708,19 @@
   const toolName = kind => (kind === 'grok' ? 'Grok Build' : N.providerName(kind));
   /** The thoughts, newest first, as the host sends them. Rebuilt only when what is shown differs, so an identical answer changes no node. */
   function showThoughts(thoughts) {
-    const items = thinkingList.children, label = x => (x.at === null ? '' : N.clock(x.at));
+    const items = thinkingList.children;
     const same = items.length === thoughts.length && thoughts.every((x, i) => {
       const time = items[i].querySelector('time'), text = items[i].querySelector('.thought-text');
-      return (time ? time.textContent : '') === label(x) && !!text && text.textContent === x.text;
+      return (time ? time.dataset.at : '') === (x.at === null ? '' : String(x.at)) && !!text && text.textContent === x.text;
     });
     if (same) return;
     thinkingList.replaceChildren(...thoughts.map(x => {
       const li = el('li');
-      if (x.at !== null) { const time = el('time', '', label(x)); time.dateTime = new Date(x.at).toISOString(); li.append(time); }
+      if (x.at !== null) li.append(stamp(x.at));
       li.append(el('p', 'thought-text', x.text));
       return li;
     }));
+    tick();
   }
   feed.onThinking = message => {
     try {
@@ -1090,5 +1187,5 @@
   K.watchTheme(document, refreshLook);
   feed.start();
 
-  window.Monitor3D = { view, feed, state, select, chooseLook, chooseTheme, get themes() { return themes; }, get model() { return model; } };      // for the measuring script and the tests
+  window.Monitor3D = { view, feed, state, select, chooseLook, chooseTheme, get themes() { return themes; }, get model() { return model; }, get times() { return times; } };      // for the measuring script and the tests
 })();
