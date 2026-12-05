@@ -14,6 +14,7 @@
  *     feed.onKind = kind => {};                       // {type: "look", kind}: the editor's 'dark' or 'light'
  *     feed.onThemes = setting => {};                  // {type: "themes"}: the owner's setting wyardenMonitor.themes; themes.js checks it
  *     feed.onThinking = message => {};                // {type: "thinking"}: the selected session's; page.js checks its shape
+ *     feed.onSettings = timestamps => {};             // {type: "settings"}: the owner's wyardenMonitor.timestamps.*; nav.js checks them
  *     feed.post({type: "scope", scope});              // v: 1 is added
  *     feed.start();                                   // sends {v: 1, type: "ready"} once
  *
@@ -33,7 +34,7 @@
 
     const feed = {
       onSnapshot: null, onDrop: null, onWorkspaces: null, onHub: null, onKind: null, onThemes: null, onThinking: null,
-      onCallDetails: null, onSessionContent: null, onFileHistory: null,
+      onCallDetails: null, onSessionContent: null, onFileHistory: null, onSettings: null,
       errors: 0, lastError: '', received: 0, ignored: 0,
       subscribe(onEvent) { listeners.add(onEvent); return () => listeners.delete(onEvent); },
       post(message) { api.postMessage(Object.assign({}, message, { v: VERSION })); },
@@ -91,6 +92,8 @@
         call(feed.onSessionContent, [m]);
       } else if (m.type === 'file-history') {
         call(feed.onFileHistory, [m]);
+      } else if (m.type === 'settings') {
+        call(feed.onSettings, [m.timestamps]);
       } else feed.ignored++;
     }
     function onMessage(e) {

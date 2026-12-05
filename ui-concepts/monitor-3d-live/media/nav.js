@@ -163,7 +163,7 @@
       const failures = (s.failures || []).filter(matches);
       for (const c of [...s.history].reverse()) if (matches(c) && !failures.some(f => f.call === c.call && f.t === c.t)) {
         const row = callRow(s, c.call, model.nodes.get(c.caller), c.ok != null, [c.what, n.cls === 'mcp' && actor, callStatus(c), duration(c)],
-          { tool: c.what, actor, state: callStatus(c), at: c.t });
+          { tool: c.what, actor, state: callStatus(c), at: c.t, ms: c.ms });
         recent.push({ t: c.t, row });
       }
       for (const c of failures) {
@@ -173,7 +173,7 @@
         }).filter(Boolean);
         const state = callStatus({ ...c, ok: false });
         const row = callRow(s, c.call, model.nodes.get(c.caller), true, [c.what, n.cls === 'mcp' && actor, ...new Set(names), state, duration(c)],
-          { tool: c.what, actor, member: names[0], state, at: c.t });
+          { tool: c.what, actor, member: names[0], state, at: c.t, ms: c.ms });
         failed.push({ t: c.t, row });
       }
     }
@@ -272,6 +272,89 @@
     return out;
   }
 
-  const api = { order, move, line, describe, clock, opens, act, sourceOf, providerName, providerOf, agentName };
+  /* ---------- timestamps: what a <time> in the side panel says, by the owner's settings ---------- */
+
+  /** Each timestamp setting and its choices, the first being the default. The host keeps them in wyardenMonitor.timestamps.*. */
+  const TIME_CHOICES = Object.freeze({
+    style: Object.freeze(['time-and-age', 'time', 'age', 'off']),
+    clock: Object.freeze(['24-hour', '12-hour']),
+    seconds: Object.freeze([true, false]),
+    timeZone: Object.freeze(['local', 'utc'])
+  });
+  const TIME_DEFAULTS = Object.freeze(Object.fromEntries(Object.entries(TIME_CHOICES).map(([key, list]) => [key, list[0]])));
+  /** The settings: each value that is one of its choices, else that setting's default. */
+  function timeSettings(value) {
+    const out = Object.assign({}, TIME_DEFAULTS);
+    if (value && typeof value === 'object') for (const key of Object.keys(TIME_CHOICES)) if (own(value, key) && TIME_CHOICES[key].includes(value[key])) out[key] = value[key];
+    return out;
+  }
+  const validTime = t => typeof t === 'number' && Number.isFinite(t) && Math.abs(t) <= 8.64e15;
+  /** A length of time: "340 ms", "4.2 s", "12 s", "3 min 5 s", "2 h 10 min", "3 d". */
+  function span(ms) {
+    if (!(ms >= 0) || !Number.isFinite(ms)) return '';
+    if (ms < 1000) return Math.round(ms) + ' ms';
+    const s = Math.floor(ms / 1000);
+    if (ms < 10000) return (ms / 1000).toFixed(1) + ' s';
+    if (s < 60) return s + ' s';
+    if (s < 3600) return Math.floor(s / 60) + ' min' + (s % 60 ? ' ' + (s % 60) + ' s' : '');
+    if (s < 172800) return Math.floor(s / 3600) + ' h' + (Math.floor(s / 60) % 60 ? ' ' + (Math.floor(s / 60) % 60) + ' min' : '');
+    return Math.floor(s / 86400) + ' d';
+  }
+  /** How long ago: "just now", "12 s ago", "3 min ago", "2 h ago", "4 d ago", "5 mo ago", "2 yr ago". */
+  function ago(ms) {
+    const s = Math.max(0, ms) / 1000;
+    if (s < 5) return 'just now';
+    if (s < 60) return Math.floor(s) + ' s ago';
+    if (s < 3600) return Math.floor(s / 60) + ' min ago';
+    if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+    if (s < 86400 * 60) return Math.floor(s / 86400) + ' d ago';
+    if (s < 86400 * 730) return Math.floor(s / (86400 * 30.44)) + ' mo ago';
+    return Math.floor(s / (86400 * 365.25)) + ' yr ago';
+  }
+  const formats = new Map();
+  const formatter = (key, options) => { if (!formats.has(key)) formats.set(key, new Intl.DateTimeFormat('en-US', options)); return formats.get(key); };
+  const zoneOf = s => (s.timeZone === 'utc' ? 'UTC' : undefined);
+  /** The clock time, "14:03:22" or "2:03:22 PM"; with the day before it when it is not today ("Dec 3, 14:03:22"), and " UTC" after it in UTC. */
+  function clockTime(t, s, now) {
+    const zone = zoneOf(s), twelve = s.clock === '12-hour', key = [s.clock, s.seconds, s.timeZone].join('|');
+    const time = formatter('t|' + key, { hour: twelve ? 'numeric' : '2-digit', minute: '2-digit', second: s.seconds ? '2-digit' : undefined, hourCycle: twelve ? 'h12' : 'h23', timeZone: zone }).format(t);
+    const day = formatter('d|' + s.timeZone, { year: 'numeric', month: 'short', day: 'numeric', timeZone: zone });
+    const year = formatter('y|' + s.timeZone, { year: 'numeric', timeZone: zone });
+    const date = day.format(t) === day.format(now) ? '' : year.format(t) === year.format(now)
+      ? formatter('m|' + s.timeZone, { month: 'short', day: 'numeric', timeZone: zone }).format(t) + ', ' : day.format(t) + ', ';
+    return date + time + (zone ? ' UTC' : '');
+  }
+  /** The whole date and time, for a hover: "Friday, December 4, 2026 at 14:03:22 EST". */
+  function fullTime(t, s) {
+    if (!validTime(t)) return '';
+    const twelve = s.clock === '12-hour';
+    return formatter('f|' + s.clock + '|' + s.timeZone, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit',
+      hourCycle: twelve ? 'h12' : 'h23', timeZoneName: 'short', timeZone: zoneOf(s) }).format(t);
+  }
+  /**
+   * What a timestamp says. `at` is when the thing began. Options:
+   *   live    what it is doing now ("Running now"): it is happening, so it says for how long instead of how long ago;
+   *   end     when it ended, or `ms`, how long it took;
+   *   prefix  a word before it ("Idle").
+   * '' when the owner turned timestamps off and nothing is happening now.
+   */
+  function when(at, s, now, { live, end, ms, prefix } = {}) {
+    const style = s.style;
+    if (live) {
+      if (!validTime(at) || style === 'off') return live;
+      const lasted = span(Math.max(0, now - at));
+      return live + (style === 'age' ? ' · for ' + lasted : ' · since ' + clockTime(at, s, now) + ' (' + lasted + ')');
+    }
+    if (!validTime(at) || style === 'off') return '';
+    const parts = prefix ? [prefix] : [];
+    if (style !== 'age') parts.push(clockTime(at, s, now));
+    if (style !== 'time') parts.push(ago(now - at));
+    const took = validTime(end) && end >= at ? end - at : ms;
+    if (typeof took === 'number' && took >= 0 && Number.isFinite(took)) parts.push('took ' + span(took));
+    return parts.join(' · ');
+  }
+
+  const api = { order, move, line, describe, clock, opens, act, sourceOf, providerName, providerOf, agentName,
+    TIME_CHOICES, TIME_DEFAULTS, timeSettings, validTime, span, ago, when, fullTime };
   if (inNode) module.exports = api; else root.MonitorNav = api;
 })(typeof window === 'undefined' ? globalThis : window);

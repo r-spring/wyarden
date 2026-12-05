@@ -19,6 +19,43 @@
 <a class="skip" href="#scene">Skip to the scene</a>
 
 <header class="bar">
+  <!-- The gear: the settings (page.js). The drawing is the page's own. -->
+  <button type="button" id="settings" aria-expanded="false" aria-controls="settings-panel" aria-label="Settings" title="Settings">
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+      <g fill="currentColor">
+        <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6"/>
+        <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(45 8 8)"/>
+        <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(90 8 8)"/>
+        <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(135 8 8)"/>
+        <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(180 8 8)"/>
+        <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(225 8 8)"/>
+        <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(270 8 8)"/>
+        <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(315 8 8)"/>
+      </g>
+      <circle cx="8" cy="8" r="4.1" fill="none" stroke="currentColor" stroke-width="2.6"/>
+    </svg>
+  </button>
+  <div id="settings-panel" class="settings-panel" role="group" aria-labelledby="settings-title" hidden>
+    <h2 id="settings-title">Settings</h2>
+    <div class="setting" role="group" aria-labelledby="setting-style">
+      <span class="group-name" id="setting-style">Timestamps</span>
+      <span class="seg"><button type="button" data-setting="style" data-value="time-and-age">Time and age</button><button type="button" data-setting="style" data-value="time">Time</button><button type="button" data-setting="style" data-value="age">Age</button><button type="button" data-setting="style" data-value="off">Off</button></span>
+    </div>
+    <div class="setting" role="group" aria-labelledby="setting-clock">
+      <span class="group-name" id="setting-clock">Clock</span>
+      <span class="seg"><button type="button" data-setting="clock" data-value="24-hour">24-hour</button><button type="button" data-setting="clock" data-value="12-hour">12-hour</button></span>
+    </div>
+    <div class="setting" role="group" aria-labelledby="setting-seconds">
+      <span class="group-name" id="setting-seconds">Seconds</span>
+      <span class="seg"><button type="button" data-setting="seconds" data-value="true">Show</button><button type="button" data-setting="seconds" data-value="false">Hide</button></span>
+    </div>
+    <div class="setting" role="group" aria-labelledby="setting-zone">
+      <span class="group-name" id="setting-zone">Time zone</span>
+      <span class="seg"><button type="button" data-setting="timeZone" data-value="local">Local</button><button type="button" data-setting="timeZone" data-value="utc">UTC</button></span>
+    </div>
+    <p class="hint" id="settings-example"></p>
+    <p class="hint">Kept in your editor’s settings, under Wyarden 3D Monitor › Timestamps.</p>
+  </div>
   <div class="brand"><strong>Monitor 3D</strong><span>Live agent sessions in the open workspaces. A click selects; nothing here edits.</span></div>
   <div class="group" role="group" aria-label="Look">
     <span class="group-name">Look</span>

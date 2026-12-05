@@ -81,6 +81,8 @@ Select an agent or subagent and choose **Conversation** for recorded prompts and
 
 [![Terminal tab showing a Node test command and two passing tests](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-terminal.webp)](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-terminal.webp)
 
+Each message, command, call, thought and edit shows when it happened. Something that is happening now says **Running now** with how long it has run, and the agent’s name says what it is doing and since when. Click the gear at the top left of the monitor to choose how times are written: time and age, time only, age only or off; a 24-hour or 12-hour clock; seconds; and local time or UTC. Your choices are kept in your user settings under **Wyarden 3D Monitor › Timestamps**.
+
 **Thinking** displays recorded reasoning summaries for the selection when its provider left readable text. Claude Code transcripts and Codex turns can record counts without text. Codex depends on its reasoning-summary setting. Grok Build and Antigravity may record thinking for some calls. If Wyarden cannot find the session record, it keeps looking while that session is selected.
 
 ### Inspect a file or tool

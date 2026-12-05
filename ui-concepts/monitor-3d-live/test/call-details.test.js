@@ -408,7 +408,7 @@ test('the inspector shows commands, file changes, searches, questions and conver
   await clickNode('t:codex:' + codex + ':Bash');
   await readSelection(complete);
   assert.deepEqual(await readout(), pair(command, output));
-  assert.doesNotMatch(await inspector(), /UTC|\d{2}:\d{2}:\d{2}|exec-[\da-f-]+|internal-execution-id|example-codex-session/);
+  assert.doesNotMatch(await inspector(), /UTC|exec-[\da-f-]+|internal-execution-id|example-codex-session/);
   assert.equal(await h.eval("document.querySelectorAll('#inspector pre a, #inspector pre script').length"), 0);
   await snapshot('terminal-command');
   t.diagnostic(ranBash ? 'Executed Bash and checked the command and stdout after a headless 3D node click.'

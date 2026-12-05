@@ -32,6 +32,14 @@ const SCOPE_KEY = 'wyardenMonitor.scope';
 const HUB_STATES = ['connecting', 'up', 'blocked', 'stopped'];
 const THEMES_SETTING = 'wyardenMonitor.themes';
 const THEME_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+/** How the page writes times: each setting under wyardenMonitor.timestamps and its choices (media/nav.js TIME_CHOICES). */
+const TIME_SETTING = 'wyardenMonitor.timestamps';
+const TIME_CHOICES = Object.freeze({ style: ['time-and-age', 'time', 'age', 'off'], clock: ['24-hour', '12-hour'], seconds: [true, false], timeZone: ['local', 'utc'] });
+/** A setting the page may change: { key, value } when both are known choices, else null. */
+function checkSetting(message) {
+  const { key, value } = message;
+  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(TIME_CHOICES, key) && TIME_CHOICES[key].includes(value) ? { key, value } : null;
+}
 
 /**
  * "Edit colours…" from the page: { theme: an id, colours: plain data }, or null. The colours only seed the owner's own
@@ -193,12 +201,17 @@ class MonitorView {
       this.fileHistory?.abort();
       this.thinking.stop();               // a page that loaded again asks again for what it selects
       this.ready = true;
-      this.sendLook(); this.sendThemes(); this.sendHub(); this.sendWorkspaces();
+      this.sendLook(); this.sendThemes(); this.sendSettings(); this.sendHub(); this.sendWorkspaces();
       this.deps.client.update({ scope: this.wanted(), snapshot: true });
     } else if (message.type === 'theme-edit') {
       const request = checkThemeEdit(message);
       if (request) this.editTheme(request).catch(error => {
         void this.vscode.window.showWarningMessage('3D Monitor: the theme setting could not be opened (' + error.message + ').');
+      });
+    } else if (message.type === 'setting') {
+      const request = checkSetting(message);
+      if (request) this.saveSetting(request).catch(error => {
+        void this.vscode.window.showWarningMessage('3D Monitor: the setting could not be saved (' + error.message + ').');
       });
     } else if (message.type === 'scope') {
       this.setScope(message.scope);
@@ -377,6 +390,20 @@ class MonitorView {
     const config = this.vscode.workspace && typeof this.vscode.workspace.getConfiguration === 'function' ? this.vscode.workspace.getConfiguration() : null;
     this.post({ type: 'themes', themes: config ? config.get(THEMES_SETTING, null) : null });
   }
+  /** The owner's timestamp settings: each one that is a known choice. The page fills in the rest with its defaults. */
+  sendSettings() {
+    const config = this.vscode.workspace && typeof this.vscode.workspace.getConfiguration === 'function' ? this.vscode.workspace.getConfiguration() : null;
+    const timestamps = {};
+    for (const [key, choices] of Object.entries(TIME_CHOICES)) {
+      const value = config ? config.get(TIME_SETTING + '.' + key) : undefined;
+      if (choices.includes(value)) timestamps[key] = value;
+    }
+    this.post({ type: 'settings', timestamps });
+  }
+  /** A choice made in the page's settings, kept in the user's settings. Changing it sends the settings back (extension.js). */
+  async saveSetting({ key, value }) {
+    await this.vscode.workspace.getConfiguration().update(TIME_SETTING + '.' + key, value, this.vscode.ConfigurationTarget.Global);
+  }
   /** Put a theme's colours into the setting when it has no entry for that theme yet, then open the settings file there. */
   async editTheme({ theme, colours }) {
     const config = this.vscode.workspace.getConfiguration();
@@ -388,4 +415,4 @@ class MonitorView {
   }
 }
 
-module.exports = { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, SCOPE_KEY, THEMES_SETTING, policy, fillTemplate, validScope, checkThemeEdit };
+module.exports = { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, SCOPE_KEY, THEMES_SETTING, TIME_SETTING, TIME_CHOICES, policy, fillTemplate, validScope, checkThemeEdit, checkSetting };

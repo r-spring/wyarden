@@ -67,6 +67,14 @@ button:disabled { opacity: .5; cursor: default; }
 /* A theme's colours, beside its name in the list: its ground, its accent and three class colours. */
 .swatch { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: 2px; overflow: hidden; }
 .swatch span { width: 7px; height: 12px; }
+/* The gear at the top left, and the settings it opens: over the page under the bar, as the lists of looks are. */
+#settings { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; padding: 0; }
+#settings svg { display: block; }
+.settings-panel { position: absolute; z-index: 25; top: 100%; left: 8px; width: min(400px, calc(100% - 16px)); display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 12px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius, 3px); box-shadow: 0 8px 22px #0006; }
+.settings-panel h2 { font: 600 12px/1.3 var(--head-font, var(--ui)); color: var(--ink); }
+.setting { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.setting .seg button { min-height: 24px; font-size: 11px; }
 .theme-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-top: 6px; border-top: 1px solid var(--line); }
 .theme-problems { flex: 1 1 260px; font-size: 11px; color: var(--muted); }
 
@@ -117,6 +125,20 @@ canvas#scene:focus-visible { outline-offset: -3px; }
 .file-edit-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
 .file-edit-heading h4 { margin: 0; font: 600 12px/1.4 var(--ui); }
 .file-edit-heading time { font-size: 11px; }
+/* Times. What is happening now is in the accent colour, after a dot that breathes while motion is allowed. */
+time.stamp { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+time.stamp[data-live] { color: var(--accent); font-weight: 600; }
+time.stamp[data-live]::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+@media (prefers-reduced-motion: no-preference) { time.stamp[data-live]::before { animation: stamp-live 1.6s ease-in-out infinite; } }
+@keyframes stamp-live { 50% { opacity: .3; } }
+.insp-when, .activity-when { margin: 2px 0 0; }
+/* A card's time on the line of its first label, at the right: the first field's label and text become the card's cells. */
+.activity-card.stamped { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; }
+.activity-card.stamped > time.stamp { grid-column: 2; grid-row: 1; text-align: right; }
+.activity-card.stamped > .activity-field:first-of-type { display: contents; }
+.activity-card.stamped > .activity-field:first-of-type > h4 { grid-column: 1; grid-row: 1; }
+.activity-card.stamped > .activity-field:first-of-type > :not(h4),
+.activity-card.stamped > .activity-field ~ .activity-field { grid-column: 1 / -1; }
 .activity-context { color: var(--muted); overflow-wrap: anywhere; }
 .activity-outcome { color: var(--needs); margin: 3px 0; }
 .activity-field { margin-top: 8px; }

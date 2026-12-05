@@ -24,7 +24,7 @@ const install = require('./lib/install.js');
 const collectors = require('./lib/collectors.js');
 const procs = require('./lib/procs.js');
 const thinkingRecords = require('./lib/thinking-records.js');
-const { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, THEMES_SETTING } = require('./lib/view.js');
+const { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, THEMES_SETTING, TIME_SETTING } = require('./lib/view.js');
 
 const DIFF_SCHEME = 'wyarden-monitor-change';
 
@@ -94,7 +94,10 @@ function activate(context) {
   client.onMessage = message => { view.fromHub(message); if (message && message.type === 'workspaces') showBar(); };
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => client.update({ folders: folders() })));
   context.subscriptions.push(vscode.window.onDidChangeActiveColorTheme(() => view.sendLook()));
-  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration(THEMES_SETTING)) view.sendThemes(); }));
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
+    if (e.affectsConfiguration(THEMES_SETTING)) view.sendThemes();
+    if (e.affectsConfiguration(TIME_SETTING)) view.sendSettings();
+  }));
 
   /* ---------- the sidebar ---------- */
 
