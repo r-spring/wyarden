@@ -321,14 +321,41 @@ function rootInfo(cwd) {
   rootCache.set(key, info);
   return info;
 }
+/** This machine's home folder, which a path outside a session's root is written from as `~/`. '' when it is not known. */
+const HOME = (() => { try { const home = os.homedir(); return isAbsolute(home) ? lexical(home) : ''; } catch { return ''; } })();
+/**
+ * The whole path of a file or folder outside a session's root, as the monitor keeps and shows it:
+ * forward slashes, and `~/...` when it is inside this machine's home folder, so the account's name
+ * is not part of it. '' when the path cannot be kept exactly as it is (longer than LIMITS.path, a
+ * control character, a POSIX name that holds "\"): that file is then kept by its base name alone.
+ * Nothing is read from disk.
+ */
+function outsideForm(abs, home = HOME) {
+  if (!isAbsolute(abs)) return '';
+  const f = flavour(abs), lex = lexical(abs);
+  const inHome = home && flavour(home) === f && !isFsRoot(home) ? relativeIn(home, lex) : null;
+  const shown = inHome === '.' ? '~' : inHome !== null ? '~/' + inHome : lex.split(f.sep).join('/');
+  return shown === cleanText(shown, LIMITS.path) && !shown.includes('\\') && !shown.split('/').includes('..') ? shown : '';
+}
+/** The absolute path an outsideForm stands for, in its own form, or null when the text is not one. Nothing is read from disk. */
+function outsideAbs(shown, home = HOME) {
+  if (typeof shown !== 'string' || !shown || shown.length > LIMITS.path || shown.includes('\\') || shown.includes('\0')) return null;
+  const parts = shown.split('/');
+  if (parts.includes('..')) return null;
+  if (parts[0] === '~') return home ? lexical(flavour(home).join(home, ...parts.slice(1))) : null;
+  // A drive or a share is a Windows path; lexical leaves no other path starting with two slashes.
+  const abs = /^[A-Za-z]:\//.test(shown) || /^\/\/[^/]/.test(shown) ? parts.join('\\') : shown;
+  return isAbsolute(abs) ? lexical(abs) : null;
+}
 /**
  * A path a tool named, as the monitor may keep it: relative to the session root with forward
- * slashes, or `{ outside: true, name }` (the base name alone) when it is not inside the root.
+ * slashes, or, when it is not inside the root, `{ outside: true, name, path }`: its base name and
+ * its whole path as outsideForm writes it. `path` is left out when the whole path cannot be kept
+ * exactly; the file is then known by its base name alone.
  * A relative path is taken from `cwd`. Nothing is read from disk.
- * A session whose root is the top of a file system has no "inside": a path relative to `/` is the
- * whole path, so every file there is kept by its base name alone.
+ * A session whose root is the top of a file system has no "inside": every file there is an outside one.
  */
-function keptPath(info, cwd, file) {
+function keptPath(info, cwd, file, home = HOME) {
   if (typeof file !== 'string' || !file || !info) return null;
   if (file.length > MAX_PATH || (typeof cwd === 'string' && cwd.length > MAX_PATH)) return { outside: true, name: '?' };
   const f = flavour(info.root);
@@ -340,7 +367,8 @@ function keptPath(info, cwd, file) {
     // refuses such a path, and the whole record with it, so that file is kept by its base name.
     if (!isAbsolute(kept) && !kept.includes('\\') && !kept.split('/').includes('..')) return kept;
   }
-  return { outside: true, name: cleanName(flavour(abs).basename(abs)) || '?' };
+  const name = cleanName(flavour(abs).basename(abs)) || '?', whole = outsideForm(abs, home);
+  return whole ? { outside: true, name, path: whole } : { outside: true, name };
 }
 
 /* ---------- text that may be kept ---------- */
@@ -435,6 +463,6 @@ module.exports = {
   isBridgeCommand, isBridgeHook, newNonce, nonceFresh, signRequest, checkRequest, hubProof, sameText, actionPath, ACTION_WAIT_MS,
   isWinPath, isAbsolute, isNetworkPath, isLocalPath, isFsRoot, flavour, lexical, realOf, normPath, wsKey, relativeIn, isInside, MAX_PATH, MAX_CLIMB,
   windowKey, windowKeyOf, windowName,
-  sessionRoot, rootInfo, keptPath,
+  sessionRoot, rootInfo, keptPath, outsideForm, outsideAbs, HOME,
   cleanText, cleanName, cleanUrl, inputHash, isSessionId, safeId, safeName
 };

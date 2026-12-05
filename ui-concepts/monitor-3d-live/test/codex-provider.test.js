@@ -65,9 +65,11 @@ test('Codex patch post yields only redacted resource touches and native subagent
   assert.deepEqual(before.events.map(e => [e.ev, e.by]), [['tool.start', 'sub-1']]);
   assert.deepEqual(after.events.map(e => [e.ev, e.by, e.path]), [
     ['tool.end', 'sub-1', undefined], ['resource.touch', 'sub-1', 'src/old.txt'],
-    ['resource.touch', 'sub-1', 'src/new.txt'], ['resource.touch', 'sub-1', { outside: true, name: 'old.txt' }]
+    ['resource.touch', 'sub-1', 'src/new.txt'], ['resource.touch', 'sub-1', { outside: true, name: 'old.txt', path: '/work/private/old.txt' }]
   ]);
-  assert.doesNotMatch(JSON.stringify([before, after]), /PRIVATE_FIXTURE_CONTENT|\/work\/private/);
+  // The patch's text is never kept; the path of the file outside the folder is, in that touch alone.
+  assert.doesNotMatch(JSON.stringify([before, after]), /PRIVATE_FIXTURE_CONTENT/);
+  assert.equal(JSON.stringify([before, after]).split('/work/private').length, 2);
 });
 
 test('MCP results carry isError, while arguments, content, metadata and transcript paths stay private', () => {

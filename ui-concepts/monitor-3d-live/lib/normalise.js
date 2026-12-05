@@ -116,6 +116,8 @@ function schemeOf(uri) {
 
 function createNormaliser(options) {
   const rootInfo = (options && typeof options.rootInfo === 'function') ? options.rootInfo : contract.rootInfo;
+  /* The home folder a path outside the root is written from as `~/`. `options.home` is for tests: '' writes every such path whole. */
+  const home = options && typeof options.home === 'string' ? options.home : contract.HOME;
   /* One random salt for the life of this normaliser: a hash still pairs a permission with its call
      and shows a repeated call, but a short input cannot be found again by hashing guesses.
      `options.salt` is for tests only, so they can state the hash they expect. */
@@ -377,15 +379,17 @@ function createNormaliser(options) {
   /* The resources a call names, from the fields 02 section 12 lists and no other. */
   function touches(info, input, s) {
     const out = [], cwd = s.cwd, root = s.root;
+    // A path outside the root keeps its base name and, when it can be kept exactly, its whole path (contract.outsideForm).
+    const outside = kept => (typeof kept.path === 'string' ? { outside: true, name: kept.name, path: kept.path } : { outside: true, name: kept.name });
     const file = (raw, op) => {
-      const kept = keptPath(root, cwd, target(raw));
+      const kept = keptPath(root, cwd, target(raw), home);
       if (kept == null) return;
-      out.push({ kind: 'file', op, path: typeof kept === 'string' ? kept : { outside: true, name: kept.name } });
+      out.push({ kind: 'file', op, path: typeof kept === 'string' ? kept : outside(kept) });
     };
     const dir = raw => {
-      const kept = keptPath(root, cwd, target(raw) || cwd);
+      const kept = keptPath(root, cwd, target(raw) || cwd, home);
       if (kept == null) return;
-      out.push({ kind: 'dir', op: 'search', path: typeof kept === 'string' ? kept : { outside: true, name: kept.name } });
+      out.push({ kind: 'dir', op: 'search', path: typeof kept === 'string' ? kept : outside(kept) });
     };
     const url = (raw, op) => {
       const kept = cleanUrl(target(raw));

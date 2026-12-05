@@ -53,6 +53,9 @@ async function open(vscode, deps, request) {
   }
   const here = file => deps.folders().some(folder => C.isInside(folder, file));
   const roots = file => [found.root, ...deps.folders()].filter(root => typeof root === 'string' && C.isInside(root, file));
+  // A file the session touched outside its own folder has no folder to stay inside: it must be on this machine, and be there.
+  const outside = found.outside === true;
+  const verify = (file, kind) => (outside ? localEntry(file, kind) : localTarget(file, roots(file), kind));
   const forward = async member => {
     const result = await deps.elsewhere?.('open', { id: request.target.id, member });
     if (result === 'failed') throw new Error('the other editor window could not complete the action');
@@ -74,31 +77,30 @@ async function open(vscode, deps, request) {
       if (!chosen) return 'cancelled';
       pick = chosen.member;
     }
-    const verified = localTarget(pick.path, roots(pick.path), 'file');
+    const verified = verify(pick.path, 'file');
     if (!verified) {
-      if (!deps.claim) void vscode.window.showInformationMessage(verified === false
-        ? '3D Monitor: the selected path is outside its local workspace.'
-        : '3D Monitor: ' + pick.name + ' is not on disk (any more).');
+      if (!deps.claim) void vscode.window.showInformationMessage(verified !== false ? '3D Monitor: ' + pick.name + ' is not on disk (any more).'
+        : outside ? '3D Monitor: the selected path is not on this machine.' : '3D Monitor: the selected path is outside its local workspace.');
       return verified === false ? 'outside' : 'missing';
     }
     if (!here(pick.path) && await forward(pick.name) === 'opened') return 'opened';
     if (deps.claim && !await deps.claim()) return 'nothing';
     await deps.focusWindow?.();
-    const current = localTarget(verified, roots(pick.path), 'file');
+    const current = outside ? localEntry(verified, 'file') : localTarget(verified, roots(pick.path), 'file');
     if (current !== verified) return 'outside';
     await vscode.window.showTextDocument(vscode.Uri.file(current), { preview: true, viewColumn: deps.viewColumn ?? vscode.ViewColumn.Beside });
     return 'opened';
   }
 
   if (found.kind === 'dir' && typeof found.path === 'string' && C.isAbsolute(found.path)) {
-    const verified = localTarget(found.path, roots(found.path), 'dir');
+    const verified = verify(found.path, 'dir');
     if (!verified) return verified === false ? 'outside' : 'missing';
     const uri = vscode.Uri.file(verified);
     const local = here(found.path);
     if (deps.claim && (!local || !await deps.claim())) return 'nothing';
     if (!local && await forward() === 'revealed') return 'revealed';
     if (local) await deps.focusWindow?.();
-    if (localTarget(verified, roots(found.path), 'dir') !== verified) return 'outside';
+    if ((outside ? localEntry(verified, 'dir') : localTarget(verified, roots(found.path), 'dir')) !== verified) return 'outside';
     await vscode.commands.executeCommand(local ? 'revealInExplorer' : 'revealFileInOS', uri);
     return 'revealed';
   }
@@ -159,6 +161,20 @@ function localTarget(file, roots, kind) {
       }
     }
     return false;
+  } catch { return null; }
+}
+
+/**
+ * A file or folder a session touched outside its own folder, as it is on disk: its real path, null when it is
+ * not there (or is of the other kind), false when it, or a link on the way to it, is not on this machine.
+ */
+function localEntry(file, kind) {
+  if (!local(file)) return false;
+  try {
+    const resolved = localReal(file);
+    if (!resolved || !local(resolved)) return false;
+    const entry = fs.lstatSync(resolved);
+    return (kind === 'dir' ? entry.isDirectory() : entry.isFile()) ? resolved : null;
   } catch { return null; }
 }
 

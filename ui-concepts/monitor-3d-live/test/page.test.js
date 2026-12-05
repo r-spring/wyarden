@@ -119,6 +119,63 @@ describe('the live page in a headless browser', () => {
     assert.equal((await h.posted()).some(m => m.type === 'call-details' && m.target), false);
   });
 
+  it('a file outside the workspace is one node for each whole path, with its edit history; one kept by name alone says so', T, async () => {
+    await h.open();
+    const scope = S.KEYS.shop, base = { v: 1, agent: 'claude', session: 'feed-fixture', ws: 'scope-fixture', grade: 'exact', src: 'hook:test' };
+    let seq = 0;
+    const event = fields => ({ ...base, ...fields, t: ++seq, seq });
+    const touch = path => event({ ev: 'resource.touch', kind: 'file', op: 'write', path });
+    await h.deliver(S.snapshotRecords(scope, S.modelOf([touch({ outside: true, name: 'notes.txt', path: '~/one/notes.txt' }),
+      touch({ outside: true, name: 'notes.txt', path: '~/two/notes.txt' }), touch({ outside: true, name: 'bare.txt' })]), seq));
+    await sleep(250);
+    const one = await h.eval(findNode("n => n.label === '~/one/notes.txt'")), two = await h.eval(findNode("n => n.label === '~/two/notes.txt'"));
+    assert.notEqual(one.id, two.id, 'two files with one name are two nodes');
+    await h.click(one.x, one.y);
+    const request = (await h.posted()).findLast(m => m.type === 'file-history');
+    assert.equal(request.target, one.id);
+    await h.deliver({ v: 1, type: 'file-history', request: request.request, edits: [{ label: 'Edited', at: Date.parse('2026-12-01T04:05:06Z'), diff: '-old code\n+new code' }] });
+    assert.match(await h.eval(text('#inspector')), /~\/one\/notes\.txt.*-old code\s*\+new code/);
+    const bare = await h.eval(findNode("n => n.label === 'bare.txt (outside the workspace)'"));
+    await h.click(bare.x, bare.y);
+    assert.equal((await h.posted()).findLast(m => m.type === 'file-history').target, null);
+    assert.match(await h.eval(text('#inspector')), /Only its name was recorded/);
+  });
+
+  it('the earlier part of a session is read when asked for: its conversation, and the tool call before the oldest one shown', T, async () => {
+    await h.open();
+    await h.deliver(S.scene({ agents: 4 }).message);
+    await sleep(500);
+    const id = await h.eval("[...Monitor3D.model.nodes.values()].find(n => n.cls === 'agent' && n.kind === 'claude').id");
+    await h.eval(`Monitor3D.select(${JSON.stringify(id)}, 'scene')`);
+    await h.deliver({ v: 1, type: 'session-content', id, whole: false, start: 4096, more: true, commands: [],
+      messages: [{ role: 'assistant', text: 'The newest invented reply.' }], tools: [{ call: 'toolu_new', tool: 'Read', title: 'new.txt' }] });
+    const control = key => `document.querySelector('#inspector [data-inspector-control="${key}"]')`;
+    const asked = async () => (await h.posted()).filter(m => m.type === 'session-older');
+    assert.equal(await h.eval(control('show-older') + '.textContent'), 'Load earlier messages');
+    assert.doesNotMatch(await h.eval(text('#inspector')), /most recent part/);
+    await h.clearPosted();
+    await h.eval(control('show-older') + '.click()');
+    assert.deepEqual(await asked(), [{ v: 1, type: 'session-older' }], 'the page names nothing: it is the session being watched');
+    assert.match(await h.eval(text('#inspector')), /Reading the session record/);
+    await h.deliver({ v: 1, type: 'session-older', id, more: true, commands: [], messages: [{ role: 'user', text: 'An earlier invented request.' }],
+      tools: [{ call: 'toolu_old', tool: 'Read', title: 'old.txt' }] });
+    assert.match(await h.eval(text('#inspector')), /The newest invented reply\.[\s\S]*An earlier invented request\./);
+
+    // Tool activity: past the oldest call that is loaded, "Earlier" reads the part before it, then steps on to its newest call.
+    await h.eval(control('tools') + '.click()');
+    for (let i = 0; i < 80 && await h.eval(control('earlier') + '.textContent') !== 'Load earlier'; i++) await h.eval(control('earlier') + '.click()');
+    assert.equal(await h.eval(control('earlier') + '.textContent'), 'Load earlier');
+    assert.equal((await h.posted()).findLast(m => m.type === 'call-details').call, 'toolu_old');
+    await h.clearPosted();
+    await h.eval(control('earlier') + '.click()');
+    assert.equal((await asked()).length, 1);
+    await h.deliver({ v: 1, type: 'session-older', id, more: false, commands: [], messages: [], tools: [{ call: 'toolu_oldest', tool: 'Read', title: 'oldest.txt' }] });
+    assert.equal((await h.posted()).findLast(m => m.type === 'call-details').call, 'toolu_oldest');
+    assert.equal(await h.eval(control('earlier') + '.textContent'), 'Earlier');
+    assert.equal(await h.eval(control('earlier') + '.disabled'), true, 'the start of the record');
+    assert.deepEqual(h.errors, []);
+  });
+
   it('2. a snapshot of 4 agents is drawn, then 0 frames and 0 animation frames in 3 s at rest', T, async () => {
     await h.open();
     const scene = S.scene({ agents: 4 });

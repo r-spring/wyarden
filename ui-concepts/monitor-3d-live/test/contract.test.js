@@ -136,14 +136,32 @@ test('the session root is the nearest folder with a .git entry, else the folder 
   assert.equal(C.sessionRoot(other), other, 'a path of the other system\'s form is its own root, and nothing is read');
 });
 
-test('keptPath: relative inside the root, the base name alone outside it', () => {
-  const win = { root: 'C:\\Users\\example\\proj', real: 'C:\\Users\\example\\proj' };
+test('keptPath: relative inside the root; outside it, the base name and the whole path, written from the home folder', () => {
+  const win = { root: 'C:\\Users\\example\\proj', real: 'C:\\Users\\example\\proj' }, winHome = 'C:\\Users\\example';
   assert.equal(C.keptPath(win, 'C:\\Users\\example\\proj', 'C:\\Users\\example\\proj\\src\\a.js'), 'src/a.js');
   assert.equal(C.keptPath(win, 'C:\\Users\\example\\proj\\src', 'lib\\b.js'), 'src/lib/b.js', 'a relative path is taken from the cwd');
-  assert.deepEqual(C.keptPath(win, 'C:\\Users\\example\\proj', 'C:\\Users\\example\\secret\\keys.txt'), { outside: true, name: 'keys.txt' });
-  const nix = { root: '/home/example/proj', real: '/srv/data/proj' };
+  assert.deepEqual(C.keptPath(win, 'C:\\Users\\example\\proj', 'C:\\Users\\example\\secret\\keys.txt', winHome), { outside: true, name: 'keys.txt', path: '~/secret/keys.txt' });
+  assert.deepEqual(C.keptPath(win, 'C:\\Users\\example\\proj', 'c:\\users\\EXAMPLE\\Secret\\keys.txt', winHome), { outside: true, name: 'keys.txt', path: '~/Secret/keys.txt' }, 'a Windows home is found whatever its case');
+  assert.deepEqual(C.keptPath(win, 'C:\\Users\\example\\proj', 'D:\\data\\keys.txt', winHome), { outside: true, name: 'keys.txt', path: 'D:/data/keys.txt' });
+  assert.deepEqual(C.keptPath(win, 'C:\\Users\\example\\proj\\src', '..\\..\\other\\a.txt', ''), { outside: true, name: 'a.txt', path: 'C:/Users/example/other/a.txt' }, 'no home: the whole path, and no ".." left in it');
+  const nix = { root: '/home/example/proj', real: '/srv/data/proj' }, nixHome = '/home/example';
   assert.equal(C.keptPath(nix, '/home/example/proj', '/srv/data/proj/a.js'), 'a.js', 'the real path of the root counts too');
-  assert.deepEqual(C.keptPath(nix, '/home/example/proj', '/etc/passwd'), { outside: true, name: 'passwd' });
+  assert.deepEqual(C.keptPath(nix, '/home/example/proj', '/etc/passwd', nixHome), { outside: true, name: 'passwd', path: '/etc/passwd' });
+  assert.deepEqual(C.keptPath(nix, '/home/example/proj', '/home/example/.config/a b.txt', nixHome), { outside: true, name: 'a b.txt', path: '~/.config/a b.txt' });
+  assert.deepEqual(C.keptPath(nix, '/home/example/proj', '/home/example', nixHome), { outside: true, name: 'example', path: '~' });
+  assert.deepEqual(C.keptPath(nix, '/home/example/proj', '/tmp/a\\b.txt', nixHome), { outside: true, name: 'a\\b.txt' }, 'a path that cannot be kept exactly keeps the base name alone');
+  assert.deepEqual(C.keptPath(nix, '/home/example/proj', '/tmp/' + 'a'.repeat(500), nixHome), { outside: true, name: 'a'.repeat(C.LIMITS.name) }, 'so does one longer than a kept path');
+  // What is kept reads back to the path it came from, and nothing else does.
+  assert.equal(C.outsideAbs('~/secret/keys.txt', winHome), 'C:\\Users\\example\\secret\\keys.txt');
+  assert.equal(C.outsideAbs('D:/data/keys.txt', winHome), 'D:\\data\\keys.txt');
+  assert.equal(C.outsideAbs('//server/share/a.txt', winHome), '\\\\server\\share\\a.txt');
+  assert.equal(C.outsideAbs('~/.config/a b.txt', nixHome), '/home/example/.config/a b.txt');
+  assert.equal(C.outsideAbs('~', nixHome), '/home/example');
+  assert.equal(C.outsideAbs('/etc/passwd', nixHome), '/etc/passwd');
+  for (const bad of ['', 'relative/a.txt', '~/../etc/passwd', '/etc/../root/a', 'C:\\data\\a.txt', '~/a.txt'.padEnd(C.LIMITS.path + 1, 'a'), 42, null]) {
+    assert.equal(C.outsideAbs(bad, nixHome), null, String(bad).slice(0, 30));
+  }
+  assert.equal(C.outsideAbs('~/a.txt', ''), null, 'no home, no "~"');
   assert.equal(C.keptPath(nix, '/home/example/proj', '/home/example/proj'), '.');
   assert.equal(C.keptPath(nix, '/home/example/proj', ''), null);
   assert.equal(C.keptPath(nix, '/home/example/proj', 42), null);
@@ -259,7 +277,8 @@ test('the top of a file system: no name that is a path, and no "inside"', () => 
   assert.equal(C.isFsRoot('C:\\Users'), false);
   for (const root of ['/', 'C:\\']) {
     const info = { root, real: root };
-    assert.deepEqual(C.keptPath(info, root, root === '/' ? '/home/example/.ssh/id_rsa' : 'C:\\Users\\example\\.ssh\\id_rsa'), { outside: true, name: 'id_rsa' }, 'under ' + root + ' only the base name is kept');
+    assert.deepEqual(C.keptPath(info, root, root === '/' ? '/home/example/.ssh/id_rsa' : 'C:\\Users\\example\\.ssh\\id_rsa', ''),
+      { outside: true, name: 'id_rsa', path: root === '/' ? '/home/example/.ssh/id_rsa' : 'C:/Users/example/.ssh/id_rsa' }, 'under ' + root + ' every file is an outside one');
   }
   const other = process.platform === 'win32' ? '/' : 'C:\\';
   assert.equal(C.rootInfo(other).name, '(root)', 'a root has no base name, and its own text is a path');

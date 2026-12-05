@@ -100,8 +100,9 @@ test('only observed tool argument keys produce sanitized resource touches', () =
   assert.equal(tool('read_file', { file_path: 'unobserved.txt' }).length, 1);
   const inner = tool('read_file', { target_file: 'src/fixture.txt' })[1];
   assert.deepEqual([inner.kind, inner.op, inner.path, inner.grade], ['file', 'read', 'src/fixture.txt', 'derived']);
-  const outer = tool('read_file', { target_file: 'D:\\private\\other\\outside.txt' })[1];
-  assert.deepEqual(outer.path, { outside: true, name: 'outside.txt' });
+  // A file outside the folder keeps its whole path, on purpose; nothing else of the call's input is kept.
+  const outer = tool('read_file', { target_file: 'D:\\elsewhere\\other\\outside.txt', content: 'private-text-sentinel' })[1];
+  assert.deepEqual(outer.path, { outside: true, name: 'outside.txt', path: 'D:/elsewhere/other/outside.txt' });
   assert.equal(tool('read_file', { target_file: 'hidden.txt [truncated]' }).length, 1);
   const readDir = tool('list_dir', { target_directory: 'src' })[1];
   assert.deepEqual([readDir.kind, readDir.op, readDir.path], ['dir', 'read', 'src']);

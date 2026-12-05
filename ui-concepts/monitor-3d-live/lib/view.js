@@ -235,6 +235,9 @@ class MonitorView {
       if (!request) return;
       if (request.target && this.ready) this.thinking.watch(request.target.id, message.content === true, message.immediate === true);
       else this.thinking.stop();
+    } else if (message.type === 'session-older') {
+      // The part of the watched session's record before what the page has. The page names nothing: it is the session being watched.
+      if (this.ready) void this.thinking.older();
     } else if (message.type === 'act') {
       const request = actions.checkAct(message);
       if (!request) return;

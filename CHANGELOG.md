@@ -1,5 +1,11 @@
 # Wyarden changelog
 
+## 0.6.9
+
+- A file or folder an agent uses outside its session’s folder keeps its whole path (`~/…` under your home folder). Each one has its own node, its edit history and diffs, and opens with **Ctrl+Enter**. Before, only the name was kept, so files with the same name shared one node that had no history. The local hub now holds these paths.
+- A tool call older than the last 4 MiB of a long session shows its input and result. The inspector reads the whole record for it instead of showing **Input not recorded**.
+- **Conversation**, **Terminal** and **Tool activity** have **Load earlier**, which reads the part of the session before the one shown, as far back as its start.
+
 ## 0.6.8
 
 - Every conversation message, shell command, tool call, thought and file edit in the inspector shows when it happened. Work that is happening now says **Running now** with how long it has run, and an agent shows what it is doing and since when. The new gear at the top left opens the settings: time and age, time only, age only or off; a 24-hour or 12-hour clock; seconds; and local time or UTC. The settings are kept in your editor settings under **Wyarden 3D Monitor › Timestamps**.

@@ -34,7 +34,7 @@
 
     const feed = {
       onSnapshot: null, onDrop: null, onWorkspaces: null, onHub: null, onKind: null, onThemes: null, onThinking: null,
-      onCallDetails: null, onSessionContent: null, onFileHistory: null, onSettings: null,
+      onCallDetails: null, onSessionContent: null, onSessionOlder: null, onFileHistory: null, onSettings: null,
       errors: 0, lastError: '', received: 0, ignored: 0,
       subscribe(onEvent) { listeners.add(onEvent); return () => listeners.delete(onEvent); },
       post(message) { api.postMessage(Object.assign({}, message, { v: VERSION })); },
@@ -90,6 +90,8 @@
         call(feed.onCallDetails, [m]);
       } else if (m.type === 'session-content') {
         call(feed.onSessionContent, [m]);
+      } else if (m.type === 'session-older') {
+        call(feed.onSessionOlder, [m]);
       } else if (m.type === 'file-history') {
         call(feed.onFileHistory, [m]);
       } else if (m.type === 'settings') {

@@ -627,8 +627,19 @@ function createHubCore(options = {}) {
     const history = target.class === 'file-history';
     const node = history ? models.get(windows.get(windowId)?.scope)?.nodes.get(id) : nodeOf(s, id);
     if (!node || node.cls !== 'resource') return none;
-    if (history && (!node.file || node.outside)) return none;
-    if (node.outside) return { kind: 'outside' };
+    if (history && !node.file) return none;
+    if (node.outside) {
+      // A file or folder outside the session's folder: the whole path the model keeps for it, read back to an absolute one.
+      // Only the node's own group is read, never the id's text, and a node that has the base name alone has nothing to open.
+      const abs = node.whole === true && typeof node.group === 'string' && rest === 'outside:' + node.group ? contract.outsideAbs(node.group) : null;
+      if (!abs) return history ? none : { kind: 'outside' };
+      const root = s.root && typeof s.root.root === 'string' ? s.root.root : null;
+      if (!node.file) return member !== undefined ? none : { kind: 'dir', root, path: abs, outside: true };
+      const f = contract.flavour(abs), name = f.basename(abs);
+      if (member !== undefined && member !== name && member !== node.short) return none;
+      if (history) return { kind: 'file-history', agent: s.agent, session: s.session, cwd: s.cwd, root, realRoot: (s.root && s.root.real) || root, file: abs, outside: true };
+      return { kind: 'file', root, folder: f.dirname(abs), members: [{ name: typeof node.short === 'string' && node.short ? node.short : name, path: abs }], outside: true };
+    }
     const names = [...(node.members instanceof Map ? node.members.keys() : [])];
     if (member !== undefined && !names.includes(member)) return none;
     const chosen = member !== undefined ? [member] : names;

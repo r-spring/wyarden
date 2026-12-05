@@ -425,6 +425,29 @@ test('open: a linked folder in a workspace does not open its external destinatio
   assert.ok(vscode.calls.every(([name]) => ['info', 'showInformationMessage'].includes(name)));
 });
 
+test('open: a file and a folder outside the session\'s folder open from their own paths, when they are on this machine and there', async t => {
+  const root = temp(t), elsewhere = temp(t), file = path.join(elsewhere, 'notes.txt');
+  fs.writeFileSync(file, '// fixture');
+  const request = { action: 'open', target: { class: 'resource', id: 'r:claude:s1:outside:D:/data/notes.txt' } };
+  const deps = answer => ({ resolve: async () => answer, folders: () => [root] });
+  const answer = member => ({ kind: 'file', root, folder: elsewhere, members: [member], outside: true });
+  let vscode = fakeVscode();
+  assert.equal(await actions.open(vscode, deps(answer({ name: 'notes.txt', path: file })), request), 'opened');
+  assert.deepEqual(vscode.calls, [['showTextDocument', 'file:' + file, { preview: true, viewColumn: -2 }]]);
+  vscode = fakeVscode();
+  await actions.open(vscode, deps({ kind: 'dir', root, path: elsewhere, outside: true }), request);
+  assert.deepEqual(vscode.calls, [['executeCommand', 'revealFileInOS', 'file:' + elsewhere]]);
+  vscode = fakeVscode();
+  assert.equal(await actions.open(vscode, deps(answer({ name: 'gone.txt', path: path.join(elsewhere, 'gone.txt') })), request), 'missing');
+  // A path on another machine is never looked at: looking would sign this machine in to a server the payload chose.
+  const share = process.platform === 'win32' ? '\\\\server.invalid\\share\\notes.txt' : '//server.invalid/share/notes.txt';
+  assert.equal(await actions.open(vscode, deps(answer({ name: 'notes.txt', path: share })), request), 'outside');
+  assert.equal(vscode.calls.filter(c => ['showTextDocument', 'executeCommand'].includes(c[0])).length, 0);
+  // Without the hub's word that the file is an outside one, the same answer stays inside its folders.
+  vscode = fakeVscode();
+  assert.equal(await actions.open(vscode, deps({ kind: 'file', root, folder: elsewhere, members: [{ name: 'notes.txt', path: file }] }), request), 'outside');
+});
+
 test('open: an address opens only after it was shown and confirmed, and only a clean http(s) one', async () => {
   const request = { action: 'open', target: { class: 'resource', id: 'r:claude:s1:url:example.com' } };
   const answer = { kind: 'url', urls: ['https://example.com/docs/page'] };

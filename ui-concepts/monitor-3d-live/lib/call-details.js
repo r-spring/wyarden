@@ -120,24 +120,55 @@ function antigravityFields(row, call, fields) {
   return {};
 }
 
-async function readRecords(file, match = () => true) {
+/** Past its window's end, this much is read for the results of calls the window started. */
+const AFTER = 1024 * 1024;
+/** A window that starts at a set place may grow to this before it goes back to the last 4 MiB. */
+const MAX_HELD = 2 * LIMITS.lookback;
+const NEWLINE = 0x0a;
+
+/**
+ * One window of a local record, in file order: the lines that START in [start, end). So windows side by side share
+ * no line and miss none, whatever byte they meet at.
+ *   no range     the last 4 MiB
+ *   range.end    an older window: the 4 MiB before that place
+ *   range.from   the window starts at that place, so a watched record's window stays put while the record grows;
+ *                past MAX_HELD it is the last 4 MiB again, and `reset` says so
+ * Gives { records, after, whole, start, end, reset }: `after` is the lines of the next AFTER bytes, which can hold
+ * the result of a call the window started; `whole` is true when the window starts at the record's first byte.
+ */
+async function readRecords(file, match = () => true, range = {}) {
   if (!isLocal(file) || !isLocal(await fs.realpath(file))) return null;
   const stat = await fs.stat(file);
   if (!stat.isFile()) return null;
-  // WARNING: read at most the last 4 MiB. An older record or a line larger than this may be unavailable.
-  const start = Math.max(0, stat.size - LIMITS.lookback);
-  const from = Math.max(0, start - 1);
-  const lines = (await readRange(file, from, stat.size - from)).toString('utf8').split('\n');
-  if (start) lines.shift();
-  const records = [];
-  for (const line of lines) {
-    if (!line || !match(line)) continue;
-    try {
-      const row = JSON.parse(line);
-      if (row && typeof row === 'object') records.push(row);
-    } catch { /* skip an incomplete or invalid JSONL line */ }
+  const end = Number.isSafeInteger(range.end) && range.end >= 0 && range.end < stat.size ? range.end : stat.size;
+  // WARNING: read at most 4 MiB for one window. A line larger than this may be unavailable.
+  let start = Math.max(0, end - LIMITS.lookback), reset = false;
+  if (Number.isSafeInteger(range.from) && range.from >= 0 && range.from <= end) {
+    if (end - range.from <= MAX_HELD) start = range.from; else reset = true;
   }
-  return { records, whole: start === 0 };
+  const from = Math.max(0, start - 1);
+  let body = await readRange(file, from, end - from);
+  // The window's last line may end past `end`: the next bytes finish it, and what follows them is `after`.
+  let ahead = end < stat.size ? await readRange(file, end, Math.min(stat.size - end, AFTER)) : Buffer.alloc(0);
+  if (ahead.length && body.length && body[body.length - 1] !== NEWLINE) {
+    const cut = ahead.indexOf(NEWLINE);
+    body = Buffer.concat([body, cut < 0 ? ahead : ahead.subarray(0, cut)]);
+    ahead = cut < 0 ? ahead.subarray(ahead.length) : ahead.subarray(cut + 1);
+  }
+  const parse = lines => {
+    const records = [];
+    for (const line of lines) {
+      if (!line || !match(line)) continue;
+      try {
+        const row = JSON.parse(line);
+        if (row && typeof row === 'object') records.push(row);
+      } catch { /* skip an incomplete or invalid JSONL line */ }
+    }
+    return records;
+  };
+  const lines = body.toString('utf8').split('\n');
+  if (start) lines.shift();
+  return { records: parse(lines), after: parse(ahead.toString('utf8').split('\n')), whole: start === 0, start, end, reset };
 }
 
 /** Read a whole local record in file order, without retaining raw rows. */
@@ -200,18 +231,31 @@ async function subagentRecord({ agent, session, sub }, parentFile, record) {
   return null;
 }
 
-async function readCall(file, { agent, session, call, sub, inline, tool }, signal) {
+async function readCall(file, { agent, session, call, sub, inline, tool, finished }, signal) {
   if (!isLocal(file)) return {};
-  const fields = {};
+  let fields = {};
   try {
     const match = line => /tool_use|tool_result|tool_call|toolCallId|item_started|item_completed|function_call|"step_index"/.test(line);
-    const records = sub ? scanRecords(file, line => (call.startsWith('id-') || line.includes(call)) && match(line), signal)
-      : (await readRecords(file, match))?.records ?? [];
-    for await (const row of records) {
-      const next = agent === 'claude' ? claudeFields(row, { session, sub, inline }, call) :
-        agent === 'codex' ? codexFields(row, session, call) :
-        agent === 'grok' ? grokFields(row, session, call, fields) : antigravityFields(row, call, fields);
-      for (const [name, value] of Object.entries(next)) if (value != null) fields[name] = value;
+    // An id made from a hash is not in the record's text, and Antigravity numbers its calls by step: every call line is read then.
+    const named = line => (call.startsWith('id-') || agent === 'antigravity' || line.includes(call)) && match(line);
+    const collect = async records => {
+      for await (const row of records) {
+        const next = agent === 'claude' ? claudeFields(row, { session, sub, inline }, call) :
+          agent === 'codex' ? codexFields(row, session, call) :
+          agent === 'grok' ? grokFields(row, session, call, fields) : antigravityFields(row, call, fields);
+        for (const [name, value] of Object.entries(next)) if (value != null) fields[name] = value;
+      }
+    };
+    if (sub) await collect(scanRecords(file, named, signal));
+    else {
+      const recent = await readRecords(file, match);
+      await collect(recent?.records ?? []);
+      // A call older than the last 4 MiB is still in the record: read the whole record for it, keeping only its own lines.
+      const started = fields.input !== undefined || fields.tool !== undefined || fields.changes !== undefined;
+      if (recent && !recent.whole && (!started || (finished && fields.output === undefined))) {
+        fields = {};
+        await collect(scanRecords(file, named, signal));
+      }
     }
     if (fields.shell) fields.output = shellOutput(fields.native) ?? shellOutput(fields.output) ?? fields.output;
     const result = {};

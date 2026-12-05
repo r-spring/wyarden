@@ -133,9 +133,15 @@ test('Glob and Grep give a dir search on the folder searched, the cwd when no pa
   ]);
 });
 
-test('a path outside the root keeps its base name only; Edit, MultiEdit and NotebookEdit are writes', () => {
+test('a path outside the root keeps its base name and its whole path; Edit, MultiEdit and NotebookEdit are writes', () => {
   const p = Object.assign(load('pre-read'), { tool_name: 'Edit', tool_input: { file_path: '/home/example/other/secret.txt', old_string: 'a', new_string: 'b' } });
-  assert.deepEqual(fresh().feed(p, { t: 1 }).events[1].path, { outside: true, name: 'secret.txt' });
+  const at = home => createNormaliser({ rootInfo: stubRoot, salt: SALT, home }).feed(p, { t: 1, route: 'claude' }).events[1];
+  assert.deepEqual(at('/home/example').path, { outside: true, name: 'secret.txt', path: '~/other/secret.txt' }, 'written from the home folder');
+  assert.deepEqual(at('').path, { outside: true, name: 'secret.txt', path: '/home/example/other/secret.txt' }, 'with no home, whole');
+  assert.equal(at('').op, 'write');
+  const search = Object.assign(load('pre-read'), { tool_name: 'Grep', tool_input: { pattern: 'x', path: '/home/example/other' } });
+  assert.deepEqual(createNormaliser({ rootInfo: stubRoot, salt: SALT, home: '/home/example' }).feed(search, { t: 1, route: 'claude' }).events[1].path,
+    { outside: true, name: 'other', path: '~/other' }, 'a folder outside the root too');
   const multi = Object.assign(load('pre-read'), { tool_name: 'MultiEdit', tool_input: { file_path: 'src/c.js', edits: [] } });
   assert.equal(fresh().feed(multi, { t: 1 }).events[1].path, 'src/c.js', 'a relative path is taken from the cwd');
   const book = Object.assign(load('pre-read'), { tool_name: 'NotebookEdit', tool_input: { notebook_path: '/home/example/proj/n/a.ipynb', new_source: 'x' } });

@@ -60,7 +60,10 @@
   const callReadout = { context: '', choice: '', key: '', request: 0, pending: false, details: {} };
   const fileReadout = { context: '', revision: 0, request: 0, panel: null };
   const SESSION_PAGE = 30;                 // show older recorded entries on request, keeping live redraws small
-  const sessionReadout = { context: '', mode: 'conversation', content: null, loading: true, visible: SESSION_PAGE, panel: null };
+  /* `content` is the newest part of the session's record, which the host keeps current. `earlier` is the parts before it,
+     read one at a time when the owner asks: {messages, commands, tools, more}, where `more` says the record has yet another. */
+  const sessionReadout = { context: '', mode: 'conversation', content: null, loading: true, visible: SESSION_PAGE, panel: null,
+    earlier: null, olderPending: false, lists: null, step: '' };
   const canvas = $('scene'), chips = $('chips');
   const SHIPPED = T.shipped(LOOKS);
   let themes = SHIPPED;                      // the shipped themes with the owner's laid over them
@@ -315,7 +318,7 @@
     const panel = el('div', 'activity-operation file-history');
     panel.append(el('h3', '', 'Edit history'));
     if (!edits?.length) {
-      panel.append(el('p', 'empty', outside ? 'The file is outside the workspace. Only its name was recorded.' :
+      panel.append(el('p', 'empty', outside ? 'The file is outside the workspace, and its path could not be kept. Only its name was recorded.' :
         edits === undefined ? 'Reading edits…' : edits === null ? 'The session record is unavailable.' : 'No edits were recorded for this file.'));
       return panel;
     }
@@ -337,9 +340,11 @@
     if (!changed && revision === fileReadout.revision) return;
     fileReadout.context = context;
     fileReadout.revision = revision;
-    if (changed) fileReadout.panel = node ? renderFileHistory(undefined, node.outside) : null;
+    // A file outside the workspace has its edit history too, when the hub kept its whole path (node.whole).
+    const nameOnly = !!node?.outside && !node.whole;
+    if (changed) fileReadout.panel = node ? renderFileHistory(undefined, nameOnly) : null;
     const request = ++fileReadout.request;
-    feed.post(node && !node.outside ? { type: 'file-history', target: node.id, request } : { type: 'file-history', target: null });
+    feed.post(node && !nameOnly ? { type: 'file-history', target: node.id, request } : { type: 'file-history', target: null });
   }
 
   feed.onFileHistory = message => {
@@ -349,27 +354,64 @@
     renderInspector();
   };
 
+  /** A session's recorded lists, newest first: the part the host keeps current, then the earlier parts that were loaded. */
+  function sessionLists() {
+    const { content, earlier, lists } = sessionReadout;
+    if (lists && lists.content === content && lists.earlier === earlier) return lists;
+    const join = kind => {
+      const live = Array.isArray(content?.[kind]) ? content[kind] : [], old = earlier?.[kind];
+      if (!old?.length) return live;
+      const seen = new Set(live.map(item => item?.call).filter(Boolean));     // a call that two parts both tell of is shown once
+      return live.concat(old.filter(item => !item?.call || !seen.has(item.call)));
+    };
+    return (sessionReadout.lists = { content, earlier, messages: join('messages'), commands: join('commands'), tools: join('tools') });
+  }
+  /** Whether the session's record has a part before what is loaded. */
+  const sessionMore = () => (sessionReadout.earlier ? sessionReadout.earlier.more === true : sessionReadout.content?.more === true);
+  /** Ask the host for the part of the record before what is loaded. The page names nothing: it is the session being watched. */
+  function loadEarlier() {
+    if (sessionReadout.olderPending || !sessionMore()) return;
+    sessionReadout.olderPending = true;
+    feed.post({ type: 'session-older' });
+    renderInspector();
+  }
+
   function renderOperation(n, d) {
     const panel = el('div', 'activity-operation');
     const observed = d.lists.flatMap(list => list.items).filter(item => typeof item !== 'string');
-    const native = isSession(n) && sessionReadout.content?.tools || [];
+    const native = isSession(n) ? sessionLists().tools : [];
+    const more = isSession(n) && sessionMore(), reading = sessionReadout.olderPending;
     const known = new Set(observed.map(row => row.call));
     const rows = observed.sort((a, b) => b.at - a.at).concat(native.filter(item => item?.call && !known.has(item.call)).map(item => ({
       key: 'recorded:' + item.call, session: n.owner, sub: n.sub, call: item.call, tool: item.tool, member: item.title, finished: item.finished,
       at: N.validTime(item.at) ? item.at : undefined
     })));
+    // "Load earlier" was pressed on the oldest call shown: when the earlier part is in, step on to the call before it.
+    if (sessionReadout.step && !reading) {
+      const before = rows[rows.findIndex(row => row.key === sessionReadout.step) + 1];
+      if (before && callReadout.context === JSON.stringify([state.scope, n.id])) callReadout.choice = before.key;
+      sessionReadout.step = '';
+    }
     const active = followCall(n, rows);
+    const earlierButton = key => {
+      const button = inspectorButton(reading ? 'Reading the session record…' : 'Load earlier', 'earlier', () => { sessionReadout.step = key; loadEarlier(); });
+      button.disabled = reading;
+      return button;
+    };
     if (!active) {
       const source = n.cls === 'agent' && n.kind !== 'claude' && !n.collector
         ? (n.kind === 'codex' ? 'Session activity can be discovered through the Codex app server. ' : '') + collectorStep(n.kind)
         : 'No tool activity was recorded for this selection.';
       panel.append(el('p', 'empty', source));
+      if (more) panel.append(earlierButton(''));
       return panel;
     }
     const navigation = el('div', 'activity-controls');
     const index = rows.indexOf(active);
     for (const [key, label, neighbor] of [['earlier', 'Earlier', rows[index + 1]], ['later', 'Later', rows[index - 1]]]) {
-      if (rows.length < 2) break;
+      if (rows.length < 2 && !more) break;
+      // Past the oldest call that is loaded, "Earlier" reads the part of the record before it.
+      if (key === 'earlier' && !neighbor && more) { navigation.append(earlierButton(active.key)); continue; }
       const button = inspectorButton(label, key, () => { if (neighbor) { callReadout.choice = neighbor.key; renderInspector(); } });
       button.disabled = !neighbor;
       navigation.append(button);
@@ -427,7 +469,8 @@
   const isSession = n => n?.cls === 'agent' || n?.cls === 'subagent';
 
   function renderSession(n, d) {
-    const { mode, content, visible, loading, panel: cached } = sessionReadout;
+    const { mode, content, visible, loading, earlier, olderPending: reading, panel: cached } = sessionReadout;
+    const lists = sessionLists(), more = sessionMore();
     const waiting = n.wait?.why === 'question' ? 'Waiting for your answer' :
       n.wait?.why === 'permission' ? 'Waiting for approval' : '';
     const speaker = n.sub ? d.title : N.providerName(n.kind);
@@ -436,11 +479,12 @@
     const calls = model.sessions.get(n.owner)?.calls;
     const isLive = (item, index) => item.output === undefined && !N.validTime(item.end) &&
       (typeof item.call === 'string' && !!calls?.has(item.call) || (index === 0 && n.status === 'working'));
-    const running = mode === 'terminal' && Array.isArray(content?.commands) ? content.commands.slice(0, visible).map((item, i) => (isLive(item, i) ? 1 : 0)).join('') : '';
+    const running = mode === 'terminal' ? lists.commands.slice(0, visible).map((item, i) => (isLive(item, i) ? 1 : 0)).join('') : '';
     if (mode !== 'tools' && cached?.mode === mode && cached.content === content && cached.visible === visible &&
+        cached.earlier === earlier && cached.reading === reading &&
         cached.loading === loading && cached.waiting === waiting && cached.speaker === speaker && cached.running === running) return cached.node;
     const panel = el('div', 'activity-session');
-    sessionReadout.panel = mode === 'tools' ? null : { mode, content, visible, loading, waiting, speaker, running, node: panel };
+    sessionReadout.panel = mode === 'tools' ? null : { mode, content, visible, earlier, reading, loading, waiting, speaker, running, node: panel };
     const controls = el('div', 'activity-controls');
     for (const [mode, name] of [['conversation', 'Conversation'], ['terminal', 'Terminal'], ['tools', 'Tool activity']]) {
       controls.append(inspectorButton(name, mode, () => { sessionReadout.mode = mode; renderInspector(); }, sessionReadout.mode === mode));
@@ -453,11 +497,16 @@
     }
     followCall(null, []);
     const terminal = mode === 'terminal';
-    const items = terminal ? content?.commands : content?.messages;
-    if (!items?.length) {
+    const items = terminal ? lists.commands : lists.messages;
+    // Past what is loaded, the record's earlier part is read when the owner asks for it, back to the session's start.
+    const earlierPart = () => (reading ? el('p', 'empty', 'Reading the session record…') :
+      inspectorButton(terminal ? 'Load earlier commands' : 'Load earlier messages', 'show-older', loadEarlier));
+    if (!items.length) {
       panel.append(el('p', 'empty', loading ? 'Reading the session record…' :
         !content && n.cls === 'subagent' ? 'No separate session record is available for this subagent.' :
-          terminal ? 'No shell commands were recorded.' : 'No conversation was recorded.'));
+          more ? (terminal ? 'No shell commands' : 'No conversation') + ' in the part of the session read so far.' :
+            terminal ? 'No shell commands were recorded.' : 'No conversation was recorded.'));
+      if (more && !loading) panel.append(earlierPart());
       return panel;
     }
     for (const [index, item] of items.slice(0, visible).entries()) {
@@ -472,18 +521,31 @@
       panel.append(inspectorButton(terminal ? 'Show older commands' : 'Show older messages', 'show-older', () => {
         sessionReadout.visible += SESSION_PAGE; renderInspector();
       }));
-    }
-    if (content.whole === false) panel.append(el('p', 'empty', 'Showing the most recent part of this session.'));
+    } else if (more) panel.append(earlierPart());
+    else if (content?.whole === false && !earlier) panel.append(el('p', 'empty', 'Showing the most recent part of this session.'));
     return panel;
   }
 
+  const sessionMessage = message => message.id === watched && message.id === state.selected &&
+    Array.isArray(message.messages) && Array.isArray(message.commands) && Array.isArray(message.tools);
   feed.onSessionContent = message => {
-    if (message.id !== watched || message.id !== state.selected ||
-      !Array.isArray(message.messages) || !Array.isArray(message.commands) || !Array.isArray(message.tools)) return;
+    if (!sessionMessage(message)) return;
     const first = sessionReadout.loading;
     sessionReadout.content = message;
     sessionReadout.loading = false;
+    // The host let go of the place its newest part started at, so the earlier parts no longer meet it: they are asked for again.
+    if (message.reset === true) { sessionReadout.earlier = null; sessionReadout.olderPending = false; sessionReadout.step = ''; }
     if (first && thinkingBox && (message.messages.length || message.commands.length)) thinkingBox.open = false;
+    renderInspector();
+  };
+  /** The part of the record before what is loaded, which loadEarlier asked for: it goes after what is there. */
+  feed.onSessionOlder = message => {
+    if (!sessionMessage(message) || !sessionReadout.olderPending) return;
+    const had = sessionReadout.earlier || { messages: [], commands: [], tools: [] };
+    sessionReadout.earlier = { messages: had.messages.concat(message.messages), commands: had.commands.concat(message.commands),
+      tools: had.tools.concat(message.tools), more: message.more === true };
+    sessionReadout.olderPending = false;
+    if (sessionReadout.mode !== 'tools') sessionReadout.visible += SESSION_PAGE;
     renderInspector();
   };
 
@@ -505,7 +567,8 @@
     if (sessionContext !== sessionReadout.context) {
       sessionReadout.context = sessionContext;
       sessionReadout.content = null; sessionReadout.loading = true; sessionReadout.visible = SESSION_PAGE;
-      sessionReadout.panel = null;
+      sessionReadout.panel = null; sessionReadout.lists = null;
+      sessionReadout.earlier = null; sessionReadout.olderPending = false; sessionReadout.step = '';
       sessionReadout.mode = n?.wait?.why === 'question' ? 'tools' : 'conversation';
     }
     if (!n) {
