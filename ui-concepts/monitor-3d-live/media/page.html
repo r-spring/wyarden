@@ -55,7 +55,16 @@
     <h2 id="settings-title">Settings</h2>
     <div class="setting" role="group" aria-labelledby="setting-theme">
       <span class="group-name" id="setting-theme">Theme</span>
-      <button type="button" id="settings-theme-edit" title="Opens your settings with this theme's colours, to change them. Your changes show here as soon as the file is saved.">Edit colours…</button>
+      <button type="button" id="settings-theme-edit" aria-expanded="false" aria-controls="theme-colours">Edit colours</button>
+    </div>
+    <!-- The colour pickers of the theme shown: page.js fills the groups. A colour shows while it is chosen, and the
+         host keeps it in the owner's settings. -->
+    <div id="theme-colours" class="theme-colours" role="group" aria-label="This theme's colours" hidden>
+      <div id="theme-pickers"></div>
+      <div class="setting">
+        <button type="button" id="theme-reset" title="Takes your colours for this theme out of your settings. It asks first." hidden>Reset colours…</button>
+        <button type="button" id="theme-file" title="Opens your settings file at this theme, for the colours that have no picker here.">Open settings file…</button>
+      </div>
     </div>
     <div class="setting" role="group" aria-labelledby="setting-style">
       <span class="group-name" id="setting-style">Timestamps</span>

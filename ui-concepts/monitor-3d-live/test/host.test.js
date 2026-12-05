@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const C = require('../lib/contract.js');
-const { MonitorView, VIEW_TYPE, policy, fillTemplate, validScope, SCOPE_KEY, THEMES_SETTING, checkThemeEdit } = require('../lib/view.js');
+const { MonitorView, VIEW_TYPE, policy, fillTemplate, validScope, SCOPE_KEY, THEMES_SETTING, checkThemeEdit, checkThemeColours } = require('../lib/view.js');
 const actions = require('../lib/actions.js');
 
 const temp = t => { const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wym-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir; };
@@ -328,7 +328,7 @@ test('the page is sent the owner\'s themes setting when it is ready, and again w
   assert.deepEqual(panel.posted, [{ v: 1, type: 'themes', themes: null }], 'no setting: null');
 });
 
-test('"Edit colours…" puts the theme\'s colours into the user setting only when it has none for that theme, and opens the settings file there', async t => {
+test('"Open settings file…" puts the theme\'s colours into the user setting only when it has none for that theme, and opens the settings file there', async t => {
   const { vscode, view } = makeView(t);
   const { calls, store } = withSettings(vscode, { paper: { bg: '#ffffff' } });
   view.show();
@@ -352,6 +352,54 @@ test('"Edit colours…" puts the theme\'s colours into the user setting only whe
   await settle();
   assert.deepEqual(calls, []);
   assert.equal(checkThemeEdit({ theme: 'my-dusk', colours: { bg: '#101010' } }).theme, 'my-dusk');
+});
+
+test('a colour chosen in the page\'s pickers is laid over the owner\'s entry for that theme, and nothing else is taken', async t => {
+  const { vscode, view } = makeView(t);
+  const { calls, store } = withSettings(vscode, { paper: { bg: '#ffffff' }, nexus: { name: 'NEXUS', cls: { agent: '#111111', tool: '#222222' } } });
+  view.show();
+  const panel = vscode.panels[0];
+  say(panel, { v: 1, type: 'ready' });
+  // Three in a row: each is written over what the one before it wrote.
+  say(panel, { v: 1, type: 'theme-colours', theme: 'nexus', colours: { bg: '#040B12' } });
+  say(panel, { v: 1, type: 'theme-colours', theme: 'nexus', colours: { cls: { agent: '#abcdef' } } });
+  say(panel, { v: 1, type: 'theme-colours', theme: 'loom', colours: { state: { needs: '#ff8800' } } });
+  await settle();
+  assert.deepEqual(store.value, { paper: { bg: '#ffffff' }, nexus: { name: 'NEXUS', cls: { agent: '#abcdef', tool: '#222222' }, bg: '#040b12' }, loom: { state: { needs: '#ff8800' } } });
+  assert.deepEqual(calls.map(c => [c[0], c[1], c[3]]), Array(3).fill(['update', THEMES_SETTING, 1]), 'in the user\'s own settings');
+  // Nothing else is taken: a bad id, a colour that is not six-digit hex, a key or a group's key with no picker, nothing at all.
+  calls.length = 0;
+  for (const bad of [{ theme: 'Bad Id', colours: { bg: '#000000' } }, { theme: 'nexus', colours: { bg: 'red' } }, { theme: 'nexus', colours: { bg: '#fff' } }, { theme: 'nexus', colours: { name: 'x' } },
+    { theme: 'nexus', colours: { cls: { ghost: '#000000' } } }, { theme: 'nexus', colours: { cls: '#000000' } }, { theme: 'nexus', colours: { bg: '#000000', ground: '#000000' } }, { theme: 'nexus', colours: {} }, { theme: 'nexus', colours: [] }])
+    say(panel, Object.assign({ v: 1, type: 'theme-colours' }, bad));
+  await settle();
+  assert.deepEqual(calls, []);
+  assert.equal(checkThemeColours({ theme: 'nexus', colours: { bg: '#000000', ground: '#000000' } }), null);
+});
+
+test('"Reset colours…" takes the owner\'s entry for a theme out of the settings, once they say yes', async t => {
+  const answers = {};
+  const { vscode, view } = makeView(t, { answers });
+  const { calls } = withSettings(vscode, { nexus: { bg: '#000000' }, paper: { bg: '#ffffff' } });
+  view.show();
+  const panel = vscode.panels[0];
+  say(panel, { v: 1, type: 'ready' });
+  const asked = () => vscode.calls.filter(c => c[0] === 'showWarningMessage');
+  say(panel, { v: 1, type: 'theme-reset', theme: 'nexus' });
+  await settle();
+  assert.equal(asked().length, 1, 'it asks');
+  assert.deepEqual([asked()[0][2], asked()[0][3]], ['Your colours for "nexus" are taken out of your settings.', ['Reset']]);
+  assert.deepEqual(calls, [], 'and without a yes nothing is changed');
+  answers.confirm = 'Reset';
+  say(panel, { v: 1, type: 'theme-reset', theme: 'nexus' });
+  say(panel, { v: 1, type: 'theme-reset', theme: 'loom' });         // no colours of the owner's: nothing to ask
+  say(panel, { v: 1, type: 'theme-reset', theme: 'Bad Id' });
+  await settle();
+  assert.equal(asked().length, 2);
+  assert.deepEqual(calls, [['update', THEMES_SETTING, { paper: { bg: '#ffffff' } }, 1]]);
+  say(panel, { v: 1, type: 'theme-reset', theme: 'paper' });
+  await settle();
+  assert.deepEqual(calls[1], ['update', THEMES_SETTING, undefined, 1], 'the last one out takes the setting with it');
 });
 
 test('"All settings…" opens the editor\'s settings at this extension, and changes nothing', async t => {

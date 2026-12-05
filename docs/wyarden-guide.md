@@ -81,7 +81,7 @@ Select an agent or subagent and choose **Conversation** for recorded prompts and
 
 [![Terminal tab showing a Node test command and two passing tests](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-terminal.webp)](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-terminal.webp)
 
-Each message, command, call, thought and edit shows when it happened. Something that is happening now says **Running now** with how long it has run, and the agent’s name says what it is doing and since when. Click the gear in the top right corner of the monitor, next to **Motion**, to choose how times are written: time and age, time only, age only or off; a 24-hour or 12-hour clock; seconds; and local time or UTC. Your choices are kept in your user settings under **Wyarden 3D Monitor › Timestamps**. The same panel has **Edit colours…**, which opens the colours of the theme on screen so you can change them, and **All settings…**, which opens every Wyarden 3D Monitor setting.
+Each message, command, call, thought and edit shows when it happened. Something that is happening now says **Running now** with how long it has run, and the agent’s name says what it is doing and since when. Click the gear in the top right corner of the monitor, next to **Motion**, to choose how times are written: time and age, time only, age only or off; a 24-hour or 12-hour clock; seconds; and local time or UTC. Your choices are kept in your user settings under **Wyarden 3D Monitor › Timestamps**. **All settings…** in the same panel opens every Wyarden 3D Monitor setting.
 
 **Thinking** displays recorded reasoning summaries for the selection when its provider left readable text. Claude Code transcripts and Codex turns can record counts without text. Codex depends on its reasoning-summary setting. Grok Build and Antigravity may record thinking for some calls. If Wyarden cannot find the session record, it keeps looking while that session is selected.
 
@@ -95,7 +95,7 @@ Each workspace file has its own icon. Select it for that agent’s recorded edit
 
 Choose **Look** for the arrangement and **Theme** for its palette. Click a name to open the list or use the arrow buttons to step through choices. The same theme can be used with any look. A look follows the editor’s light or dark setting until you choose a theme for it.
 
-Choose **Theme → Edit colours…** to copy that theme into `wyardenMonitor.themes` in your user settings. Save to see your changes. Add a new name and set its `base` to a shipped theme to create your own. Remove your entry to restore the shipped colours. [Browse the looks](https://wyarden.com/#looks)
+Click the gear and choose **Edit colours**, or choose **Theme → Edit colours…**, for a colour picker for each colour of the theme on screen: the page, the classes, the providers and the states. A colour shows in the scene while you choose it, and Wyarden keeps it in `wyardenMonitor.themes` in your user settings. **Reset colours…** restores the shipped colours. **Open settings file…** copies the whole theme into that setting and opens it, for the colours that have no picker. There you can also add a new name and set its `base` to a shipped theme to create your own. [Browse the looks](https://wyarden.com/#looks)
 
 ## Optional collectors
 
