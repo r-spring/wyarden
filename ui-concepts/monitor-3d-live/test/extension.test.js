@@ -6,7 +6,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { exec } = require('node:child_process');
+const { exec, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const Module = require('node:module');
@@ -124,13 +124,17 @@ function post(port, urlPath, body) {
   });
 }
 
-function invokeHook(command, payload, shell) {
+/** Runs a hook as its provider would: a command line through a shell, or an entry with `args` as the program itself. */
+function invokeHook(hook, payload, shell) {
   return new Promise((resolve, reject) => {
-    const child = exec(command, { windowsHide: true, shell, timeout: 5000 }, (error, stdout, stderr) => {
+    const done = (error, stdout, stderr) => {
       if (error) { reject(new Error('fixture hook command failed: ' + error.code)); return; }
       assert.equal(stderr, '');
       resolve(JSON.parse(stdout));
-    });
+    };
+    const child = typeof hook === 'string'
+      ? exec(hook, { windowsHide: true, shell, timeout: 5000 }, done)
+      : execFile(hook.command, hook.args, { windowsHide: true, timeout: 5000 }, done);
     child.stdin.end(JSON.stringify(payload));
   });
 }
@@ -337,8 +341,10 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   assert.equal(after.hooks.Stop[0].hooks[0].command, 'example-notify', 'the other hook is still there, and first');
   const claudeHook = after.hooks.PreToolUse[0].hooks[0];
   assert.equal(claudeHook.type, 'command');
-  assert.ok(C.isBridgeCommand(claudeHook.command, 'claude', 'PreToolUse'));
-  assert.deepEqual(await invokeHook(claudeHook.command, { ...common, hook_event_name: 'PreToolUse', tool_name: 'Read',
+  assert.ok(C.isBridgeHook(claudeHook, 'claude', 'PreToolUse'));
+  // On Windows Claude Code's shell is Git Bash, which drops the backslashes of an unquoted path: no shell may read the entry.
+  assert.equal(Array.isArray(claudeHook.args), process.platform === 'win32');
+  assert.deepEqual(await invokeHook(claudeHook.args ? claudeHook : claudeHook.command, { ...common, hook_event_name: 'PreToolUse', tool_name: 'Read',
     tool_input: { file_path: file }, tool_use_id: 'toolu_authenticated' }), {});
   await until('authenticated Claude hook event', () => events().find(e => e.call === 'toolu_authenticated'));
   assert.equal(after.hooks.SessionStart, undefined); assert.equal(after.hooks.SessionEnd, undefined);

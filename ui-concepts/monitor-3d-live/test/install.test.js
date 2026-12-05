@@ -906,6 +906,29 @@ test('a Codex entry from an earlier Node or monitor folder is ours: set-up repla
   });
 });
 
+test('a Claude command line from an earlier set-up is replaced by a program and its arguments, and removal takes that out', () => {
+  withRoot(root => {
+    const dir = folder(root);
+    const node = 'C:\\Program Files\\nodejs\\node.exe', bridge = 'C:\\Users\\a b\\.wyarden-monitor\\collector-v2.js';
+    const commandFor = (_p, event) => 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -NonInteractive -EncodedCommand ' +
+      Buffer.from("& '" + node + "' '" + bridge + "' claude " + event, 'utf16le').toString('base64');
+    const argvFor = (_p, event) => [node, bridge, 'claude', event];
+    // The user's own hook has an argument list too, and is never taken for ours.
+    const user = putJson(dir, { hooks: { Stop: [{ hooks: [cmd('mine', { args: ['mine.js', 'claude', 'Stop'] })] }] } });
+    const [first] = install.plan([dir], HUB, { commandFor });
+    put(dir, first.after);
+    const [again] = install.plan([dir], HUB, { commandFor, argvFor });
+    assert.deepEqual([again.error, again.state, again.replaced, again.added], [null, 'stale', NAMES.length, 0]);
+    assert.deepEqual(parse(again.after).hooks.Stop[0].hooks[1],
+      { type: 'command', command: node, args: [bridge, 'claude', 'Stop'], timeout: 2, onFailure: 'continue' });
+    put(dir, again.after);
+    const [settled] = install.plan([dir], HUB, { commandFor, argvFor });
+    assert.deepEqual([settled.state, settled.changed], ['installed', false]);
+    const [gone] = install.planRemoval([dir]);
+    assert.deepEqual([gone.error, gone.removed, gone.after], [null, NAMES.length, user]);
+  });
+});
+
 test('an Antigravity group from an earlier Node or monitor folder is ours: set-up replaces it, removal needs no Node', () => {
   withRoot(root => {
     const dir = folder(root), file = path.join(dir, 'hooks.json');
