@@ -1028,6 +1028,10 @@
     document.documentElement.style.colorScheme = look.theme;
     document.documentElement.dataset.look = state.look;
     document.documentElement.dataset.theme = look.themeId;
+    // A theme may dress the page too (themes.js, `chrome`): its stylesheet is keyed on data-chrome, and draws its frame in
+    // the theme's decor colours. Every other theme leaves neither the attribute nor the variables.
+    if (look.chrome) document.documentElement.dataset.chrome = look.chrome; else delete document.documentElement.dataset.chrome;
+    for (let i = 0; i < 8; i++) { if (look.chrome) root.setProperty('--decor-' + i, E.decor(pal, i)); else root.removeProperty('--decor-' + i); }
     press('button[data-look]', b => b.dataset.look === state.look);      // buttons only: <html> carries data-look too
     switcher.show(state.look);
     themeSwitcher.rebuild(); themeSwitcher.show(look.themeId);
@@ -1098,6 +1102,7 @@
   }
   function setMotion(on) {
     view.setMotion(on); $('motion').textContent = view.motion ? 'Motion on' : 'Motion off'; $('motion').setAttribute('aria-pressed', String(view.motion));
+    document.documentElement.dataset.motion = view.motion ? 'on' : 'off';      // a page dress (chrome-*.css) moves only while this says "on"
   }
   function keepClear() {
     const base = canvas.getBoundingClientRect();

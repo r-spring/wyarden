@@ -29,7 +29,7 @@
   };
   /** The order of the theme list: dark ones, light ones, then the one that takes the editor's colours. */
   const ORDER = ['nexus', 'lattice', 'circuit-city', 'orbital', 'synapse', 'event-horizon', 'signal-terrain', 'battle-neon', 'control-room', 'paper-dark',
-    'abacus', 'apiary', 'switchboard',
+    'lcars', 'abacus', 'apiary', 'switchboard',
     'glasshouse', 'glasshouse-original', 'skyline', 'signal-house', 'paper', 'loom', 'editor-theme'];
 
   /** Shipped themes that are not a look's own palette. */
@@ -47,8 +47,33 @@
         state: { needs: '#b87700', failed: '#c8323f', working: '#12292e', unclear: '#6b7c7c', idle: '#6b7c7c', done: '#8d9d9a' },
         clash: '#c8323f'
       }
+    },
+    // The panels of a starship's library computer, as television drew them from 1987: flat blocks of orange, peach,
+    // lilac and periwinkle on black. It is the one theme that dresses the page too (`chrome`, below): the bar, the
+    // chips and the side panel become its frame of bands and elbows, in chrome-lcars.css.
+    lcars: {
+      name: 'LCARS', kind: 'dark', chrome: 'lcars',
+      palette: {
+        bg: '#000000', panel: '#000000', line: '#555588', ink: '#fff4dd', caption: '#ffcc99', muted: '#9999cc', accent: '#ff9900',
+        // The classes keep the hues they have in NEXUS, in this palette's shades: an agent ice blue, a subagent
+        // periwinkle, a tool mint, a resource lilac, an MCP server gold.
+        cls: { agent: '#99ccff', subagent: '#9999ff', tool: '#88ddaa', resource: '#cc99cc', mcp: '#ffcc66' },
+        // One colour for each provider, as the owner named them and as every other theme has them: Claude orange,
+        // Codex blue, Antigravity purple, Grok green. Each is a full shade, well away from the pastel class that
+        // shares its hue, so among agents the colour still says whose.
+        provider: { claude: '#ff8800', codex: '#5599ff', antigravity: '#bb66ff', grok: '#44dd66' },
+        floor: { agent: '#666699' },          // a quiet slate blue, so that no provider's colour runs into it
+        state: { needs: '#ffff66', failed: '#ff4455', working: '#ffffff', unclear: '#bbbbdd', idle: '#8888bb', done: '#777799' },
+        clash: '#ff4455',
+        captionNode: true,
+        // The frame's own blocks, and any look's scenery: periwinkle, lilac, blue, peach, red, gold, ice, aubergine.
+        decor: ['#9999cc', '#cc99cc', '#6688cc', '#ffcc99', '#cc6666', '#ffcc66', '#99ccff', '#664466']
+      },
+      page: { titleColor: '#ff9900' }
     }
   };
+  /** The page dressings a theme may name in `chrome`: each is media/chrome-<name>.css, keyed on <html data-chrome>. */
+  const CHROMES = ['lcars'];
 
   const copy = value => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
   const has = (object, key) => !!object && Object.prototype.hasOwnProperty.call(object, key);
@@ -106,6 +131,7 @@
     const page = Object.assign(omit(base.page || {}, PAGE_COLOURS), copy(t.page || {}));
     return Object.assign({}, base, {
       theme: t.kind, palette, page, themeId: theme.id, themeName: theme.name,
+      chrome: CHROMES.includes(theme.chrome) ? theme.chrome : '',        // the page's dress, for the page alone: the engine never reads it
       glow: !!base.glow && t.kind === 'dark',              // a glow is a halo of light: on a light ground it is a smudge
       claims: {
         classes: !!(look.claims && look.claims.classes) && new Set(GROUP_KEYS.cls.map(c => String(palette.cls[c]).toLowerCase())).size === 5,
@@ -173,6 +199,7 @@
       const change = readEntry(entry);
       problems.push(...change.problems.map(p => id + ': ' + p));
       const theme = { id, name: change.name || (shippedOne ? base.name : id), edited: !!shippedOne, own: !shippedOne };
+      if (base.chrome) theme.chrome = base.chrome;          // a theme made from one that dresses the page is dressed the same
       if (typeof base.fromPage === 'function') theme.fromPage = read => over(base.fromPage(read), change);     // the editor's colours, then the owner's
       Object.assign(theme, over(base, change));
       out.set(id, theme);
@@ -186,6 +213,6 @@
     return Object.assign({ name: theme.name, kind: theme.kind }, copy(theme.palette), copy(theme.page || {}));
   }
 
-  const api = { COLOURS, PAGE_COLOURS, GROUP_KEYS, ORDER, OWN, fromLook, shipped, presets, chosen, apply, withOwn, readEntry, seed, isColour };
+  const api = { COLOURS, PAGE_COLOURS, GROUP_KEYS, ORDER, OWN, CHROMES, fromLook, shipped, presets, chosen, apply, withOwn, readEntry, seed, isColour };
   if (inNode) module.exports = api; else root.MonitorThemes = api;
 })(typeof window === 'undefined' ? globalThis : window);

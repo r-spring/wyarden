@@ -88,7 +88,7 @@
   }
   /** Everything of a look that the page shows, as one text: two equal texts need no second apply. */
   function signature(look) {
-    return JSON.stringify([look.theme, look.font, look.lineWidth, look.glow, look.captionSize, look.palette, look.page || null]);
+    return JSON.stringify([look.theme, look.font, look.lineWidth, look.glow, look.captionSize, look.palette, look.page || null, look.chrome || '']);
   }
   /** Set the look's lettering and panel variables, and clear every one it does not set. */
   function applyPage(look, style) {

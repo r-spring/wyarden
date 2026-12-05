@@ -1,0 +1,274 @@
+/* Wyarden 3D monitor: the LCARS dress of the page. A theme that names `chrome: 'lcars'` (themes.js) wears it: page.js
+   then sets data-chrome="lcars" on <html>, and every rule here is keyed on that. Under any other theme this file does
+   nothing. It dresses the page round the scene only; the scene itself is the look's, drawn in the theme's colours.
+
+   The frame: the bar is one thick band of blocks, with an elbow at its left that runs down into a column beside the
+   workspace chips; a thin rail runs under the chips, and a second rail hangs from it down the left edge of the side
+   panel. A toggle has a lamp at its left, lit when it is pressed. Labels are dark blocks with light letters; controls
+   are light blocks with black letters; orange is kept for what is pressed.
+
+   Three rules it keeps:
+   - The scene keeps its size (LOOKS.md): the bar, the chips row and the main area are as tall as in every other theme.
+     So nothing here changes a height, a vertical padding, a border width or a line height of those rows. A few lengths
+     below mirror style.css to line the frame up with them (marked "mirrors"); were style.css to change, the frame would
+     sit a few pixels off and nothing else.
+   - Every selector starts with :where(...), which adds no specificity: a rule here weighs what the same rule in
+     style.css weighs, and wins only because this file is loaded after it.
+   - Motion: a short power-up when the dress is put on, wherever the system allows motion. Everything that keeps moving
+     (the lamps, the rail's sweep, the readouts) runs only while Motion is on (data-motion="on", page.js).
+
+   Colours: black is --bg. The blocks take the theme's own colours, so "Edit colours…" changes the frame too: --accent
+   (orange), --text (peach), --muted (periwinkle), and the theme's decor colours, which page.js copies to --decor-0…7. */
+
+:where([data-chrome="lcars"]) {
+  --lc-orange: var(--accent); --lc-peach: var(--text); --lc-bell: var(--muted);
+  --lc-lilac: var(--decor-1, #cc99cc); --lc-blue: var(--decor-2, #6688cc); --lc-red: var(--decor-4, #cc6666);
+  --lc-gold: var(--decor-5, #ffcc66); --lc-ice: var(--decor-6, #99ccff); --lc-plum: var(--decor-7, #664466);
+  /* The system's own condensed faces: no font file can load (the page's policy). `font-stretch: condensed` picks the
+     narrow width of a family that has one (Bahnschrift on Windows). */
+  --lc-font: 'Antonio', 'Swiss911 XCm BT', 'Bahnschrift', 'DIN Condensed', 'Roboto Condensed', 'Ubuntu Condensed', 'Arial Narrow', 'Liberation Sans Narrow', 'Nimbus Sans Narrow', sans-serif;
+  --lc-band: 26px;          /* the bar's band: as tall as a button (mirrors button's min-height) */
+  --lc-gap: 4px;            /* the black between two blocks */
+  --lc-rail: 4px;           /* the thin rail under the chips */
+  --lc-col: 104px;          /* the column at the left of the bar and the chips */
+  --lc-arm: 36px;           /* how far the elbow's band reaches past the column */
+  --lc-top: 6px;            /* the band's top in the bar (mirrors .bar's padding-top) */
+}
+
+/* ---------- lettering ---------- */
+
+/* Labels, headings and controls are in the condensed face, in capitals. What is read at length (a conversation, a
+   command's output, a hint) keeps the look's own font and case. The ids are in the list so that it outweighs every
+   `font:` in style.css. */
+:where([data-chrome="lcars"]) :is(button, summary, .group-name, .brand strong, .brand span, .settings-panel h2, .side h2, .side h3, .activity-card h3, .activity-field h4,
+  .file-edit-heading h4, .insp-class, .legend-item, .empty-scene, .chip-count, #legend summary, #thinking summary) { font-family: var(--lc-font); font-stretch: condensed; }
+:where([data-chrome="lcars"]) :is(button, summary, .group-name, .brand span, .settings-panel h2, .side h3, .activity-field h4, .insp-class, .legend-item, .empty-scene) { text-transform: uppercase; letter-spacing: .05em; }
+:where([data-chrome="lcars"]) .brand strong { text-transform: uppercase; }
+:where([data-chrome="lcars"]) ::selection { background: var(--lc-orange); color: var(--bg); }
+:where([data-chrome="lcars"]) :focus-visible { outline-color: var(--ink); }
+
+/* ---------- controls: flat blocks ---------- */
+
+:where([data-chrome="lcars"]) button { border: 0; border-radius: 0; padding: 0 9px 0 12px; background: var(--lc-bell); color: var(--bg); font-size: 13px; font-weight: 600; line-height: 1.15; text-align: right; transition: filter .1s; }
+:where([data-chrome="lcars"]) button:hover { color: var(--bg); filter: brightness(1.18); }
+:where([data-chrome="lcars"]) button:active { filter: brightness(1.45); }
+:where([data-chrome="lcars"]) button:disabled { opacity: .4; filter: none; }
+:where([data-chrome="lcars"]) .seg { gap: 2px; }
+:where([data-chrome="lcars"]) .seg button { margin-left: 0; border-radius: 0; }
+:where([data-chrome="lcars"]) .seg button:first-child { border-radius: 12px 0 0 12px; }
+:where([data-chrome="lcars"]) .seg button:last-child { border-radius: 0 12px 12px 0; }
+:where([data-chrome="lcars"]) .setting .seg button, :where([data-chrome="lcars"]) .setting > button { font-size: 12px; }
+:where([data-chrome="lcars"]) .setting > button { border-radius: 12px; background: var(--lc-peach); }
+/* A toggle's lamp: a strip at its left, dark while it is off and lit while it is on. The room for it is always there,
+   so pressing a toggle never changes its width. */
+:where([data-chrome="lcars"]) button[aria-pressed] { padding-left: 18px; box-shadow: inset 5px 0 0 var(--lc-plum), inset 9px 0 0 var(--bg); }
+:where([data-chrome="lcars"]) button[aria-pressed="true"], :where([data-chrome="lcars"]) button.on { color: var(--bg); background: var(--lc-orange); box-shadow: inset 5px 0 0 var(--ink), inset 9px 0 0 var(--bg); }
+
+/* ---------- the bar: one band of blocks, with an elbow at its left ---------- */
+
+:where([data-chrome="lcars"]) .bar { align-items: flex-start; column-gap: var(--lc-gap); padding-left: calc(var(--lc-col) + var(--lc-arm) + var(--lc-gap) + 6px); border-bottom-color: transparent; background: var(--bg); }
+/* The elbow: a column as wide as --lc-col, a band as tall as the bar's, and a round corner inside where they meet. */
+:where([data-chrome="lcars"]) .bar::before { content: ''; position: absolute; left: 0; top: var(--lc-top); bottom: -1px; width: calc(var(--lc-col) + var(--lc-arm)); border-top-left-radius: 30px 26px; pointer-events: none;
+  background:
+    radial-gradient(circle 14px at 100% 100%, var(--bg) calc(100% - .6px), transparent 100%) var(--lc-col) var(--lc-band) / 14px 14px no-repeat,
+    linear-gradient(var(--bg), var(--bg)) calc(var(--lc-col) + 14px) var(--lc-band) / 100% 100% no-repeat,
+    linear-gradient(var(--bg), var(--bg)) var(--lc-col) calc(var(--lc-band) + 14px) / 100% 100% no-repeat,
+    var(--lc-lilac); }
+/* The product's name on the elbow, as a block's label. Decoration: the page's title says it to a screen reader. */
+:where([data-chrome="lcars"]) .bar::after { content: 'Wyarden'; content: 'Wyarden' / ''; position: absolute; left: 0; bottom: 0; width: var(--lc-col); padding-right: 8px; text-align: right; pointer-events: none;
+  font: 600 11px/13px var(--lc-font); font-stretch: condensed; letter-spacing: .08em; text-transform: uppercase; color: var(--bg); }
+
+/* The title stands on black and interrupts the band, which runs on to the controls. */
+:where([data-chrome="lcars"]) .brand { position: relative; z-index: 0; }
+:where([data-chrome="lcars"]) .brand::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: 0; height: var(--lc-band);
+  background: linear-gradient(to left, var(--lc-blue) 0 56px, var(--bg) 0 60px, var(--lc-orange) 0 78px, var(--bg) 0 82px, var(--lc-bell) 0); }
+:where([data-chrome="lcars"]) .brand strong { position: relative; align-self: flex-start; padding-right: 12px; background: var(--bg); box-shadow: 0 -5px 0 var(--bg), 0 5px 0 var(--bg);
+  font-size: 27px; font-weight: 600; letter-spacing: .02em; transform: translateY(4.6px); }      /* 4.6px: from its 16.8px line to the middle of the band */
+/* Under the band, in the bar's own second line. */
+:where([data-chrome="lcars"]) .brand span { font-weight: 600; letter-spacing: .03em; color: var(--lc-bell); transform: translateY(9px); }
+
+:where([data-chrome="lcars"]) .group { gap: var(--lc-gap); }
+:where([data-chrome="lcars"]) .bar .group > .group-name { display: inline-flex; align-items: flex-end; justify-content: flex-end; height: var(--lc-band); padding: 0 6px 2px 10px; background: var(--lc-plum); color: var(--lc-peach); font-size: 12px; font-weight: 600; }
+:where([data-chrome="lcars"]) .bar .seg button { border-radius: 0; }
+:where([data-chrome="lcars"]) #look-prev, :where([data-chrome="lcars"]) #look-next, :where([data-chrome="lcars"]) #theme-prev, :where([data-chrome="lcars"]) #theme-next { padding: 0 0 2px; text-align: center; font-size: 17px; }
+:where([data-chrome="lcars"]) #look-prev, :where([data-chrome="lcars"]) #look-next, :where([data-chrome="lcars"]) #look-name { background: var(--lc-peach); }
+:where([data-chrome="lcars"]) #theme-prev, :where([data-chrome="lcars"]) #theme-next, :where([data-chrome="lcars"]) #theme-name { background: var(--lc-lilac); }
+:where([data-chrome="lcars"]) #look-name[aria-expanded="true"], :where([data-chrome="lcars"]) #theme-name[aria-expanded="true"], :where([data-chrome="lcars"]) #settings[aria-expanded="true"] { background: var(--lc-orange); }
+:where([data-chrome="lcars"]) .look-label { text-align: right; }
+:where([data-chrome="lcars"]) .look-caret { color: var(--bg); }
+:where([data-chrome="lcars"]) .look-tag { border-color: var(--bg); color: var(--bg); }
+:where([data-chrome="lcars"]) #motion { background: var(--lc-blue); white-space: nowrap; }
+:where([data-chrome="lcars"]) #motion[aria-pressed="true"] { background: var(--lc-orange); }
+/* The gear ends the band: a round cap. */
+:where([data-chrome="lcars"]) #settings { width: 38px; padding: 0 6px 0 0; border-radius: 0 13px 13px 0; background: var(--lc-red); }
+
+/* The lists that open under the bar: a bracket of their own. */
+:where([data-chrome="lcars"]) .look-panel, :where([data-chrome="lcars"]) .settings-panel { padding: 10px 12px 12px 14px; border: 0 solid var(--lc-bell); border-width: 6px 0 0 18px; border-radius: 26px 0 0 14px; background: var(--bg); box-shadow: 0 0 0 4px var(--bg), 0 16px 30px #000; }
+:where([data-chrome="lcars"]) .settings-panel { border-color: var(--lc-red); }
+:where([data-chrome="lcars"]) #theme-panel { border-color: var(--lc-lilac); }
+:where([data-chrome="lcars"]) #look-panel { border-color: var(--lc-peach); }
+:where([data-chrome="lcars"]) .look-group .group-name, :where([data-chrome="lcars"]) .setting .group-name { color: var(--lc-orange); font-size: 12px; font-weight: 600; }
+:where([data-chrome="lcars"]) .look-panel button { border-radius: 12px; min-height: 24px; }
+:where([data-chrome="lcars"]) .look-group:nth-of-type(4n+2) button { background: var(--lc-lilac); }
+:where([data-chrome="lcars"]) .look-group:nth-of-type(4n+3) button { background: var(--lc-peach); }
+:where([data-chrome="lcars"]) .look-group:nth-of-type(4n+4) button { background: var(--lc-ice); }
+:where([data-chrome="lcars"]) .look-group button[aria-pressed="true"] { background: var(--lc-orange); }
+:where([data-chrome="lcars"]) .look-panel button[data-stub], :where([data-chrome="lcars"]) .look-panel button[data-missing] { color: var(--bg); opacity: .5; }
+:where([data-chrome="lcars"]) .swatch { border-color: var(--bg); border-radius: 5px; }
+:where([data-chrome="lcars"]) .theme-foot, :where([data-chrome="lcars"]) .setting-all { border-top-color: transparent; }
+:where([data-chrome="lcars"]) #theme-edit { border-radius: 12px; background: var(--lc-peach); }
+:where([data-chrome="lcars"]) .settings-panel h2 { color: var(--lc-orange); font-size: 17px; font-weight: 600; line-height: 1; text-align: right; }
+
+/* ---------- the chips row: the column's foot, and the rail under it ---------- */
+
+:where([data-chrome="lcars"]) .scopes { position: relative; z-index: 0; padding-left: calc(var(--lc-col) + 12px); border-bottom-color: transparent; background: var(--bg); }
+:where([data-chrome="lcars"]) .scopes::before { content: ''; position: absolute; z-index: -1; inset: var(--lc-gap) 0 -1px 0; border-bottom-left-radius: 22px 20px; pointer-events: none;
+  background:
+    radial-gradient(circle 12px at 100% 0, var(--bg) calc(100% - .6px), transparent 100%) left var(--lc-col) bottom var(--lc-rail) / 12px 12px no-repeat,
+    linear-gradient(var(--lc-peach), var(--lc-peach)) left var(--lc-col) bottom var(--lc-rail) / 12px 12px no-repeat,
+    linear-gradient(to right, var(--lc-peach) 0 calc(var(--lc-col) + 44px), var(--bg) 0 calc(var(--lc-col) + 48px), var(--lc-orange) 0 calc(var(--lc-col) + 108px), var(--bg) 0 calc(var(--lc-col) + 112px), var(--lc-bell) 0) left bottom / 100% var(--lc-rail) no-repeat,
+    linear-gradient(var(--lc-peach), var(--lc-peach)) left top / var(--lc-col) 100% no-repeat; }
+/* "Workspace" is the column's label, and beside it how many windows' workspaces are open: a count of the chips, never
+   an invented number. */
+:where([data-chrome="lcars"]) .scopes .group-name { position: absolute; left: 0; bottom: calc(var(--lc-rail) + 2px); width: var(--lc-col); padding-right: 8px; text-align: right; color: var(--bg); font-size: 12px; font-weight: 600; }
+:where([data-chrome="lcars"]) #chips { counter-reset: lc-open; transform: translateY(-2px); }
+:where([data-chrome="lcars"]) .chip:not(:first-child) { counter-increment: lc-open; }
+:where([data-chrome="lcars"]) .scopes::after { content: counter(lc-open, decimal-leading-zero); content: counter(lc-open, decimal-leading-zero) / ''; position: absolute; left: 12px; bottom: calc(var(--lc-rail) + 2px); pointer-events: none;
+  font: 600 12px/1.45 var(--lc-font); font-stretch: condensed; letter-spacing: .05em; color: var(--bg); }
+:where([data-chrome="lcars"]) .chip { gap: 5px; padding: 0 4px 0 10px; border-radius: 12px; font-size: 11px; letter-spacing: .03em; }
+:where([data-chrome="lcars"]) .chip:nth-child(3n+2) { background: var(--lc-lilac); }
+:where([data-chrome="lcars"]) .chip:nth-child(3n+3) { background: var(--lc-ice); }
+:where([data-chrome="lcars"]) .chip[aria-pressed] { padding-left: 14px; box-shadow: inset 4px 0 0 var(--lc-plum), inset 7px 0 0 var(--bg); }
+:where([data-chrome="lcars"]) .chip[aria-pressed="true"] { background: var(--lc-orange); box-shadow: inset 4px 0 0 var(--ink), inset 7px 0 0 var(--bg); }
+:where([data-chrome="lcars"]) .chip-count { min-width: 20px; padding: 0 5px; border-radius: 9px; background: var(--bg); color: var(--lc-peach); font-weight: 600; line-height: 18px; }
+:where([data-chrome="lcars"]) .chip-needs { padding: 0 6px; border-radius: 9px; background: var(--needs); color: var(--bg); line-height: 18px; }
+:where([data-chrome="lcars"]) .chip-note { color: var(--bg); font-style: normal; }
+
+/* ---------- the stage ---------- */
+
+:where([data-chrome="lcars"]) .view-buttons { gap: 3px; }
+:where([data-chrome="lcars"]) .view-buttons button { min-height: 24px; padding: 0 10px 0 12px; background: var(--lc-peach); font-size: 12px; }
+:where([data-chrome="lcars"]) .view-buttons button[aria-pressed] { padding-left: 18px; }
+:where([data-chrome="lcars"]) .view-buttons button:nth-child(2) { background: var(--lc-bell); }
+:where([data-chrome="lcars"]) .view-buttons button:nth-child(3) { background: var(--lc-lilac); }
+:where([data-chrome="lcars"]) .view-buttons button:nth-child(4) { background: var(--lc-ice); }
+:where([data-chrome="lcars"]) .view-buttons button[aria-pressed="true"] { background: var(--lc-orange); }
+:where([data-chrome="lcars"]) .view-buttons button:first-child { border-radius: 12px 0 0 12px; }
+:where([data-chrome="lcars"]) .view-buttons button:last-child { border-radius: 0 12px 12px 0; }
+:where([data-chrome="lcars"]) .empty-scene { padding: 5px 16px; border: 0 solid var(--lc-orange); border-width: 0 20px; border-radius: 17px; background: var(--bg); color: var(--lc-orange); font-size: 17px; font-weight: 600; letter-spacing: .1em; }
+
+/* ---------- the side panel: a rail down its left edge, hung from the rail under the chips ---------- */
+
+:where([data-chrome="lcars"]) .side { position: relative; padding-left: 16px; border-left: 0; background: var(--bg); }
+:where([data-chrome="lcars"]) .side::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 22px; pointer-events: none;
+  background:
+    radial-gradient(circle 10px at 100% 100%, var(--bg) calc(100% - .6px), transparent 100%) 12px 0 / 10px 10px no-repeat,
+    linear-gradient(var(--lc-bell), var(--lc-bell)) 12px 0 / 10px 10px no-repeat,
+    linear-gradient(to bottom, var(--lc-bell) 0 92px, var(--bg) 0 96px, var(--lc-lilac) 0 44%, var(--bg) 0 calc(44% + 4px), var(--lc-orange) 0 calc(44% + 40px), var(--bg) 0 calc(44% + 44px), var(--lc-peach) 0 calc(100% - 84px), var(--bg) 0 calc(100% - 80px), var(--lc-blue) 0) left top / 12px 100% no-repeat; }
+:where([data-chrome="lcars"]) .insp-head h2 { font-size: 17px; font-weight: 600; letter-spacing: .02em; line-height: 1.2; }
+:where([data-chrome="lcars"]) #inspector > h2 { color: var(--lc-orange); font-size: 15px; letter-spacing: .05em; text-transform: uppercase; }
+:where([data-chrome="lcars"]) .insp-class { color: var(--lc-bell); font-weight: 600; }
+/* A small heading, and a line that runs on from it. */
+:where([data-chrome="lcars"]) .side h3 { display: flex; align-items: center; gap: 8px; color: var(--lc-bell); font-size: 12px; font-weight: 600; }
+:where([data-chrome="lcars"]) .side h3::after { content: ''; flex: 1 1 24px; height: 3px; border-radius: 0 2px 2px 0; background: var(--lc-plum); }
+:where([data-chrome="lcars"]) .activity-card h3 { display: block; color: var(--ink); font-size: 15px; font-weight: 600; letter-spacing: normal; text-transform: none; }     /* a card's title is the session's own words */
+:where([data-chrome="lcars"]) .activity-card h3::after { content: none; }
+:where([data-chrome="lcars"]) .activity-controls { gap: 3px; }
+:where([data-chrome="lcars"]) .activity-button { min-height: 24px; font-size: 12px; }
+:where([data-chrome="lcars"]) .activity-controls .activity-button:first-child { border-radius: 12px 0 0 12px; }
+:where([data-chrome="lcars"]) .activity-controls .activity-button:last-child { border-radius: 0 12px 12px 0; }
+:where([data-chrome="lcars"]) .activity-controls .activity-button:only-child { border-radius: 12px; }
+/* A card is a bracket: a thick left edge with round ends. */
+:where([data-chrome="lcars"]) .activity-card { padding: 5px 0 7px 12px; border: 0 solid var(--lc-bell); border-left-width: 8px; border-radius: 10px 0 0 10px; }
+/* A card's first label is never broken: its time, beside it, takes the room that is left and wraps there. */
+:where([data-chrome="lcars"]) .activity-card.stamped { grid-template-columns: auto minmax(0, 1fr); }
+:where([data-chrome="lcars"]) .activity-card:nth-of-type(3n+2) { border-color: var(--lc-lilac); }
+:where([data-chrome="lcars"]) .activity-card:nth-of-type(3n+3) { border-color: var(--lc-peach); }
+:where([data-chrome="lcars"]) .activity-field h4, :where([data-chrome="lcars"]) .file-edit-heading h4 { color: var(--lc-bell); font-size: 12px; font-weight: 600; }
+:where([data-chrome="lcars"]) pre.activity-text { border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--lc-bell) 14%, var(--bg)); }
+:where([data-chrome="lcars"]) .thoughts li { border-left: 6px solid var(--lc-plum); border-radius: 6px 0 0 6px; }
+/* "Thinking" and "Legend": a band with a lamp, lit while the section is open. */
+:where([data-chrome="lcars"]) #thinking, :where([data-chrome="lcars"]) #legend { border-top-color: transparent; }
+:where([data-chrome="lcars"]) #thinking summary, :where([data-chrome="lcars"]) #legend summary { display: flex; align-items: center; justify-content: flex-end; height: 22px; margin-right: -12px; padding: 0 12px 0 0; border-radius: 11px 0 0 11px; list-style: none;
+  background: linear-gradient(to right, var(--lc-plum) 0 24px, var(--bg) 0 28px, var(--lc-lilac) 0); color: var(--bg); font-size: 13px; font-weight: 600; }
+:where([data-chrome="lcars"]) #thinking summary { background: linear-gradient(to right, var(--lc-plum) 0 24px, var(--bg) 0 28px, var(--lc-bell) 0); }
+:where([data-chrome="lcars"]) #legend[open] summary { background: linear-gradient(to right, var(--lc-orange) 0 24px, var(--bg) 0 28px, var(--lc-lilac) 0); }
+:where([data-chrome="lcars"]) #thinking[open] summary { background: linear-gradient(to right, var(--lc-orange) 0 24px, var(--bg) 0 28px, var(--lc-bell) 0); }
+:where([data-chrome="lcars"]) summary::-webkit-details-marker { display: none; }
+:where([data-chrome="lcars"]) .legend-item { font-size: 12px; }
+
+/* ---------- narrower tabs ---------- */
+
+/* Up to 1100 px the bar has one line (style.css hides the line under the title): the band fills it. */
+@media (max-width: 1100px) {
+  :where([data-chrome="lcars"]) { --lc-col: 62px; --lc-arm: 18px; }
+  :where([data-chrome="lcars"]) .bar { align-items: center; }
+  :where([data-chrome="lcars"]) .brand::before { top: calc(50% - var(--lc-band) / 2); }
+  :where([data-chrome="lcars"]) .brand strong { padding-right: 8px; font-size: 22px; transform: none; }
+  :where([data-chrome="lcars"]) .scopes .group-name { padding-right: 6px; font-size: 11px; letter-spacing: .02em; }
+  :where([data-chrome="lcars"]) .scopes::after { content: none; }
+}
+@media (max-width: 900px) {
+  :where([data-chrome="lcars"]) .bar .group > .group-name { display: none; }
+}
+/* A narrow tab: no room for the column. The band's blocks and the rails stay. */
+@media (max-width: 640px) {
+  :where([data-chrome="lcars"]) { --lc-top: 4px; }
+  :where([data-chrome="lcars"]) .bar { padding-left: 8px; }
+  :where([data-chrome="lcars"]) .bar::before, :where([data-chrome="lcars"]) .bar::after { content: none; }
+  :where([data-chrome="lcars"]) .scopes { padding-left: 8px; }
+  :where([data-chrome="lcars"]) .scopes::before { border-radius: 0; background: linear-gradient(to right, var(--lc-peach) 0 44px, var(--bg) 0 48px, var(--lc-orange) 0 108px, var(--bg) 0 112px, var(--lc-bell) 0) left bottom / 100% var(--lc-rail) no-repeat; }
+  :where([data-chrome="lcars"]) .scopes .group-name { position: static; width: auto; height: 24px; padding: 0 6px 0 10px; border-radius: 12px 0 0 12px; background: var(--lc-peach); line-height: 24px; transform: translateY(-2px); }
+  /* Slimmer chips, so that as many fit on a line as in any other theme. */
+  :where([data-chrome="lcars"]) .chip { gap: 4px; padding-right: 3px; letter-spacing: 0; }
+  :where([data-chrome="lcars"]) .chip[aria-pressed] { padding-left: 10px; box-shadow: inset 3px 0 0 var(--lc-plum), inset 5px 0 0 var(--bg); }
+  :where([data-chrome="lcars"]) .chip[aria-pressed="true"] { box-shadow: inset 3px 0 0 var(--ink), inset 5px 0 0 var(--bg); }
+  :where([data-chrome="lcars"]) .chip-count { min-width: 18px; padding: 0 4px; }
+  :where([data-chrome="lcars"]) .chip-needs { padding: 0 4px; }
+  /* The side panel lies under the scene: its rail lies along its top. */
+  :where([data-chrome="lcars"]) .side { padding-left: 0; border-top: 0; }
+  :where([data-chrome="lcars"]) .side::before { bottom: auto; width: auto; right: 0; height: var(--lc-rail); background: linear-gradient(to right, var(--lc-bell) 0 30%, var(--bg) 0 calc(30% + 4px), var(--lc-lilac) 0 70%, var(--bg) 0 calc(70% + 4px), var(--lc-peach) 0); }
+}
+
+/* ---------- motion ---------- */
+
+@keyframes lc-wipe-right { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes lc-wipe-down { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes lc-power-up { 0% { opacity: 0; } 25% { opacity: .5; } 50% { opacity: .15; } 100% { opacity: 1; } }
+@keyframes lc-blink { 50% { opacity: .2; } }
+@keyframes lc-lamp { 50% { box-shadow: inset 5px 0 0 #0006, inset 9px 0 0 var(--bg); } }
+@keyframes lc-sweep { from { background-position: -160px 0; } to { background-position: calc(100% + 160px) 0; } }
+@keyframes lc-readout { from { background-position: 0 0; } to { background-position: 0 66px; } }
+@keyframes lc-fill { 0% { clip-path: inset(0 0 100% 0); } 60%, 100% { clip-path: inset(0 0 0 0); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Putting the dress on (a theme chosen, a tab shown): the frame is drawn from its corner outward and the blocks come on. Once. */
+  :where([data-chrome="lcars"]) .bar::before { animation: lc-wipe-right .45s cubic-bezier(.2, .8, .2, 1) both; }
+  :where([data-chrome="lcars"]) .brand::before { animation: lc-wipe-right .7s .15s cubic-bezier(.2, .8, .2, 1) both; }
+  :where([data-chrome="lcars"]) .scopes::before { animation: lc-wipe-right .9s .1s cubic-bezier(.2, .8, .2, 1) both; }
+  :where([data-chrome="lcars"]) .side::before { animation: lc-wipe-down .8s .5s cubic-bezier(.2, .8, .2, 1) both; }
+  :where([data-chrome="lcars"]) .bar .group > * { animation: lc-power-up .4s .35s linear both; }
+  :where([data-chrome="lcars"]) .bar .group > :nth-child(n+3) { animation-delay: .45s; }
+  :where([data-chrome="lcars"]) .bar .group > :nth-child(n+5) { animation-delay: .55s; }
+  :where([data-chrome="lcars"]) .look-panel:not([hidden]), :where([data-chrome="lcars"]) .settings-panel:not([hidden]) { animation: lc-wipe-down .18s ease-out backwards; }
+
+  /* While Motion is on. */
+  /* A light runs along the rail under the chips. */
+  :where([data-chrome="lcars"][data-motion="on"]) .work { position: relative; }
+  :where([data-chrome="lcars"][data-motion="on"]) .work::before { content: ''; position: absolute; z-index: 1; left: 0; right: 0; top: calc(-1 * var(--lc-rail)); height: var(--lc-rail); pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--ink) 50%, transparent) no-repeat 0 0 / 160px 100%; animation: lc-sweep 7s linear infinite; }
+  /* One block of the side rail, the lamp of Motion itself, and the word that an agent needs you: on and off. */
+  :where([data-chrome="lcars"][data-motion="on"]) .side::after { content: ''; position: absolute; left: 0; top: calc(44% + 4px); width: 12px; height: 36px; background: var(--ink); pointer-events: none; animation: lc-blink 2.4s step-end infinite; }
+  :where([data-chrome="lcars"][data-motion="on"]) #motion { animation: lc-lamp 1.2s step-end infinite; }
+  :where([data-chrome="lcars"][data-motion="on"]) .chip-needs { animation: lc-blink 1s step-end infinite; }
+  :where([data-chrome="lcars"][data-motion="on"]) .empty-scene { animation: lc-blink 1.6s step-end infinite; }
+  /* A readout in the scene's corner, as such a panel has: rows of figures that fill in and are gone over by a light.
+     Decoration only (they say nothing, and are hidden from a screen reader), so it is shown only while Motion is on. */
+  :where([data-chrome="lcars"][data-motion="on"]) .stage::after { content: '47 0931 5528 004 71\A 13 7740 0026 918 05\A 08 4471 9302 553 18\A 21 0096 4417 302 72\A 64 3310 8852 190 36\A 02 7719 0443 671 90'; position: absolute; left: 12px; bottom: 10px; pointer-events: none; white-space: pre;
+    font: 600 10px/11px var(--lc-font); font-stretch: condensed; letter-spacing: .16em; color: transparent; opacity: .8;
+    background: linear-gradient(to bottom, var(--lc-orange) 0 11px, var(--lc-bell) 0 44px, var(--lc-lilac) 0 55px, var(--lc-bell) 0) 0 0 / 100% 66px; -webkit-background-clip: text; background-clip: text;
+    animation: lc-readout 4.8s steps(6) infinite, lc-fill 9.6s steps(7, jump-none) infinite; }
+}
+@media (prefers-reduced-motion: no-preference) and (max-width: 640px) {
+  :where([data-chrome="lcars"][data-motion="on"]) .side::after { content: none; }
+}
