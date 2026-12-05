@@ -2,6 +2,7 @@
 
 ## 0.6.9
 
+- A new theme, **LCARS**: orange, peach, lilac and periwinkle blocks on black, in condensed capitals. It changes the page round the scene as well as the colours. The bar becomes a band of blocks with an elbow at its left, a rail runs under the workspace chips and down the side panel, and each toggle has a lamp that lights when it is on. Every look can wear it, and each agent keeps its provider’s colour. The frame powers up when you choose the theme. Turn **Motion** on for blinking lamps, a light that runs along the rail and a readout in the corner of the scene.
 - A file or folder an agent uses outside its session’s folder keeps its whole path (`~/…` under your home folder). Each one has its own node, its edit history and diffs, and opens with **Ctrl+Enter**. Before, only the name was kept, so files with the same name shared one node that had no history. The local hub now holds these paths.
 - A tool call older than the last 4 MiB of a long session shows its input and result. The inspector reads the whole record for it instead of showing **Input not recorded**.
 - **Conversation**, **Terminal** and **Tool activity** have **Load earlier**, which reads the part of the session before the one shown, as far back as its start.

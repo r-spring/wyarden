@@ -41,8 +41,8 @@
    command's output, a hint) keeps the look's own font and case. The ids are in the list so that it outweighs every
    `font:` in style.css. */
 :where([data-chrome="lcars"]) :is(button, summary, .group-name, .brand strong, .brand span, .settings-panel h2, .side h2, .side h3, .activity-card h3, .activity-field h4,
-  .file-edit-heading h4, .insp-class, .legend-item, .empty-scene, .chip-count, #legend summary, #thinking summary) { font-family: var(--lc-font); font-stretch: condensed; }
-:where([data-chrome="lcars"]) :is(button, summary, .group-name, .brand span, .settings-panel h2, .side h3, .activity-field h4, .insp-class, .legend-item, .empty-scene) { text-transform: uppercase; letter-spacing: .05em; }
+  .file-edit-heading h4, .insp-class, .legend-item, .empty-scene, .chip-count, .colour, #legend summary, #thinking summary) { font-family: var(--lc-font); font-stretch: condensed; }
+:where([data-chrome="lcars"]) :is(button, summary, .group-name, .brand span, .settings-panel h2, .side h3, .activity-field h4, .insp-class, .legend-item, .empty-scene, .colour) { text-transform: uppercase; letter-spacing: .05em; }
 :where([data-chrome="lcars"]) .brand strong { text-transform: uppercase; }
 :where([data-chrome="lcars"]) ::selection { background: var(--lc-orange); color: var(--bg); }
 :where([data-chrome="lcars"]) :focus-visible { outline-color: var(--ink); }
@@ -107,7 +107,7 @@
 :where([data-chrome="lcars"]) .settings-panel { border-color: var(--lc-red); }
 :where([data-chrome="lcars"]) #theme-panel { border-color: var(--lc-lilac); }
 :where([data-chrome="lcars"]) #look-panel { border-color: var(--lc-peach); }
-:where([data-chrome="lcars"]) .look-group .group-name, :where([data-chrome="lcars"]) .setting .group-name { color: var(--lc-orange); font-size: 12px; font-weight: 600; }
+:where([data-chrome="lcars"]) .look-group .group-name, :where([data-chrome="lcars"]) .setting .group-name, :where([data-chrome="lcars"]) .colour-group .group-name { color: var(--lc-orange); font-size: 12px; font-weight: 600; }
 :where([data-chrome="lcars"]) .look-panel button { border-radius: 12px; min-height: 24px; }
 :where([data-chrome="lcars"]) .look-group:nth-of-type(4n+2) button { background: var(--lc-lilac); }
 :where([data-chrome="lcars"]) .look-group:nth-of-type(4n+3) button { background: var(--lc-peach); }
@@ -118,6 +118,14 @@
 :where([data-chrome="lcars"]) .theme-foot, :where([data-chrome="lcars"]) .setting-all { border-top-color: transparent; }
 :where([data-chrome="lcars"]) #theme-edit { border-radius: 12px; background: var(--lc-peach); }
 :where([data-chrome="lcars"]) .settings-panel h2 { color: var(--lc-orange); font-size: 17px; font-weight: 600; line-height: 1; text-align: right; }
+/* The theme's colour pickers: each a small block of its colour, between two rails. */
+:where([data-chrome="lcars"]) #settings-theme-edit[aria-expanded="true"] { background: var(--lc-orange); }
+:where([data-chrome="lcars"]) .theme-colours { border-color: var(--lc-plum); border-width: 3px 0; }
+:where([data-chrome="lcars"]) .colour { color: var(--lc-peach); font-size: 12px; font-weight: 600; }
+:where([data-chrome="lcars"]) .colour input { border: 0; border-radius: 9px 0 0 9px; background: var(--lc-plum); }
+:where([data-chrome="lcars"]) .colour input:hover { background: var(--lc-orange); }
+:where([data-chrome="lcars"]) .colour input::-webkit-color-swatch-wrapper { padding: 2px 2px 2px 6px; }
+:where([data-chrome="lcars"]) .colour input::-webkit-color-swatch { border-radius: 6px 0 0 6px; }
 
 /* ---------- the chips row: the column's foot, and the rail under it ---------- */
 
@@ -236,7 +244,7 @@
 @keyframes lc-wipe-down { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes lc-power-up { 0% { opacity: 0; } 25% { opacity: .5; } 50% { opacity: .15; } 100% { opacity: 1; } }
 @keyframes lc-blink { 50% { opacity: .2; } }
-@keyframes lc-lamp { 50% { box-shadow: inset 5px 0 0 #0006, inset 9px 0 0 var(--bg); } }
+@keyframes lc-lamp { 50% { box-shadow: inset 5px 0 0 var(--lc-plum), inset 9px 0 0 var(--bg); } }
 @keyframes lc-sweep { from { background-position: -160px 0; } to { background-position: calc(100% + 160px) 0; } }
 @keyframes lc-readout { from { background-position: 0 0; } to { background-position: 0 66px; } }
 @keyframes lc-fill { 0% { clip-path: inset(0 0 100% 0); } 60%, 100% { clip-path: inset(0 0 0 0); } }

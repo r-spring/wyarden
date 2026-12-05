@@ -30,7 +30,7 @@
 
 - **See what’s happening.** Choose a workspace chip or **All open**. Follow an agent’s connections to its tools, files and MCP servers. Hover over the agent for its title and latest call.
 - **Read what the provider recorded.** Select an agent, or a Claude Code or Codex subagent, for **Conversation**, **Terminal** and **Tool activity**. Select a workspace file for its edit history, or a tool for outputs such as shell results and web searches. Double-click an agent to return to its editor window and, when Wyarden can match it, its terminal or chat.
-- **Choose your view.** **Look** changes the scene’s layout. **Theme** changes its colours. Wyarden ships with 19 looks and 20 themes.
+- **Choose your view.** **Look** changes the scene’s layout. **Theme** changes its colours. Wyarden ships with 19 looks and 21 themes.
 
 <p>
   <a href="https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-conversation.webp"><img src="https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-conversation.webp" alt="Conversation tab showing a checkout question and the selected agent’s reply." width="49%"></a>

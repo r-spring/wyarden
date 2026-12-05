@@ -1096,9 +1096,9 @@ function coloursOf(look) {
 const drawnColours = drawn => [...drawn.strokes, ...drawn.texts, ...drawn.rects].map(d => d.color)
   .concat(drawn.gradients.flatMap(g => g.stops.map(stop => stop[1]))).filter(c => typeof c === 'string').map(c => c.toLowerCase());
 
-test('the themes: each look\'s own colours and Glasshouse, in the list\'s order, each named, light or dark, and all hex', () => {
+test('the themes: each look\'s own colours, Glasshouse and LCARS, in the list\'s order, each named, light or dark, and all hex', () => {
   assert.deepEqual([...THEMES.keys()], TH.ORDER, 'themes.js ORDER names every shipped theme once');
-  assert.deepEqual([...THEMES.keys()].sort(), IDS.concat('glasshouse').sort(), 'one theme for each look, and Glasshouse');
+  assert.deepEqual([...THEMES.keys()].sort(), IDS.concat('glasshouse', 'lcars').sort(), 'one theme for each look, and the two that no look wears first');
   const names = [...THEMES.values()].map(t => t.name);
   assert.equal(new Set(names).size, names.length, 'no two themes share a name: ' + names.join(', '));
   for (const t of THEMES.values()) {
@@ -1109,6 +1109,38 @@ test('the themes: each look\'s own colours and Glasshouse, in the list\'s order,
     const walk = (v, at) => { if (typeof v === 'string') assert.match(v, hex, t.id + ': ' + at); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, at + '.' + k); };
     for (const [key, value] of Object.entries(seed)) if (!['name', 'kind', 'captionNode', 'titleShadow', 'ground'].includes(key)) walk(value, key);
   }
+});
+
+test('LCARS dresses the page too: every look that wears it is told so, a theme made from it keeps the dress, and its agents keep their providers\' hues', () => {
+  assert.deepEqual(TH.CHROMES, ['lcars']);
+  assert.deepEqual([...THEMES.values()].filter(t => t.chrome).map(t => [t.id, t.chrome]), [['lcars', 'lcars']], 'no other shipped theme dresses the page');
+  const lcars = THEMES.get('lcars');
+  for (const id of IDS) assert.equal(TH.apply(LOOKS[id], lcars).chrome, 'lcars', id);
+  assert.equal(TH.apply(LOOKS.nexus, THEMES.get('nexus')).chrome, '');
+  assert.equal(TH.apply(LOOKS.nexus, Object.assign({}, lcars, { chrome: 'no-such-dress' })).chrome, '', 'a dress the page has no stylesheet for is none');
+  assert.notEqual(R.signature(TH.apply(LOOKS.nexus, lcars)), R.signature(TH.apply(LOOKS.nexus, Object.assign({}, lcars, { chrome: '' }))), 'the page is told when only the dress changes');
+  // The owner's colours for it, and a theme of the owner's made from it: dressed the same. One made from another theme: not.
+  const { themes, problems: wrong } = TH.withOwn(THEMES, { lcars: { accent: '#00ffcc' }, 'my-bridge': { name: 'Bridge', base: 'lcars' }, 'my-dusk': { base: 'paper' } });
+  assert.deepEqual(wrong, []);
+  assert.deepEqual(['lcars', 'my-bridge', 'my-dusk'].map(id => TH.apply(LOOKS.nexus, themes.get(id)).chrome), ['lcars', 'lcars', '']);
+  // An agent is told apart by its provider's colour, as in NEXUS: the same four hues (orange, blue, purple, green), within 20 degrees.
+  const hue = hex => {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+    return (60 * (max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) + 360) % 360;
+  };
+  const ours = THEMES.get('nexus').palette.provider, theirs = lcars.palette.provider;
+  assert.deepEqual(Object.keys(theirs).sort(), Object.keys(ours).sort());
+  for (const [provider, colour] of Object.entries(theirs)) {
+    const apart = Math.abs(hue(colour) - hue(ours[provider]));
+    assert.ok(Math.min(apart, 360 - apart) <= 20, provider + ': ' + colour + ' is not the hue of ' + ours[provider]);
+  }
+  // The dress is one stylesheet on the page, and every rule in it is keyed on the dress: under another theme it does nothing.
+  const media = path.join(__dirname, '..', 'media');
+  assert.match(fs.readFileSync(path.join(media, 'page.html'), 'utf8'), /<link rel="stylesheet" nonce="\{\{nonce\}\}" href="\{\{base\}\}\/chrome-lcars\.css">/);
+  const css = fs.readFileSync(path.join(media, 'chrome-lcars.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const selectors = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+?)\s*\{/g)].map(m => m[1]).filter(s => !/^(from|to|[\d.%,\s]+)$/.test(s)).flatMap(s => s.split(/,\s*(?=:where)/));
+  assert.ok(selectors.length > 100, 'the rules were read: ' + selectors.length);
+  assert.deepEqual(selectors.filter(s => !/^:where\(\[data-chrome="lcars"\](\[data-motion="on"\])?\)/.test(s.trim())), [], 'every rule starts with :where([data-chrome="lcars"])');
 });
 
 for (const id of IDS) {
@@ -1633,6 +1665,49 @@ describe('the looks in a headless browser', () => {
       assert.equal(await h.eval('document.documentElement.scrollWidth <= innerWidth'), true, 'the page does not scroll sideways at ' + width);
     }
     await noErrors('theme names');
+  });
+
+  it('the LCARS theme puts its dress on the page and another theme takes it off; the rows keep their heights in it, and Motion is told to the page', T, async () => {
+    const dress = `(() => { const root = document.documentElement, before = q => getComputedStyle(document.querySelector(q), '::before').content !== 'none';
+      return { chrome: root.dataset.chrome || '', elbow: before('.bar'), rail: before('.scopes'), decor: !!root.style.getPropertyValue('--decor-0'), black: getComputedStyle(document.querySelector('.bar')).backgroundColor }; })()`;
+    const wear = async id => { await h.eval(`Monitor3D.chooseTheme(${JSON.stringify(id)})`); await sleep(150); };
+    for (const size of [{ width: 1280, height: 720 }, { width: 800, height: 600 }]) {
+      await openScene(size);
+      const at = size.width + ' x ' + size.height, plain = await h.eval(ROWS);
+      const bare = await h.eval(dress);
+      assert.deepEqual([bare.chrome, bare.elbow, bare.rail, bare.decor], ['', false, false, false], 'NEXUS in its own theme at ' + at);
+      await wear('lcars');
+      assert.deepEqual(await h.eval(dress), { chrome: 'lcars', elbow: true, rail: true, decor: true, black: 'rgb(0, 0, 0)' }, 'in LCARS at ' + at);
+      assert.deepEqual(sizeProblems('NEXUS in LCARS', await h.eval(ROWS), 'its own theme', plain, at), []);
+      // Another look in the same dress, and the dress comes off with the theme.
+      await h.eval(`Monitor3D.chooseLook('lattice')`); await sleep(150);
+      await wear('lcars');
+      assert.equal((await h.eval(dress)).chrome, 'lcars');
+      assert.deepEqual(sizeProblems('Lattice in LCARS', await h.eval(ROWS), 'NEXUS', plain, at), []);
+      await wear('lattice');
+      assert.deepEqual([(await h.eval(dress)).chrome, (await h.eval(dress)).elbow, (await h.eval(dress)).decor], ['', false, false], 'off again at ' + at);
+      assert.equal(await h.eval('document.documentElement.scrollWidth <= innerWidth'), true, 'the page does not scroll sideways at ' + at);
+    }
+    // A narrow tab: the same chips on one line as in NEXUS, and the bar is one line of blocks (in NEXUS "Motion off" wraps there).
+    await openScene({ width: 560, height: 600 });
+    const plain = await h.eval(ROWS);
+    await wear('lcars');
+    const narrow = await h.eval(ROWS);
+    assert.equal(narrow.chips, plain.chips, 'the chips row at 560');
+    assert.ok(narrow.bar <= plain.bar && narrow.bar >= 34, 'the bar at 560 is one line: ' + narrow.bar + ' px, and ' + plain.bar + ' px in NEXUS');
+    assert.equal(await h.eval('document.documentElement.scrollWidth <= innerWidth'), true, 'the page does not scroll sideways at 560');
+    // Motion: what keeps moving in the dress is there only while Motion is on.
+    await h.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    try {
+      await openScene({ width: 1280, height: 720 }, { v: 1, look: 'nexus', themes: { nexus: 'lcars' } });
+      const moving = `[document.documentElement.dataset.motion || 'off', getComputedStyle(document.querySelector('.stage'), '::after').content !== 'none', getComputedStyle(document.querySelector('.work'), '::before').animationName]`;
+      assert.deepEqual(await h.eval(moving), ['off', false, 'none']);
+      await clickOn('#motion');
+      assert.deepEqual(await h.eval(moving), ['on', true, 'lc-sweep']);
+      await clickOn('#motion');
+      assert.deepEqual(await h.eval(moving), ['off', false, 'none']);
+    } finally { await h.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: '' }] }); }
+    await noErrors('LCARS');
   });
 
   it('a look\'s lettering and panel variables are set while it is shown and cleared when another is; the scene keeps its size', T, async () => {

@@ -18,7 +18,7 @@ Click an agent for its recorded **Conversation**, **Terminal** or **Tool activit
 
 ![A recorded checkout conversation in the selected agent’s inspector](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-conversation.webp)
 
-Use **Look** to change the layout and **Theme** to choose its colours. There are 19 looks and 20 shipped themes. The examples use synthetic sessions. [Screenshot gallery](https://wyarden.com/#looks)
+Use **Look** to change the layout and **Theme** to choose its colours. There are 19 looks and 21 shipped themes. The examples use synthetic sessions. [Screenshot gallery](https://wyarden.com/#looks)
 
 ## Local session data
 
