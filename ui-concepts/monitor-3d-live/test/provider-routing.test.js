@@ -255,5 +255,5 @@ test('a real loopback hub keeps same-id Claude and Grok sessions distinct in a w
   assert.equal(model.sessions.size, 2);
 
   const status = JSON.parse((await control(s, 'GET', '/v1/status')).body);
-  assert.deepEqual(status.sessions, { known: 2, shown: 2, hidden: 0 });
+  assert.deepEqual(status.sessions, { known: 2, shown: 2, hidden: 0, elsewhere: 0 });
 });

@@ -19,7 +19,10 @@ const VERSION = 1;
 /** In every collector address. It is how set-up and removal recognise their own entries. */
 const MARK = 'wyarden-monitor';
 const AGENTS = ['claude', 'codex', 'grok', 'antigravity'];
-const ALL = 'all';                       // the scope that shows every open workspace
+const ALL = 'all';                       // the scope that shows every live session
+/* The scope of the sessions that work in a folder no editor window has open. Like ALL it is no workspace's key
+   (those are 12 hex characters), so it cannot be mistaken for one. */
+const ELSEWHERE = 'elsewhere';
 const LIMITS = {
   name: 80,                              // a tool, server or folder name
   path: 400,
@@ -456,7 +459,7 @@ function safeName(value) {
 }
 
 module.exports = {
-  VERSION, MARK, AGENTS, ALL, LIMITS,
+  VERSION, MARK, AGENTS, ALL, ELSEWHERE, LIMITS,
   monitorHome, hubFile, readHubFile, ensureHubFile, validHub, token,
   checkedEntry, protectMonitorFile,
   hookPath, hookUrl, isHookUrl,

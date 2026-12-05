@@ -17,11 +17,14 @@
 const crypto = require('node:crypto');
 const contract = require('./contract.js');
 const { createProviderRouter } = require('./provider-router.js');
+const { shellPaths } = require('./shell-paths.js');
 
 /* The only ways a string from a payload reaches an event: safeId (ids), safeName (names),
    keptPath (paths), cleanUrl (addresses), the scheme pattern below, and comparison with the fixed
    words of this file (event names, classes, notification types). A value cut to 80 characters is
-   not safe by itself: a path or a command line fits in 80 characters. */
+   not safe by itself: a path or a command line fits in 80 characters.
+   A shell command's text is never kept. Of its words, only those that name a file or folder on this
+   machine's disk become paths (shell-paths.js), and they go through keptPath like any other. */
 const { cleanUrl, keptPath, inputHash, isAbsolute, isSessionId, safeId, safeName } = contract;
 
 const MAX_SESSIONS = 200;
@@ -376,7 +379,8 @@ function createNormaliser(options) {
     return latest;
   }
 
-  /* The resources a call names, from the fields 02 section 12 lists and no other. */
+  /* The resources a call names, from the fields 02 section 12 lists and no other; for a shell call, the
+     files and folders its command names that are on disk. */
   function touches(info, input, s) {
     const out = [], cwd = s.cwd, root = s.root;
     // A path outside the root keeps its base name and, when it can be kept exactly, its whole path (contract.outsideForm).
@@ -396,6 +400,13 @@ function createNormaliser(options) {
       if (kept) { out.push({ kind: 'url', op, url: kept }); return true; }
       return false;
     };
+    const shell = (raw, kind) => {
+      if (!root || !cwd) return;
+      for (const hit of shellPaths(target(raw), { cwd, root: root.root, shell: kind })) {
+        const kept = keptPath(root, cwd, hit.path, home);
+        if (kept != null) out.push({ kind: hit.kind, op: hit.op, path: typeof kept === 'string' ? kept : outside(kept) });
+      }
+    };
     if (info.mcp) {
       for (const k of MCP_TARGETS) {
         const raw = target(own(input, k));
@@ -413,6 +424,8 @@ function createNormaliser(options) {
       case 'Write': case 'Edit': case 'MultiEdit': file(own(input, 'file_path'), 'write'); break;
       case 'NotebookEdit': file(own(input, 'notebook_path'), 'write'); break;
       case 'Grep': case 'Glob': dir(own(input, 'path')); break;
+      case 'Bash': shell(own(input, 'command'), 'posix'); break;
+      case 'PowerShell': shell(own(input, 'command'), 'powershell'); break;
       case 'WebFetch': url(own(input, 'url'), 'read'); break;
       case 'WebSearch': out.push({ kind: 'search', op: 'search' }); break;
       case 'ReadMcpResourceTool': {

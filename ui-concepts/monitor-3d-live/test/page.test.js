@@ -315,11 +315,11 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(h.errors, []);
   });
 
-  it('6. chips: "All open", this window\'s first, a click posts only "scope", aria-pressed follows the hub, focus survives an update', T, async () => {
+  it('6. chips: "All", this window\'s first, a click posts only "scope", aria-pressed follows the hub, focus survives an update', T, async () => {
     await h.open();
     await h.deliver(S.workspaces({ scope: K.shop, here: [K.docs] }));
     const labels = await h.eval("[...document.querySelectorAll('#chips .chip')].map(b => [b.dataset.scope, b.querySelector('.chip-name').textContent, b.getAttribute('aria-pressed')])");
-    assert.deepEqual(labels, [['all', 'All open', 'false'], [K.docs, 'site-docs', 'false'], [K.shop, 'demo-shop', 'true'], [K.notes, 'notes-app', 'false']]);
+    assert.deepEqual(labels, [['all', 'All', 'false'], [K.docs, 'site-docs', 'false'], [K.shop, 'demo-shop', 'true'], [K.notes, 'notes-app', 'false']]);
     assert.equal(await h.eval('document.getElementById("chips").getAttribute("role")'), 'toolbar');
     assert.ok(await h.eval('!!document.getElementById("chips").getAttribute("aria-labelledby")'), 'the toolbar has a label');
     assert.match(await h.eval(`document.querySelector('[data-scope="${K.shop}"] .chip-needs').textContent`), /needs you/);
@@ -349,7 +349,7 @@ describe('the live page in a headless browser', () => {
     assert.equal(await h.eval('document.querySelectorAll("#chips .chip").length'), 5);
     assert.equal(await h.eval('document.activeElement.dataset.scope'), K.docs, 'after a real change the same chip has the focus');
     await h.key('ArrowRight', 'ArrowRight', 39);
-    // Order now: All open, site-docs (this window), then by name: a-rather-long-…-1, demo-shop, notes-app.
+    // Order now: All, site-docs (this window), then by name: a-rather-long-…-1, demo-shop, notes-app.
     assert.equal(await h.eval('document.activeElement.dataset.scope'), K.extra[0], 'Right moves along the toolbar');
     assert.deepEqual(h.errors, []);
   });
@@ -376,7 +376,7 @@ describe('the live page in a headless browser', () => {
     assert.equal(await h.eval('JSON.stringify(Monitor3D.view.camera)'), camera, 'a re-sent snapshot does not move the camera');
   });
 
-  it('8. nothing live: one sentence that names the workspace, or says "any open workspace"', T, async () => {
+  it('8. nothing live: one sentence that names the workspace, or says there is none at all', T, async () => {
     await h.open();
     await h.deliver(S.workspaces({ scope: K.shop }));
     await h.deliver(S.snapshotRecords(K.shop, M.create()));
@@ -385,7 +385,7 @@ describe('the live page in a headless browser', () => {
     assert.equal(await h.eval(visible('#empty')), true);
     await h.deliver(S.snapshotRecords('all', M.create()));
     await sleep(200);
-    assert.equal(await h.eval(text('#empty')), 'No live agent session in any open workspace.');
+    assert.equal(await h.eval(text('#empty')), 'No live agent session.');
     await h.deliver(S.scene({ agents: 1, ms: 30000, scope: 'all' }).message);
     await sleep(200);
     assert.equal(await h.eval(visible('#empty')), false, 'the sentence goes when a session is live');
@@ -740,7 +740,7 @@ describe('the live page in a headless browser', () => {
     const allNeeds = () => h.eval(`(() => { const n = ${chip('all')}.querySelector('.chip-needs'); return n.hidden ? '' : n.textContent; })()`);
     const order = () => h.eval("[...document.querySelectorAll('#chips .chip')].map(b => b.dataset.scope)");
 
-    // The 0.1.0 shape: no new field, so "All open" sums the list.
+    // The 0.1.0 shape: no new field, so "All" sums the list.
     await h.deliver(S.workspaces({ here: [K.docs] }));
     assert.equal(await allCount(), '6');
     assert.equal(await allNeeds(), '▲ needs you');
@@ -760,11 +760,28 @@ describe('the live page in a headless browser', () => {
     assert.equal(await h.eval(`${chip(K.notes)}.title`), 'notes-app\nFolders: notes-app, notes-api.\nOpen in VS Code, VSCodium.');
     assert.equal(await h.eval(`${chip(K.shop)}.title`), 'demo-shop\nOpen in VS Code.', 'one folder with the workspace\'s own name is not repeated');
     assert.equal(await h.eval(`${chip(K.docs)}.title`), 'site-docs\nFolders: docs-site.\nOpen in VS Code (this window).');
-    assert.equal(await h.eval(`${chip('all')}.title`), 'Every open editor window, each session counted once');
+    assert.equal(await h.eval(`${chip('all')}.title`), 'Every live session, each counted once');
+
+    // A hub of 0.6.9 shows the sessions no window owns: a chip for them, last, only while there is one; a click asks for that scope.
+    assert.deepEqual(await order(), ['all', K.docs, K.shop, K.notes], 'a hub that says nothing of them: no chip');
+    await h.deliver(S.workspaces({ here: [K.docs], v011: true, total: 8, totalNeeds: 2, elsewhere: { sessions: 2, needs: 1 } }));
+    assert.deepEqual(await order(), ['all', K.docs, K.shop, K.notes, 'elsewhere']);
+    assert.deepEqual(await h.eval(`[${chip('elsewhere')}.querySelector('.chip-name').textContent, ${chip('elsewhere')}.querySelector('.chip-count').textContent, ${chip('elsewhere')}.querySelector('.chip-needs').textContent, ${chip('elsewhere')}.title]`),
+      ['Other folders', '2', '▲ needs you', 'Sessions that work in a folder no editor window has open']);
+    await h.clearPosted();
+    await h.eval(`${chip('elsewhere')}.click()`);
+    assert.deepEqual(await h.posted(), [{ v: 1, type: 'scope', scope: 'elsewhere' }]);
+    await h.deliver(S.workspaces({ scope: 'elsewhere', here: [K.docs], v011: true, total: 6, totalNeeds: 1, elsewhere: { sessions: 0, needs: 0 } }));
+    assert.equal(await h.eval(`${chip('elsewhere')}.getAttribute('aria-pressed')`), 'true', 'the chip of the scope shown stays, with none left');
+    await h.deliver(S.snapshotRecords('elsewhere', M.create()));
+    await sleep(200);
+    assert.equal(await h.eval(text('#empty')), 'No live agent session in a folder that no window has open.');
+    await h.deliver(S.workspaces({ here: [K.docs], v011: true, total: 6, totalNeeds: 1, elsewhere: { sessions: 0, needs: 0 } }));
+    assert.deepEqual(await order(), ['all', K.docs, K.shop, K.notes], 'none left, and another scope shown: the chip goes');
 
     // `own` alone puts this window's chip first.
     await h.deliver(S.workspaces({ here: [], own: K.notes, v011: true, total: 5, totalNeeds: 1 }));
-    assert.deepEqual(await order(), ['all', K.notes, K.shop, K.docs], 'All open, this window (notes-app), then by name: demo-shop, site-docs');
+    assert.deepEqual(await order(), ['all', K.notes, K.shop, K.docs], 'All, this window (notes-app), then by name: demo-shop, site-docs');
     assert.match(await h.eval(`${chip(K.notes)}.title`), /\(this window\)\.$/);
     // When `own` is present it alone decides: a key also in `here` (this window's folder, for a 0.1.0 hub) is not this window's.
     await h.deliver(S.workspaces({ here: [K.docs], own: K.notes, v011: true, total: 5, totalNeeds: 1 }));

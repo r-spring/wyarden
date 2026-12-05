@@ -98,7 +98,8 @@ function fillTemplate(template, values) {
   return template.split('{{csp}}').join(values.csp).split('{{nonce}}').join(values.nonce).split('{{base}}').join(values.base);
 }
 /** A scope a page may ask for: "all", or a workspace key (12 hex characters). */
-const validScope = scope => scope === C.ALL || (typeof scope === 'string' && /^[0-9a-f]{12}$/.test(scope));
+const validScope = scope => scope === C.ALL || scope === C.ELSEWHERE || (typeof scope === 'string' && /^[0-9a-f]{12}$/.test(scope));
+const count = value => Number.isSafeInteger(value) && value >= 0;
 
 class MonitorView {
   /**
@@ -405,7 +406,11 @@ class MonitorView {
     if (Number.isFinite(m.total)) message.total = m.total;
     if (Number.isFinite(m.totalNeeds)) message.totalNeeds = m.totalNeeds;
     if (typeof m.watching === 'boolean') message.watching = m.watching;
-    if (validScope(m.own) && m.own !== C.ALL) message.own = m.own;
+    if (validScope(m.own) && m.own !== C.ALL && m.own !== C.ELSEWHERE) message.own = m.own;
+    // Added by a hub of 0.6.9: the sessions that work in a folder no window has open, which it shows too.
+    if (m.elsewhere && typeof m.elsewhere === 'object' && count(m.elsewhere.sessions) && count(m.elsewhere.needs)) {
+      message.elsewhere = { sessions: m.elsewhere.sessions, needs: m.elsewhere.needs };
+    }
     this.post(message);
   }
   /** What is known about live sessions now, for the status bar. `counted` is false while the hub is not looking. */

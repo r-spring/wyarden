@@ -8,6 +8,8 @@
 - A file or folder an agent uses outside its session’s folder keeps its whole path (`~/…` under your home folder). Each one has its own node, its edit history and diffs, and opens with **Ctrl+Enter**. Before, only the name was kept, so files with the same name shared one node that had no history. The local hub now holds these paths.
 - A tool call older than the last 4 MiB of a long session shows its input and result. The inspector reads the whole record for it instead of showing **Input not recorded**.
 - **Conversation**, **Terminal** and **Tool activity** have **Load earlier**, which reads the part of the session before the one shown, as far back as its start.
+- A session that works in a folder no editor window has open is shown. Before, it was left out and its activity was discarded. It is under **All**, the chip that was **All open**, which now counts every live session, and under a new **Other folders** chip. It is named after its folder with **no window**. **Choose Workspace** lists **Other folders** too.
+- The files and folders a shell command names are shown, connected to the shell tool: what the command reads, writes, removes, copies or redirects to. This covers Claude Code’s Bash and PowerShell tools and the shell tools of Codex, Grok Build and Antigravity. A name is kept only when it is on disk, or when the command clearly creates or removes it. The command’s text is still not kept. What a script or program opens by itself is not seen.
 
 ## 0.6.8
 

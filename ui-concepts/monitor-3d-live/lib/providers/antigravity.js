@@ -7,6 +7,7 @@ const { isDeepStrictEqual } = require('node:util');
 const contract = require('../contract.js');
 const { MAX_BYTES, detectStyle, serialize, rollUp } = require('../install.js');
 const { EVENTS: COMMAND_EVENTS, tagHookPayload, hookAcknowledgement } = require('../hook-bridge.js');
+const { shellPaths, commandLine } = require('../shell-paths.js');
 
 const provider = 'antigravity';
 const FILE = 'hooks.json';
@@ -67,6 +68,15 @@ function touches(name, args, fields, root, cwd) {
       resource('file', 'unknown', input.file_path, root, cwd),
       resource('url', 'unknown', input.url),
       resource('mcp-resource', 'unknown', input.uri, root, cwd, fields.server)].filter(Boolean);
+  }
+  if (name === 'run_command') {
+    // The command's text is not kept: only the files and folders it names that are on disk (lib/shell-paths.js).
+    const from = validPath(args.Cwd) ? args.Cwd : cwd;
+    if (!root || !from) return [];
+    return shellPaths(commandLine(args.CommandLine), { cwd: from, root: root.root }).flatMap(hit => {
+      const kept = contract.keptPath(root, from, hit.path);
+      return kept == null ? [] : [{ kind: hit.kind, op: hit.op, path: kept }];
+    });
   }
   const target = TARGETS.get(name);
   if (!target) return [];

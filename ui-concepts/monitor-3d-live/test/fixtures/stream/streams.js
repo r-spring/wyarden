@@ -83,7 +83,7 @@ const WINDOW_FOLDERS = { [KEYS.shop]: ['demo-shop'], [KEYS.notes]: ['notes-app',
  * entry and `watching`; `total`, `totalNeeds` and `own` are added only when given, so each can be
  * tested missing.
  */
-function workspaces({ scope = KEYS.shop, here = [KEYS.docs], hidden = 0, counts = {}, extra = 0, v011 = false, total, totalNeeds, own, watching = true } = {}) {
+function workspaces({ scope = KEYS.shop, here = [KEYS.docs], hidden = 0, counts = {}, extra = 0, v011 = false, total, totalNeeds, own, watching = true, elsewhere } = {}) {
   const list = [
     { key: KEYS.shop, name: 'demo-shop', apps: ['VS Code'], windows: 1, sessions: 4, needs: 1 },
     { key: KEYS.notes, name: 'notes-app', apps: ['VS Code', 'VSCodium'], windows: 2, sessions: 2, needs: 0 },
@@ -99,6 +99,7 @@ function workspaces({ scope = KEYS.shop, here = [KEYS.docs], hidden = 0, counts 
   if (total !== undefined) message.total = total;
   if (totalNeeds !== undefined) message.totalNeeds = totalNeeds;
   if (own !== undefined) message.own = own;
+  if (elsewhere !== undefined) message.elsewhere = elsewhere;      // a hub of 0.6.9: the sessions no window owns
   return message;
 }
 
