@@ -1,4 +1,4 @@
-// The looks (LOOKS.md): the list of 19, the switcher, and what every built look must keep to; and the themes (themes.js),
+// The looks (LOOKS.md): the list of 20, the switcher, and what every built look must keep to; and the themes (themes.js),
 // which any look can wear.
 //
 // A look that is still a stub is reported as a test marked "to do", so the suite passes while stubs
@@ -47,7 +47,7 @@ const STUBS_ALLOWED = true;
 const SPACES_PENDING = false;
 
 const IDS = ['nexus', 'glasshouse-original', 'skyline', 'circuit-city', 'signal-house', 'editor-theme', 'control-room', 'paper', 'battle-neon',
-  'signal-terrain', 'lattice', 'orbital', 'event-horizon', 'synapse', 'paper-dark', 'abacus', 'apiary', 'loom', 'switchboard'];
+  'signal-terrain', 'lattice', 'orbital', 'event-horizon', 'synapse', 'paper-dark', 'abacus', 'apiary', 'loom', 'switchboard', 'lcars'];
 const LOOKS = {};
 for (const id of IDS) LOOKS[id] = require('../media/look-' + id + '.js');
 const BUILT = IDS.filter(id => !LOOKS[id].stub), STUBS = IDS.filter(id => LOOKS[id].stub);
@@ -146,7 +146,7 @@ const meshSignature = mesh => JSON.stringify([mesh.vertices.map(v => v.map(n => 
 
 /* ---------- the list ---------- */
 
-test('the 19 looks: the registry, the page\'s script tags and the look files name the same ids in the same order', () => {
+test('the 20 looks: the registry, the page\'s script tags and the look files name the same ids in the same order', () => {
   assert.deepEqual(R.ids(), IDS, 'media/looks.js');
   assert.equal(new Set(R.LIST.map(e => e.name)).size, IDS.length, 'no two looks share a name');
   // The groups are runs: the switcher shows each once, in the list's order.
@@ -1096,9 +1096,9 @@ function coloursOf(look) {
 const drawnColours = drawn => [...drawn.strokes, ...drawn.texts, ...drawn.rects].map(d => d.color)
   .concat(drawn.gradients.flatMap(g => g.stops.map(stop => stop[1]))).filter(c => typeof c === 'string').map(c => c.toLowerCase());
 
-test('the themes: each look\'s own colours, Glasshouse and LCARS, in the list\'s order, each named, light or dark, and all hex', () => {
+test('the themes: each look\'s own colours and Glasshouse, in the list\'s order, each named, light or dark, and all hex', () => {
   assert.deepEqual([...THEMES.keys()], TH.ORDER, 'themes.js ORDER names every shipped theme once');
-  assert.deepEqual([...THEMES.keys()].sort(), IDS.concat('glasshouse', 'lcars').sort(), 'one theme for each look, and the two that no look wears first');
+  assert.deepEqual([...THEMES.keys()].sort(), IDS.concat('glasshouse').sort(), 'one theme for each look, and Glasshouse');
   const names = [...THEMES.values()].map(t => t.name);
   assert.equal(new Set(names).size, names.length, 'no two themes share a name: ' + names.join(', '));
   for (const t of THEMES.values()) {
@@ -1413,7 +1413,7 @@ describe('the looks in a headless browser', () => {
       buttons: [...document.querySelectorAll('#look-panel button[data-look]')].map(b => ({ id: b.dataset.look, text: b.querySelector('.look-label').textContent, tag: (b.querySelector('.look-tag') || {}).textContent || '', stub: b.dataset.stub === 'true', pressed: b.getAttribute('aria-pressed'), label: b.getAttribute('aria-label') || '', disabled: b.disabled })),
       groups: [...document.querySelectorAll('#look-panel .look-group')].map(g => ({ name: g.getAttribute('aria-label'), role: g.getAttribute('role'), shown: g.querySelector('.group-name').textContent, ids: [...g.querySelectorAll('button[data-look]')].map(b => b.dataset.look) })),
       elsewhere: document.querySelectorAll('button[data-look]').length - document.querySelectorAll('#look-panel button[data-look]').length,
-      editing: document.querySelectorAll('select, input, textarea, form, [contenteditable]').length,
+      editing: document.querySelectorAll('select, input:not([type=color]), textarea, form, [contenteditable]').length,
       prev: document.getElementById('look-prev').getAttribute('aria-label'), next: document.getElementById('look-next').getAttribute('aria-label'),
       nameTag: document.getElementById('look-name').tagName, expanded: document.getElementById('look-name').getAttribute('aria-expanded'), hidden: document.getElementById('look-panel').hidden
     })`);
@@ -1431,7 +1431,7 @@ describe('the looks in a headless browser', () => {
       assert.equal(b.pressed, String(b.id === 'nexus'), b.id);
     }
     assert.equal(page.elsewhere, 0, 'no look button outside the list');
-    assert.equal(page.editing, 0, 'no select, input, textarea, form or contenteditable');
+    assert.equal(page.editing, 0, 'no select, textarea, form or contenteditable, and no input but the colour pickers under the gear');
     assert.deepEqual([page.prev, page.next, page.nameTag, page.expanded, page.hidden], ['Previous look', 'Next look', 'BUTTON', 'false', true]);
     await noErrors('at load');
   });

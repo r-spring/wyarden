@@ -4,7 +4,7 @@
  * Where the themes come from:
  *   - Each look file's palette is a theme, under the look's id and the name in `look.themeName`. On its own look it draws
  *     exactly what that look always drew.
- *   - OWN below: the shipped themes that no look wears first (Glasshouse, which was a look of its own until 0.5.0).
+ *   - OWN below: the shipped theme that no look wears first (Glasshouse, which was a look of its own until 0.5.0).
  *   - The owner's setting `wyardenMonitor.themes` (withOwn): it changes a shipped theme, or adds one. The colour pickers
  *     under the gear ("Edit colours") write one colour at a time into it; "Open settings file…" beside them fills it
  *     with the current theme's colours and opens the settings file.
@@ -48,32 +48,10 @@
         state: { needs: '#b87700', failed: '#c8323f', working: '#12292e', unclear: '#6b7c7c', idle: '#6b7c7c', done: '#8d9d9a' },
         clash: '#c8323f'
       }
-    },
-    // The panels of a starship's library computer, as television drew them from 1987: flat blocks of orange, peach,
-    // lilac and periwinkle on black. It is the one theme that dresses the page too (`chrome`, below): the bar, the
-    // chips and the side panel become its frame of bands and elbows, in chrome-lcars.css.
-    lcars: {
-      name: 'LCARS', kind: 'dark', chrome: 'lcars',
-      palette: {
-        bg: '#000000', panel: '#000000', line: '#555588', ink: '#fff4dd', caption: '#ffcc99', muted: '#9999cc', accent: '#ff9900',
-        // The classes keep the hues they have in NEXUS, in this palette's shades: an agent ice blue, a subagent
-        // periwinkle, a tool mint, a resource lilac, an MCP server gold.
-        cls: { agent: '#99ccff', subagent: '#9999ff', tool: '#88ddaa', resource: '#cc99cc', mcp: '#ffcc66' },
-        // One colour for each provider, as the owner named them and as every other theme has them: Claude orange,
-        // Codex blue, Antigravity purple, Grok green. Each is a full shade, well away from the pastel class that
-        // shares its hue, so among agents the colour still says whose.
-        provider: { claude: '#ff8800', codex: '#5599ff', antigravity: '#bb66ff', grok: '#44dd66' },
-        floor: { agent: '#666699' },          // a quiet slate blue, so that no provider's colour runs into it
-        state: { needs: '#ffff66', failed: '#ff4455', working: '#ffffff', unclear: '#bbbbdd', idle: '#8888bb', done: '#777799' },
-        clash: '#ff4455',
-        captionNode: true,
-        // The frame's own blocks, and any look's scenery: periwinkle, lilac, blue, peach, red, gold, ice, aubergine.
-        decor: ['#9999cc', '#cc99cc', '#6688cc', '#ffcc99', '#cc6666', '#ffcc66', '#99ccff', '#664466']
-      },
-      page: { titleColor: '#ff9900' }
     }
   };
-  /** The page dressings a theme may name in `chrome`: each is media/chrome-<name>.css, keyed on <html data-chrome>. */
+  /** The page dressings a theme may name in `chrome`: each is media/chrome-<name>.css, keyed on <html data-chrome>. A
+      look names its own theme's in `look.chrome` (LCARS does); it dresses the page in that theme alone, under any look. */
   const CHROMES = ['lcars'];
 
   const copy = value => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
@@ -90,6 +68,7 @@
   /** The theme a look's palette makes. A look that reads the editor's colours gives a theme that reads them too. */
   function fromLook(look) {
     const theme = { id: look.id, name: look.themeName || look.name, kind: look.theme, palette: pick(look.palette, COLOURS), page: pick(look.page, PAGE_COLOURS) };
+    if (CHROMES.includes(look.chrome)) theme.chrome = look.chrome;
     if (typeof look.fromPage === 'function') {
       theme.fromPage = read => { const o = fresh(look, read); return { kind: o.theme, palette: pick(o.palette, COLOURS), page: pick(o.page, PAGE_COLOURS) }; };
       if (look.samples) theme.samples = look.samples;

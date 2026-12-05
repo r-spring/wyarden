@@ -224,6 +224,10 @@
   :where([data-chrome="lcars"]) { --lc-top: 4px; }
   :where([data-chrome="lcars"]) .bar { padding-left: 8px; }
   :where([data-chrome="lcars"]) .bar::before, :where([data-chrome="lcars"]) .bar::after { content: none; }
+  /* Closer lettering in the band's blocks, so that the title keeps a place at the left, as it does in any other theme. */
+  :where([data-chrome="lcars"]) .bar .group button { letter-spacing: 0; }
+  :where([data-chrome="lcars"]) #motion { padding-right: 6px; }
+  :where([data-chrome="lcars"]) #settings { width: 30px; padding-right: 4px; }
   :where([data-chrome="lcars"]) .scopes { padding-left: 8px; }
   :where([data-chrome="lcars"]) .scopes::before { border-radius: 0; background: linear-gradient(to right, var(--lc-peach) 0 44px, var(--bg) 0 48px, var(--lc-orange) 0 108px, var(--bg) 0 112px, var(--lc-bell) 0) left bottom / 100% var(--lc-rail) no-repeat; }
   :where([data-chrome="lcars"]) .scopes .group-name { position: static; width: auto; height: 24px; padding: 0 6px 0 10px; border-radius: 12px 0 0 12px; background: var(--lc-peach); line-height: 24px; transform: translateY(-2px); }
