@@ -5,8 +5,9 @@
  *   - Each look file's palette is a theme, under the look's id and the name in `look.themeName`. On its own look it draws
  *     exactly what that look always drew.
  *   - OWN below: the shipped themes that no look wears first (Glasshouse, which was a look of its own until 0.5.0).
- *   - The owner's setting `wyardenMonitor.themes` (withOwn): it changes a shipped theme, or adds one. "Edit colours…" in the
- *     theme list fills it with the current theme's colours and opens the settings file.
+ *   - The owner's setting `wyardenMonitor.themes` (withOwn): it changes a shipped theme, or adds one. The colour pickers
+ *     under the gear ("Edit colours") write one colour at a time into it; "Open settings file…" beside them fills it
+ *     with the current theme's colours and opens the settings file.
  * Each look names its three best themes in `look.themes`, its own first. Until the owner picks a theme for a look, the
  * look wears the first of those three that matches the editor's light or dark, else the first.
  *
@@ -179,7 +180,7 @@
     }
     return { themes: out, problems };
   }
-  /** What "Edit colours…" writes into the setting for a theme: its colours as plain data. A theme that reads the editor's
+  /** What "Open settings file…" writes into the setting for a theme: its colours as plain data. A theme that reads the editor's
       colours gets none, so it keeps following the editor; what the owner adds is laid over it. */
   function seed(theme) {
     if (typeof theme.fromPage === 'function') return {};

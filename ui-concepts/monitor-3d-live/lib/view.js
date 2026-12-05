@@ -3,8 +3,8 @@
  * One webview panel per window. This file builds its HTML from media/page.html, sets the content
  * security policy, and carries messages both ways: records, workspaces and hub state to the page;
  * the chosen scope, a selection and a request to open something, or to show a session, from the page.
- * It also tells the page the editor's light or dark and the owner's setting wyardenMonitor.themes, and opens that
- * setting when the page asks ("Edit colours…").
+ * It also tells the page the editor's light or dark and the owner's setting wyardenMonitor.themes, keeps in that
+ * setting a colour chosen in the page's pickers, and opens it when the page asks ("Open settings file…").
  * The selected session's thinking goes to this page only (lib/thinking-watch.js).
  *
  * A hidden tab has no page (VS Code destroys it), so while the tab is hidden the window asks the
@@ -41,8 +41,39 @@ function checkSetting(message) {
   return typeof key === 'string' && Object.prototype.hasOwnProperty.call(TIME_CHOICES, key) && TIME_CHOICES[key].includes(value) ? { key, value } : null;
 }
 
+const plain = value => !!value && typeof value === 'object' && !Array.isArray(value);
+const HEX = /^#[0-9a-f]{6}$/i;
+/** What a picker of the page may set (media/page.js PICKERS): a colour of the palette (null), or the colours of one of its groups. */
+const PICKED = Object.freeze({
+  bg: null, panel: null, line: null, ink: null, caption: null, muted: null, accent: null,
+  cls: ['agent', 'subagent', 'tool', 'mcp', 'resource'], provider: ['claude', 'codex', 'grok', 'antigravity'], state: ['needs', 'failed', 'working', 'unclear', 'idle', 'done']
+});
 /**
- * "Edit colours…" from the page: { theme: an id, colours: plain data }, or null. The colours only seed the owner's own
+ * A colour chosen in the page's pickers: { theme: an id, colours: { bg: '#rrggbb' } or { cls: { agent: '#rrggbb' } } },
+ * or null. Only the keys that have a picker, and only six-digit hex colours: one thing wrong and nothing is taken.
+ */
+function checkThemeColours(message) {
+  if (typeof message.theme !== 'string' || !THEME_ID.test(message.theme) || !plain(message.colours)) return null;
+  const out = {};
+  for (const [key, value] of Object.entries(message.colours)) {
+    if (!Object.prototype.hasOwnProperty.call(PICKED, key)) return null;
+    if (PICKED[key] === null) {
+      if (typeof value !== 'string' || !HEX.test(value)) return null;
+      out[key] = value.toLowerCase();
+      continue;
+    }
+    if (!plain(value)) return null;
+    out[key] = {};
+    for (const [sub, colour] of Object.entries(value)) {
+      if (!PICKED[key].includes(sub) || typeof colour !== 'string' || !HEX.test(colour)) return null;
+      out[key][sub] = colour.toLowerCase();
+    }
+  }
+  return Object.keys(out).length ? { theme: message.theme, colours: out } : null;
+}
+
+/**
+ * "Open settings file…" from the page: { theme: an id, colours: plain data }, or null. The colours only seed the owner's own
  * setting, and the page checks every value again when it reads the setting back (media/themes.js withOwn).
  */
 function checkThemeEdit(message) {
@@ -208,10 +239,19 @@ class MonitorView {
       if (request) this.editTheme(request).catch(error => {
         void this.vscode.window.showWarningMessage('3D Monitor: the theme setting could not be opened (' + error.message + ').');
       });
+    } else if (message.type === 'theme-colours') {
+      const request = checkThemeColours(message);
+      if (request) return this.changeThemes(() => this.setThemeColours(request));
+    } else if (message.type === 'theme-reset') {
+      if (typeof message.theme === 'string' && THEME_ID.test(message.theme)) return this.changeThemes(() => this.resetTheme(message.theme));
     } else if (message.type === 'setting') {
       const request = checkSetting(message);
       if (request) this.saveSetting(request).catch(error => {
         void this.vscode.window.showWarningMessage('3D Monitor: the setting could not be saved (' + error.message + ').');
+      });
+    } else if (message.type === 'settings-open') {
+      this.openSettings().catch(error => {
+        void this.vscode.window.showWarningMessage('3D Monitor: the settings could not be opened (' + error.message + ').');
       });
     } else if (message.type === 'scope') {
       this.setScope(message.scope);
@@ -407,6 +447,41 @@ class MonitorView {
   async saveSetting({ key, value }) {
     await this.vscode.workspace.getConfiguration().update(TIME_SETTING + '.' + key, value, this.vscode.ConfigurationTarget.Global);
   }
+  /** "All settings…" in the page's settings: the editor's settings, at this extension's own. */
+  async openSettings() {
+    const id = (this.context.extension && this.context.extension.id) || 'r-spring.wyarden-monitor-3d';
+    await this.vscode.commands.executeCommand('workbench.action.openSettings', '@ext:' + id);
+  }
+  /** The owner's own themes as the user's settings have them now: an object, whatever is there. */
+  ownThemes() {
+    const mine = (this.vscode.workspace.getConfiguration().inspect(THEMES_SETTING) || {}).globalValue;
+    return plain(mine) ? mine : {};
+  }
+  /** One change to the themes setting after another, so that each reads what the one before it wrote. A change that
+      fails is said, and the page is sent the setting as it is. */
+  changeThemes(change) {
+    this.themeChange = (this.themeChange || Promise.resolve()).then(change).catch(error => {
+      void this.vscode.window.showWarningMessage('3D Monitor: the theme could not be saved (' + error.message + ').');
+      this.sendThemes();
+    });
+    return this.themeChange;
+  }
+  /** A colour chosen in the page's pickers, laid over the owner's entry for that theme: nothing else of it is touched. */
+  async setThemeColours({ theme, colours }) {
+    const all = this.ownThemes(), had = Object.prototype.hasOwnProperty.call(all, theme) && plain(all[theme]) ? all[theme] : {};
+    const entry = Object.assign({}, had);
+    for (const [key, value] of Object.entries(colours)) entry[key] = typeof value === 'string' ? value : Object.assign({}, plain(had[key]) ? had[key] : {}, value);
+    await this.vscode.workspace.getConfiguration().update(THEMES_SETTING, Object.assign({}, all, { [theme]: entry }), this.vscode.ConfigurationTarget.Global);
+  }
+  /** "Reset colours…": the owner's entry for a theme leaves the settings, once they have said yes. The last one out takes the setting with it. */
+  async resetTheme(theme) {
+    if (!Object.prototype.hasOwnProperty.call(this.ownThemes(), theme)) return;
+    const go = await this.vscode.window.showWarningMessage('Reset this theme to the colours it came with?', { modal: true, detail: 'Your colours for "' + theme + '" are taken out of your settings.' }, 'Reset');
+    if (go !== 'Reset') return;
+    const rest = Object.assign({}, this.ownThemes());       // read again: the question may have waited a while
+    delete rest[theme];
+    await this.vscode.workspace.getConfiguration().update(THEMES_SETTING, Object.keys(rest).length ? rest : undefined, this.vscode.ConfigurationTarget.Global);
+  }
   /** Put a theme's colours into the setting when it has no entry for that theme yet, then open the settings file there. */
   async editTheme({ theme, colours }) {
     const config = this.vscode.workspace.getConfiguration();
@@ -418,4 +493,4 @@ class MonitorView {
   }
 }
 
-module.exports = { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, SCOPE_KEY, THEMES_SETTING, TIME_SETTING, TIME_CHOICES, policy, fillTemplate, validScope, checkThemeEdit, checkSetting };
+module.exports = { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, SCOPE_KEY, THEMES_SETTING, TIME_SETTING, TIME_CHOICES, policy, fillTemplate, validScope, checkThemeEdit, checkThemeColours, checkSetting };

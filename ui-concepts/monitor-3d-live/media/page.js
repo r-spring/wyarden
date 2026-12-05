@@ -13,12 +13,15 @@
  *   - the camera, the look and each look's theme, the pressed view buttons and the selection survive a
  *     reload through the webview's state, because VS Code destroys a hidden tab's page;
  *   - a look is drawn in a theme (themes.js): the look's three themes, every other theme, and the owner's own from
- *     the setting wyardenMonitor.themes, which the host sends; "Edit colours…" asks the host to open that setting;
+ *     the setting wyardenMonitor.themes, which the host sends; "Edit colours" in the settings has a picker for each
+ *     colour of the theme shown, and the host keeps a chosen colour in that setting;
  *   - a selected session's thinking, which this window's host reads from its transcript or record, is
  *     shown under the inspector as text, and is never saved, posted back or said aloud;
  *   - every message, command, call, thought and edit in the side panel carries its time, and what is
- *     happening now says "Running now". The gear at the top left opens the settings, which choose how a
- *     time is written; the host keeps them in the owner's settings (wyardenMonitor.timestamps.*).
+ *     happening now says "Running now". The gear in the top right corner opens the settings, which choose how a
+ *     time is written; the host keeps them in the owner's settings (wyardenMonitor.timestamps.*). The same
+ *     panel has the colour pickers of the theme shown, and "All settings…", which asks the host to open the
+ *     editor's settings at this extension.
  *
  * Nothing here edits information: the chips choose what is shown, the other buttons change how it
  * is shown, and a click or a key selects. The page's own panels are
@@ -628,12 +631,14 @@
     else if (!moving && ticker !== null) { clearInterval(ticker); ticker = null; }
   }
 
-  /* ---------- the settings: the gear at the top left ---------- */
+  /* ---------- the settings: the gear in the top right corner, after Motion ---------- */
 
   const gear = $('settings'), settingsPanel = $('settings-panel');
+  const coloursButton = $('settings-theme-edit'), coloursBox = $('theme-colours');
   const valueOf = b => (b.dataset.setting === 'seconds' ? b.dataset.value === 'true' : b.dataset.value);
   function showSettings() {
     for (const b of settingsPanel.querySelectorAll('button[data-setting]')) b.setAttribute('aria-pressed', String(times[b.dataset.setting] === valueOf(b)));
+    showColours();
     const now = Date.now();
     setText($('settings-example'), times.style === 'off' ? 'Times are hidden. Work that is happening now still says “Running now”.'
       : 'For example: ' + N.when(now - 125000, times, now, { ms: 3200 }) + ', and while it runs: ' + N.when(now - 12000, times, now, { live: 'Running now' }) + '.');
@@ -661,6 +666,85 @@
     $('live').textContent = 'Timestamps: ' + b.textContent + '.';
   });
   feed.onSettings = value => { times = N.timeSettings(value); showSettings(); tick(); };
+  // Every setting of the extension, in the editor's own settings.
+  $('settings-all').addEventListener('click', () => { openSettings(false); gear.focus(); feed.post({ type: 'settings-open' }); $('live').textContent = 'Opening your settings for Wyarden 3D Monitor.'; });
+
+  /* The colours of the theme shown, a picker each, under "Edit colours". A colour shows while it is being chosen, on
+     this page only; once it is chosen the host keeps it in the owner's setting wyardenMonitor.themes, as a change to
+     that theme, and sends the setting back. What has no picker (a floor's own colour, the ground, the scenery, the
+     title) is set in the settings file: "Open settings file…". Each row: the palette's key, the key inside its
+     group or '', and the picker's name. */
+  const sentence = text => text.charAt(0).toUpperCase() + text.slice(1);
+  const PICKERS = [
+    ['Page', [['bg', '', 'Background'], ['panel', '', 'Panels'], ['line', '', 'Lines'], ['ink', '', 'Strong text'], ['caption', '', 'Text'], ['muted', '', 'Quiet text'], ['accent', '', 'Accent']]],
+    ['Classes', [['cls', 'agent', 'Agent'], ['cls', 'subagent', 'Subagent'], ['cls', 'tool', 'Tool'], ['cls', 'mcp', 'MCP server'], ['cls', 'resource', 'Resource']]],
+    ['Providers', T.GROUP_KEYS.provider.map(key => ['provider', key, (E.PROVIDERS || {})[key] || sentence(key)])],
+    ['States', T.GROUP_KEYS.state.map(key => ['state', key, sentence(M.STATES[key] ? M.STATES[key].name : key)])]
+  ];
+  for (const [name, list] of PICKERS) {
+    const group = el('div', 'colour-group'), grid = el('div', 'colour-grid');
+    group.setAttribute('role', 'group'); group.setAttribute('aria-label', name);
+    for (const [key, sub, label] of list) {
+      const row = el('label', 'colour'), input = document.createElement('input');
+      input.type = 'color'; input.dataset.colour = key;
+      if (sub) input.dataset.sub = sub;
+      row.append(input, el('span', '', label));
+      grid.append(row);
+    }
+    group.append(el('span', 'group-name', name), grid);
+    $('theme-pickers').append(group);
+  }
+  const plain = value => !!value && typeof value === 'object' && !Array.isArray(value);
+  const hexContext = document.createElement('canvas').getContext('2d');
+  /** A colour as a picker takes it: #rrggbb. A see-through colour is shown solid, and what is no colour is black. */
+  function hexOf(colour) {
+    if (!hexContext) return /^#[0-9a-f]{6}$/i.test(colour) ? colour.toLowerCase() : '#000000';
+    hexContext.fillStyle = '#000000'; hexContext.fillStyle = String(colour);
+    const text = hexContext.fillStyle, m = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(text);
+    return m ? '#' + [m[1], m[2], m[3]].map(v => Number(v).toString(16).padStart(2, '0')).join('') : text;
+  }
+  /** Each picker at its colour in the theme shown. A colour the theme does not have (a look without providers' colours) has no picker. */
+  function showColours() {
+    const theme = themes.get(applied.themeId), pal = applied.palette, edited = !!(theme && theme.edited);
+    setText($('setting-theme'), 'Theme: ' + applied.themeName + (edited ? ', edited' : ''));
+    for (const input of coloursBox.querySelectorAll('input[data-colour]')) {
+      const group = pal[input.dataset.colour], colour = input.dataset.sub ? plain(group) && group[input.dataset.sub] : group;
+      input.parentNode.hidden = typeof colour !== 'string';
+      if (typeof colour !== 'string') continue;
+      const hex = hexOf(colour);
+      if (input.value !== hex) input.value = hex;
+    }
+    for (const group of coloursBox.querySelectorAll('.colour-group')) group.hidden = !group.querySelector('.colour:not([hidden])');
+    $('theme-reset').hidden = !edited;        // only a shipped theme the owner changed has colours to go back to
+  }
+  function openColours(open) {
+    coloursBox.hidden = !open;
+    coloursButton.setAttribute('aria-expanded', String(open));
+    setText(coloursButton, open ? 'Hide colours' : 'Edit colours');
+    if (open) showColours();
+  }
+  /** The owner's setting with one colour of one theme changed: what the host will write, worked out here to show it at once. */
+  function withColour(setting, id, key, sub, value) {
+    const all = plain(setting) ? setting : {}, had = Object.prototype.hasOwnProperty.call(all, id) && plain(all[id]) ? all[id] : {};
+    return Object.assign({}, all, { [id]: Object.assign({}, had, { [key]: sub ? Object.assign({}, plain(had[key]) ? had[key] : {}, { [sub]: value }) : value }) });
+  }
+  /** A picker moved (`chosen` false: shown here only) or closed on a colour (`chosen`: the host keeps it). */
+  function pickColour(input, chosen) {
+    const id = applied.themeId, key = input.dataset.colour, sub = input.dataset.sub || '', value = input.value;
+    if (!/^#[0-9a-f]{6}$/.test(value)) return;
+    const setting = withColour(state.own, id, key, sub, value), own = T.withOwn(SHIPPED, setting);
+    themes = own.themes; state.own = setting; state.problems = own.problems;
+    refreshLook();
+    if (!chosen) return;
+    feed.post({ type: 'theme-colours', theme: id, colours: sub ? { [key]: { [sub]: value } } : { [key]: value } });
+    $('live').textContent = 'Theme colour set: ' + input.parentNode.textContent + '.';
+  }
+  const picker = e => (e.target && e.target.matches && e.target.matches('input[data-colour]') ? e.target : null);
+  coloursBox.addEventListener('input', e => { if (picker(e)) pickColour(picker(e), false); });
+  coloursBox.addEventListener('change', e => { if (picker(e)) pickColour(picker(e), true); });
+  coloursButton.addEventListener('click', () => openColours(coloursBox.hidden));
+  $('theme-reset').addEventListener('click', () => { feed.post({ type: 'theme-reset', theme: applied.themeId }); $('live').textContent = 'Asking before ' + applied.themeName + ' is reset.'; });
+  $('theme-file').addEventListener('click', () => { openSettings(false); gear.focus(); editThemeFile(); });
 
   /* ---------- thinking: the selected session's own, read by this window's host ----------
    * The page sends only the agent node's id (to start) or null (to stop); the host finds and reads the transcript
@@ -1122,11 +1206,18 @@
     applyLook(); save();
     $('live').textContent = 'Theme: ' + applied.themeName + '.';
   }
-  /** "Edit colours…": the host puts this theme's colours into the setting, when it has none for it yet, and opens it. */
+  /** "Edit colours…" in the theme list: the settings open at the pickers of the theme shown. */
   function editTheme() {
+    themeSwitcher.close();
+    openSettings(true); openColours(true);
+    const first = coloursBox.querySelector('.colour:not([hidden]) input');
+    if (first) first.focus();
+    $('live').textContent = 'The colours of ' + applied.themeName + '.';
+  }
+  /** "Open settings file…": the host puts this theme's colours into the setting, when it has none for it yet, and opens it. */
+  function editThemeFile() {
     const t = themes.get(applied.themeId);
     feed.post({ type: 'theme-edit', theme: t.id, colours: T.seed(t) });
-    themeSwitcher.close();
     $('live').textContent = 'Opening your settings for ' + t.name + '.';
   }
   /** The editor's theme or the owner's setting changed: the look is worked out again, and applied only when it differs
@@ -1134,6 +1225,7 @@
   function refreshLook() {
     const next = dressed(state.look);
     if (next.themeId !== applied.themeId || K.signature(next) !== state.lookSignature) applyLook(next);
+    if (!settingsPanel.hidden) showColours();        // the open settings show this theme's colours
   }
   function setIsolated(on) {
     const n = model.nodes.get(state.selected);

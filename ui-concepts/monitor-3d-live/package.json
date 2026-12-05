@@ -153,7 +153,7 @@
           "enumDescriptions": ["The clock time and how long ago: 14:03:22 · 2 min ago.", "The clock time only: 14:03:22.", "How long ago only: 2 min ago.", "No times. Work that is happening now still says Running now."],
           "default": "time-and-age",
           "scope": "application",
-          "markdownDescription": "How the monitor writes the time of each message, command, tool call, thought and file edit. Also set from the gear at the top left of the monitor."
+          "markdownDescription": "How the monitor writes the time of each message, command, tool call, thought and file edit. Also set from the gear in the top right corner of the monitor."
         },
         "wyardenMonitor.timestamps.clock": {
           "type": "string",
@@ -180,7 +180,7 @@
           "type": "object",
           "scope": "application",
           "default": {},
-          "markdownDescription": "Your own theme colours. A key is a theme's id: a shipped theme's id (such as `nexus`, `paper` or `battle-neon`) changes that theme; a new id adds a theme, starting from `base`. **Edit colours…** in the monitor's theme list fills in the current theme's colours for you. Remove an entry to go back to the shipped colours.",
+          "markdownDescription": "Your own theme colours. A key is a theme's id: a shipped theme's id (such as `nexus`, `paper` or `battle-neon`) changes that theme; a new id adds a theme, starting from `base`. **Edit colours** under the monitor's gear has a colour picker for each main colour of the current theme and keeps what you choose here; **Open settings file…** beside it fills in all of that theme's colours for you. Remove an entry to go back to the shipped colours.",
           "propertyNames": {
             "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
           },
