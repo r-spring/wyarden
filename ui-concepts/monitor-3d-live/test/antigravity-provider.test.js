@@ -82,7 +82,7 @@ test('keeps only supplied resource targets and supported MCP metadata', () => {
   const monitor = normalise();
   const tool = (stepIdx, name, args) => feed(monitor, 'PreToolUse', { stepIdx, toolCall: { name, args } }).events;
   const [, outside] = tool(1, 'view_file', { AbsolutePath: 'C:\\private\\outside.txt', ignored: 'private' });
-  assert.deepEqual(outside.path, { outside: true, name: 'outside.txt' });
+  assert.deepEqual(outside.path, { outside: true, name: 'outside.txt', path: 'C:/private/outside.txt' });
   const [, url] = tool(2, 'read_url_content', { Url: 'https://user:password@example.test/safe?q=secret#secret' });
   assert.equal(url.url, 'https://example.test/safe');
   assert.equal(tool(3, 'list_dir', { OtherPath: WORK }).length, 1);

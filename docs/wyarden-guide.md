@@ -75,19 +75,19 @@ Wyarden uses the nearest open folder that contains the session’s working direc
 
 ### Inspect an agent or subagent
 
-Select an agent or subagent and choose **Conversation** for recorded prompts and replies, **Terminal** for recorded shell commands and output, or **Tool activity** for individual calls. Claude Code and Codex subagents show their own session records when available. Double-click a subagent to return to its parent session’s editor window.
+Select an agent or subagent and choose **Conversation** for recorded prompts and replies, **Terminal** for recorded shell commands and output, or **Tool activity** for individual calls. Each tab opens on the newest part of the session. Choose **Load earlier** at the end of a list to read the part before it, as far back as the start of the session. Claude Code and Codex subagents show their own session records when available. Double-click a subagent to return to its parent session’s editor window.
 
 [![Conversation tab with a checkout question and the agent’s reply](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-conversation.webp)](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-conversation.webp)
 
 [![Terminal tab showing a Node test command and two passing tests](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-terminal.webp)](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-terminal.webp)
 
-Each message, command, call, thought and edit shows when it happened. Something that is happening now says **Running now** with how long it has run, and the agent’s name says what it is doing and since when. Click the gear in the top right corner of the monitor, next to **Motion**, to choose how times are written: time and age, time only, age only or off; a 24-hour or 12-hour clock; seconds; and local time or UTC. Your choices are kept in your user settings under **Wyarden 3D Monitor › Timestamps**. The same panel has **Edit colours…**, which opens the colours of the theme on screen so you can change them, and **All settings…**, which opens every Wyarden 3D Monitor setting.
+Each message, command, call, thought and edit shows when it happened. Something that is happening now says **Running now** with how long it has run, and the agent’s name says what it is doing and since when. Click the gear in the top right corner of the monitor, next to **Motion**, to choose how times are written: time and age, time only, age only or off; a 24-hour or 12-hour clock; seconds; and local time or UTC. Your choices are kept in your user settings under **Wyarden 3D Monitor › Timestamps**. **All settings…** in the same panel opens every Wyarden 3D Monitor setting.
 
 **Thinking** displays recorded reasoning summaries for the selection when its provider left readable text. Claude Code transcripts and Codex turns can record counts without text. Codex depends on its reasoning-summary setting. Grok Build and Antigravity may record thinking for some calls. If Wyarden cannot find the session record, it keeps looking while that session is selected.
 
 ### Inspect a file or tool
 
-Each workspace file has its own icon. Select it for that agent’s recorded edits to the file, newest first, with diffs and timestamps when the provider supplies them. Wyarden shows the name of a file outside the workspace. Select a shell tool for its command and output, or a web search tool for the query and returned results. If a Codex turn ends before a tool reports a result, its call shows **end not observed** until a result arrives.
+Each workspace file has its own icon. Select it for that agent’s recorded edits to the file, newest first, with diffs and timestamps when the provider supplies them. A file or folder outside the session’s folder has its own icon too, labelled with its whole path (`~/…` when it is under your home folder). Select it for the same edit history, or press **Ctrl+Enter** to open it. Select a shell tool for its command and output, or a web search tool for the query and returned results. If a Codex turn ends before a tool reports a result, its call shows **end not observed** until a result arrives.
 
 [![The checkout file’s edit history with a diff showing added and removed lines](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-file-diff.webp)](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-file-diff.webp)
 
@@ -95,7 +95,7 @@ Each workspace file has its own icon. Select it for that agent’s recorded edit
 
 Choose **Look** for the arrangement and **Theme** for its palette. Click a name to open the list or use the arrow buttons to step through choices. The same theme can be used with any look. A look follows the editor’s light or dark setting until you choose a theme for it.
 
-Choose **Theme → Edit colours…** to copy that theme into `wyardenMonitor.themes` in your user settings. Save to see your changes. Add a new name and set its `base` to a shipped theme to create your own. Remove your entry to restore the shipped colours. [Browse the looks](https://wyarden.com/#looks)
+Click the gear and choose **Edit colours**, or choose **Theme → Edit colours…**, for a colour picker for each colour of the theme on screen: the page, the classes, the providers and the states. A colour shows in the scene while you choose it, and Wyarden keeps it in `wyardenMonitor.themes` in your user settings. **Reset colours…** restores the shipped colours. **Open settings file…** copies the whole theme into that setting and opens it, for the colours that have no picker. There you can also add a new name and set its `base` to a shipped theme to create your own. [Browse the looks](https://wyarden.com/#looks)
 
 ## Optional collectors
 
@@ -119,8 +119,8 @@ Collector commands verify the local Wyarden hub before sending event data. If yo
 
 ## Privacy and local state
 
-- The shared hub listens on loopback where the editor extension runs. It holds scene metadata such as names, relative paths, times and call outcomes.
-- The editor reads up to the last 4 MiB for a parent agent’s conversation, commands, thinking and call details. It scans the selected subagent’s record and the selected file’s edit history for matching entries, then limits the amount shown. The text stays in the selected monitor window and clears when selection changes. Some fields may be unavailable.
+- The shared hub listens on loopback where the editor extension runs. It holds scene metadata such as names, relative paths, times and call outcomes. For a file or folder an agent used outside its session’s folder, it holds the whole path, so that the monitor can tell two files with one name apart and open them.
+- The editor reads the last 4 MiB of a parent agent’s record for its conversation, commands and thinking, and an earlier part each time you choose **Load earlier**. For a call’s details it reads the last 4 MiB, then the whole record when the call is older than that. It scans the selected subagent’s record and the selected file’s edit history for matching entries, then limits the amount shown. The text stays in the selected monitor window and clears when selection changes. Some fields may be unavailable.
 - Wyarden writes connection information in `~/.wyarden-monitor/hub.json` and remembers the view and workspace scope in the editor. It pauses session and transcript polling when no monitor tab is open.
 - Opening a session from its node checks the local process list to find its terminal or chat. The lookup keeps the results in memory while it runs.
 
@@ -134,7 +134,7 @@ Use demo sessions or redact prompts, session titles, commands, output and privat
 | A session is missing | Try **All open** and confirm the session’s working directory is inside an open folder. Run **Wyarden 3D Monitor: Status**. Restart the provider after collector setup and send a small task. For Codex, check `/hooks` approval. |
 | A Git worktree has no activity | Add the worktree folder itself to an editor workspace. A sibling worktree has its own path. |
 | Claude Code calls say **derived** | Wyarden is using the transcript. Install collectors and start a fresh session for direct events. |
-| A tool or shell command has few details | Check what the provider recorded. Shell calls do not list every file the script accessed, and older calls can fall outside the inspector’s read window. |
+| A tool or shell command has few details | Check what the provider recorded. Shell calls do not list every file the script accessed. For an older message, command or call, choose **Load earlier** in the session’s tab. |
 | Double-click opens the window only | Wyarden found the workspace but could not match the terminal or chat. Open it from that editor window. |
 | Connected windows disagree after updating | Reload every window with Wyarden once its work finishes. One connected window runs the hub used by the others. |
 | An Antigravity session stays after exit | Without an end event, an idle Antigravity conversation can remain visible for up to 30 minutes. |

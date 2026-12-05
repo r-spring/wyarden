@@ -86,9 +86,16 @@ function pathIsSafe(value) {
     return value === contract.cleanText(value, contract.LIMITS.path) &&
       !contract.isAbsolute(value) && !value.includes('\\') && !value.split('/').includes('..');
   }
-  return isObject(value) && own(value, 'outside') === true && typeof own(value, 'name') === 'string' &&
-    contract.cleanName(own(value, 'name')) === own(value, 'name') && hasOnly(value, new Set(['outside', 'name']));
+  if (!isObject(value) || own(value, 'outside') !== true || typeof own(value, 'name') !== 'string' ||
+      contract.cleanName(own(value, 'name')) !== own(value, 'name') || !hasOnly(value, OUTSIDE_KEYS)) return false;
+  // The whole path of a file outside the root, when given, is exactly what contract.outsideForm writes: it reads back to an absolute path.
+  const whole = own(value, 'path');
+  return whole === undefined || (typeof whole === 'string' && contract.outsideAbs(whole, HOME_STAND_IN) !== null &&
+    whole === contract.cleanText(whole, contract.LIMITS.path));
 }
+const OUTSIDE_KEYS = new Set(['outside', 'name', 'path']);
+/* Any absolute folder stands in for the home here: only the text's form is checked, and nothing is read from disk. */
+const HOME_STAND_IN = '/home';
 
 function eventIsSafe(event, provider, session, source) {
   try {

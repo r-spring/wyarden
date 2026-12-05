@@ -1,9 +1,15 @@
 # Wyarden changelog
 
+## 0.6.9
+
+- A file or folder an agent uses outside its session’s folder keeps its whole path (`~/…` under your home folder). Each one has its own node, its edit history and diffs, and opens with **Ctrl+Enter**. Before, only the name was kept, so files with the same name shared one node that had no history. The local hub now holds these paths.
+- A tool call older than the last 4 MiB of a long session shows its input and result. The inspector reads the whole record for it instead of showing **Input not recorded**.
+- **Conversation**, **Terminal** and **Tool activity** have **Load earlier**, which reads the part of the session before the one shown, as far back as its start.
+
 ## 0.6.8
 
 - Every conversation message, shell command, tool call, thought and file edit in the inspector shows when it happened. Work that is happening now says **Running now** with how long it has run, and an agent shows what it is doing and since when. The new gear in the top right corner, next to **Motion**, opens the settings: time and age, time only, age only or off; a 24-hour or 12-hour clock; seconds; and local time or UTC. The settings are kept in your editor settings under **Wyarden 3D Monitor › Timestamps**.
-- The settings panel also has **Edit colours…**, which opens the colours of the theme on screen so you can change them, and **All settings…**, which opens every Wyarden 3D Monitor setting in your editor.
+- **Edit colours** in the settings panel gives you a colour picker for each colour of the theme on screen: the page, the classes, the providers and the states. A colour shows in the scene while you choose it and is kept in your editor settings. **Reset colours…** restores the theme’s own colours, and **Open settings file…** opens the theme in your settings file for the colours that have no picker. **All settings…** opens every Wyarden 3D Monitor setting in your editor.
 - On Windows, the Claude Code collector starts Node.js directly with an argument list. The earlier command line failed on every event where Claude Code runs hooks through Git Bash, so the monitor received no Claude Code events. Run **Set Up Collectors…** again to replace it, then start a fresh Claude Code session.
 
 ## 0.6.7

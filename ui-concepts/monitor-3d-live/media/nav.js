@@ -229,7 +229,7 @@
         const agent = model.nodes.get(session.agentId);
         // Paths are relative to a workspace. Outside paths and anonymous context items have no shared identity.
         if (session !== owner && n.kind !== 'url' && !(n.kind === 'file' && ws && agent?.ws === ws && !n.outside)) continue;
-        const resource = model.nodes.get('r:' + session.key + ':' + n.kind + ':' + n.group);
+        const resource = model.nodes.get('r:' + session.key + ':' + (n.outside ? 'outside' : n.kind) + ':' + n.group);
         if (!resource) continue;
         touches += resource.touches;
         for (const a of resource.access || []) accesses.push({ a, session, resource, agent });

@@ -296,9 +296,14 @@ function createWatch(deps = {}) {
       const answer = w.child ? await read(w.file, w.child) : w.format ? await read(w.file, { format: w.format }) : await read(w.file);
       if (w.content && readContent && live(w)) {
         try {
-          const options = { agent: w.agent, session: w.session, sub: w.child?.sub, inline: w.child?.inline };
+          // Once an earlier part was asked for, the newest part starts where it did then (`held`), so the two stay side by side.
+          const options = { agent: w.agent, session: w.session, sub: w.child?.sub, inline: w.child?.inline, ...(w.held !== undefined && { from: w.held }) };
           const content = await readContent(w.file, options, w.abort?.signal);
-          if (live(w) && content) post({ type: 'session-content', id: w.id, ...content });
+          if (live(w) && content) {
+            if (content.reset) { w.held = undefined; w.earlier = undefined; }
+            w.start = Number.isSafeInteger(content.start) ? content.start : undefined;
+            post({ type: 'session-content', id: w.id, ...content });
+          }
         } catch { /* never log session text */ }
       }
       return answer;
@@ -342,7 +347,33 @@ function createWatch(deps = {}) {
   const current = () => (now ? now.id : null);
   const childRecord = id => now?.child && now.id === id && now.child.file === now.file && !now.child.inline ? now.child : null;
 
-  return { watch, stop, current, childRecord };
+  /**
+   * The part of the watched session's record before what the page has: one window (lib/call-details.js readRecords),
+   * posted as "session-older" to the page that asked, each time it asks. An answer with `more` false is the record's
+   * beginning. A subagent's record is read whole, so it has no earlier part. Like every answer here, the text goes to
+   * the page and nowhere else, and a failed read says nothing.
+   */
+  async function older() {
+    const w = now;
+    if (!w || !w.content || !readContent || w.olderBusy) return;
+    const end = w.earlier ?? w.start;
+    // An answer with nothing in it: `more` says whether asking again can give something.
+    const none = (more = false) => { try { post({ type: 'session-older', id: w.id, more, messages: [], commands: [], tools: [] }); } catch { /* the page is gone */ } };
+    if (w.child || w.subagent) { none(); return; }
+    if (!w.file || !Number.isSafeInteger(end)) { none(true); return; }   // nothing was read yet: the page may ask again
+    if (end <= 0) { none(); return; }
+    w.olderBusy = true;
+    try {
+      const content = await readContent(w.file, { agent: w.agent, session: w.session, end }, w.abort?.signal);
+      if (!live(w)) return;
+      if (!content || !Number.isSafeInteger(content.start)) { none(); return; }
+      if (w.held === undefined) w.held = end;
+      w.earlier = content.start;
+      post({ type: 'session-older', id: w.id, more: content.start > 0, messages: content.messages, commands: content.commands, tools: content.tools });
+    } catch { if (live(w)) none(); } finally { w.olderBusy = false; }
+  }
+
+  return { watch, stop, current, childRecord, older };
 }
 
 module.exports = { checkThinking, createWatch, EVERY_MS, FIRST_MS, SLOW_TICKS, STATES, RECORD_AGENTS };

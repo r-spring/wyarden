@@ -21,14 +21,25 @@ function replacementDiff(input) {
   return replacements(input).map(({ before, after }) => changedText(before, after)).join('\n');
 }
 
-function fileMatch({ root, realRoot, file, cwd }) {
-  const relative = C.relativeIn(root, file), flavour = C.flavour(root);
-  if (!relative || relative === '.') return () => false;
+function fileMatch({ root, realRoot, file, cwd, outside }) {
+  const flavour = C.flavour(file);
   const fold = value => flavour === path.win32 || process.platform === 'darwin' ? value?.toLowerCase() : value;
+  const usable = value => typeof value === 'string' && !!value && value.length <= C.MAX_PATH && !value.endsWith(' [truncated]');
+  const from = at => (C.isAbsolute(at) && C.flavour(at) === flavour ? at : C.isAbsolute(cwd) ? cwd : root);
+  if (outside === true) {
+    // A file outside the session's folder is the one the record names by the same whole path.
+    const whole = fold(C.lexical(file));
+    return (value, at) => {
+      if (!usable(value)) return false;
+      const base = from(at), named = C.isAbsolute(value) ? value : C.isAbsolute(base) ? flavour.join(base, value) : '';
+      return C.isAbsolute(named) && C.flavour(named) === flavour && fold(C.lexical(named)) === whole;
+    };
+  }
+  const relative = C.relativeIn(root, file);
+  if (!relative || relative === '.') return () => false;
   return (value, at) => {
-    if (typeof value !== 'string' || !value || value.length > C.MAX_PATH || value.endsWith(' [truncated]')) return false;
-    const base = C.isAbsolute(at) && C.flavour(at) === flavour ? at : cwd || root;
-    const named = C.isAbsolute(value) ? value : flavour.join(base, value);
+    if (!usable(value)) return false;
+    const named = C.isAbsolute(value) ? value : flavour.join(from(at), value);
     return fold(C.relativeIn(root, named) ?? C.relativeIn(realRoot || root, named)) === fold(relative);
   };
 }
@@ -212,7 +223,7 @@ function pendingEdits() {
 
 async function readFileHistory(record, target, signal) {
   const reader = Object.hasOwn(readers, target.agent) ? readers[target.agent] : null;
-  if (!reader || !C.isSessionId(target.session) || !C.isAbsolute(target.root) || !C.isAbsolute(target.file) || !isLocal(record)) return null;
+  if (!reader || !C.isSessionId(target.session) || !(target.outside === true || C.isAbsolute(target.root)) || !C.isAbsolute(target.file) || !isLocal(record)) return null;
   const real = await fs.promises.realpath(record);
   if (!isLocal(real) || !(await fs.promises.stat(real)).isFile()) return null;
   const edits = new Map(), matches = fileMatch(target);

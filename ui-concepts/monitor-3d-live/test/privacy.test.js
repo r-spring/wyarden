@@ -3,6 +3,10 @@
 // normaliser in any event. What should be kept (a relative path, a URL's scheme, host and path, the
 // tool and server names) must still come out. Both path forms are tested; the folder lookup is a
 // stub, so no real folder is read. All values are invented.
+//
+// One path is kept whole, on purpose: that of a file or folder a tool named outside the session's
+// root, in the `path` of its resource.touch and nowhere else, written from the home folder as `~/`
+// so the account's name is not in it. Every other check below reads the events without that field.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -104,14 +108,18 @@ function payloads(win) {
     common('PostToolBatch', { tool_calls: [{ tool_name: 'Bash', tool_input: { command: m.cmd }, tool_response: m.result }] }),
     common('SessionEnd', { reason: 'other' })
   );
-  return { list, root, ws: win ? 'wsprivwin001' : 'wsprivposix1' };
+  return { list, root, home, ws: win ? 'wsprivwin001' : 'wsprivposix1' };
 }
+
+/** The events as text, without the whole path of each file outside the root: the one place a path beyond the root is kept. */
+const withoutOutsidePaths = events => JSON.stringify(events, (key, value) =>
+  (key === 'path' && value && typeof value === 'object' && value.outside === true ? { outside: true, name: value.name } : value));
 
 /** All events from one form: each payload as a hook, and each tool payload again as a transcript would give it. */
 function eventsOf(win) {
-  const { list, root, ws } = payloads(win);
-  const hookN = createNormaliser({ rootInfo: stubRoot(root, ws) });
-  const tailN = createNormaliser({ rootInfo: stubRoot(root, ws) });
+  const { list, root, home, ws } = payloads(win);
+  const hookN = createNormaliser({ rootInfo: stubRoot(root, ws), home });
+  const tailN = createNormaliser({ rootInfo: stubRoot(root, ws), home });
   const events = [];
   list.forEach((p, i) => {
     const out = hookN.feed(p, { t: 1000 + i });
@@ -134,12 +142,16 @@ for (const win of [false, true]) {
     for (const [field, mark] of Object.entries(MARKS)) assert.ok(given.includes(mark), 'the payloads carry the ' + field + ' marker');
     const events = eventsOf(win);
     assert.ok(events.length > 60, 'enough events to mean something: ' + events.length);
-    const text = JSON.stringify(events);
+    const text = withoutOutsidePaths(events);
     for (const [field, mark] of Object.entries(MARKS)) assert.ok(!text.includes(mark), field + ' leaked: ' + mark);
     assert.ok(!text.includes('MARK_'), 'no marker of any kind');
+    // With them, the folder of the one file outside the root is the only marker, and the home's is still not there.
+    const whole = JSON.stringify(events);
+    assert.ok(!whole.includes(MARKS.home), 'the home folder is written "~"');
+    assert.deepEqual([...new Set(whole.match(/MARK_[A-Z]+_[0-9a-f]{4}/g))], [MARKS.otherDir]);
   });
 
-  test(form + ': no absolute path of either form comes out', () => {
+  test(form + ': no absolute path of either form comes out, a file under the home folder included', () => {
     const text = JSON.stringify(eventsOf(win));
     assert.ok(!text.includes('C:\\\\') && !text.includes('C:\\'), 'no C:\\');
     assert.ok(!text.includes('\\'), 'no backslash at all');
@@ -153,7 +165,7 @@ for (const win of [false, true]) {
     const paths = events.filter(e => e.ev === 'resource.touch' && typeof e.path === 'string').map(e => e.path);
     for (const p of ['src/a.js', 'src/b.js', 'src/c.js', 'nb/n.ipynb', 'src', '.', 'src/d.js']) assert.ok(paths.includes(p), 'relative path ' + p);
     const outside = events.find(e => e.path && typeof e.path === 'object');
-    assert.deepEqual(outside.path, { outside: true, name: 'secret.txt' }, 'a path outside the root keeps its base name');
+    assert.deepEqual(outside.path, { outside: true, name: 'secret.txt', path: '~/' + MARKS.otherDir + '/secret.txt' }, 'a path outside the root keeps its base name and its whole path, from the home folder');
     const urls = events.filter(e => e.url).map(e => e.url);
     assert.ok(urls.includes('https://docs.example.com/guide/start'), 'the URL keeps scheme, host and path');
     assert.ok(urls.includes('https://api.example.com/v1/items'), 'an MCP url argument keeps scheme, host and path');
@@ -180,7 +192,7 @@ const shell = (event, extra) => Object.assign({ session_id: SID, cwd: ROOT, prom
 const toolCall = (event, name, id, input, extra) => shell(event, Object.assign({ tool_name: name, tool_use_id: id, tool_input: input }, extra));
 
 function assertClean(events, marker, what) {
-  const text = JSON.stringify(events);
+  const text = withoutOutsidePaths(events);
   assert.ok(!text.includes(marker), what + ' leaked: ' + text);
   assert.ok(!text.includes('\\') && !/(^|[^A-Za-z])[A-Za-z]:[\\/]/.test(text), what + ': no Windows path');
   assert.ok(!/"\/|[ "]\/[a-z]/.test(text.replace(/"(path|url)":"[^"]*"/g, '')), what + ': no POSIX absolute path');
@@ -270,12 +282,13 @@ test('the input hash is salted per normaliser, and still pairs a permission with
   assert.equal(a.feed(toolCall('PostToolUse', 'Bash', 'toolu_01s', input), { t: 5 }).events[0].answer, 'allowed');
 });
 
-test('a session whose root is the top of a file system keeps base names only (the real rootInfo)', () => {
-  for (const [cwd, file] of [['/', '/home/example/.ssh/id_rsa'], ['C:\\', '/home/example/.ssh/id_rsa'], ['C:\\', 'C:\\Users\\example\\.ssh\\id_rsa']]) {
-    const n = createNormaliser();
+test('a session whose root is the top of a file system has no inside: each file is an outside one, and the root is never a name (the real rootInfo)', () => {
+  for (const [cwd, file, whole] of [['/', '/home/example/.ssh/id_rsa', '/home/example/.ssh/id_rsa'], ['C:\\', '/home/example/.ssh/id_rsa', '/home/example/.ssh/id_rsa'],
+    ['C:\\', 'C:\\Users\\example\\.ssh\\id_rsa', 'C:/Users/example/.ssh/id_rsa']]) {
+    const n = createNormaliser({ home: '' });
     const out = n.feed({ hook_event_name: 'PreToolUse', session_id: SID, cwd, tool_name: 'Read', tool_use_id: 'toolu_01u', tool_input: { file_path: file } }, { t: 1 });
     assert.equal(out.root.name, '(root)', cwd);
-    assert.deepEqual(out.events[1].path, { outside: true, name: 'id_rsa' }, cwd + ' ' + file);
+    assert.deepEqual(out.events[1].path, { outside: true, name: 'id_rsa', path: whole }, cwd + ' ' + file);
     const start = n.feed({ hook_event_name: 'SessionStart', session_id: SID, cwd, source: 'startup' }, { t: 2 }).events[0];
     assert.deepEqual(start.root, { name: '(root)' });
     assertClean(out.events.concat(start), 'ssh', cwd);

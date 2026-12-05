@@ -4,7 +4,9 @@ const { readRecords, scanRecords, commandText, shellOutput } = require('./call-d
 const { displayText, textBlocks, shellTools, toolKey } = require('./inspection.js');
 const { claudeSessionRow } = require('./thinking-formats.js');
 const { safeId, safeName } = require('./contract.js');
-const MAX_ENTRIES = 120;
+/* One read is one window of the record (lib/call-details.js readRecords), so its bytes bound what it gives; this only stops a
+   window of very many small entries from making one message to the page very large. */
+const MAX_ENTRIES = 1000;
 const MAX_TEXT = 16000;
 const clip = value => typeof value === 'string' && value.length > MAX_TEXT ? value.slice(0, MAX_TEXT) + '\n[truncated]' : value;
 /** A record's own time in ms: Claude Code's and Codex's `timestamp`, Grok Build's agentTimestampMs, Antigravity's created_at. */
@@ -21,10 +23,15 @@ function messageText(content) {
     .map(block => block.text).join('\n');
 }
 
-/** The user-visible conversation and tool traffic in the selected provider's local record. */
-async function readSession(file, { agent, session, sub, inline }, signal) {
+/**
+ * The user-visible conversation and tool traffic in the selected provider's local record.
+ * A subagent's record is read whole. A session's is read one window at a time: the last 4 MiB, or with `end` the
+ * 4 MiB before that place, or with `from` what follows that place (lib/call-details.js readRecords). The answer's
+ * `start` is where its window began, which is the `end` of the window before it, and `more` says there is one.
+ */
+async function readSession(file, { agent, session, sub, inline, from, end }, signal) {
   const window = sub ? { whole: true, records: scanRecords(file, line => /"(?:assistant|user|response_item|event_msg)"/.test(line), signal) }
-    : await readRecords(file);
+    : await readRecords(file, undefined, { from, end });
   if (!window) return null;
   const messages = [], tools = new Map(), commands = new Map(), seen = new Set();
   let whole = window.whole;
@@ -33,8 +40,9 @@ async function readSession(file, { agent, session, sub, inline }, signal) {
     if (map.size > MAX_ENTRIES) { map.delete(map.keys().next().value); whole = false; }
   };
   let at;              // the time of the record being read
+  let closing = false; // reading the lines after the window: they only finish what the window started
   const addMessage = (role, value, key, chunk = false) => {
-    if (typeof value !== 'string' || !value.trim() || (key && seen.has(key) && !chunk)) return;
+    if (closing || typeof value !== 'string' || !value.trim() || (key && seen.has(key) && !chunk)) return;
     if (typeof key === 'string' && key.length > 256) key = '';
     if (key && !chunk) {
       seen.add(key);
@@ -51,6 +59,7 @@ async function readSession(file, { agent, session, sub, inline }, signal) {
   };
   const addTool = (id, tool, title, finished) => {
     const call = safeId(id);
+    if (closing && !tools.has(call)) return;
     const started = tools.get(call)?.at ?? at;
     if (call && typeof tool === 'string' && tool) recent(tools, call, {
       call, tool: safeName(tool), title: clip(displayText(title)) || '', ...(started !== undefined && { at: started }), ...(sub && finished && { finished: true })
@@ -61,7 +70,7 @@ async function readSession(file, { agent, session, sub, inline }, signal) {
     if (tool) tool.finished = true;
   };
   const addCommand = (id, command, output) => {
-    if (typeof id !== 'string' || !id || id.length > 256) return;
+    if (typeof id !== 'string' || !id || id.length > 256 || (closing && !commands.has(id))) return;
     const entry = commands.get(id) || { call: safeId(id) };
     if (entry.at === undefined && at !== undefined) entry.at = at;
     if (command !== undefined) entry.command = clip(displayText(command));
@@ -72,7 +81,12 @@ async function readSession(file, { agent, session, sub, inline }, signal) {
     recent(commands, id, entry);
   };
 
-  for await (const row of window.records) {
+  async function* rows() {
+    yield* window.records;
+    closing = true;
+    yield* window.after || [];
+  }
+  for await (const row of rows()) {
     at = timeOf(row);
     if (agent === 'claude') {
       if (!['assistant', 'user'].includes(row.type) || !claudeSessionRow(row, { session, sub, inline })) continue;
@@ -141,6 +155,8 @@ async function readSession(file, { agent, session, sub, inline }, signal) {
 
   return {
     whole,
+    // A session's window: where it began, whether the record holds an earlier one, and whether a held window was let go.
+    ...(Number.isSafeInteger(window.start) && { start: window.start, more: window.start > 0, ...(window.reset && { reset: true }) }),
     messages: messages.reverse().map(message => ({ role: message.role, text: message.value, at: message.at })),
     commands: [...commands.values()].reverse().map(entry => ({ command: entry.command, output: entry.output, at: entry.at, end: entry.end, call: entry.call })),
     tools: [...tools.values()].reverse()

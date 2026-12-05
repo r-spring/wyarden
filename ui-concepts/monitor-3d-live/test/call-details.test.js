@@ -145,6 +145,72 @@ test('file history reads the full record and isolates each applied change by fil
   assert.deepEqual(await read('codex', codex, root + '/src/renamed.txt'), [{ at: Date.parse(end), label: 'Renamed', diff: '+moved' }]);
   assert.deepEqual(await read('grok', 'grok-session'), [{ at: Date.parse(at), label: 'Edited', diff: '-before\n+applied' }]);
   assert.deepEqual(await read('antigravity', 'agy-session'), [{ at: Date.parse(at), label: 'Written', diff: '+file text' }]);
+  // A file outside the session's folder is found by its whole path, and only that file.
+  assert.deepEqual(await readFileHistory(logs.claude, { agent: 'claude', session: claude, file: '/another/report.txt', cwd: root, root, outside: true }),
+    [{ at: Date.parse(at), label: 'Edited', diff: '-before\n+unrelated' }]);
+  assert.deepEqual(await readFileHistory(logs.claude, { agent: 'claude', session: claude, file: '/another/report.txt', cwd: root, root }), [],
+    'without the hub saying it is an outside file, a path beyond the root matches nothing');
+});
+
+test('a call older than the read window is still found, in the whole record', async t => {
+  const old = 'toolu_example_old', recent = 'toolu_example_recent';
+  const files = await fixtures(t, { long: [
+    claudeRecord('assistant', { type: 'tool_use', id: old, name: 'Read', input: { file_path: '/example/old.txt' } }),
+    claudeRecord('user', { type: 'tool_result', tool_use_id: old, content: 'old result' }),
+    ...Array.from({ length: 5 }, () => claudeRecord('user', { type: 'text', text: 'x'.repeat(1024 * 1024) })),
+    claudeRecord('assistant', { type: 'tool_use', id: recent, name: 'Read', input: { file_path: '/example/recent.txt' } })
+  ] });
+  const found = await readCall(files.long, { agent: 'claude', session: claude, call: old, finished: true });
+  assert.equal(found.output, 'old result');
+  assert.match(found.input, /old\.txt/);
+  const open = await readCall(files.long, { agent: 'claude', session: claude, call: recent });
+  assert.match(open.input, /recent\.txt/);
+  assert.equal(open.output, undefined, 'a call still running has no result yet');
+});
+
+test('a long session is read one part at a time, back to its start: each message and command once, and the newest part stays where it began', { timeout: 60000 }, async t => {
+  const MiB = 1024 * 1024, firstWords = 'The first invented message';
+  const say = n => claudeRecord('assistant', { type: 'text', text: 'Invented message ' + n + '. ' + 'x'.repeat(40000) });
+  const run = (id, text) => claudeRecord('assistant', { type: 'tool_use', id, name: 'Bash', input: { command: text } });
+  const ran = (id, text) => claudeRecord('user', { type: 'tool_result', tool_use_id: id, content: text });
+  const head = [claudeRecord('user', { type: 'text', text: firstWords + '.' }), run('toolu_oldest', 'echo oldest'), ran('toolu_oldest', 'oldest-output'),
+    ...Array.from({ length: 250 }, (_, n) => say(n)), run('toolu_boundary', 'echo boundary')];
+  // The newest part is exactly the last 4 MiB, so it starts at the result of a command the part before it started.
+  const tail = pad => [ran('toolu_boundary', 'boundary-output'), ...Array.from({ length: 90 }, (_, n) => say(250 + n)), { type: 'attachment', ignored: 'p'.repeat(pad) }];
+  const files = await fixtures(t, { long: [...head, ...tail(4 * MiB - Buffer.byteLength(jsonl(tail(0))))] });
+  const expected = [...Array.from({ length: 340 }, (_, n) => 'Invented message ' + (339 - n)), firstWords];
+
+  const id = 'a:claude:' + claude, timers = [], waiting = [];
+  const view = new MonitorView({}, {}, { client: { resolve: async () => ({ kind: 'session', agent: 'claude', session: claude }) },
+    session: () => ({ transcript: files.long }), schedule: fn => { timers.push(fn); return () => {}; } });
+  view.ready = true;
+  t.after(() => view.thinking.stop());
+  view.panel = { webview: { postMessage: message => { waiting.splice(0).forEach(tell => tell(message)); } } };
+  const next = type => new Promise(resolve => { const tell = message => (message.type === type ? resolve(message) : waiting.push(tell)); waiting.push(tell); });
+  const tick = async () => { while (!timers.length) await sleep(5); const got = next('session-content'); timers.shift()(); return got; };
+
+  await view.fromPage({ v: 1, type: 'thinking', target: { class: 'agent', id }, content: true });
+  const newest = await tick(), parts = [newest];
+  assert.equal(newest.more, true);
+  assert.equal(newest.start, Buffer.byteLength(jsonl(head)));
+  while (parts.at(-1).more) {
+    assert.ok(parts.length < 6, 'the record has an end');
+    const got = next('session-older');
+    await view.fromPage({ v: 1, type: 'session-older' });
+    parts.push(await got);
+  }
+  assert.equal(parts.length, 4, 'three parts before the newest');
+  assert.deepEqual(parts.flatMap(part => part.messages.map(message => message.text.split('.')[0])), expected, 'each message once, newest first');
+  assert.deepEqual(parts.flatMap(part => part.commands.map(entry => [entry.command, entry.output])),
+    [['echo boundary', 'boundary-output'], ['echo oldest', 'oldest-output']], 'a result past its part\'s end is still read');
+  assert.deepEqual(parts.flatMap(part => part.tools.map(tool => tool.call)), ['toolu_boundary', 'toolu_oldest']);
+
+  // The record grows: the newest part still starts where it did, so it meets the earlier parts the page holds.
+  await fs.appendFile(files.long, jsonl([claudeRecord('assistant', { type: 'text', text: 'An appended invented message.' })]));
+  const grown = await tick();
+  assert.equal(grown.start, newest.start);
+  assert.equal(grown.messages[0].text, 'An appended invented message.');
+  assert.equal(grown.messages.length, newest.messages.length + 1);
 });
 
 test('selecting a subagent shows only its own conversation, terminal and tools', { timeout: 35000, skip: !browser.path && browser.why }, async t => {

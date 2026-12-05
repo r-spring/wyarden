@@ -657,6 +657,30 @@ test('resolve: individual files and scoped file history, directory, outside file
   assert.deepEqual(r({ id: 'r:claude:s1:file:src/..' }), { kind: 'none' });
 });
 
+test('resolve: a file and a folder outside the session\'s folder are read back from the whole path the model keeps', () => {
+  const ROOT = 'C:\\Users\\example\\proj';
+  const h = harness();
+  h.win('A', [ROOT], 'all');
+  const touch = (kind, path) => ({ ev: 'resource.touch', call: 'c1', op: kind === 'dir' ? 'search' : 'write', kind, path });
+  h.hook('s1', ROOT, start,
+    touch('file', { outside: true, name: 'notes.txt', path: 'D:/data/notes.txt' }),
+    touch('file', { outside: true, name: 'notes.txt', path: 'D:/other/notes.txt' }),
+    touch('dir', { outside: true, name: 'data', path: 'D:/data' }),
+    touch('file', { outside: true, name: 'x.txt' }));
+  const r = (target, win) => h.core.resolve(target, win);
+  const file = 'r:claude:s1:outside:D:/data/notes.txt';
+  assert.deepEqual(r({ id: file }), { kind: 'file', root: ROOT, folder: 'D:\\data', members: [{ name: 'notes.txt', path: 'D:\\data\\notes.txt' }], outside: true });
+  assert.deepEqual(r({ id: 'r:claude:s1:outside:D:/other/notes.txt', member: 'notes.txt' }).members, [{ name: 'notes.txt', path: 'D:\\other\\notes.txt' }], 'two files with one name stay apart');
+  assert.deepEqual(r({ id: file, member: 'other.txt' }), { kind: 'none' });
+  assert.deepEqual(r({ id: file, class: 'file-history' }, 'A'), { kind: 'file-history', agent: 'claude', session: 's1',
+    cwd: ROOT, root: ROOT, realRoot: ROOT, file: 'D:\\data\\notes.txt', outside: true });
+  assert.deepEqual(r({ id: 'r:claude:s1:outside:D:/data/' }), { kind: 'dir', root: ROOT, path: 'D:\\data', outside: true });
+  // A path the model does not keep is not read back, whatever the id says; a file kept by its name alone has nothing to open.
+  assert.deepEqual(r({ id: 'r:claude:s1:outside:D:/data/other.txt' }), { kind: 'none' });
+  assert.deepEqual(r({ id: 'r:claude:s1:outside:(outside the workspace)/x.txt' }), { kind: 'outside' });
+  assert.deepEqual(r({ id: 'r:claude:s1:outside:(outside the workspace)/x.txt', class: 'file-history' }, 'A'), { kind: 'none' });
+});
+
 test('resolve: a POSIX root gives POSIX paths', () => {
   const h = harness();
   h.win('A', [P], 'all');

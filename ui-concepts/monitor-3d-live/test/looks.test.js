@@ -1589,7 +1589,7 @@ describe('the looks in a headless browser', () => {
     await noErrors('the theme switcher');
   });
 
-  it('the owner\'s own themes: the host\'s setting adds and changes themes at once; "Edit colours…" asks the host to open it', T, async () => {
+  it('the owner\'s own themes: the host\'s setting adds and changes themes at once; "Edit colours…" opens its colour pickers', T, async () => {
     await openScene({ width: 800, height: 600 });
     await h.deliver({ v: 1, type: 'themes', themes: { nexus: { bg: '#102030' }, 'my-dusk': { name: 'Dusk', base: 'paper', bg: '#101010', kind: 'dark' }, 'Bad Id': {}, paper: { bg: 'url(x)' } } });
     await sleep(200);
@@ -1603,9 +1603,13 @@ describe('the looks in a headless browser', () => {
     assert.match(problems, /^Left out of your themes setting: "Bad Id": .*paper: bg must be a colour\.$/);
     await clickOn('#theme-panel button[data-theme="my-dusk"]');
     assert.deepEqual([(await h.eval(LOOK_STATE)).theme, (await h.eval(LOOK_STATE)).themeName, await h.eval('Monitor3D.view.look.palette.bg')], ['my-dusk', 'Dusk', '#101010']);
-    // "Edit colours…": the page sends the theme's colours; the host writes them only where the setting has none.
+    // "Edit colours…": the list closes and the settings open at the theme's colour pickers. From there "Open settings
+    // file…" sends the theme's colours; the host writes them only where the setting has none.
     await clickOn('#theme-name');
     await clickOn('#theme-edit');
+    assert.deepEqual(await h.eval(`[document.getElementById('theme-panel').hidden, document.getElementById('settings-panel').hidden, document.getElementById('theme-colours').hidden, document.querySelector('#theme-colours input[data-colour=bg]').value, document.activeElement.dataset.colour]`),
+      [true, false, false, '#101010', 'bg'], 'the pickers show the theme\'s colours, and the first has the focus');
+    await clickOn('#theme-file');
     const sent = (await h.posted()).filter(m => m.type === 'theme-edit');
     assert.equal(sent.length, 1);
     assert.equal(sent[0].theme, 'my-dusk');

@@ -93,9 +93,12 @@
   function groupOf(e) {
     if (e.kind === 'file' || e.kind === 'dir') {
       if (typeof e.path !== 'string') {
-        const name = e.path?.name || '?';
-        return { kind: 'file', key: '(outside the workspace)/' + name + (e.kind === 'dir' ? '/' : ''),
-          member: e.kind === 'dir' ? '' : name, outside: true };
+        // Outside the session's folder: its whole path when the hub kept it ("~/notes/a.txt", "C:/data/a.txt"), so two
+        // files with one name stay apart and the host can open each; else its base name alone.
+        const name = e.path?.name || '?', dir = e.kind === 'dir';
+        const whole = typeof e.path?.path === 'string' && e.path.path ? e.path.path.replace(/\/+$/, '') : null;
+        return { kind: 'file', key: (whole ?? '(outside the workspace)/' + name) + (dir ? '/' : ''),
+          member: dir ? '' : name, outside: true, ...(whole !== null && { whole: true }) };
       }
       const path = e.path.replace(/\\/g, '/').replace(/^\.\//, '');
       if (e.kind === 'dir') return { kind: 'file', key: (path.replace(/\/+$/, '') || '.') + '/', member: '' };
@@ -342,8 +345,8 @@
       if (!n) {
         n = this.own(s, this.addNode({ id, cls: 'resource', col: s.col, kind: g.kind, group: g.key, label: g.key,
           members: new Map(), more: 0, reads: 0, writes: 0, searches: 0, unknowns: 0, touches: 0,
-          ...(e.kind === 'file' && { file: true, short: g.member }), ...(g.outside && { outside: true }) }));
-        if (n.outside && n.file) n.label = g.member + ' (outside the workspace)';
+          ...(e.kind === 'file' && { file: true, short: g.member }), ...(g.outside && { outside: true }), ...(g.whole && { whole: true }) }));
+        if (n.outside && n.file && !n.whole) n.label = g.member + ' (outside the workspace)';
         if (e.kind === 'dir') n.short = g.key.slice(0, -1).split('/').pop() + '/';
       }
       else this.surface(n);
@@ -473,8 +476,10 @@
       }
     }
     clash(s, res, e) {
-      if (typeof e.path !== 'string') return;
-      const key = (e.ws || '') + '|' + e.path;
+      // A file inside a workspace is the same file for every session of that workspace; one outside it, for every session that names its whole path.
+      const path = typeof e.path === 'string' ? e.path : typeof e.path?.path === 'string' ? e.path.path : '';
+      if (!path) return;
+      const key = (typeof e.path === 'string' ? e.ws || '' : '(outside)') + '|' + path;
       let who = this.writers.get(key);
       if (!who) {
         if (this.writers.size >= WRITER_CAP) this.writers.delete(this.writers.keys().next().value);
@@ -485,9 +490,9 @@
         if (other === s.key || !this.nodes.has(otherId)) continue;
         const id = [res.id, otherId].sort().join(' ~ ');
         const arc = this.arcs.get(id);
-        if (arc) { if (!arc.paths.includes(e.path) && arc.paths.length < 8) arc.paths.push(e.path); continue; }
+        if (arc) { if (!arc.paths.includes(path) && arc.paths.length < 8) arc.paths.push(path); continue; }
         if (this.arcs.size >= ARC_CAP) { this.leftOut.arcs++; continue; }
-        this.arcs.set(id, { id, a: res.id, b: otherId, paths: [e.path] });
+        this.arcs.set(id, { id, a: res.id, b: otherId, paths: [path] });
       }
     }
 

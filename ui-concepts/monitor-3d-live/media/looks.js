@@ -257,7 +257,8 @@
 
   /**
    * The theme switcher: the current look's three themes first, then every other theme, then the owner's own; each
-   * with a strip of its colours. Under the lists, "Edit colours…" and what was wrong in the owner's setting.
+   * with a strip of its colours. Under the lists, "Edit colours…" (the page opens its colour pickers) and what was wrong
+   * in the owner's setting.
    *   options.themes()     the themes now (themes.js withOwn): a Map by id
    *   options.presets()    the current look's three theme ids
    *   options.lookName()   the current look's name, for the first group's heading
@@ -282,7 +283,7 @@
       footer: () => {
         const row = doc.createElement('div'); row.className = 'theme-foot';
         const edit = doc.createElement('button'); edit.type = 'button'; edit.id = 'theme-edit'; edit.textContent = 'Edit colours…';
-        edit.title = 'Opens your settings with this theme\'s colours, to change them. Your changes show here as soon as the file is saved.';
+        edit.title = 'Opens the settings at this theme\'s colours, with a picker for each.';
         edit.addEventListener('click', () => options.edit());
         row.append(edit);
         const problems = options.problems();
