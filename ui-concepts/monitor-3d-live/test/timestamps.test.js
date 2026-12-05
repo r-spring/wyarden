@@ -1,6 +1,6 @@
 // Timestamps: how a time is written (media/nav.js when), the times each session record gives the page
-// (lib/session-content.js), the settings the host keeps (lib/view.js), and, in a headless browser, the gear at the
-// top left, its settings panel and the times on the inspector. Every id and text is invented.
+// (lib/session-content.js), the settings the host keeps (lib/view.js), and, in a headless browser, the gear in the
+// top right corner, its settings panel and the times on the inspector. Every id and text is invented.
 'use strict';
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -105,7 +105,7 @@ describe('the gear and the inspector\'s times in a headless browser', () => {
   after(async () => { if (h) await h.close(); });
   const stamps = selector => h.eval(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(t => t.hidden ? null : t.textContent)`);
 
-  it('messages and commands carry their times; a running command says so; the gear at the top left changes how they are written', { timeout: 90000, skip }, async () => {
+  it('messages and commands carry their times; a running command says so; the gear in the top right corner changes how they are written, and edits the theme', { timeout: 90000, skip }, async () => {
     await h.open({ width: 1280, height: 720 });
     await h.deliver(S.scene({ agents: 4 }).message);
     await sleep(500);
@@ -130,9 +130,10 @@ describe('the gear and the inspector\'s times in a headless browser', () => {
     assert.match(commands[1], /^\d{2}:\d{2}:\d{2} · 1 min ago · took 1\.0 s$/);
     assert.equal(await h.eval("document.querySelector('#inspector .activity-card .activity-field:last-child .empty').textContent"), 'No output yet.');
 
-    // The gear: at the top left; it opens the settings, and a choice is shown at once and sent to the host to keep.
-    const gear = await h.eval("(() => { const r = document.getElementById('settings').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, top: r.top }; })()");
-    assert.ok(gear.left < 40 && gear.top < 40, 'the gear is at the top left');
+    // The gear: in the top right corner, after Motion; it opens the settings, and a choice is shown at once and sent to the host to keep.
+    const gear = await h.eval("(() => { const r = document.getElementById('settings').getBoundingClientRect(), m = document.getElementById('motion').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, fromRight: innerWidth - r.right, top: r.top, afterMotion: r.left - m.right }; })()");
+    assert.ok(gear.fromRight >= 0 && gear.fromRight < 40 && gear.top < 40, 'the gear is in the top right corner');
+    assert.ok(gear.afterMotion >= 0 && gear.afterMotion < 12, 'and next to Motion');
     await h.clearPosted();
     await h.click(gear.x, gear.y);
     assert.equal(await h.eval("document.getElementById('settings-panel').hidden"), false, 'a click opens the settings');
@@ -151,6 +152,22 @@ describe('the gear and the inspector\'s times in a headless browser', () => {
     assert.equal(await h.eval("document.querySelector('[data-setting=style][data-value=off]').getAttribute('aria-pressed')"), 'true');
     await h.key('Escape', 'Escape', 27);
     assert.equal(await h.eval("document.getElementById('settings-panel').hidden"), true, 'Escape closes the settings');
+
+    // The same panel edits the theme shown, and opens every setting: each asks the host and closes the panel.
+    await h.click(gear.x, gear.y);
+    const theme = await h.eval("document.documentElement.dataset.theme");
+    assert.match(await h.eval("document.getElementById('setting-theme').textContent"), /^Theme: \S/, 'the panel names the theme shown');
+    await h.clearPosted();
+    await h.eval("document.getElementById('settings-theme-edit').click()");
+    let asked = await h.posted();
+    assert.deepEqual(asked.map(m => [m.type, m.theme]), [['theme-edit', theme]], '"Edit colours…" asks the host to open that theme\'s colours');
+    assert.equal(await h.eval("document.getElementById('settings-panel').hidden"), true);
+    await h.click(gear.x, gear.y);
+    await h.clearPosted();
+    await h.eval("document.getElementById('settings-all').click()");
+    asked = await h.posted();
+    assert.deepEqual(asked, [{ v: 1, type: 'settings-open' }], '"All settings…" asks the host to open the settings');
+    assert.equal(await h.eval("document.getElementById('settings-panel').hidden"), true);
     assert.deepEqual(h.errors, []);
   });
 });

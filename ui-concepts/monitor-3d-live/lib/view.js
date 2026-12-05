@@ -213,6 +213,10 @@ class MonitorView {
       if (request) this.saveSetting(request).catch(error => {
         void this.vscode.window.showWarningMessage('3D Monitor: the setting could not be saved (' + error.message + ').');
       });
+    } else if (message.type === 'settings-open') {
+      this.openSettings().catch(error => {
+        void this.vscode.window.showWarningMessage('3D Monitor: the settings could not be opened (' + error.message + ').');
+      });
     } else if (message.type === 'scope') {
       this.setScope(message.scope);
     } else if (message.type === 'call-details') {
@@ -403,6 +407,11 @@ class MonitorView {
   /** A choice made in the page's settings, kept in the user's settings. Changing it sends the settings back (extension.js). */
   async saveSetting({ key, value }) {
     await this.vscode.workspace.getConfiguration().update(TIME_SETTING + '.' + key, value, this.vscode.ConfigurationTarget.Global);
+  }
+  /** "All settings…" in the page's settings: the editor's settings, at this extension's own. */
+  async openSettings() {
+    const id = (this.context.extension && this.context.extension.id) || 'r-spring.wyarden-monitor-3d';
+    await this.vscode.commands.executeCommand('workbench.action.openSettings', '@ext:' + id);
   }
   /** Put a theme's colours into the setting when it has no entry for that theme yet, then open the settings file there. */
   async editTheme({ theme, colours }) {

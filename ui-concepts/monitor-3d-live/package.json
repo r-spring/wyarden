@@ -153,7 +153,7 @@
           "enumDescriptions": ["The clock time and how long ago: 14:03:22 · 2 min ago.", "The clock time only: 14:03:22.", "How long ago only: 2 min ago.", "No times. Work that is happening now still says Running now."],
           "default": "time-and-age",
           "scope": "application",
-          "markdownDescription": "How the monitor writes the time of each message, command, tool call, thought and file edit. Also set from the gear at the top left of the monitor."
+          "markdownDescription": "How the monitor writes the time of each message, command, tool call, thought and file edit. Also set from the gear in the top right corner of the monitor."
         },
         "wyardenMonitor.timestamps.clock": {
           "type": "string",

@@ -2,7 +2,8 @@
 
 ## 0.6.8
 
-- Every conversation message, shell command, tool call, thought and file edit in the inspector shows when it happened. Work that is happening now says **Running now** with how long it has run, and an agent shows what it is doing and since when. The new gear at the top left opens the settings: time and age, time only, age only or off; a 24-hour or 12-hour clock; seconds; and local time or UTC. The settings are kept in your editor settings under **Wyarden 3D Monitor › Timestamps**.
+- Every conversation message, shell command, tool call, thought and file edit in the inspector shows when it happened. Work that is happening now says **Running now** with how long it has run, and an agent shows what it is doing and since when. The new gear in the top right corner, next to **Motion**, opens the settings: time and age, time only, age only or off; a 24-hour or 12-hour clock; seconds; and local time or UTC. The settings are kept in your editor settings under **Wyarden 3D Monitor › Timestamps**.
+- The settings panel also has **Edit colours…**, which opens the colours of the theme on screen so you can change them, and **All settings…**, which opens every Wyarden 3D Monitor setting in your editor.
 - On Windows, the Claude Code collector starts Node.js directly with an argument list. The earlier command line failed on every event where Claude Code runs hooks through Git Bash, so the monitor received no Claude Code events. Run **Set Up Collectors…** again to replace it, then start a fresh Claude Code session.
 
 ## 0.6.7

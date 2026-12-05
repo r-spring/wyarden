@@ -17,8 +17,10 @@
  *   - a selected session's thinking, which this window's host reads from its transcript or record, is
  *     shown under the inspector as text, and is never saved, posted back or said aloud;
  *   - every message, command, call, thought and edit in the side panel carries its time, and what is
- *     happening now says "Running now". The gear at the top left opens the settings, which choose how a
- *     time is written; the host keeps them in the owner's settings (wyardenMonitor.timestamps.*).
+ *     happening now says "Running now". The gear in the top right corner opens the settings, which choose how a
+ *     time is written; the host keeps them in the owner's settings (wyardenMonitor.timestamps.*). The same
+ *     panel has "Edit colours…" for the theme shown, and "All settings…", which asks the host to open the
+ *     editor's settings at this extension.
  *
  * Nothing here edits information: the chips choose what is shown, the other buttons change how it
  * is shown, and a click or a key selects. The page's own panels are
@@ -565,12 +567,13 @@
     else if (!moving && ticker !== null) { clearInterval(ticker); ticker = null; }
   }
 
-  /* ---------- the settings: the gear at the top left ---------- */
+  /* ---------- the settings: the gear in the top right corner, after Motion ---------- */
 
   const gear = $('settings'), settingsPanel = $('settings-panel');
   const valueOf = b => (b.dataset.setting === 'seconds' ? b.dataset.value === 'true' : b.dataset.value);
   function showSettings() {
     for (const b of settingsPanel.querySelectorAll('button[data-setting]')) b.setAttribute('aria-pressed', String(times[b.dataset.setting] === valueOf(b)));
+    setText($('setting-theme'), 'Theme: ' + applied.themeName);
     const now = Date.now();
     setText($('settings-example'), times.style === 'off' ? 'Times are hidden. Work that is happening now still says “Running now”.'
       : 'For example: ' + N.when(now - 125000, times, now, { ms: 3200 }) + ', and while it runs: ' + N.when(now - 12000, times, now, { live: 'Running now' }) + '.');
@@ -598,6 +601,9 @@
     $('live').textContent = 'Timestamps: ' + b.textContent + '.';
   });
   feed.onSettings = value => { times = N.timeSettings(value); showSettings(); tick(); };
+  // The two buttons that leave the page: the colours of the theme shown, and every setting of the extension.
+  $('settings-theme-edit').addEventListener('click', () => { openSettings(false); gear.focus(); editTheme(); });
+  $('settings-all').addEventListener('click', () => { openSettings(false); gear.focus(); feed.post({ type: 'settings-open' }); $('live').textContent = 'Opening your settings for Wyarden 3D Monitor.'; });
 
   /* ---------- thinking: the selected session's own, read by this window's host ----------
    * The page sends only the agent node's id (to start) or null (to stop); the host finds and reads the transcript

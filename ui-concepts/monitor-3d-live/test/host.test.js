@@ -354,6 +354,17 @@ test('"Edit colours…" puts the theme\'s colours into the user setting only whe
   assert.equal(checkThemeEdit({ theme: 'my-dusk', colours: { bg: '#101010' } }).theme, 'my-dusk');
 });
 
+test('"All settings…" opens the editor\'s settings at this extension, and changes nothing', async t => {
+  const { vscode, view } = makeView(t);
+  const { calls } = withSettings(vscode, undefined);
+  view.show();
+  const panel = vscode.panels[0];
+  say(panel, { v: 1, type: 'ready' });
+  say(panel, { v: 1, type: 'settings-open' });
+  await settle();
+  assert.deepEqual(calls, [['workbench.action.openSettings', '@ext:r-spring.wyarden-monitor-3d']]);
+});
+
 test('a request to act must have the right shape', () => {
   const ok = { action: 'open', target: { class: 'resource', id: 'r:claude:s1:file:src/' } };
   assert.deepEqual(actions.checkAct(ok), { action: 'open', target: { class: 'resource', id: 'r:claude:s1:file:src/' }, member: undefined });
