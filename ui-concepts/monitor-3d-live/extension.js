@@ -156,12 +156,16 @@ function activate(context) {
   context.subscriptions.push(vscode.commands.registerCommand('wyardenMonitor.chooseWorkspace', async () => {
     const list = (view.workspaces && view.workspaces.list) || [], mine = [view.own(), ...folders().map(f => C.wsKey(f.path))];
     const counted = view.figures().counted;
-    const items = [{ label: 'All open workspaces', scope: C.ALL }].concat(list.map(w => ({
+    const live = w => (counted ? (w.sessions || 0) + ' live' + (w.needs ? ', ' + w.needs + ' waiting for you' : '') : '');
+    const items = [{ label: 'All', scope: C.ALL, description: 'every live session' }].concat(list.map(w => ({
       label: w.name, scope: w.key,
-      description: [counted ? (w.sessions || 0) + ' live' + (w.needs ? ', ' + w.needs + ' waiting for you' : '') : '', mine.includes(w.key) ? 'this window' : ''].filter(Boolean).join(' · '),
+      description: [live(w), mine.includes(w.key) ? 'this window' : ''].filter(Boolean).join(' · '),
       detail: [Array.isArray(w.folders) && w.folders.length > 1 ? 'Folders: ' + w.folders.join(', ') : '', (w.apps || []).join(', ')].filter(Boolean).join(' · ')
     })));
-    const pick = await vscode.window.showQuickPick(items, { placeHolder: 'Show which workspace in the 3D monitor? One for each editor window that is open now.' });
+    // The sessions that work in a folder no window has open: a hub of 0.6.9 counts them, and shows them here and in All.
+    const elsewhere = view.workspaces && view.workspaces.elsewhere;
+    if (elsewhere && elsewhere.sessions > 0) items.push({ label: 'Other folders', scope: C.ELSEWHERE, description: live(elsewhere), detail: 'Sessions in a folder that is open in no editor window' });
+    const pick = await vscode.window.showQuickPick(items, { placeHolder: 'Show which sessions in the 3D monitor? All, one editor window\'s, or those in folders no window has open.' });
     if (!pick) return;
     view.setScope(pick.scope);
     await open();

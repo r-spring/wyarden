@@ -3,6 +3,7 @@
 const contract = require('../contract.js');
 const { EVENTS, configDirs, planConfig, status, apply } = require('./grok-config.js');
 const { grokEventName } = require('../hook-bridge.js');
+const { shellPaths, commandLine } = require('../shell-paths.js');
 
 const own = (value, name) => value && typeof value === 'object' && Object.hasOwn(value, name) ? value[name] : undefined;
 const aliased = (value, name, alias) => own(value, name) ?? own(value, alias);
@@ -134,8 +135,16 @@ function createAdapter(_options = {}) {
         if (event === 'PreToolUse') {
           if (!call || !target) break;
           add(target.server ? 'mcp.start' : 'tool.start', { call, ...target }, target.server ? 'derived' : 'exact');
-          const resource = resourceOf(rawTool, aliased(payload, 'toolInput', 'tool_input'), root, toolCwd || cwd);
+          const input = aliased(payload, 'toolInput', 'tool_input'), from = toolCwd || cwd;
+          const resource = resourceOf(rawTool, input, root, from);
           if (resource) add('resource.touch', { call, ...resource }, 'derived', 'args:' + target.tool);
+          // The command's text is not kept: only the files and folders it names that are on disk (lib/shell-paths.js).
+          if (rawTool === 'run_terminal_command' && root && from) {
+            for (const hit of shellPaths(commandLine(own(input, 'command')), { cwd: from, root: root.root })) {
+              const kept = contract.keptPath(root, from, hit.path);
+              if (kept !== null) add('resource.touch', { call, kind: hit.kind, op: hit.op, path: kept }, 'derived', 'args:' + target.tool);
+            }
+          }
           break;
         }
         clearPermission(event === 'PermissionDenied' ? 'refused' : 'allowed');

@@ -21,14 +21,14 @@
 ## Start here
 
 1. **Install Wyarden 3D Monitor.** In your editor’s Extensions view, search for `r-spring.wyarden-monitor-3d`. For a downloaded `.vsix`, press **F1** and run **Extensions: Install from VSIX…**. Wyarden supports Windows and Linux, with VS Code 1.88 or later or an equivalent VSCodium or Code – OSS build.
-2. **Open the folder where your agent is working.** Press **F1**, run **Wyarden 3D Monitor: Open**, then click **All open**. You can also click **3D Monitor** in the status bar. If the agent is working in a sibling Git worktree, add that folder to the workspace or open it in its own editor window.
+2. **Open the folder where your agent is working.** Press **F1**, run **Wyarden 3D Monitor: Open**, then click **All**. You can also click **3D Monitor** in the status bar. An agent that works in a folder no editor window has open, such as a sibling Git worktree, is shown under **All** and under **Other folders**.
 3. **Send your agent a small task.** Ask it to read your project’s README. Claude Code can show activity from its local transcript. For direct tool events, run **Wyarden 3D Monitor: Set Up Collectors…**, review the changes, then restart the provider. In Codex, review and approve the Wyarden entries in `/hooks`.
 
 [Follow the illustrated setup guide](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md) · [Provider setup](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md#optional-collectors) · [Troubleshooting](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md#troubleshoot)
 
 ## Follow a session
 
-- **See what’s happening.** Choose a workspace chip or **All open**. Follow an agent’s connections to its tools, files and MCP servers. Hover over the agent for its title and latest call.
+- **See what’s happening.** Choose a workspace chip, **All**, or **Other folders** for sessions in a folder that no window has open. Follow an agent’s connections to its tools, files and MCP servers. Hover over the agent for its title and latest call.
 - **Read what the provider recorded.** Select an agent, or a Claude Code or Codex subagent, for **Conversation**, **Terminal** and **Tool activity**. Select a workspace file for its edit history, or a tool for outputs such as shell results and web searches. Double-click an agent to return to its editor window and, when Wyarden can match it, its terminal or chat.
 - **Choose your view.** **Look** changes the scene’s layout. **Theme** changes its colours. Wyarden ships with 19 looks and 21 themes.
 

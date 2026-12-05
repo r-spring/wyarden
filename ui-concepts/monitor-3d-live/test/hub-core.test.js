@@ -104,20 +104,25 @@ test('Workspaces: a window with no name takes its first folder\'s name; a window
   assert.equal(h.lastWs('B').own, '');
 });
 
-test('Owner: the longest folder that holds the cwd wins; no owner means hidden and drawn nowhere', () => {
+test('Owner: the longest folder that holds the cwd wins; a session no window owns is shown in all and in elsewhere, named after its folder', () => {
   const h = harness();
   h.win('A', [P], 'all');
   h.win('B', [DEEP], 'all');
+  h.win('E', [OTHER], 'elsewhere');
   h.hook('s1', DEEP + '/x', start);
   h.hook('s2', P + '/y', start);
-  h.hook('s3', '/home/example/elsewhere', start);
+  h.hook('s3', '/home/example/far', start);
   assert.deepEqual(h.core.session('claude:s1').owners, [kDeep]);
   assert.deepEqual(h.core.session('claude:s2').owners, [kP]);
   assert.deepEqual(h.core.session('claude:s3').owners, []);
   const st = h.core.status();
-  assert.deepEqual(st.sessions, { known: 3, shown: 2, hidden: 1 });
-  assert.equal(h.core.models.get('all').sessions.has('claude:s3'), false);
-  assert.ok(!h.records('A').some(r => r.session === 's3'), 'a hidden session is sent nowhere');
+  assert.deepEqual(st.sessions, { known: 3, shown: 3, hidden: 0, elsewhere: 1 });
+  assert.equal(h.core.models.get('all').sessions.has('claude:s3'), true);
+  assert.deepEqual([...h.core.models.get('elsewhere').sessions.keys()], ['claude:s3'], 'elsewhere holds it and no owned session');
+  assert.deepEqual(h.records('A').filter(r => r.session === 's3').map(r => r.ev + ' ' + (r.space || '')), ['session.start far · no window', 'tool.start '],
+    'what it does reaches a window on all');
+  assert.deepEqual(h.records('E').filter(r => r.ev).map(r => r.session + ' ' + r.ev), ['s3 session.start', 's3 tool.start'], 'and a window on elsewhere gets it alone');
+  assert.equal(h.core.resolve({ id: 'a:claude:s3' }, 'A').ownsWorkspace, false);
 });
 
 test('Scopes: an owned event gets a seq, goes into all and its owner\'s model, and to windows on all or that owner only', () => {
@@ -134,35 +139,40 @@ test('Scopes: an owned event gets a seq, goes into all and its owner\'s model, a
   assert.equal(h.core.models.get(kOther).sessions.size, 0);
 });
 
-test('Workspaces change: a new workspace gets a model, and its known live sessions go in with a hub:known start and root', () => {
+test('Workspaces change: a new workspace gets a model, and a session it now owns leaves elsewhere for it, with a hub:known start and root', () => {
   const h = harness();
-  h.win('A', [OTHER], 'all');
-  h.hook('s1', P + '/src', start);                 // no workspace holds it yet
+  h.win('A', [OTHER], 'all'); h.win('E', [OTHER], 'elsewhere');
+  h.hook('s1', P + '/src', start);                 // no workspace holds it yet: it is in all and in elsewhere
   assert.deepEqual(h.core.session('claude:s1').owners, []);
+  assert.ok(h.core.models.get('elsewhere').sessions.has('claude:s1'));
+  const seqBefore = h.core.status().seq;
   h.clear();
   h.win('B', [P], kP);
-  const e = h.records('A').find(r => r.ev === 'session.start');
-  assert.ok(e, 'the all window gets the start');
-  assert.equal(e.grade, 'derived'); assert.equal(e.src, 'hub:known'); assert.deepEqual(e.root, { name: 'src' });
+  assert.deepEqual(h.records('A').map(r => r.ev + ' ' + r.space), ['session.info B'], 'all already holds it: no second start, only its new space');
+  const drop = h.records('E').find(r => r.ctl === 'drop');
+  assert.deepEqual({ ctl: drop.ctl, key: drop.key, why: drop.why }, { ctl: 'drop', key: 'claude:s1', why: 'workspace-closed' });
+  assert.equal(drop.seq, seqBefore, 'a control record carries the seq of the last event before it');
+  assert.equal(h.core.models.get('elsewhere').sessions.has('claude:s1'), false, 'it left elsewhere');
   assert.ok(h.core.models.get(kP).sessions.has('claude:s1'));
   assert.ok(h.core.models.get('all').sessions.has('claude:s1'));
   const snap = h.records('B')[0];
   assert.equal(snap.ctl, 'snapshot');
-  assert.ok(M.load(snap.state).sessions.has('claude:s1'), 'the new window\'s snapshot holds it');
+  const agent = M.load(snap.state).nodes.get('a:claude:s1');
+  assert.ok(agent, 'the new window\'s snapshot holds it');
+  assert.deepEqual([agent.grade, agent.root, agent.space], ['derived', 'src', 'B'], 'from a hub:known start that names its root');
 });
 
-test('Workspaces change: a session that lost its owner is dropped from all (workspace-closed); the gone workspace loses its model', () => {
+test('Workspaces change: a session that lost its owner stays in all and goes to elsewhere; the gone workspace loses its model', () => {
   const h = harness();
   h.win('A', [OTHER], 'all'); h.win('B', [P], kP);
   h.hook('s1', P, start);
   h.clear();
   h.core.detach('B');
-  const drop = h.records('A').find(r => r.ctl === 'drop');
-  assert.deepEqual({ ctl: drop.ctl, key: drop.key, why: drop.why }, { ctl: 'drop', key: 'claude:s1', why: 'workspace-closed' });
-  assert.equal(drop.seq, h.core.status().seq, 'a control record carries the seq of the last event before it');
+  assert.deepEqual(h.records('A').map(r => (r.ctl || r.ev) + ' ' + r.space), ['session.info proj · no window'], 'a window on all keeps it, and learns its new space');
   assert.equal(h.core.models.has(kP), false);
-  assert.equal(h.core.models.get('all').sessions.has('claude:s1'), false);
-  assert.equal(h.core.status().sessions.hidden, 1, 'still known, now hidden');
+  assert.equal(h.core.models.get('all').sessions.has('claude:s1'), true);
+  assert.equal(h.core.models.get('elsewhere').sessions.has('claude:s1'), true);
+  assert.deepEqual(h.core.status().sessions, { known: 1, shown: 1, hidden: 0, elsewhere: 1 });
 });
 
 test('Workspaces change: a window whose scope is gone is moved to all, with a snapshot', () => {
@@ -512,7 +522,7 @@ test('A session moves owner when a hook reports a cwd in a deeper open folder; t
   assert.deepEqual(h.core.session('claude:s1').owners, [kDeep]);
 });
 
-test('Hidden counts and needs in the workspaces message; the list is sorted by name, then key', () => {
+test('Counts and needs in the workspaces message, with the sessions no window owns counted apart; the list is sorted by name, then key', () => {
   const h = harness();
   h.win('A', ['/home/example/zeta'], 'all', 'Code', 'zeta');
   h.win('B', ['/home/example/alpha'], null, 'Code', 'alpha');
@@ -526,10 +536,11 @@ test('Hidden counts and needs in the workspaces message; the list is sorted by n
   assert.deepEqual(ws.list.map(x => x.name), ['alpha', 'proj', 'zeta']);
   const proj = ws.list.find(x => x.key === kP);
   assert.equal(proj.sessions, 2); assert.equal(proj.needs, 1);
-  assert.equal(ws.hidden, 2); assert.equal(ws.scope, 'all');
-  assert.equal(ws.total, 2); assert.equal(ws.totalNeeds, 1);
+  assert.equal(ws.hidden, 0, 'none is hidden'); assert.equal(ws.scope, 'all');
+  assert.deepEqual(ws.elsewhere, { sessions: 2, needs: 0 });
+  assert.equal(ws.total, 4); assert.equal(ws.totalNeeds, 1);
   for (const k of ['key', 'name', 'apps', 'windows', 'sessions', 'needs', 'folders']) assert.ok(k in proj);
-  for (const k of ['list', 'hidden', 'scope', 'total', 'totalNeeds', 'watching', 'own']) assert.ok(k in ws, k);
+  for (const k of ['list', 'hidden', 'scope', 'total', 'totalNeeds', 'watching', 'own', 'elsewhere']) assert.ok(k in ws, k);
 });
 
 test('Memory bounds: 500 sessions (the least recently active unowned first), and at most LIMITS.windows windows', () => {
@@ -721,7 +732,7 @@ test('setLiveSessions refuses a hostile entry: a bad session id is skipped, a ba
   }
   assert.equal(h.core.session('claude:ok3').procStart, undefined);
   assert.equal(h.core.session('claude:ok3').transcript, null);
-  assert.equal(st.sessions.hidden, 3);
+  assert.equal(st.sessions.elsewhere, 3);
   assert.deepEqual(h.core.tailTargets(), []);
 });
 
@@ -761,7 +772,7 @@ test('A session in folder F is owned by window A (F alone) and window B (F and G
   const ws = h.lastWs('X');
   assert.equal(ws.list.find(x => x.key === kA).sessions, 1);
   assert.equal(ws.list.find(x => x.key === kB).sessions, 1);
-  assert.equal(ws.total, 1, 'counted once for "All open"');
+  assert.equal(ws.total, 1, 'counted once for "All"');
   h.clear();
   h.hook('s1', P, { ev: 'tool.end', call: 'c1', tool: 'Read', ok: true });
   for (const id of ['X', 'A', 'B']) assert.deepEqual(h.records(id).map(e => e.ev), ['tool.end'], id + ' gets the event once');
@@ -773,8 +784,9 @@ test('A session in folder F is owned by window A (F alone) and window B (F and G
   assert.ok(h.core.models.get('all').sessions.has('claude:s1'));
   h.clear();
   h.core.detach('B');
-  assert.deepEqual(h.records('X').map(r => r.ctl + ' ' + r.why), ['drop workspace-closed']);
-  assert.equal(h.core.models.get('all').sessions.has('claude:s1'), false);
+  assert.deepEqual(h.records('X').map(r => (r.ctl || r.ev) + ' ' + r.space), ['session.info proj · no window'], 'no window owns it now: all keeps it under its folder\'s name');
+  assert.equal(h.core.models.get('all').sessions.has('claude:s1'), true);
+  assert.equal(h.core.models.get('elsewhere').sessions.has('claude:s1'), true);
 });
 
 test('Adding a folder changes a window\'s key: it follows its own workspace; a window that showed the old key goes to all', () => {
@@ -876,15 +888,15 @@ test('watching flips with the first scope asked for and the last one dropped, an
   assert.equal(h.lastWs('B').watching, false, 'and its leaving flips it back');
 });
 
-test('total and totalNeeds count each owned live session once; needs are read from an owner\'s model', () => {
+test('total and totalNeeds count each live session once, one no window owns too; needs are read from an owner\'s model, or from all', () => {
   const h = harness();
   h.win('A', [P], null); h.win('B', [P, OTHER], null);
   h.hook('s1', P, start, { ev: 'wait.start', why: 'question' });
   h.hook('s2', OTHER, start);
-  h.hook('s3', '/home/example/elsewhere', start);
+  h.hook('s3', '/home/example/far', start, { ev: 'wait.start', why: 'permission' });
   h.core.flushWorkspaces();
   const ws = h.lastWs('A');
-  assert.equal(ws.total, 2); assert.equal(ws.totalNeeds, 1); assert.equal(ws.hidden, 1);
+  assert.equal(ws.total, 3); assert.equal(ws.totalNeeds, 2); assert.deepEqual(ws.elsewhere, { sessions: 1, needs: 1 });
   const kB = contract.windowKey([P, OTHER]);
   assert.deepEqual([ws.list.find(x => x.key === kP).sessions, ws.list.find(x => x.key === kP).needs], [1, 1]);
   assert.deepEqual([ws.list.find(x => x.key === kB).sessions, ws.list.find(x => x.key === kB).needs], [2, 1]);
@@ -928,8 +940,8 @@ test('Titles: a session put into a newly attached window\'s model carries its ti
   h.core.setLiveSessions([{ agent: 'claude', session: 't3', key: 'claude:t3', cwd: P, pid: 7, title: 'Later' }]);
   h.clear();
   h.win('A', [P], kP);
-  const start3 = h.records('X').find(e => e.ev === 'session.start');
-  assert.equal(start3.src, 'hub:known'); assert.equal(start3.title, 'Later');
+  assert.deepEqual(h.records('X').map(e => e.ev + ' ' + e.space), ['session.info A'], 'all held it already, with its title');
+  assert.equal(h.core.models.get('all').nodes.get('a:claude:t3').title, 'Later');
   assert.equal(M.load(h.records('A')[0].state).nodes.get('a:claude:t3').title, 'Later', 'in the new window\'s first snapshot');
 });
 
@@ -1028,13 +1040,14 @@ test('Model and effort: a session\'s record names them once in session.info, aga
   const h = harness();
   h.win('X', ['/home/example/watch'], 'all');
   h.core.setLiveSessions([{ agent: 'claude', session: 'm1', key: 'claude:m1', cwd: P, pid: 11, transcript: '/home/example/m1.jsonl' }]);
-  assert.deepEqual(h.core.factTargets(), [], 'shown in no window: not read');
+  const target = { key: 'claude:m1', agent: 'claude', session: 'm1', transcript: '/home/example/m1.jsonl' };
+  assert.deepEqual(h.core.factTargets(), [target], 'no window has its folder open: it is shown in all, so it is read');
   h.core.setFacts('claude:m1', { model: 'claude-opus-5-5', effort: 'xhigh' }, 1500);
   h.clear();
   h.win('A', [P], kP);
-  const start = h.records('X').find(e => e.ev === 'session.start');
-  assert.deepEqual([start.src, start.model, start.effort], ['hub:known', 'claude-opus-5-5', 'xhigh'], 'the start carries what was known');
-  assert.deepEqual(h.core.factTargets(), [{ key: 'claude:m1', agent: 'claude', session: 'm1', transcript: '/home/example/m1.jsonl' }]);
+  const known = M.load(h.records('A')[0].state).nodes.get('a:claude:m1');
+  assert.deepEqual([known.model, known.effort], ['claude-opus-5-5', 'xhigh'], 'the hub:known start of the new window\'s model carries what was known');
+  assert.deepEqual(h.core.factTargets(), [target]);
   h.clear();
   h.core.setFacts('claude:m1', { model: 'claude-opus-5-5', effort: 'xhigh' }, 2000);
   h.core.setFacts('claude:m1', { model: 'claude-opus-5-5', effort: 'max' }, 3000);

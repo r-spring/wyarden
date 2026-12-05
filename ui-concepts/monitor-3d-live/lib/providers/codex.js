@@ -6,6 +6,7 @@ const path = require('node:path');
 const contract = require('../contract.js');
 const { EVENTS, configDirs, planConfig, status } = require('./codex-config.js');
 const { liveCodexSessions } = require('./codex-app-server.js');
+const { shellPaths, commandLine } = require('../shell-paths.js');
 
 const provider = 'codex';
 const MAX_SESSIONS = 200;
@@ -127,6 +128,13 @@ function createAdapter(options = {}) {
       } else if (event === 'PreToolUse') {
         if (!s.calls.has(call)) remember(s.calls, call, { t, by }, MAX_CALLS);
         emit(info.server ? 'mcp.start' : 'tool.start', { call, ...details, hash, ...(by && { by }) }, info.server ? 'derived' : 'exact');
+        // The command's text is not kept: only the files and folders it names that are on disk (lib/shell-paths.js).
+        if (info.class === 'execute' && root && eventCwd) {
+          for (const hit of shellPaths(commandLine(own(input, 'command')), { cwd: eventCwd, root: root.root })) {
+            const path = contract.keptPath(root, eventCwd, hit.path);
+            if (path) emit('resource.touch', { call, kind: hit.kind, op: hit.op, path, ...(by && { by }) }, 'derived');
+          }
+        }
       } else {
         if (s.wait?.turn === turn && s.wait.by === by && s.wait.hash === hash) endWait('allowed');
         const started = s.calls.get(call);

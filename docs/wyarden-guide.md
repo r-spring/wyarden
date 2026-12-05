@@ -59,12 +59,12 @@ codium --install-extension ui-concepts/monitor-3d-live/dist/wyarden-monitor-3d-0
 
 1. Open a project with **File → Open Folder…** in your editor. Start or resume a coding-agent session in that folder or one of its subfolders. A separate terminal works when it shares the editor’s environment and the provider’s session files.
 2. Click **3D Monitor** in the status bar. You can also press **F1** and run **Wyarden 3D Monitor: Open**. A **3D Monitor** icon in the activity bar opens the command list.
-3. Click **All open** to see sessions across connected editor windows. Each named chip represents one window and may contain several folders. Use **Wyarden 3D Monitor: Choose Workspace** for the same choices in the Command Palette.
+3. Click **All** to see every live session. Each named chip represents one editor window and may contain several folders. **Other folders** appears when a session works in a folder that no window has open, and shows those sessions. Use **Wyarden 3D Monitor: Choose Workspace** for the same choices in the Command Palette.
 4. Ask the agent to read a small project file, such as `README.md`. Its node shows up in the scene when Wyarden observes the session. If tool calls are missing, complete the collector steps for that provider and run the task again.
 
 [![All open selected above four demo sessions in the NEXUS view](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-overview.webp)](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-overview.webp)
 
-Wyarden uses the nearest open folder that contains the session’s working directory. For a sibling Git worktree, use **File → Add Folder to Workspace…** or open the worktree in another window with Wyarden enabled. WSL, SSH and container windows use the extension environment where their sessions run.
+A window’s chip shows the sessions whose working directory is inside one of its folders; Wyarden uses the nearest open folder that contains it. A session anywhere else, such as a sibling Git worktree that no window has open, is under **All** and **Other folders**, named after its folder with **no window**. To have it under a window’s chip, use **File → Add Folder to Workspace…** or open the folder in another window with Wyarden enabled. WSL, SSH and container windows use the extension environment where their sessions run.
 
 ## Read and navigate the scene
 
@@ -87,7 +87,7 @@ Each message, command, call, thought and edit shows when it happened. Something 
 
 ### Inspect a file or tool
 
-Each workspace file has its own icon. Select it for that agent’s recorded edits to the file, newest first, with diffs and timestamps when the provider supplies them. A file or folder outside the session’s folder has its own icon too, labelled with its whole path (`~/…` when it is under your home folder). Select it for the same edit history, or press **Ctrl+Enter** to open it. Select a shell tool for its command and output, or a web search tool for the query and returned results. If a Codex turn ends before a tool reports a result, its call shows **end not observed** until a result arrives.
+Each workspace file has its own icon. Select it for that agent’s recorded edits to the file, newest first, with diffs and timestamps when the provider supplies them. A file or folder outside the session’s folder has its own icon too, labelled with its whole path (`~/…` when it is under your home folder). Select it for the same edit history, or press **Ctrl+Enter** to open it. The files and folders a shell command names show up too, connected to the shell tool: what the command reads, writes, removes, copies or redirects to. Wyarden keeps a name only when it is on disk, or when the command clearly creates or removes it. Select a shell tool for its command and output, or a web search tool for the query and returned results. If a Codex turn ends before a tool reports a result, its call shows **end not observed** until a result arrives.
 
 [![The checkout file’s edit history with a diff showing added and removed lines](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-file-diff.webp)](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-file-diff.webp)
 
@@ -120,6 +120,7 @@ Collector commands verify the local Wyarden hub before sending event data. If yo
 ## Privacy and local state
 
 - The shared hub listens on loopback where the editor extension runs. It holds scene metadata such as names, relative paths, times and call outcomes. For a file or folder an agent used outside its session’s folder, it holds the whole path, so that the monitor can tell two files with one name apart and open them.
+- The hub does not hold a shell command’s text. It holds the paths of the files and folders the command names. To find them, it checks which of the command’s words are files or folders on this machine’s disk. It skips a word that holds a variable, and never looks up a path on another machine.
 - The editor reads the last 4 MiB of a parent agent’s record for its conversation, commands and thinking, and an earlier part each time you choose **Load earlier**. For a call’s details it reads the last 4 MiB, then the whole record when the call is older than that. It scans the selected subagent’s record and the selected file’s edit history for matching entries, then limits the amount shown. The text stays in the selected monitor window and clears when selection changes. Some fields may be unavailable.
 - Wyarden writes connection information in `~/.wyarden-monitor/hub.json` and remembers the view and workspace scope in the editor. It pauses session and transcript polling when no monitor tab is open.
 - Opening a session from its node checks the local process list to find its terminal or chat. The lookup keeps the results in memory while it runs.
@@ -131,10 +132,10 @@ Use demo sessions or redact prompts, session titles, commands, output and privat
 | What you see | What to check |
 | --- | --- |
 | No **3D Monitor** command | Confirm `r-spring.wyarden-monitor-3d` is installed and enabled in the active editor profile. Try **Developer: Reload Window** after active work finishes. |
-| A session is missing | Try **All open** and confirm the session’s working directory is inside an open folder. Run **Wyarden 3D Monitor: Status**. Restart the provider after collector setup and send a small task. For Codex, check `/hooks` approval. |
-| A Git worktree has no activity | Add the worktree folder itself to an editor workspace. A sibling worktree has its own path. |
+| A session is missing | Try **All**: it shows every live session, and **Other folders** shows those in a folder that no window has open. Run **Wyarden 3D Monitor: Status**. Restart the provider after collector setup and send a small task. For Codex, check `/hooks` approval. |
+| A Git worktree’s session is not under its project’s chip | A sibling worktree has its own path. Look under **All** or **Other folders**, or add the worktree folder itself to an editor workspace. |
 | Claude Code calls say **derived** | Wyarden is using the transcript. Install collectors and start a fresh session for direct events. |
-| A tool or shell command has few details | Check what the provider recorded. Shell calls do not list every file the script accessed. For an older message, command or call, choose **Load earlier** in the session’s tab. |
+| A tool or shell command has few details | Check what the provider recorded. A shell call lists the files and folders its command names that are on disk. It does not list what a script or program opens by itself, or a path held in a variable. For an older message, command or call, choose **Load earlier** in the session’s tab. |
 | Double-click opens the window only | Wyarden found the workspace but could not match the terminal or chat. Open it from that editor window. |
 | Connected windows disagree after updating | Reload every window with Wyarden once its work finishes. One connected window runs the hub used by the others. |
 | An Antigravity session stays after exit | Without an end event, an idle Antigravity conversation can remain visible for up to 30 minutes. |

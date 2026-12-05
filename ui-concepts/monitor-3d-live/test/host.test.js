@@ -110,6 +110,7 @@ test('the template\'s three placeholders are filled everywhere', () => {
 test('a scope is "all" or a workspace key, nothing else', () => {
   assert.equal(validScope('all'), true);
   assert.equal(validScope('0123456789ab'), true);
+  assert.equal(validScope('elsewhere'), true, 'the sessions that work in a folder no window has open');
   for (const bad of ['ALL', '0123456789a', '0123456789abc', '0123456789aZ', '', null, 5, {}, '../../x']) assert.equal(validScope(bad), false, String(bad));
 });
 
@@ -216,8 +217,11 @@ test('the workspaces message for the page: this window\'s own keys, and a newer 
   view.fromHub({ type: 'workspaces', list: [], hidden: 0, scope: 'all' });
   assert.deepEqual(Object.keys(last()).sort(), ['here', 'hidden', 'list', 'scope', 'type', 'v']);
   // Fields of the wrong kind are left out, not passed on.
-  view.fromHub({ type: 'workspaces', list: [], hidden: 0, scope: 'all', total: 'many', totalNeeds: null, watching: 'yes', own: '../x' });
+  view.fromHub({ type: 'workspaces', list: [], hidden: 0, scope: 'all', total: 'many', totalNeeds: null, watching: 'yes', own: '../x', elsewhere: { sessions: '2', needs: 0 } });
   assert.deepEqual(Object.keys(last()).sort(), ['here', 'hidden', 'list', 'scope', 'type', 'v']);
+  // A hub of 0.6.9 counts the sessions no window owns: its two numbers are passed on, and nothing else of it.
+  view.fromHub({ type: 'workspaces', list: [], hidden: 0, scope: 'elsewhere', elsewhere: { sessions: 2, needs: 1, path: '/home/example' } });
+  assert.deepEqual(last(), { v: 1, type: 'workspaces', list: [], hidden: 0, scope: 'elsewhere', here: [own, C.wsKey('/home/example/proj'), C.wsKey('/home/example/tools')], elsewhere: { sessions: 2, needs: 1 } });
 });
 
 test('the status bar\'s figures: a count is given only while the hub is looking', t => {

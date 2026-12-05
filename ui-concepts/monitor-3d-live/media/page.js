@@ -63,6 +63,7 @@
   const callReadout = { context: '', choice: '', key: '', request: 0, pending: false, details: {} };
   const fileReadout = { context: '', revision: 0, request: 0, panel: null };
   const SESSION_PAGE = 30;                 // show older recorded entries on request, keeping live redraws small
+  const ELSEWHERE = 'elsewhere';           // lib/contract.js ELSEWHERE: the scope of the sessions that work in a folder no window has open
   /* `content` is the newest part of the session's record, which the host keeps current. `earlier` is the parts before it,
      read one at a time when the owner asks: {messages, commands, tools, more}, where `more` says the record has yet another. */
   const sessionReadout = { context: '', mode: 'conversation', content: null, loading: true, visible: SESSION_PAGE, panel: null,
@@ -960,7 +961,8 @@
   }
   /** The hover text: the full name; the folders when they say more than the name; the editors that have it open. */
   function chipTitle(w) {
-    if (w.key === 'all') return 'Every open editor window, each session counted once';
+    if (w.key === 'all') return 'Every live session, each counted once';
+    if (w.key === ELSEWHERE) return 'Sessions that work in a folder no editor window has open';
     const lines = [w.name];
     if (w.folders.length > 1 || (w.folders.length === 1 && w.folders[0] !== w.name)) lines.push('Folders: ' + w.folders.join(', ') + '.');
     lines.push('Open in ' + (w.apps.length ? w.apps.join(', ') : 'a window') + (w.here ? ' (this window).' : '.'));
@@ -970,9 +972,14 @@
     const list = workspaceList(), m = state.workspaces || {};
     // A session can belong to two windows, so the hub's own totals win over the sums when it sends them.
     const total = countOrNull(m.total), totalNeeds = countOrNull(m.totalNeeds);
-    const all = { key: 'all', name: 'All open', here: false, apps: [], folders: [], windows: 0,
+    const all = { key: 'all', name: 'All', here: false, apps: [], folders: [], windows: 0,
       sessions: total !== null ? total : list.reduce((s, w) => s + w.sessions, 0), needs: totalNeeds !== null ? totalNeeds : list.reduce((s, w) => s + w.needs, 0) };
     const entries = [all].concat(list);
+    // The sessions no window owns (a hub of 0.6.9 shows them): a chip of their own, last, while there is one or it is the scope shown.
+    const elsewhere = m.elsewhere && typeof m.elsewhere === 'object' ? { sessions: countOrNull(m.elsewhere.sessions) || 0, needs: countOrNull(m.elsewhere.needs) || 0 } : null;
+    if (elsewhere && (elsewhere.sessions > 0 || m.scope === ELSEWHERE)) {
+      entries.push({ key: ELSEWHERE, name: 'Other folders', here: false, apps: [], folders: [], windows: 0, sessions: elsewhere.sessions, needs: elsewhere.needs });
+    }
     // Rebuilt only when the chips themselves change (key, name, order), so a count, a hover text or
     // `watching` that moves never takes the focus away.
     const signature = JSON.stringify(entries.map(w => [w.key, w.name, w.here]));
@@ -1093,6 +1100,7 @@
   function renderStatus() {
     const parts = [hubSentence()];
     if (state.snapshots) parts.push('Showing ' + plural(model.sessions.size, 'session', 'sessions') + '.');
+    // Only a hub before 0.6.9 hides a session: a window is reloaded one at a time, so the hub can be the older one.
     const hidden = state.workspaces ? Number(state.workspaces.hidden) || 0 : 0;
     if (hidden > 0) parts.push(hidden === 1 ? '1 more is live in a folder that is open in no window.' : hidden + ' more are live in folders that are open in no window.');
     const collector = collectorSentence();
@@ -1111,7 +1119,8 @@
     const box = $('empty');
     let text = '';
     if (!state.snapshots) text = 'Waiting for the hub…';
-    else if (!model.sessions.size && !model.overflow.size) text = state.scope === 'all' ? 'No live agent session in any open workspace.' : 'No live agent session in ' + scopeName(state.scope) + '.';
+    else if (!model.sessions.size && !model.overflow.size) text = state.scope === 'all' ? 'No live agent session.'
+      : state.scope === ELSEWHERE ? 'No live agent session in a folder that no window has open.' : 'No live agent session in ' + scopeName(state.scope) + '.';
     setText(box, text);
     box.hidden = !text;
   }

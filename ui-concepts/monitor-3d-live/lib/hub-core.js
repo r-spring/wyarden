@@ -2,7 +2,9 @@
  *
  * The hub is one per machine. It hears about Claude Code sessions from three sources (hooks,
  * transcripts, the CLI's session files), knows which editor windows are open and which folders
- * they show, and keeps one live model for "all open" and one for each open workspace. This file is
+ * they show, and keeps one live model for "all", one for each open workspace, and one ("elsewhere")
+ * for the sessions that work in a folder no window has open. Every live session is in "all", and in
+ * its owners' models or else in "elsewhere": none is known and shown nowhere. This file is
  * that bookkeeping and nothing else: no sockets, no files, no timers. Time comes from `now()` and
  * delayed work from the injected `schedule(fn, ms)`, so every rule here can be tested with a manual
  * clock, and the listener (hub-server.js) stays a thin shell around it.
@@ -16,7 +18,9 @@
 const crypto = require('node:crypto');
 const contract = require('./contract.js');
 
-const { ALL, LIMITS, VERSION } = contract;
+const { ALL, ELSEWHERE, LIMITS, VERSION } = contract;
+/** What follows its folder's name where a session with no owner is labelled: "notes · no window". */
+const NO_WINDOW = 'no window';
 const MAX_SESSIONS = 500;           // sessions remembered; the least recently active unowned go first
 const MAX_DUPES = 500;              // duplicate keys remembered per session
 const MAX_TAILS = 24;
@@ -76,7 +80,7 @@ function createHubCore(options = {}) {
   // A workspace is what one window has open: key -> {key, name, folders: [{key, norm, name}], windows: Set, apps: Set}.
   let workspaces = new Map();
   let byFolder = new Map();         // folder norm -> [workspace keys]: the windows that hold that folder
-  const models = new Map([[ALL, Model.create()]]);
+  const models = new Map([[ALL, Model.create()], [ELSEWHERE, Model.create()]]);
   const counts = { received: 0, applied: 0, duplicates: 0, rejected: 0, tooLarge: 0, ignored: 0, replayed: 0 };
   const info = { role: 'thread', tails: 0, off: [] };
   let seq = 0, windowSeq = 0, lastHookAt = null, wsPending = false;
@@ -109,6 +113,8 @@ function createHubCore(options = {}) {
     return best ? byFolder.get(best).slice() : [];
   }
   const sameKeys = (a, b) => a.length === b.length && a.every((k, i) => k === b[i]);
+  /** The models a session is shown in: `all`, and each owner's, or `elsewhere` when no window has its folder open. */
+  const scopesOf = s => (s.owners.length ? [ALL, ...s.owners] : [ALL, ELSEWHERE]);
   function setCwd(s, given, root) {
     const cwd = keptCwd(given);
     if (!cwd || cwd === s.cwd) return false;
@@ -171,14 +177,16 @@ function createHubCore(options = {}) {
     return Object.assign({ v: VERSION, t, agent: s.agent, session: s.session, ws: (s.root && s.root.ws) || '', ev, grade: 'derived', src }, extra);
   }
   const rootField = s => (s.root && s.root.name ? { root: { name: s.root.name } } : {});
-  /** The name of the workspace a session works in, as its tile is labelled: its owners' names, sorted. Never a key or a path. */
+  /** The name of the workspace a session works in, as its tile is labelled: its owners' names, sorted. With no owner,
+      its folder's name and "no window", so sessions in two such folders stand apart. Never a key or a path. */
   function spaceOf(s) {
     const names = s.owners.map(k => workspaces.get(k)).filter(Boolean).map(ws => ws.name).sort();
+    if (!s.owners.length) names.push([s.root && contract.cleanName(s.root.name), NO_WINDOW].filter(Boolean).join(' · '));
     return contract.cleanText(names.join(', '), TITLE_MAX);
   }
   /** What a session.start carries: its root's name, its workspace's name, and, when known, its tab's title, model and effort. */
   const startFields = s => Object.assign(rootField(s), typeof s.title === 'string' ? { title: s.title } : {},
-    s.owners.length ? { space: spaceOf(s) } : {}, s.status === 'present' && !s.hookSeen ? { source: 'process' } : {},
+    { space: spaceOf(s) }, s.status === 'present' && !s.hookSeen ? { source: 'process' } : {},
     s.model ? { model: s.model } : {}, s.effort ? { effort: s.effort } : {});
   const waitReason = waitingFor => /permission/i.test(waitingFor || '') ? 'permission' : 'question';
   /** The status a session-file session had, as events, so a workspace that opens later shows it as it is. */
@@ -191,10 +199,10 @@ function createHubCore(options = {}) {
     else if (to === 'waiting') out.push(envelope(s, t, 'wait.start', src, { why: waitReason(s.waitingFor) }));
     return out;
   }
-  /** Put a live session into each owner's model and into `all`, wherever it is not yet. */
+  /** Put a live session into `all` and into each owner's model (or `elsewhere`), wherever it is not yet. */
   function putInto(s, t, src) {
-    if (!s.owners.length || s.ended) return [];
-    const missing = [ALL, ...s.owners].filter(scope => !s.in.has(scope));
+    if (s.ended) return [];
+    const missing = scopesOf(s).filter(scope => !s.in.has(scope));
     if (!missing.length) return [];
     // A session in no model yet: the start tells every model its space. Otherwise the models it is
     // already in learn a new space from refreshWorkspaces' session.info.
@@ -233,14 +241,11 @@ function createHubCore(options = {}) {
       if (s.cancelDrop) { s.cancelDrop(); s.cancelDrop = null; }
       markWorkspaces();
     }
-    if (s.owners.length) {
-      if (e.ev !== 'session.start' && e.ev !== 'session.end') putInto(s, t, 'hub:known');
-      // Every start the hub delivers names the workspace, the normaliser's too.
-      if (e.ev === 'session.start') { s.space = spaceOf(s); e.space = s.space; }
-      deliver(s, e, [ALL, ...s.owners]);
-    } else {
-      try { Model.validate(e); } catch { counts.rejected++; return; }
-    }
+    // A session no window owns is shown too, in `all` and `elsewhere`: what it does is kept like any other's.
+    if (e.ev !== 'session.start' && e.ev !== 'session.end') putInto(s, t, 'hub:known');
+    // Every start the hub delivers names the workspace, the normaliser's too.
+    if (e.ev === 'session.start') { s.space = spaceOf(s); e.space = s.space; }
+    deliver(s, e, scopesOf(s));
     if (e.ev === 'session.end' && !s.ended) endSession(s, t);
   }
   const hubEvent = (s, t, ev, src, extra) => onEvent(s, envelope(s, t, ev, src, extra), t);
@@ -265,9 +270,12 @@ function createHubCore(options = {}) {
     const moved = setCwd(s, out.cwd, out.root);
     if (out.source === 'hook' && !s.hookSeen) { s.hookSeen = true; markWorkspaces(); }
     better(s, out.source);
-    if (!s.owners.length && s.cwdNorm) { const owners = ownersOf(s); if (owners.length) { s.owners = owners; markWorkspaces(); } }
-    // shortcut: re-owns every session, O(sessions x folders), only when this one's owners change; split out a per-session step if it shows in a profile.
-    else if (moved && !sameKeys(ownersOf(s), s.owners)) refreshWorkspaces(t);
+    if ((moved || !s.owners.length) && s.cwdNorm) {
+      const owners = ownersOf(s);
+      // In no model yet: its owners are simply these. Else it moves between models, as when the workspaces change.
+      // shortcut: that re-owns every session, O(sessions x folders), only when this one's owners change; split out a per-session step if it shows in a profile.
+      if (!sameKeys(owners, s.owners)) { if (s.in.size) refreshWorkspaces(t); else { s.owners = owners; markWorkspaces(); } }
+    }
     for (const e of Array.isArray(out.events) ? out.events : []) {
       if (!e || typeof e !== 'object' || e.agent + ':' + e.session !== s.key) { counts.rejected++; continue; }
       try { Model.validate(e); } catch { counts.rejected++; continue; }
@@ -324,10 +332,8 @@ function createHubCore(options = {}) {
       if (fresh || (discovered && s.ended)) {
         s.status = localCodex ? 'present' : status; s.title = title;
         s.owners = ownersOf(s);
-        if (s.owners.length) {
-          hubEvent(s, t, 'session.start', source, startFields(s));
-          for (const e of statusEvents(s, t, source, undefined, status)) onEvent(s, e, t);
-        }
+        hubEvent(s, t, 'session.start', source, startFields(s));
+        for (const e of statusEvents(s, t, source, undefined, status)) onEvent(s, e, t);
         continue;
       }
       // A new title, whatever source reports the session: one event. A title that goes away is "".
@@ -363,10 +369,10 @@ function createHubCore(options = {}) {
       hubEvent(s, t, 'session.info', agent + ':session-index', { title });
     }
   };
-  /** The live sessions shown in some window, for their model and effort: lib/session-facts.js reads them from each record. */
+  /** The live sessions, while some window shows a scope, for their model and effort: lib/session-facts.js reads them from each record. */
   core.factTargets = function factTargets() {
     if (!core.needsDiscovery()) return [];
-    return [...sessions.values()].filter(s => !s.ended && s.owners.length)
+    return [...sessions.values()].filter(s => !s.ended)
       .map(s => ({ key: s.key, agent: s.agent, session: s.session, transcript: typeof s.transcript === 'string' ? s.transcript : null }));
   };
   /** A session's model and effort as its record says them: one session.info when either changed. */
@@ -406,7 +412,7 @@ function createHubCore(options = {}) {
       fewest folders, else the smallest key); anything else is `all`. */
   function scopeOf(scope, w) {
     if (scope === null || scope === undefined) return null;
-    if (scope === ALL || workspaces.has(scope)) return scope;
+    if (scope === ALL || scope === ELSEWHERE || workspaces.has(scope)) return scope;
     const holders = [...workspaces.values()].filter(ws => ws.folders.some(f => f.key === scope));
     if (!holders.length) return ALL;
     if (w && w.own && holders.some(ws => ws.key === w.own)) return w.own;
@@ -457,13 +463,14 @@ function createHubCore(options = {}) {
       const owners = ownersOf(s);
       if (sameKeys(owners, s.owners)) continue;
       s.owners = owners;
-      // A workspace it was in and no longer belongs to (it closed, or a deeper folder took the session) stops showing it.
+      // A model it was in and no longer belongs to stops showing it: its workspace closed, a deeper folder took the
+      // session, or a window opened its folder and it left `elsewhere`. It stays in `all` whoever owns it.
+      const wanted = scopesOf(s);
       for (const scope of [...s.in]) {
-        if (scope === ALL || owners.includes(scope)) continue;
-        if (next.has(scope)) dropFrom(s, scope, 'workspace-closed'); else s.in.delete(scope);
+        if (wanted.includes(scope)) continue;
+        if (next.has(scope) || scope === ELSEWHERE) dropFrom(s, scope, 'workspace-closed'); else s.in.delete(scope);
       }
-      if (!owners.length) { if (s.in.has(ALL)) dropFrom(s, ALL, 'workspace-closed'); }
-      else startedNow.set(s.key, putInto(s, t, 'hub:known'));
+      startedNow.set(s.key, putInto(s, t, 'hub:known'));
     }
     for (const key of before.keys()) {
       if (next.has(key)) continue;
@@ -472,7 +479,7 @@ function createHubCore(options = {}) {
     }
     // Its owners changed, or one was renamed (its first window left): the models it stays in learn its new space.
     for (const s of sessions.values()) {
-      if (!s.owners.length || !s.in.size) continue;
+      if (!s.in.size) continue;
       const space = spaceOf(s);
       if (space === s.space || !space) continue;
       s.space = space;
@@ -487,7 +494,7 @@ function createHubCore(options = {}) {
       const prev = ownBefore.get(w.id);
       let scope = w.scope;
       if (prev && scope === prev && w.own && w.own !== prev) scope = w.own;
-      else if (!workspaces.has(scope)) scope = ALL;
+      else if (scope !== ELSEWHERE && !workspaces.has(scope)) scope = ALL;
       if (scope !== w.scope) { w.scope = scope; if (w.ready) sendSnapshot(w); }
     }
     markWorkspaces();
@@ -504,13 +511,14 @@ function createHubCore(options = {}) {
   }
   function workspaceList() {
     const list = [];
-    let hidden = 0, total = 0, totalNeeds = 0;
-    const per = new Map();
+    let total = 0, totalNeeds = 0;
+    const per = new Map(), elsewhere = { sessions: 0, needs: 0 };
     for (const s of sessions.values()) {
       if (s.ended) continue;
-      if (!s.owners.length) { hidden++; continue; }
       const needs = needsOwner(s);
       total++; if (needs) totalNeeds++;
+      // No window has its folder open: counted in the total, and apart for the `elsewhere` chip.
+      if (!s.owners.length) { elsewhere.sessions++; if (needs) elsewhere.needs++; }
       for (const owner of s.owners) {
         const c = per.get(owner) || { sessions: 0, needs: 0 };
         c.sessions++; if (needs) c.needs++;
@@ -523,12 +531,13 @@ function createHubCore(options = {}) {
         folders: ws.folders.slice(0, 16).map(f => f.name) });
     }
     list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    return { list, hidden, total, totalNeeds };
+    return { list, total, totalNeeds, elsewhere };
   }
   function sendWorkspaces(w, built) {
     // `watching` false: no window shows a scope, the hub has not looked, and the counts are not known.
-    const message = { type: 'workspaces', list: built.list, hidden: built.hidden, scope: w.scope,
-      total: built.total, totalNeeds: built.totalNeeds, watching: core.needsDiscovery(), own: w.own || '' };
+    // `hidden` is what a hub before 0.6.9 counted and showed nowhere; a page of that age still reads it. No session is hidden now.
+    const message = { type: 'workspaces', list: built.list, hidden: 0, scope: w.scope,
+      total: built.total, totalNeeds: built.totalNeeds, watching: core.needsDiscovery(), own: w.own || '', elsewhere: built.elsewhere };
     const text = JSON.stringify(message);
     if (text === w.lastWorkspaces) return false;
     w.lastWorkspaces = text;
@@ -588,7 +597,7 @@ function createHubCore(options = {}) {
   core.tailTargets = function tailTargets() {
     if (!core.needsDiscovery()) return [];
     return [...sessions.values()]
-      .filter(s => !s.hookSeen && !s.ended && s.owners.length && typeof s.transcript === 'string' && s.cwd)
+      .filter(s => !s.hookSeen && !s.ended && typeof s.transcript === 'string' && s.cwd)
       .sort((a, b) => b.lastAt - a.lastAt).slice(0, MAX_TAILS)
       .map(s => ({ key: s.key, session: s.session, cwd: s.cwd, transcript: s.transcript }));
   };
@@ -596,7 +605,7 @@ function createHubCore(options = {}) {
   /* ---------- resolve and status (7.4) ---------- */
 
   function nodeOf(s, id) {
-    for (const scope of [ALL, ...s.owners]) {
+    for (const scope of scopesOf(s)) {
       const model = models.get(scope);
       const node = model && model.nodes.get(id);
       if (node) return node;
@@ -679,7 +688,7 @@ function createHubCore(options = {}) {
     if (!windows.has(origin)) return [];
     const parsed = target && typeof target.id === 'string' && parseNodeId(target.id);
     const session = parsed && sessions.get(parsed.key);
-    if (!session || !session.owners.length) return [];
+    if (!session) return [];
     const found = core.resolve(target);
     const peers = [...windows.values()].filter(w => w.id !== origin);
     // Focus follows the same closest-folder ownership used by the scene.
@@ -695,17 +704,18 @@ function createHubCore(options = {}) {
   /** The server fills in what only it knows: whether it runs in a worker, its tails, the sources it lacks. */
   core.setInfo = function setInfo(more) { if (more && typeof more === 'object') Object.assign(info, more); };
   core.status = function status() {
-    let shown = 0, hidden = 0;
-    const sources = { hook: 0, transcript: 0, sessionsFile: 0 };
+    // `shown`: the live sessions, each in some model. `elsewhere`: those of them no window owns. `hidden` stays for readers of an earlier status: none is.
+    let shown = 0, elsewhere = 0;
+    const hidden = 0, sources = { hook: 0, transcript: 0, sessionsFile: 0 };
     for (const s of sessions.values()) {
-      if (!s.ended) { if (s.owners.length) shown++; else hidden++; }
+      if (!s.ended) { shown++; if (!s.owners.length) elsewhere++; }
       if (s.best === 'hook') sources.hook++; else if (s.best === 'transcript') sources.transcript++; else if (s.best === 'sessions-file') sources.sessionsFile++;
       else if (s.best === 'codex:app-server') sources.codexAppServer = (sources.codexAppServer || 0) + 1;
       else if (s.best === 'process') sources.process = (sources.process || 0) + 1;
     }
     return {
       epoch, upMs: now() - started, role: info.role, windows: windows.size, workspaces: workspaces.size,
-      sessions: { known: sessions.size, shown, hidden }, events: Object.assign({}, counts), sources,
+      sessions: { known: sessions.size, shown, hidden, elsewhere }, events: Object.assign({}, counts), sources,
       tails: info.tails, lastHookAt, off: info.off.slice(), seq
     };
   };
