@@ -27,7 +27,9 @@ const collectors = require('../lib/collectors.js');
 const { createHubClient } = require('../lib/hub-client.js');
 
 const PROMPT = 'Read README.md and reply with its first line only.';
-const RUNS = { claude: ['claude', ['-p', PROMPT]], codex: ['codex', ['exec', PROMPT]], grok: ['grok', ['-p', PROMPT]] };
+// The temporary folder is no Git repository, which `codex exec` refuses without its flag. Grok Build's -p asks
+// before a tool runs; its PreToolUse hook has fired by then, and that event is what is checked.
+const RUNS = { claude: ['claude', ['-p', PROMPT]], codex: ['codex', ['exec', '--skip-git-repo-check', PROMPT]], grok: ['grok', ['-p', PROMPT]] };
 
 /** One short task in each provider that has a non-interactive mode, in a new temporary folder. */
 function runTasks(providers) {
@@ -39,7 +41,8 @@ function runTasks(providers) {
       const [command, args] = RUNS[provider];
       // A .cmd shim on Windows needs the shell; the prompt is the only argument with spaces, and it is quoted.
       const win = process.platform === 'win32';
-      const r = spawnSync(command, win ? args.map(a => (a.includes(' ') ? '"' + a + '"' : a)) : args, { cwd: dir, shell: win, stdio: 'ignore', timeout: 180000 });
+      const options = { cwd: dir, stdio: 'ignore', timeout: 180000 };
+      const r = win ? spawnSync([command, ...args.map(a => (a.includes(' ') ? '"' + a + '"' : a))].join(' '), { ...options, shell: true }) : spawnSync(command, args, options);
       console.log('  ' + collectors.providers[provider].label + ': ' + (r.error ? 'did not start (' + (r.error.code || r.error.name) + ')' : r.status === 0 ? 'task ran' : 'task ended with ' + (r.status ?? r.signal)));
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
