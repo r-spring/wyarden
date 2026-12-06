@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: the rules every part shares.
  *
  * Plain Node, no package, no `vscode`: the hub, the collector set-up, the tests and the extension

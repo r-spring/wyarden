@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: the hub's listener, its timers, and its worker entry.
  *
  * One hub per machine. It listens on 127.0.0.1 only, on the port written once in hub.json, and
@@ -262,14 +263,16 @@ function startHub(options = {}) {
         const indexReads = typeof collectors.providers.codex.codexIndexReads === 'function' ? collectors.providers.codex.codexIndexReads() : 0;
         if (codexIndexSeen !== undefined && indexReads !== codexIndexSeen) codexAwake();
         codexIndexSeen = indexReads;
-        const local = collectors.providers.codex.heldCodexSessions(held, codexDirs[0]);
+        // Each held session gets its title below.
+        const local = /** @type {Array<{ session: string, title?: string }> | null} */ (collectors.providers.codex.heldCodexSessions(held, codexDirs[0]));
         if (Array.isArray(local) && local.length) codexAwake();
         if (t >= nextCodexLookup) {
           const executable = codexDirs.length > 0 && collectors.executable('codex', env);
           const generation = watchingGeneration, wake = codexWake;
           nextCodexLookup = t + codexWaitMs;
+          // The type tsc infers for liveCodexSessions' options leaves out `executable`, which it takes; hence the cast.
           const shared = executable
-            ? collectors.providers.codex.liveCodexSessions({ executable, env, retainOnFailure: true })
+            ? collectors.providers.codex.liveCodexSessions(/** @type {any} */ ({ executable, env, retainOnFailure: true }))
             : Promise.resolve(null);
           codexLookup = shared.catch(() => null).then(list => {
             // Not answered (or no Codex to ask): the next lookup waits twice as long, up to codexQuietMs. A sign of
