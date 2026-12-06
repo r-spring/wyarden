@@ -58,15 +58,34 @@ function activate(context) {
   const providerIds = Object.keys(collectors.providers);
   let collectorsNow = {};
   let collectorProbe;
+  // What the hub heard from each provider's collector: its last event, and how many of its sessions worked unheard.
+  let heard = { at: 0, hookAt: {}, unheard: {} };
+  const warnedSilent = new Set();
+  let shownCollectors = '';
   function refreshCollectors() {
-    collectorProbe ??= Promise.all(providerIds.map(async provider => {
-      const current = await collectors.status(provider, hub, bridge).catch(() => ({ state: 'unavailable' }));
-      const previous = collectorsNow[provider];
-      if (previous?.state === current.state && previous.folders === current.folders && previous.installed === current.installed) return;
-      collectorsNow = { ...collectorsNow, [provider]: current };
-      view.sendHub();
-    })).then(() => collectorsNow).finally(() => { collectorProbe = undefined; });
+    collectorProbe ??= Promise.all([client.status().catch(() => null).then(s => {
+      if (s && typeof s === 'object') heard = { at: Date.now(), hookAt: s.hookAt || {}, unheard: s.unheard || {} };
+    }), ...providerIds.map(async provider => {
+      const found = await collectors.status(provider, hub, bridge).catch(() => ({ state: 'unavailable' }));
+      collectorsNow = { ...collectorsNow, [provider]: found };
+    })]).then(() => {
+      for (const provider of providerIds) {
+        const c = collectorsNow[provider];
+        if (!c || !collectors.silent(c, heard.hookAt[provider], heard.unheard[provider], heard.at, C.LIMITS.quietMs)) continue;
+        collectorsNow = { ...collectorsNow, [provider]: { ...c, silent: true } };
+        if (client.role === 'hub' && !warnedSilent.has(provider)) { warnedSilent.add(provider); void warnSilent(provider); }
+      }
+      if (JSON.stringify(collectorsNow) !== shownCollectors) { shownCollectors = JSON.stringify(collectorsNow); view.sendHub(); }
+      return collectorsNow;
+    }).finally(() => { collectorProbe = undefined; });
     return collectorProbe;
+  }
+  // Once per provider and window: the collector is set up, yet its sessions work and nothing of it arrives.
+  async function warnSilent(provider) {
+    const label = collectors.providers[provider].label;
+    const answer = await vscode.window.showWarningMessage('Wyarden 3D Monitor: the ' + label + ' collector is set up, but no ' + label +
+      ' event has arrived while a session was working. A session started before setup has to be restarted; otherwise open Status.', 'Open Status');
+    if (answer === 'Open Status') await vscode.commands.executeCommand('wyardenMonitor.status');
   }
   const view = new MonitorView(vscode, context, {
     client, folders, collectors: () => collectorsNow, log: message => log('view', message),
@@ -268,8 +287,11 @@ function activate(context) {
     out.appendLine('Hub: ' + view.hubState + (client.role ? ', this window is the ' + client.role : '') + ', port ' + hub.port);
     for (const provider of providerIds) {
       const c = states[provider];
+      const at = heard.hookAt[provider];
       out.appendLine(collectors.providers[provider].label + ' collector: ' + c.state +
-        (c.folders === undefined ? '' : ' (' + c.installed + ' of ' + c.folders + ' profiles)'));
+        (c.folders === undefined ? '' : ' (' + c.installed + ' of ' + c.folders + ' profiles)') +
+        (Number.isFinite(at) ? ', last event ' + collectors.ago(Date.now() - at) + ' ago' : ', no event since the hub started') +
+        (c.silent ? '. SILENT: its sessions work, but no event of theirs has arrived. Restart a session started before setup.' : ''));
     }
     out.appendLine('This window: ' + windowName() + ' (folders: ' + (folders().map(f => f.name).join(', ') || 'none') + ')');
     try { out.appendLine('Hub figures: ' + JSON.stringify(await client.status(), null, 2)); }

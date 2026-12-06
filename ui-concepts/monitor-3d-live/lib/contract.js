@@ -32,7 +32,8 @@ const LIMITS = {
   perSecond: 200,                        // events from one session; above this they are sampled
   windows: 64,
   lingerMs: 20000,                       // an ended session stays this long, then leaves the scene
-  silentMs: 30 * 60 * 1000               // a session with no end signal and no event for this long has ended
+  silentMs: 30 * 60 * 1000,              // a session with no end signal and no event for this long has ended
+  quietMs: 2 * 60 * 1000                 // a set-up collector silent this long while its sessions work is reported
 };
 
 /* ---------- where the hub keeps its one file ---------- */

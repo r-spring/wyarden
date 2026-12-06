@@ -146,10 +146,11 @@
   feed.onWorkspaces = message => { state.workspaces = message; renderChips(); renderStatus(); renderEmpty(); };
   feed.onHub = message => {
     const selected = model.nodes.get(state.selected);
-    const last = collectorState(selected?.kind)?.state;
+    const told = () => { const c = collectorState(selected?.kind); return (c?.state || '') + (c?.silent ? ' silent' : ''); };
+    const last = told();
     state.hub = message;
     renderStatus();
-    if (selected?.cls === 'agent' && collectorState(selected.kind)?.state !== last) renderInspector();
+    if (selected?.cls === 'agent' && told() !== last) renderInspector();
   };
   // The host says this when the page loads and when the editor's theme changes: light or dark. Until the owner picks a
   // theme for a look, it picks among that look's three; a theme that reads the editor's colours reads them again.
@@ -1058,6 +1059,7 @@
     if (c?.state === 'inactive') return 'Hooks are inactive. ' + RESTART[provider];
     if (c?.state === 'runtime-unavailable') return 'Install Node.js and reopen the editor before setting up this collector.';
     if (c?.state === 'bridge-unavailable') return 'The local collector command is unavailable. Run ' + COMMAND + '.';
+    if (c?.state === 'installed' && c.silent) return 'The collector is set up, but nothing has arrived from it while sessions worked. Restart a session started before setup; otherwise open Status.';
     if (c?.state === 'installed') return 'Live calls appear on the next hook event. ' + RESTART[provider];
     if (c?.state === 'unreadable' || c?.state === 'unavailable') return 'Collector status unavailable. Open Status for details.';
     if (c?.folders === 0) return 'Start the provider once, then run ' + COMMAND + '.';
@@ -1077,6 +1079,7 @@
     const folders = Number(c.folders) || 0, installed = Number(c.installed) || 0;
     const install = ' To install: run ' + COMMAND + ' from the Command Palette.';
     if (!folders) return 'Claude Code collector: no Claude Code account folder was found.';
+    if (c.state === 'installed' && c.silent) return 'Claude Code collector: installed, but nothing has arrived from it while sessions worked. Restart a session started before setup; otherwise open Status.';
     if (c.state === 'installed') return 'Claude Code collector: installed in ' + installed + ' of ' + plural(folders, 'account folder', 'account folders') + ' (exact calls).';
     if (c.state === 'partly') return 'Claude Code collector: installed in ' + installed + ' of ' + plural(folders, 'account folder', 'account folders') + ' (exact calls there; derived elsewhere).' + install;
     return 'Claude Code collector: not installed. Calls are read from transcripts (derived).' + install;
@@ -1086,6 +1089,7 @@
       const c = collectorState(provider);
       if (!c) return [];
       const label = (provider === 'grok' ? 'Grok Build' : N.providerName(provider)) + ' collector: ';
+      if (c.state === 'installed' && c.silent) return [label + 'installed, but nothing has arrived from it while sessions worked.'];
       if (c.state === 'installed') return [label + 'installed.'];
       if (c.state === 'awaiting-approval') return [label + 'awaiting hook approval in /hooks.'];
       if (c.state === 'approval-unknown') return [label + 'approval unknown. Check /hooks.'];

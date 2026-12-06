@@ -17,6 +17,7 @@
 - The instruction files a session loaded, such as `CLAUDE.md`, `AGENTS.md` or a memory file, are shown as files it read, for Claude Code and Grok Build. No tool call reads them, so they were missing. Only their paths are kept. Codex and Antigravity do not record which files they loaded.
 - A shell command’s files show up when the command holds a path in a variable. This covers a name the command sets itself (a text, a list, `Join-Path`), the name of a loop (`foreach`, `for … in`), what a pipe hands to `ForEach-Object`, and the home, temporary and app-data folders. A name set by an earlier command, or worked out while the command runs, is still skipped.
 - A session’s model and effort are read as soon as the monitor opens. Before, they could take ten seconds to appear.
+- **Status** says when each collector last sent an event. When a collector is set up but nothing has arrived from it for two minutes while its provider’s sessions work, the monitor says so once, with **Open Status**. A session started before setup has to be restarted. Before, a collector that failed on every event, as Claude Code’s did in 0.6.7, still showed as installed.
 
 ## 0.6.9
 

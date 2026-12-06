@@ -1076,3 +1076,29 @@ test('Instruction files: each one a session\'s record names is a file the sessio
   const files = [...h.core.models.get('all').nodes.values()].filter(n => n.cls === 'resource' && n.owner === 'claude:i1');
   assert.equal(files.reduce((sum, n) => sum + n.reads, 0), 3, 'each is a file of the session in the model, with one read');
 });
+test('Collector silence: the hub keeps each provider\'s last collector event, and counts the working sessions only their record told of', () => {
+  const h = harness(), q = contract.LIMITS.quietMs;
+  h.win('A', [P], 'all');
+  h.core.ingest({ session: 's1', cwd: P, source: 'transcript', events: [start] });
+  assert.deepEqual(h.core.status().unheard, {}, 'nothing before the hub has run quietMs: a start-up replay counts for nothing');
+  h.clock.add(q);
+  h.core.ingest({ session: 's1', cwd: P, source: 'transcript', events: [{ ev: 'tool.start', call: 'c2', tool: 'Read' }] });
+  let st = h.core.status();
+  assert.deepEqual(st.unheard, { claude: 1 });
+  assert.deepEqual(st.hookAt, {}, 'no collector event yet');
+  h.hook('s2', P, start);
+  st = h.core.status();
+  assert.equal(st.hookAt.claude, T0 + q, 'the time of the provider\'s last collector event');
+  assert.deepEqual(st.unheard, { claude: 1 }, 'a session a collector told of is not unheard; s1 still is');
+  h.clock.add(q + 1);
+  assert.deepEqual(h.core.status().unheard, {}, 'a session that did nothing for quietMs is not counted');
+
+  // The host's rule, from those two figures.
+  const collectors = require('../lib/collectors.js'), now = T0 + 10 * q;
+  assert.equal(collectors.silent({ state: 'installed' }, undefined, 1, now, q), true, 'set up, its sessions worked, never heard from');
+  assert.equal(collectors.silent({ state: 'installed' }, now - q + 1, 1, now, q), false, 'heard from lately');
+  assert.equal(collectors.silent({ state: 'installed' }, now - q, 1, now, q), true, 'heard from, but not lately');
+  assert.equal(collectors.silent({ state: 'installed' }, undefined, 0, now, q), false, 'none of its sessions worked');
+  assert.equal(collectors.silent({ state: 'missing' }, undefined, 1, now, q), false, 'not set up');
+  assert.equal(collectors.silent({ state: 'installed' }, undefined, 1, 0, q), false, 'the hub was never asked');
+});

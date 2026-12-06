@@ -137,4 +137,20 @@ function preview(provider, change, mode, bridge) {
   return { before: side(change.before, false), after: side(change.after, true) };
 }
 
-module.exports = { adapters, providers, planConfig, executable, bridgeFor, dirsFor, status, plan, preview };
+/**
+ * True when a collector is set up but silent: some of its provider's sessions worked in the last `quietMs`
+ * (`unheard`, from the hub, counts those read only from their record), and no collector event of that
+ * provider arrived in the `quietMs` before `heardAt`, the time the hub was asked.
+ */
+function silent(collector, hookAt, unheard, heardAt, quietMs) {
+  if (!collector || collector.state !== 'installed' || !(unheard > 0) || !(heardAt > 0)) return false;
+  return !(Number.isFinite(hookAt) && heardAt - hookAt < quietMs);
+}
+
+/** A duration for a person: "12 s", "4 min", "3 h". */
+function ago(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 90 ? s + ' s' : s < 90 * 60 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h';
+}
+
+module.exports = { adapters, providers, planConfig, executable, bridgeFor, dirsFor, status, plan, preview, silent, ago };

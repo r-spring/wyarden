@@ -74,6 +74,7 @@ function createHubCore(options = {}) {
   const silentMs = Number.isFinite(options.silentMs) ? options.silentMs : LIMITS.silentMs;
   // A session file can be missed for one pass while the CLI rewrites it; a session ends on the second miss.
   const goneAfter = Number.isInteger(options.goneAfter) && options.goneAfter > 0 ? options.goneAfter : 2;
+  const QUIET_MS = LIMITS.quietMs;
   const started = now();
 
   const sessions = new Map();       // key -> session record; Map order is not used for recency
@@ -85,6 +86,8 @@ function createHubCore(options = {}) {
   const counts = { received: 0, applied: 0, duplicates: 0, rejected: 0, tooLarge: 0, ignored: 0, replayed: 0 };
   const info = { role: 'thread', tails: 0, off: [] };
   let seq = 0, windowSeq = 0, lastHookAt = null, wsPending = false;
+  // Each provider's last collector event: a collector that is set up but never heard from is shown as such.
+  const hookAt = {};
 
   const core = {
     onSend: () => {},
@@ -266,7 +269,7 @@ function createHubCore(options = {}) {
     // A replayed payload is a transcript payload like any other: the same duplicates, the same "hook wins".
     if (s && out.source === 'transcript' && s.hookSeen) { counts.ignored++; return; }
     if (payload && typeof payload === 'object' && payload._wy && typeof payload._wy === 'object' && payload._wy.replay === true) counts.replayed++;
-    if (out.source === 'hook') lastHookAt = t;
+    if (out.source === 'hook') { lastHookAt = t; hookAt[out.agent] = t; }
     if (!s) s = makeSession(out.agent, out.session, out.key, t);
     const moved = setCwd(s, out.cwd, out.root);
     if (out.source === 'hook' && !s.hookSeen) { s.hookSeen = true; markWorkspaces(); }
@@ -728,8 +731,12 @@ function createHubCore(options = {}) {
     // `shown`: the live sessions, each in some model. `elsewhere`: those of them no window owns. `hidden` stays for readers of an earlier status: none is.
     let shown = 0, elsewhere = 0;
     const hidden = 0, sources = { hook: 0, transcript: 0, sessionsFile: 0 };
+    // `unheard`: per provider, the live sessions that worked in the last QUIET_MS and were read only from their
+    // record, never from a collector. Counted once the hub has run that long, so a start-up replay counts for nothing.
+    const t = now(), unheard = {};
     for (const s of sessions.values()) {
       if (!s.ended) { shown++; if (!s.owners.length) elsewhere++; }
+      if (!s.ended && !s.hookSeen && s.best === 'transcript' && t - started >= QUIET_MS && t - s.lastAt <= QUIET_MS) unheard[s.agent] = (unheard[s.agent] || 0) + 1;
       if (s.best === 'hook') sources.hook++; else if (s.best === 'transcript') sources.transcript++; else if (s.best === 'sessions-file') sources.sessionsFile++;
       else if (s.best === 'codex:app-server') sources.codexAppServer = (sources.codexAppServer || 0) + 1;
       else if (s.best === 'process') sources.process = (sources.process || 0) + 1;
@@ -737,7 +744,7 @@ function createHubCore(options = {}) {
     return {
       epoch, upMs: now() - started, role: info.role, windows: windows.size, workspaces: workspaces.size,
       sessions: { known: sessions.size, shown, hidden, elsewhere }, events: Object.assign({}, counts), sources,
-      tails: info.tails, lastHookAt, off: info.off.slice(), seq
+      tails: info.tails, lastHookAt, hookAt: Object.assign({}, hookAt), unheard, off: info.off.slice(), seq
     };
   };
 
