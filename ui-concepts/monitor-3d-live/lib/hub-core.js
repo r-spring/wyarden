@@ -65,6 +65,7 @@ function parseNodeId(id) {
 
 function createHubCore(options = {}) {
   const Model = options.Model || require('../media/model.js');
+  const COUNTS = require('../media/model.js').COUNTS;   // a test's own Model may not say them
   const normaliser = options.normaliser || { feed: () => null, forget() {} };
   const now = typeof options.now === 'function' ? options.now : Date.now;
   const schedule = typeof options.schedule === 'function' ? options.schedule
@@ -197,10 +198,11 @@ function createHubCore(options = {}) {
     if (!s.owners.length) names.push([s.root && contract.cleanName(s.root.name), NO_WINDOW].filter(Boolean).join(' · '));
     return contract.cleanText(names.join(', '), TITLE_MAX);
   }
-  /** What a session.start carries: its root's name, its workspace's name, and, when known, its tab's title, model and effort. */
+  /** What a session.start carries: its root's name, its workspace's name, and, when known, its tab's title, model, effort and context. */
   const startFields = s => Object.assign(rootField(s), typeof s.title === 'string' ? { title: s.title } : {},
     { space: spaceOf(s) }, s.status === 'present' && !s.hookSeen ? { source: 'process' } : {},
-    s.model ? { model: s.model } : {}, s.effort ? { effort: s.effort } : {});
+    s.model ? { model: s.model } : {}, s.effort ? { effort: s.effort } : {},
+    ...COUNTS.filter(k => Number.isSafeInteger(s[k]) && s[k] > 0).map(k => ({ [k]: s[k] })));
   const waitReason = waitingFor => /permission/i.test(waitingFor || '') ? 'permission' : 'question';
   /** The status a session-file session had, as events, so a workspace that opens later shows it as it is. */
   function statusEvents(s, t, src, from, to) {
@@ -247,7 +249,10 @@ function createHubCore(options = {}) {
   /** One event of a known session, from any source. */
   function onEvent(s, e, t) {
     s.lastAt = t;
-    if (e.ev === 'session.start' || e.ev === 'session.info') for (const k of ['model', 'effort']) if (typeof e[k] === 'string' && e[k]) s[k] = e[k];
+    if (e.ev === 'session.start' || e.ev === 'session.info') {
+      for (const k of ['model', 'effort']) if (typeof e[k] === 'string' && e[k]) s[k] = e[k];
+      for (const k of COUNTS) if (Number.isSafeInteger(e[k])) s[k] = e[k];
+    }
     // It speaks again: the drop is called off. A new name is not speaking.
     if (s.ended && e.ev !== 'session.end' && e.ev !== 'session.info') {
       s.ended = false;
@@ -388,11 +393,12 @@ function createHubCore(options = {}) {
     return [...sessions.values()].filter(s => !s.ended)
       .map(s => ({ key: s.key, agent: s.agent, session: s.session, transcript: typeof s.transcript === 'string' ? s.transcript : null }));
   };
-  /** A session's model and effort as its record says them: one session.info when either changed. */
+  /** A session's model and effort, and how full its context is, as its record says them: one session.info when any changed. */
   core.setFacts = function setFacts(key, facts, time) {
     const s = sessions.get(key), t = Number.isFinite(time) ? time : now(), extra = {};
     if (!s || s.ended || !facts) return;
     for (const k of ['model', 'effort']) if (typeof facts[k] === 'string' && facts[k] && facts[k].length <= TITLE_MAX && facts[k] !== s[k]) extra[k] = facts[k];
+    for (const k of COUNTS) if (Number.isSafeInteger(facts[k]) && facts[k] > 0 && facts[k] < 1e9 && facts[k] !== s[k]) extra[k] = facts[k];
     if (Object.keys(extra).length) hubEvent(s, t, 'session.info', s.agent + ':record', extra);
   };
   /** The instruction files a session's record says it loaded (lib/session-facts.js readInstructions): each is a file

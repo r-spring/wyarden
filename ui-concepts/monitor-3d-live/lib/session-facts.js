@@ -38,6 +38,38 @@ const PICK = {
   grok: r => ({ model: r.current_model_id, effort: r.reasoning_effort })
 };
 
+/**
+ * How full the session's context is: the tokens its last model call held, read from the newest record that says it.
+ * Seen on this machine on 6 December 2026:
+ *   Claude Code 2.1.335: a reply's message.usage, {input_tokens, cache_creation_input_tokens, cache_read_input_tokens, output_tokens}.
+ *   Codex CLI 0.173: {type: "event_msg", payload: {type: "token_count", info: {last_token_usage: {total_tokens}, model_context_window}}}.
+ *   Grok Build 1.0.104: an update's params._meta.totalTokens in updates.jsonl.
+ *   Antigravity: each model call's {input_tokens, cache_read_tokens, output_tokens} in its transcript.
+ * Only Codex says how large the context is. Numbers only leave this file.
+ */
+const count = (...values) => { let sum = 0; for (const v of values) if (Number.isSafeInteger(v) && v >= 0) sum += v; return sum; };
+const CONTEXT = {
+  claude: r => { const u = r.type === 'assistant' && r.message && r.message.usage; return u ? { context: count(u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens, u.output_tokens) } : null; },
+  codex: r => { const i = r.type === 'event_msg' && r.payload && r.payload.type === 'token_count' && r.payload.info; return i && i.last_token_usage ? { context: i.last_token_usage.total_tokens, contextMax: i.model_context_window } : null; },
+  grok: r => (r.params && r.params._meta && Number.isSafeInteger(r.params._meta.totalTokens) ? { context: r.params._meta.totalTokens } : null),
+  antigravity: r => (Number.isSafeInteger(r.input_tokens) ? { context: count(r.input_tokens, r.cache_read_tokens, r.output_tokens) } : null)
+};
+const TOKENS = n => Number.isSafeInteger(n) && n > 0 && n < 1e9;
+/** The newest record in these lines that says how full the context is: {context, contextMax?}, or null. A reply with no tokens (Claude Code's own) is passed over. */
+function newestContext(text, pick) {
+  const lines = text.split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (!line || line[0] !== '{' || !/token/i.test(line)) continue;
+    let r;
+    try { r = JSON.parse(line); } catch { continue; }
+    const found = r && typeof r === 'object' ? pick(r) : null;
+    if (!found || !TOKENS(found.context)) continue;
+    return TOKENS(found.contextMax) ? { context: found.context, contextMax: found.contextMax } : { context: found.context };
+  }
+  return null;
+}
+
 /** The fields that have a name's shape. Claude Code writes "<synthetic>" for a reply it made itself: not a model. */
 function clean(found) {
   const out = {};
@@ -67,7 +99,7 @@ function newest(text, pick) {
 }
 
 /**
- * async readFacts(file, agent) -> { model?, effort? }
+ * async readFacts(file, agent) -> { model?, effort?, context?, contextMax? }
  *   file   the session's record: Claude's transcript, Codex's rollout, Grok's updates.jsonl, Antigravity's transcript
  *   agent  'claude' | 'codex' | 'grok' | 'antigravity'
  */
@@ -75,13 +107,17 @@ async function readFacts(file, agent) {
   try {
     const pick = Object.prototype.hasOwnProperty.call(PICK, agent) ? PICK[agent] : null;
     if (!pick || typeof file !== 'string' || file.length > C.MAX_PATH || file.includes('\0') || !path.isAbsolute(file) || C.isNetworkPath(file)) return {};
-    if (agent === 'grok') file = path.join(path.dirname(file), GROK_SUMMARY);
     const st = await fs.promises.stat(file);
     if (!st.isFile()) return {};
-    if (agent === 'grok') return st.size > WINDOW ? {} : clean(pick(JSON.parse(await fs.promises.readFile(file, 'utf8'))));
-    const tail = await readRange(file, Math.max(0, st.size - WINDOW), Math.min(WINDOW, st.size));
-    const found = newest(tail.toString('utf8'), pick) || (st.size > WINDOW ? newest((await readRange(file, 0, WINDOW)).toString('utf8'), pick) : null);
-    return found || {};
+    // The context is in the record's last lines, as a model name is (Grok Build's, in updates.jsonl, not its summary).
+    const tail = (await readRange(file, Math.max(0, st.size - WINDOW), Math.min(WINDOW, st.size))).toString('utf8');
+    const context = newestContext(tail, CONTEXT[agent]) || {};
+    if (agent === 'grok') {
+      const summary = path.join(path.dirname(file), GROK_SUMMARY), sst = await fs.promises.stat(summary).catch(() => null);
+      return Object.assign(sst && sst.isFile() && sst.size <= WINDOW ? clean(pick(JSON.parse(await fs.promises.readFile(summary, 'utf8')))) : {}, context);
+    }
+    const found = newest(tail, pick) || (st.size > WINDOW ? newest((await readRange(file, 0, WINDOW)).toString('utf8'), pick) : null);
+    return Object.assign(found || {}, context);
   } catch {
     return {};                                       // missing, mid-write or unreadable: looked at again later
   }

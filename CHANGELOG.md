@@ -27,6 +27,7 @@
 - **Ctrl+F**, or **/**, finds a node by name: a session (by provider, tab title or folder), a subagent, a tool, a file or an MCP server. **Enter** selects the match and moves the view to it.
 - After an update, the first window you reload takes the hub over from a window that still runs the older version, so you no longer have to reload every window for the new hub. This works from 0.6.10 on: a 0.6.9 hub stays until its own window reloads.
 - With your system set to reduce motion, the **Motion** button reads **Motion off**, with the reason in its tooltip. Before, its longer label cut the look’s name short in a narrow tab.
+- A session’s details say how full its context is, in tokens, read from its record for Claude Code, Codex, Grok Build and Antigravity. Codex also records its context’s size, so its sessions show the share used, as in **64k of 256k tokens (25 %)**.
 
 ## 0.6.9
 

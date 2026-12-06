@@ -1056,6 +1056,15 @@ test('Model and effort: a session\'s record names them once in session.info, aga
   assert.deepEqual(h.records('X').map(e => [e.ev, e.model, e.effort]), [['session.info', undefined, 'max']], 'the same again, a name too long, or no such session: nothing');
   const agent = h.core.models.get('all').nodes.get('a:claude:m1');
   assert.deepEqual([agent.model, agent.effort], ['claude-opus-5-5', 'max']);
+  // How full its context is: said when it changes; a strange count is not; a window attached later has it on its start.
+  h.clear();
+  h.core.setFacts('claude:m1', { model: 'claude-opus-5-5', context: 42000, contextMax: 200000 }, 4000);
+  h.core.setFacts('claude:m1', { context: 42000, contextMax: -1 }, 4500);
+  assert.deepEqual(h.records('X').map(e => [e.ev, e.model, e.context, e.contextMax]), [['session.info', undefined, 42000, 200000]]);
+  assert.deepEqual([agent.context, agent.contextMax], [42000, 200000]);
+  h.win('B', [P], kP);
+  const late = M.load(h.records('B')[0].state).nodes.get('a:claude:m1');
+  assert.deepEqual([late.context, late.contextMax], [42000, 200000]);
 });
 
 test('Instruction files: each one a session\'s record names is a file the session read, said once; one outside the root keeps its name and whole path', () => {

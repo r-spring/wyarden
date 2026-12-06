@@ -172,6 +172,13 @@
     const outcome = n.lastOk ? 'ok' : 'failed (' + (n.lastError || 'failed') + ')';
     return outcome + (n.lastMs == null ? '' : ', ' + n.lastMs + ' ms');
   };
+  /** How full an agent's context is, as "48k tokens", or "48k of 258k tokens (19 %)" when its tool says the size. '' until known. */
+  const kilo = v => (v >= 1000 ? Math.round(v / 1000) + 'k' : String(v));
+  const contextOf = n => {
+    if (!Number.isSafeInteger(n.context) || n.context <= 0) return '';
+    if (!Number.isSafeInteger(n.contextMax) || n.contextMax <= 0) return kilo(n.context) + ' tokens';
+    return kilo(n.context) + ' of ' + kilo(n.contextMax) + ' tokens (' + Math.round(100 * n.context / n.contextMax) + ' %)';
+  };
   const ownerLabel = (n, model) => { const s = model.sessions.get(n.owner); const a = s && model.nodes.get(s.agentId); return a ? sessionName(a) : ''; };
 
   const callStatus = c => c.ok == null ? 'end not observed' : c.ok ? 'ok' :
@@ -238,7 +245,7 @@
       fact('Provider', providerName(n.kind)); fact('Tab title', text(n.title)); fact('Workspace', text(n.space));
       fact('Folder', n.root || 'not reported yet');
       fact('Calls', sourceOf(n));
-      fact('Model', n.model); fact('Column', n.col + 1);
+      fact('Model', n.model); fact('Context', contextOf(n)); fact('Column', n.col + 1);
       if (n.wait) fact('Waiting for', n.wait.why + (n.wait.tool ? ' for ' + n.wait.tool : '') + ' (' + n.wait.grade + ')');
       fact('Calls made', n.calls + ', ' + n.open + ' open, ' + n.failed + ' failed');
       fact('Subagents', [...s.nodes].filter(id => (model.nodes.get(id) || {}).cls === 'subagent').length);
@@ -391,7 +398,7 @@
     return parts.join(' · ');
   }
 
-  const api = { order, move, line, find, describe, clock, opens, act, sourceOf, providerName, providerOf, agentName,
+  const api = { order, move, line, find, describe, clock, opens, act, sourceOf, contextOf, providerName, providerOf, agentName,
     TIME_CHOICES, TIME_DEFAULTS, timeSettings, validTime, span, ago, when, fullTime };
   if (inNode) module.exports = api; else root.MonitorNav = api;
 })(typeof window === 'undefined' ? globalThis : window);

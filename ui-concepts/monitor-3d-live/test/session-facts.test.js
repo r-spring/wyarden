@@ -35,6 +35,27 @@ test('each tool\'s newest model and effort; a cut line, a made-up model and a st
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('how full each tool\'s context is: the newest record that says it; a reply with no tokens and a strange count are passed over; only Codex says the size', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wyf-'));
+  try {
+    const put = (name, text) => { const f = path.join(dir, name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+    const claude = put('c.jsonl', lines([
+      { type: 'assistant', effort: 'xhigh', message: { model: 'claude-opus-5-5', usage: { input_tokens: 10, cache_creation_input_tokens: 2000, cache_read_input_tokens: 40000, output_tokens: 500 } } },
+      { type: 'assistant', message: { model: '<synthetic>', usage: { input_tokens: 0, output_tokens: 0 } } }]));
+    assert.deepEqual(await readFacts(claude, 'claude'), { model: 'claude-opus-5-5', effort: 'xhigh', context: 42510 });
+    const codex = put('x.jsonl', lines([
+      { type: 'turn_context', payload: { model: 'gpt-6.2-astra', effort: 'max' } },
+      { type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { total_tokens: 64000 }, model_context_window: 256000 } } },
+      { type: 'event_msg', payload: { type: 'token_count', info: null } }]));
+    assert.deepEqual(await readFacts(codex, 'codex'), { model: 'gpt-6.2-astra', effort: 'max', context: 64000, contextMax: 256000 });
+    const grok = put('g/updates.jsonl', lines([{ params: { _meta: { totalTokens: 9000 } } }, { params: { _meta: { totalTokens: -4 } } }]));
+    put('g/summary.json', JSON.stringify({ current_model_id: 'grok-4.7-build-fast' }));
+    assert.deepEqual(await readFacts(grok, 'grok'), { model: 'grok-4.7-build-fast', context: 9000 });
+    const anti = put('a.jsonl', lines([{ model: 'gemini-4-carbon-high', input_tokens: 1200, cache_read_tokens: 300, output_tokens: 50 }]));
+    assert.deepEqual(await readFacts(anti, 'antigravity'), { model: 'gemini-4-carbon-high', context: 1550 });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('the instruction files a record names: their paths and nothing else, the start once and then only what is new; Grok\'s list beside its record', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wyf-'));
   try {

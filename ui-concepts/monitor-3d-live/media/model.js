@@ -25,6 +25,7 @@
     'mcp.start', 'mcp.end', 'subagent.start', 'subagent.stop', 'wait.start', 'wait.end', 'session.info'];
   const TITLE_MAX = 120;       // a session's title, as its tab shows it; and the name of the workspace it works in
   const INFO = ['title', 'space', 'model', 'effort'];   // what session.info, and session.start, may say about a session besides its state
+  const COUNTS = ['context', 'contextMax'];             // and how full its context is, in tokens
   const AGENT_KINDS = ['claude', 'codex', 'grok', 'antigravity'];
   const CLASSES = ['agent', 'subagent', 'tool', 'resource', 'mcp'];
   const CLASS_NAME = { agent: 'Agent', subagent: 'Subagent', tool: 'Tool', resource: 'Resource', mcp: 'MCP server', stack: 'Stack' };
@@ -83,7 +84,8 @@
     if (e.ev === 'subagent.start' || e.ev === 'subagent.stop') need('sub');
     if (e.ev === 'session.start' || e.ev === 'session.info') {
       for (const k of INFO) if (e[k] !== undefined && (typeof e[k] !== 'string' || e[k].length > TITLE_MAX)) fail(e.ev + ': ' + k + ' must be a short text');
-      if (e.ev === 'session.info' && !INFO.some(k => typeof e[k] === 'string')) fail('session.info: nothing to say');
+      for (const k of COUNTS) if (e[k] !== undefined && !(Number.isSafeInteger(e[k]) && e[k] > 0 && e[k] < 1e9)) fail(e.ev + ': ' + k + ' must be a count of tokens');
+      if (e.ev === 'session.info' && !INFO.some(k => typeof e[k] === 'string') && !COUNTS.some(k => e[k] !== undefined)) fail('session.info: nothing to say');
     }
     if (e.ev === 'wait.start' && !WHYS.includes(e.why)) fail('wait.start: unknown why "' + e.why + '"');
     if (e.ev === 'turn.end' && !OUTCOMES.includes(e.outcome)) fail('turn.end: unknown outcome "' + e.outcome + '"');
@@ -513,6 +515,7 @@
       }
       // The title of the session's tab: on its start when it is known then, and in an event of its own when it changes.
       if (e.ev === 'session.start' || e.ev === 'session.info') for (const k of INFO) if (typeof e[k] === 'string') agent[k] = e[k];
+      if (e.ev === 'session.start' || e.ev === 'session.info') for (const k of COUNTS) if (Number.isSafeInteger(e[k])) agent[k] = e[k];
       switch (e.ev) {
         case 'session.info': break;                              // a name is not a state: nothing else changes
         case 'session.start':
@@ -747,7 +750,7 @@
   const api = {
     Model, create: () => new Model(), load, validate, groupOf,
     VERSION, EVENTS, AGENT_KINDS, CLASSES, CLASS_NAME, RESOURCE_KINDS, TOUCH_KINDS, OPS, WHYS, OUTCOMES, STATES,
-    HISTORY, MEMBER_CAP, PORT_CAP, STACK_CAP, ARC_CAP, STALE_MS, TITLE_MAX
+    HISTORY, MEMBER_CAP, PORT_CAP, STACK_CAP, ARC_CAP, STALE_MS, TITLE_MAX, COUNTS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MonitorModel = api;
 })(typeof window === 'undefined' ? globalThis : window);
