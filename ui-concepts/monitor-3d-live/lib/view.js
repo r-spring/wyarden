@@ -35,6 +35,9 @@ const SCOPE_KEY = 'wyardenMonitor.scope';
 const HUB_STATES = ['connecting', 'up', 'blocked', 'stopped'];
 const THEMES_SETTING = 'wyardenMonitor.themes';
 const THEME_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+/** Ids a shipped theme had before, and the id it has now (media/themes.js RENAMED says the same to the page): the owner's
+    colours under an old id are moved to the new one (renameOldThemes). */
+const RENAMED_THEMES = Object.freeze({ lcars: 'elbows' });
 /** How the page writes times: each setting under wyardenMonitor.timestamps and its choices (media/nav.js TIME_CHOICES). */
 const TIME_SETTING = 'wyardenMonitor.timestamps';
 const TIME_CHOICES = Object.freeze({ style: ['time-and-age', 'time', 'age', 'off'], clock: ['24-hour', '12-hour'], seconds: [true, false], timeZone: ['local', 'utc'] });
@@ -548,6 +551,22 @@ class MonitorView {
     for (const [key, value] of Object.entries(colours)) entry[key] = typeof value === 'string' ? value : Object.assign({}, plain(had[key]) ? had[key] : {}, value);
     await this.vscode.workspace.getConfiguration().update(THEMES_SETTING, Object.assign({}, all, { [theme]: entry }), this.vscode.ConfigurationTarget.Global);
   }
+  /** The owner's colours under a theme's old id (RENAMED_THEMES) move to its new id, in the same place, and a theme of
+      theirs made from an old id is made from the new one. Run once at start. Nothing is written when there is nothing to
+      move; an entry already under the new id wins, and the old one is left where it is. */
+  async renameOldThemes() {
+    const config = this.vscode.workspace && typeof this.vscode.workspace.getConfiguration === 'function' ? this.vscode.workspace.getConfiguration() : null;
+    if (!config || typeof config.inspect !== 'function') return;
+    const all = this.ownThemes(), own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+    let moved = false;
+    const out = Object.entries(all).map(([id, entry]) => {
+      const now = own(RENAMED_THEMES, id) && !own(all, RENAMED_THEMES[id]) ? RENAMED_THEMES[id] : id;
+      const base = plain(entry) && typeof entry.base === 'string' && own(RENAMED_THEMES, entry.base) ? RENAMED_THEMES[entry.base] : null;
+      if (now !== id || base) moved = true;
+      return [now, base ? Object.assign({}, entry, { base }) : entry];
+    });
+    if (moved) await config.update(THEMES_SETTING, Object.fromEntries(out), this.vscode.ConfigurationTarget.Global);
+  }
   /** "Reset colours…": the owner's entry for a theme leaves the settings, once they have said yes. The last one out takes the setting with it. */
   async resetTheme(theme) {
     if (!Object.prototype.hasOwnProperty.call(this.ownThemes(), theme)) return;
@@ -568,4 +587,4 @@ class MonitorView {
   }
 }
 
-module.exports = { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, SCOPE_KEY, THEMES_SETTING, TIME_SETTING, TIME_CHOICES, ALERT_SETTING, ALERT_CHOICES, policy, fillTemplate, validScope, checkThemeEdit, checkThemeColours, checkSetting };
+module.exports = { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, SCOPE_KEY, THEMES_SETTING, RENAMED_THEMES, TIME_SETTING, TIME_CHOICES, ALERT_SETTING, ALERT_CHOICES, policy, fillTemplate, validScope, checkThemeEdit, checkThemeColours, checkSetting };

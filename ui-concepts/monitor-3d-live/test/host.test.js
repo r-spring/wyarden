@@ -406,6 +406,20 @@ test('"Reset colours…" takes the owner\'s entry for a theme out of the setting
   assert.deepEqual(calls[1], ['update', THEMES_SETTING, undefined, 1], 'the last one out takes the setting with it');
 });
 
+test('the owner\'s colours under a renamed theme\'s old id move to its new id once, in their place; an entry under the new id wins', async t => {
+  const { vscode, view } = makeView(t);
+  const { calls, store } = withSettings(vscode, { lcars: { accent: '#00ffcc' }, 'my-room': { base: 'lcars', bg: '#101010' }, paper: { bg: '#ffffff' } });
+  await view.renameOldThemes();
+  assert.deepEqual(store.value, { elbows: { accent: '#00ffcc' }, 'my-room': { base: 'elbows', bg: '#101010' }, paper: { bg: '#ffffff' } });
+  assert.deepEqual(Object.keys(store.value), ['elbows', 'my-room', 'paper']);
+  assert.deepEqual(calls.map(c => [c[0], c[1], c[3]]), [['update', THEMES_SETTING, 1]], 'in the user\'s own settings');
+  calls.length = 0;
+  await view.renameOldThemes();
+  store.value = { lcars: { bg: '#000000' }, elbows: { bg: '#111111' } };
+  await view.renameOldThemes();
+  assert.deepEqual(calls, [], 'nothing left to move, and nothing taken from an entry under the new id');
+});
+
 test('"All settings…" opens the editor\'s settings at this extension, and changes nothing', async t => {
   const { vscode, view } = makeView(t);
   const { calls } = withSettings(vscode, undefined);

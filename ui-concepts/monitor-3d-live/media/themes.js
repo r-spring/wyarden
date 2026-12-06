@@ -53,6 +53,11 @@
   /** The page dressings a theme may name in `chrome`: each is media/chrome-<name>.css, keyed on <html data-chrome>. A
       look names its own theme's in `look.chrome` (Elbow Room does); it dresses the page in that theme alone, under any look. */
   const CHROMES = ['elbows'];
+  /** Ids a shipped look and its theme had before: a look or theme saved under an old id, and the owner's colours kept
+      under one, are read as the id it has now. lib/view.js moves the owner's colours to the new id once (RENAMED_THEMES). */
+  const RENAMED = { lcars: 'elbows' };
+  /** The id `id` has now. */
+  const renamed = id => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(RENAMED, id) ? RENAMED[id] : id);
 
   const copy = value => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
   const has = (object, key) => !!object && Object.prototype.hasOwnProperty.call(object, key);
@@ -172,12 +177,16 @@
     const out = new Map(themes), problems = [];
     if (setting === undefined || setting === null) return { themes: out, problems };
     if (typeof setting !== 'object' || Array.isArray(setting)) return { themes: out, problems: ['wyardenMonitor.themes must be an object of themes'] };
-    for (const [id, entry] of Object.entries(setting).slice(0, 64)) {
-      if (!ID.test(id)) { problems.push('"' + id + '": an id is lower case letters, digits and hyphens'); continue; }
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) { problems.push(id + ': must be an object'); continue; }
-      const shippedOne = themes.get(id), base = shippedOne || themes.get(typeof entry.base === 'string' && themes.has(entry.base) ? entry.base : 'nexus') || themes.values().next().value;
+    for (const [key, entry] of Object.entries(setting).slice(0, 64)) {
+      if (!ID.test(key)) { problems.push('"' + key + '": an id is lower case letters, digits and hyphens'); continue; }
+      // An entry under a theme's old id is that theme's, unless the setting has one under its new id too.
+      const id = renamed(key);
+      if (id !== key && has(setting, id)) continue;
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) { problems.push(key + ': must be an object'); continue; }
+      const from = renamed(entry.base);
+      const shippedOne = themes.get(id), base = shippedOne || themes.get(typeof from === 'string' && themes.has(from) ? from : 'nexus') || themes.values().next().value;
       const change = readEntry(entry);
-      problems.push(...change.problems.map(p => id + ': ' + p));
+      problems.push(...change.problems.map(p => key + ': ' + p));
       const theme = { id, name: change.name || (shippedOne ? base.name : id), edited: !!shippedOne, own: !shippedOne };
       if (base.chrome) theme.chrome = base.chrome;          // a theme made from one that dresses the page is dressed the same
       if (typeof base.fromPage === 'function') theme.fromPage = read => over(base.fromPage(read), change);     // the editor's colours, then the owner's
@@ -193,6 +202,6 @@
     return Object.assign({ name: theme.name, kind: theme.kind }, copy(theme.palette), copy(theme.page || {}));
   }
 
-  const api = { COLOURS, PAGE_COLOURS, GROUP_KEYS, ORDER, OWN, CHROMES, fromLook, shipped, presets, chosen, apply, withOwn, readEntry, seed, isColour };
+  const api = { COLOURS, PAGE_COLOURS, GROUP_KEYS, ORDER, OWN, CHROMES, RENAMED, renamed, fromLook, shipped, presets, chosen, apply, withOwn, readEntry, seed, isColour };
   if (inNode) module.exports = api; else root.MonitorThemes = api;
 })(typeof window === 'undefined' ? globalThis : window);

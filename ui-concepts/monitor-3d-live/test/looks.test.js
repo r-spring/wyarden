@@ -1126,6 +1126,13 @@ test('Elbow Room dresses the page too: every look that wears it is told so, a th
   const { themes, problems: wrong } = TH.withOwn(THEMES, { elbows: { accent: '#00ffcc' }, 'my-room': { name: 'Room', base: 'elbows' }, 'my-dusk': { base: 'paper' } });
   assert.deepEqual(wrong, []);
   assert.deepEqual(['elbows', 'my-room', 'my-dusk'].map(id => TH.apply(LOOKS.nexus, themes.get(id)).chrome), ['elbows', 'elbows', '']);
+  // Its old id (themes.js RENAMED; lib/view.js moves the owner's colours from it once): an entry under it is this theme's,
+  // unless one is under the new id too, and a theme made from it is made from this one.
+  assert.deepEqual(require('../lib/view.js').RENAMED_THEMES, TH.RENAMED);
+  const old = TH.withOwn(THEMES, { lcars: { accent: '#00ffcc' }, 'my-old': { base: 'lcars' } });
+  assert.deepEqual(old.problems, []);
+  assert.deepEqual([old.themes.has('lcars'), old.themes.get('elbows').edited, old.themes.get('elbows').palette.accent, old.themes.get('my-old').chrome], [false, true, '#00ffcc', 'elbows']);
+  assert.equal(TH.withOwn(THEMES, { lcars: { accent: '#00ffcc' }, elbows: { accent: '#123456' } }).themes.get('elbows').palette.accent, '#123456');
   // An agent is told apart by its provider's colour, as in NEXUS: the same four hues (orange, blue, purple, green), within 20 degrees.
   const hue = hex => {
     const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), max = Math.max(r, g, b), d = max - Math.min(r, g, b);
@@ -1708,7 +1715,9 @@ describe('the looks in a headless browser', () => {
     // Motion: what keeps moving in the dress is there only while Motion is on.
     await h.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     try {
-      await openScene({ width: 1280, height: 720 }, { v: 1, look: 'nexus', themes: { nexus: 'elbows' } });
+      // A look and its theme saved under their old id: read as Elbow Room.
+      await openScene({ width: 1280, height: 720 }, { v: 1, look: 'lcars', themes: { lcars: 'lcars' } });
+      assert.deepEqual(await h.eval('[Monitor3D.state.look, document.documentElement.dataset.theme, document.documentElement.dataset.chrome]'), ['elbows', 'elbows', 'elbows']);
       const moving = `[document.documentElement.dataset.motion || 'off', getComputedStyle(document.querySelector('.stage'), '::after').content !== 'none', getComputedStyle(document.querySelector('.work'), '::before').animationName]`;
       assert.deepEqual(await h.eval(moving), ['off', false, 'none']);
       await clickOn('#motion');

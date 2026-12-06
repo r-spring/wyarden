@@ -123,6 +123,7 @@ function activate(context) {
     if (e.affectsConfiguration(THEMES_SETTING)) view.sendThemes();
     if (e.affectsConfiguration(TIME_SETTING) || e.affectsConfiguration(ALERT_SETTING)) view.sendSettings();
   }));
+  void view.changeThemes(() => view.renameOldThemes());        // the owner's colours for a renamed theme move to its new id, once
 
   /* ---------- the sidebar ---------- */
 
