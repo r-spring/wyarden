@@ -11,8 +11,13 @@ const LABELS = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', anti
 const list = value => (Array.isArray(value) ? value : []);
 const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
 
-function createAlerts() {
-  let waitingBefore = new Set(), clashesBefore = new Set(), first = true;
+// A new hub (the old one's window closed, or it handed over) rebuilds its sessions from their records over a few
+// discovery rounds: what it lists in that time is what was there already, and is not told again.
+const SETTLE_MS = 20000;
+
+function createAlerts(options = {}) {
+  const now = typeof options.now === 'function' ? options.now : Date.now;
+  let waitingBefore = new Set(), clashesBefore = new Set(), first = true, settleUntil = 0;
   /**
    * The alerts a `workspaces` message brings this window.
    *   context.own      this window's workspace key
@@ -21,8 +26,10 @@ function createAlerts() {
    *   context.clash    the owner wants clashes told
    * Returns [{ kind: 'waiting', key, agent, why, tool, title, folder } | { kind: 'clash', id, sessions, path }].
    */
-  return function next(message, context) {
+  function next(message, context) {
     if (!message || typeof message !== 'object' || !Array.isArray(message.waiting)) return [];
+    const settling = now() < settleUntil;
+    if (settling) first = true;                       // this message only adds to what was there
     const mine = owners => (list(owners).length ? list(owners).includes(context.own) : !!context.hub);
     const out = [], waitingNow = new Set(), clashesNow = new Set();
     for (const w of list(message.waiting)) {
@@ -39,12 +46,17 @@ function createAlerts() {
       if (first || clashesBefore.has(c.id) || !context.clash || !mine(c.owners)) continue;
       out.push({ kind: 'clash', id: c.id, sessions: c.sessions.map(k => text(k, 200)), path: text(c.path, 300) });
     }
+    // While settling, what was there before is kept too: a session the new hub has not found again yet is not new when it does.
+    if (settling) { for (const id of waitingBefore) waitingNow.add(id); for (const id of clashesBefore) clashesNow.add(id); }
     waitingBefore = waitingNow;
     // A clash stays told while the hub still lists it; one that comes back after it left is told again.
     clashesBefore = clashesNow;
     first = false;
     return out;
-  };
+  }
+  /** A hello from a hub, the first or a new one: for SETTLE_MS, what it lists is taken as already there. */
+  next.hello = () => { settleUntil = now() + SETTLE_MS; };
+  return next;
 }
 
 /** The sentence a notification shows. */
@@ -59,4 +71,4 @@ function sentence(alert) {
     : who + ' is waiting for your answer.';
 }
 
-module.exports = { createAlerts, sentence };
+module.exports = { createAlerts, sentence, SETTLE_MS };

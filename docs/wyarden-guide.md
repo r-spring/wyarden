@@ -11,7 +11,7 @@ Use Wyarden to see coding-agent activity in the folders you have open in VS Code
 
 ## 1. Install Wyarden
 
-You need Windows or Linux and VS Code 1.88 or later, VSCodium, or an equivalent Code – OSS build. Install Wyarden in each editor profile whose windows you want to monitor.
+You need Windows or Linux and VS Code 1.88 or later, VSCodium, or an equivalent Code – OSS build. macOS support is experimental: it has not yet been tried on a real Mac. Install Wyarden in each editor profile whose windows you want to monitor.
 
 ### From your editor’s extension store
 
@@ -83,6 +83,8 @@ Select an agent or subagent and choose **Conversation** for recorded prompts and
 
 Each message, command, call, thought and edit shows when it happened. Something that is happening now says **Running now** with how long it has run, and the agent’s name says what it is doing and since when. Click the gear in the top right corner of the monitor, next to **Motion**, to choose how times are written: time and age, time only, age only or off; a 24-hour or 12-hour clock; seconds; and local time or UTC. Your choices are kept in your user settings under **Wyarden 3D Monitor › Timestamps**. **All settings…** in the same panel opens every Wyarden 3D Monitor setting.
 
+The same panel turns on two alerts, both off at first. **Agent waits for you** shows a notice when a session starts waiting for your permission or your answer; **Show** goes to its window and, when Wyarden can find it, its terminal or chat. **Two agents write one file** warns when two sessions have written the same file. With collectors set up, they also work while no monitor tab is open. Each notice comes once, in the window whose folder the session works in, or in the window that runs the hub for a session in no open folder. The settings are kept under **Wyarden 3D Monitor › Alerts**.
+
 **Thinking** displays recorded reasoning summaries for the selection when its provider left readable text. Claude Code transcripts and Codex turns can record counts without text. Codex depends on its reasoning-summary setting. Grok Build and Antigravity may record thinking for some calls. If Wyarden cannot find the session record, it keeps looking while that session is selected.
 
 ### Inspect a file or tool
@@ -113,7 +115,7 @@ Collectors give Wyarden direct events from providers. Claude Code can also suppl
 | Grok Build | `hooks/wyarden-monitor.json` in the Grok profile. | Restart Grok Build and start a turn. Review the provider’s workspace trust prompt if it appears. |
 | Antigravity | A `wyarden-monitor-antigravity` group in `~/.gemini/config/hooks.json`. | Restart Antigravity and start a turn. Review the provider’s workspace trust prompt if it appears. |
 
-Collector commands require Node.js 18 or later on the editor’s PATH and Windows PowerShell on Windows. On Linux, Wyarden can discover idle Grok Build and Antigravity sessions and look up Codex threads when the editor runtime can read the local SQLite index.
+Collector commands require Node.js 18 or later on the editor’s PATH and Windows PowerShell on Windows. On Linux, and on macOS (experimental), Wyarden can discover idle Grok Build and Antigravity sessions. On Linux it can also look up Codex threads when the editor runtime can read the local SQLite index.
 
 Collector commands verify the local Wyarden hub before sending event data. If you previously set up HTTP collectors, run **Set Up Collectors…** again and restart those provider sessions to replace the older entries. Keep an editor window with Wyarden open to receive events. To remove Wyarden’s entries, use **Wyarden 3D Monitor: Remove Collectors**, review the preview, confirm, and restart the providers.
 
@@ -139,7 +141,7 @@ Use demo sessions or redact prompts, session titles, commands, output and privat
 | Claude Code calls say **derived** | Wyarden is using the transcript. Install collectors and start a fresh session for direct events. |
 | A tool or shell command has few details | Check what the provider recorded. A shell call lists the files and folders its command names that are on disk. It does not list what a script or program opens by itself, or a path held in a variable that an earlier command set or that is worked out while the command runs. An MCP tool lists a file only when an argument is the file’s whole path. For an older message, command or call, choose **Load earlier** in the session’s tab. |
 | Double-click opens the window only | Wyarden found the workspace but could not match the terminal or chat. Open it from that editor window. |
-| Connected windows disagree after updating | Reload every window with Wyarden once its work finishes. One connected window runs the hub used by the others. |
+| Connected windows disagree after updating | One connected window runs the hub used by the others. From 0.6.10, the first window you reload after an update takes the hub over from an older one. From 0.6.9 or earlier, reload every window with Wyarden once its work finishes. |
 | An Antigravity session stays after exit | Without an end event, an idle Antigravity conversation can remain visible for up to 30 minutes. |
 
 To report a problem, run **Wyarden 3D Monitor: Status** and note your extension and editor versions, operating system, provider and the steps that reproduce it. Sanitize anything you share. [Open a GitHub issue](https://github.com/r-spring/wyarden/issues/new/choose)

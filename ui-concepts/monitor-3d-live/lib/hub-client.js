@@ -98,6 +98,8 @@ function createHubClient(options = {}) {
     w.on('message', message => {
       if (!message || typeof message !== 'object') return;
       if (message.type === 'log') { log(message.level, 'hub: ' + message.message); return; }
+      // The hub closed (it handed over to a newer window): a timer or a watcher left in the worker must not keep it alive.
+      if (message.type === 'closed') { void w.terminate(); return; }
       if (message.type === 'listening') {
         listened = true; settled = true; starting = false; client.role = 'hub';
         if (stopped) { closeWorker(w); return; }

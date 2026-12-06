@@ -112,7 +112,11 @@ function activate(context) {
   });
 
   client.onState = state => { log('hub', state + (client.role ? ' (' + client.role + ')' : '')); view.setHubState(state); showBar(); };
-  client.onMessage = message => { view.fromHub(message); if (message && message.type === 'workspaces') { showBar(); tell(message); } };
+  client.onMessage = message => {
+    view.fromHub(message);
+    if (message && message.type === 'hello') nextAlerts.hello();          // a new hub lists again what was there: not told twice
+    if (message && message.type === 'workspaces') { showBar(); tell(message); }
+  };
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => client.update({ folders: folders() })));
   context.subscriptions.push(vscode.window.onDidChangeActiveColorTheme(() => view.sendLook()));
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {

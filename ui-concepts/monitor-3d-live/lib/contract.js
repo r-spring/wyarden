@@ -83,7 +83,9 @@ function windowsAcl(file, mode) {
   const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   try {
     execFileSync(shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', WINDOWS_ACL], {
-      timeout: 5000, windowsHide: true, stdio: 'ignore',
+      // A cold start of Windows PowerShell can take more than 5 seconds (it did on a CI runner); a check that
+      // timed out would stop the monitor with "could not be secured".
+      timeout: 20000, windowsHide: true, stdio: 'ignore',
       env: { ...process.env, WYARDEN_ACL_ENTRY: file, WYARDEN_ACL_MODE: mode }
     });
   } catch { throw new Error('The monitor profile permissions could not be secured.'); }

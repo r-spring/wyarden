@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHubCore } = require('../lib/hub-core.js');
-const { createAlerts, sentence } = require('../lib/alerts.js');
+const { createAlerts, sentence, SETTLE_MS } = require('../lib/alerts.js');
 const contract = require('../lib/contract.js');
 const { MonitorView, checkSetting, ALERT_SETTING } = require('../lib/view.js');
 
@@ -64,6 +64,26 @@ test('a window tells what started since the last message, once, when it owns it 
   off({ waiting: [], clashes: [] }, { ...on, waiting: false, clash: false });
   assert.deepEqual(off({ waiting: [wait('claude:s6', 1, ['w1'])], clashes: [clash] }, { ...on, waiting: false, clash: false }), [], 'off: nothing');
   assert.deepEqual(createAlerts()({ list: [] }, on), [], 'a hub before 0.6.10 sends no list: nothing');
+});
+
+test('a new hub lists again what was there, from nothing up: that is not told twice; what starts after it settles is', () => {
+  let t = 1000;
+  const next = createAlerts({ now: () => t });
+  const on = { own: 'w1', hub: false, waiting: true, clash: true };
+  const wait = (key, since) => ({ key, agent: 'claude', why: 'permission', tool: 'Bash', since, title: '', folder: '', owners: ['w1'] });
+  const clash = { id: 'r:a ~ r:b', sessions: ['claude:s3', 'codex:s4'], path: 'src/app.js', owners: ['w1'] };
+  next.hello();
+  next({ waiting: [], clashes: [] }, on);
+  t += 30000;
+  assert.deepEqual(next({ waiting: [wait('claude:s1', 5)], clashes: [clash] }, on).map(a => a.kind), ['waiting', 'clash'], 'told once');
+  next.hello();                                           // the hub's window closed; another window's hub starts empty
+  assert.deepEqual(next({ waiting: [], clashes: [] }, on), []);
+  t += 3000;
+  assert.deepEqual(next({ waiting: [wait('claude:s1', 5)], clashes: [] }, on), [], 'found again');
+  t += 3000;
+  assert.deepEqual(next({ waiting: [wait('claude:s1', 5)], clashes: [clash] }, on), [], 'found again, later');
+  t += SETTLE_MS;
+  assert.deepEqual(next({ waiting: [wait('claude:s1', 5), wait('claude:s2', 40)], clashes: [clash] }, on).map(a => a.key), ['claude:s2'], 'new after it settled');
 });
 
 test('the sentences name the provider, the folder, the title and the tool, or the two writers and the file', () => {
