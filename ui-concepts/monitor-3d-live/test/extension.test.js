@@ -192,7 +192,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   assert.ok(fs.existsSync(path.join(ROOT, container.icon)), 'the sidebar icon ships');
   const rows = vscode.trees.get(view.id).getChildren();
   assert.deepEqual(rows.map(r => r.command.command), manifest.contributes.commands.map(c => c.command), 'a row for each command, in order');
-  assert.deepEqual(rows.map(r => r.label), ['Open', 'Choose Workspace', 'Set Up Collectors…', 'Remove Collectors', 'Status']);
+  assert.deepEqual(rows.map(r => r.label), ['Open', 'Show Demo', 'Choose Workspace', 'Set Up Collectors…', 'Remove Collectors', 'Status']);
   assert.ok(rows.every(r => r.iconPath && /^[a-z-]+$/.test(r.iconPath.id)), 'each row has its icon');
   for (const [where, items] of Object.entries(manifest.contributes.menus)) {
     for (const item of items) {

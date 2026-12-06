@@ -1120,6 +1120,31 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(h.errors, []);
   });
 
+  it('28. with no session anywhere the page offers the demo; the demo tab plays invented sessions and says nothing to the host', T, async () => {
+    await h.open();
+    await h.deliver(S.snapshotRecords(K.shop, M.create()));
+    await sleep(200);
+    assert.equal(await h.eval(visible('#demo-offer')), false, 'not while one workspace is chosen');
+    await h.deliver(S.snapshotRecords('all', M.create()));
+    await sleep(200);
+    assert.equal(await h.eval(visible('#demo-offer')), true, 'offered when nothing is live anywhere');
+    await h.clearPosted();
+    await h.eval('document.getElementById("demo-offer").click()');
+    assert.deepEqual(await h.posted(), [{ v: 1, type: 'demo' }]);
+    await h.deliver(S.scene({ agents: 1, ms: 30000, scope: 'all' }).message);
+    await sleep(200);
+    assert.equal(await h.eval(visible('#demo-offer')), false, 'gone when a session is live');
+
+    await h.open({ demo: true });
+    await sleep(1500);
+    const demo = await h.eval(`({ sessions: Monitor3D.model.sessions.size, banner: !!document.querySelector('.demo-banner'), offer: !document.getElementById('demo-offer').hidden,
+      posted: window.__posted.length, chips: document.querySelectorAll('#chips button').length })`);
+    assert.ok(demo.sessions >= 3, 'the story has its sessions: ' + JSON.stringify(demo));
+    assert.deepEqual([demo.banner, demo.offer, demo.posted], [true, false, 0], 'a banner, no offer inside the demo, and nothing posted to the host');
+    assert.ok(demo.chips >= 3, 'the story\'s workspaces are chips');
+    assert.deepEqual(h.errors, []);
+  });
+
   it('screenshots of NEXUS in both its themes at 1280 x 720, with 4 agents and three workspace chips', T, async () => {
     const wanted = process.env.WYARDEN_PAGE_SHOTS, dir = wanted ? path.resolve(wanted) : fs.mkdtempSync(path.join(os.tmpdir(), 'wym-shots-'));
     fs.mkdirSync(dir, { recursive: true });

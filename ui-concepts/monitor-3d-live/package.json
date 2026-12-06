@@ -65,6 +65,11 @@
         "icon": "$(pulse)"
       },
       {
+        "command": "wyardenMonitor.demo",
+        "title": "Wyarden 3D Monitor: Show Demo",
+        "icon": "$(play-circle)"
+      },
+      {
         "command": "wyardenMonitor.chooseWorkspace",
         "title": "Wyarden 3D Monitor: Choose Workspace",
         "icon": "$(folder-opened)"
@@ -117,9 +122,14 @@
           "group": "1_monitor@1"
         },
         {
-          "command": "wyardenMonitor.chooseWorkspace",
+          "command": "wyardenMonitor.demo",
           "when": "view == wyardenMonitor.actions",
           "group": "1_monitor@2"
+        },
+        {
+          "command": "wyardenMonitor.chooseWorkspace",
+          "when": "view == wyardenMonitor.actions",
+          "group": "1_monitor@3"
         },
         {
           "command": "wyardenMonitor.setupCollectors",

@@ -117,6 +117,14 @@ canvas#scene { position: absolute; inset: 0; width: 100%; height: 100%; display:
 canvas#scene.pointing { cursor: pointer; }
 canvas#scene.dragging { cursor: grabbing; }
 canvas#scene:focus-visible { outline-offset: -3px; }
+/* The demo (demo-host.js): what an editor action would do, said over the scene; the banner that says it is a demo;
+   and, under an empty scene's sentence, the button that opens it. */
+.wy-toast { position: absolute; left: 50%; bottom: 14px; z-index: 20; transform: translateX(-50%); max-width: min(460px, calc(100% - 28px)); margin: 0; padding: 8px 14px;
+  border: 1px solid var(--accent); border-radius: var(--radius, 3px); background: color-mix(in srgb, var(--panel) 94%, transparent); color: var(--ink);
+  font: 12px/1.45 var(--ui); text-align: center; pointer-events: none; box-shadow: 0 8px 22px #0006; }
+.demo-banner { position: absolute; left: 8px; bottom: 8px; z-index: 15; max-width: calc(100% - 16px); margin: 0; padding: 3px 8px; border: 1px dashed var(--accent);
+  border-radius: var(--radius, 3px); background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--ink); font-size: 11px; pointer-events: none; }
+.demo-offer { position: absolute; left: 50%; top: calc(42% + 28px); transform: translateX(-50%); }
 /* Find a node by name (Ctrl+F or /): over the scene's top left corner, so opening it never changes the scene's size. */
 .find { position: absolute; z-index: 20; top: 8px; left: 8px; width: min(360px, calc(100% - 16px)); padding: 6px; background: var(--panel);
   border: 1px solid var(--line); border-radius: var(--radius, 3px); box-shadow: 0 8px 22px #0006; }

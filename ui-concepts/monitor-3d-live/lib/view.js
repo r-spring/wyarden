@@ -28,6 +28,7 @@ const { checkThinking, createWatch } = require('./thinking-watch.js');
 
 const LEGACY_VIEW_TYPE = 'wyardenMonitor.view';
 const VIEW_TYPE = 'wyardenMonitor.window';
+const DEMO_TYPE = 'wyardenMonitor.demo';
 const SCOPE_KEY = 'wyardenMonitor.scope';
 const HUB_STATES = ['connecting', 'up', 'blocked', 'stopped'];
 const THEMES_SETTING = 'wyardenMonitor.themes';
@@ -191,11 +192,30 @@ class MonitorView {
     panel.onDidChangeViewState(() => { if (!panel.visible) this.pause(); });
     panel.onDidDispose(() => { if (this.panel === panel) { this.panel = undefined; this.pause(); } });
   }
-  html(webview) {
+  html(webview, demo = false) {
     const media = this.vscode.Uri.joinPath(this.context.extensionUri, 'media');
     const template = fs.readFileSync(path.join(this.context.extensionPath, 'media', 'page.html'), 'utf8');
-    const nonce = crypto.randomBytes(18).toString('base64url');
-    return fillTemplate(template, { csp: policy(nonce), nonce, base: webview.asWebviewUri(media).toString().replace(/\/+$/, '') });
+    const nonce = crypto.randomBytes(18).toString('base64url'), base = webview.asWebviewUri(media).toString().replace(/\/+$/, '');
+    const page = fillTemplate(template, { csp: policy(nonce), nonce, base });
+    if (!demo) return page;
+    // The demo plays its story through demo-host.js, which stands where the extension stands, ahead of page.js.
+    // lib/inspection.js, the inspector's own presentation rules, is CommonJS: it is wrapped, not changed.
+    const inspection = fs.readFileSync(path.join(this.context.extensionPath, 'lib', 'inspection.js'), 'utf8');
+    const pageScript = '<script nonce="' + nonce + '" src="' + base + '/page.js"></script>';
+    if (!page.includes(pageScript) || /<\/script/i.test(inspection)) throw new Error('the demo page cannot be made');
+    return page.replace(pageScript, '<script nonce="' + nonce + '">window.WyInspection = (function () { const module = { exports: {} };\n' + inspection + '\nreturn module.exports; })();</script>\n' +
+      '<script nonce="' + nonce + '" src="' + base + '/demo-scenario.js"></script>\n<script nonce="' + nonce + '" src="' + base + '/demo-host.js"></script>\n' + pageScript);
+  }
+  /**
+   * The demo: a tab of its own, apart from the monitor's. Its page answers itself (media/demo-host.js), so nothing
+   * it says reaches this extension or the hub; nothing is posted to it either.
+   */
+  showDemo() {
+    if (this.demoPanel) { this.demoPanel.reveal(undefined, false); return; }
+    const panel = this.vscode.window.createWebviewPanel(DEMO_TYPE, '3D Monitor: Demo', this.vscode.ViewColumn.Active, this.options());
+    this.demoPanel = panel;
+    panel.webview.html = this.html(panel.webview, true);
+    panel.onDidDispose(() => { if (this.demoPanel === panel) this.demoPanel = undefined; });
   }
   /** No page is there to draw: ask the hub for nothing. */
   pause() {
@@ -239,6 +259,8 @@ class MonitorView {
       this.ready = true;
       this.sendLook(); this.sendThemes(); this.sendSettings(); this.sendHub(); this.sendWorkspaces();
       this.deps.client.update({ scope: this.wanted(), snapshot: true });
+    } else if (message.type === 'demo') {
+      this.showDemo();
     } else if (message.type === 'theme-edit') {
       const request = checkThemeEdit(message);
       if (request) this.editTheme(request).catch(error => {

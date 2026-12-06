@@ -62,6 +62,8 @@ codium --install-extension ui-concepts/monitor-3d-live/dist/wyarden-monitor-3d-0
 3. Click **All** to see every live session. Each named chip represents one editor window and may contain several folders. **Other folders** appears when a session works in a folder that no window has open, and shows those sessions. Use **Wyarden 3D Monitor: Choose Workspace** for the same choices in the Command Palette.
 4. Ask the agent to read a small project file, such as `README.md`. Its node shows up in the scene when Wyarden observes the session. If tool calls are missing, complete the collector steps for that provider and run the task again.
 
+To see the monitor at work before your own agents run, choose **Show a demo** in an empty monitor, or run **Wyarden 3D Monitor: Show Demo**. It plays invented sessions in a tab of its own. Nothing in the demo comes from your agents or reaches the hub.
+
 [![All open selected above four demo sessions in the NEXUS view](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-overview.webp)](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-overview.webp)
 
 A window’s chip shows the sessions whose working directory is inside one of its folders; Wyarden uses the nearest open folder that contains it. A session anywhere else, such as a sibling Git worktree that no window has open, is under **All** and **Other folders**, named after its folder with **no window**. To have it under a window’s chip, use **File → Add Folder to Workspace…** or open the folder in another window with Wyarden enabled. WSL, SSH and container windows use the extension environment where their sessions run.

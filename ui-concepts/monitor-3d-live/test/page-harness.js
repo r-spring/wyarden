@@ -82,6 +82,15 @@ function startServer() {
       html = html.slice(0, at) + '<script nonce="' + nonce + '">' + standIn(server.nextState) + '</script>\n' + html.slice(at);
       return send(200, TYPES['.html'], html);
     }
+    if (url.pathname === '/demo.html') {
+      // The demo tab's page, made by the host's own code (lib/view.js html(webview, true)), with the same stand-in first.
+      const base = 'http://127.0.0.1:' + server.address().port + '/media';
+      const host = { vscode: { Uri: { joinPath: () => ({}) } }, context: { extensionUri: {}, extensionPath: path.join(MEDIA, '..') } };
+      let html = require('../lib/view.js').MonitorView.prototype.html.call(host, { asWebviewUri: () => base }, true);
+      const own = /nonce="([^"]+)"/.exec(html)[1], at = html.indexOf('<script');
+      html = html.slice(0, at) + '<script nonce="' + own + '">' + standIn(server.nextState) + '</script>\n' + html.slice(at);
+      return send(200, TYPES['.html'], html);
+    }
     if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
     const m = /^\/media\/([A-Za-z0-9._-]+)$/.exec(url.pathname);
     if (m && !m[1].startsWith('.')) {
@@ -247,14 +256,14 @@ class Harness {
     throw new Error('the browser did not open its DevTools port');
   }
   /** A fresh page. `state` is what the stand-in's getState() returns. */
-  async open({ width = 1280, height = 720, state = null } = {}) {
+  async open({ width = 1280, height = 720, state = null, demo = false } = {}) {
     this.server.nextState = state;
     await this.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     // Windows Server, as on a CI runner, asks for reduced motion; the tests are for a system that does not.
     await this.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     this.errors = [];
     const loaded = new Promise(resolve => this.cdp.once('Page.loadEventFired', resolve));
-    await this.cdp.send('Page.navigate', { url: 'http://127.0.0.1:' + this.server.address().port + '/page.html' });
+    await this.cdp.send('Page.navigate', { url: 'http://127.0.0.1:' + this.server.address().port + (demo ? '/demo.html' : '/page.html') });
     await Promise.race([loaded, sleep(10000)]);
     for (let i = 0; i < 80; i++) { if (await this.eval('!!(window.Monitor3D && Monitor3D.view.redraw.frames > 0)').catch(() => false)) break; await sleep(50); }
     await sleep(150);

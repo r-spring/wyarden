@@ -1188,7 +1188,10 @@
       : state.scope === ELSEWHERE ? 'No live agent session in a folder that no window has open.' : 'No live agent session in ' + scopeName(state.scope) + '.';
     setText(box, text);
     box.hidden = !text;
+    // With no session anywhere, the demo is one click away (not inside the demo itself).
+    $('demo-offer').hidden = !(state.snapshots && state.scope === 'all' && !model.sessions.size && !model.overflow.size) || document.documentElement.dataset.demo === 'on';
   }
+  $('demo-offer').addEventListener('click', () => feed.post({ type: 'demo' }));
 
   /* ---------- once per frame ---------- */
 
