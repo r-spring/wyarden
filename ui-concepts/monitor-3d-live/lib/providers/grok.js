@@ -3,7 +3,8 @@
 const contract = require('../contract.js');
 const { EVENTS, configDirs, planConfig, status, apply } = require('./grok-config.js');
 const { grokEventName } = require('../hook-bridge.js');
-const { shellPaths, commandLine } = require('../shell-paths.js');
+const { shellPaths, commandLine, onDisk } = require('../shell-paths.js');
+const { mcpTouches } = require('../arg-paths.js');
 
 const own = (value, name) => value && typeof value === 'object' && Object.hasOwn(value, name) ? value[name] : undefined;
 const aliased = (value, name, alias) => own(value, name) ?? own(value, alias);
@@ -19,7 +20,8 @@ const resourceArgs = new Map([
   ['search_replace', ['file_path', 'file', 'write']],
   ['write', ['file_path', 'file', 'write']],
   ['list_dir', ['target_directory', 'dir', 'read']],
-  ['grep', ['path', 'dir', 'search']]
+  ['grep', ['path', 'dir', 'search']],
+  ['web_fetch', ['url', 'url', 'read']]
 ]);
 const abs = value => contract.isAbsolute(value) && value === contract.cleanText(value, contract.MAX_PATH) ? value : null;
 const namePattern = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}$/;
@@ -53,10 +55,20 @@ function resourceOf(tool, input, root, cwd) {
   const rule = resourceArgs.get(tool);
   if (!rule) return null;
   const [field, kind, op] = rule;
-  const target = own(input, field);
+  let target = own(input, field);
+  if (kind === 'url') {
+    // Scheme, host and path only, as for every address.
+    const url = typeof target === 'string' && target.length <= contract.MAX_PATH ? contract.cleanUrl(target) : null;
+    return url ? { kind, op, url } : null;
+  }
+  // A search that names no folder is a search of the folder the call runs in.
+  if (tool === 'grep' && (target === undefined || target === null || target === '')) target = cwd;
   if (typeof target !== 'string' || !target || target.length > contract.MAX_PATH || target.endsWith(' [truncated]')) return null;
   const kept = contract.keptPath(root, cwd, target);
-  return kept === null ? null : { kind, op, path: kept };
+  if (kept === null) return null;
+  // Grep on one file is a search of that file, not of a folder: what is on disk says which.
+  const whole = contract.isAbsolute(target) ? target : cwd ? contract.flavour(cwd).join(cwd, target) : '';
+  return { kind: tool === 'grep' && whole && onDisk(whole) === 'file' ? 'file' : kind, op, path: kept };
 }
 
 function createAdapter(_options = {}) {
@@ -143,6 +155,15 @@ function createAdapter(_options = {}) {
             for (const hit of shellPaths(commandLine(own(input, 'command')), { cwd: from, root: root.root })) {
               const kept = contract.keptPath(root, from, hit.path);
               if (kept !== null) add('resource.touch', { call, kind: hit.kind, op: hit.op, path: kept }, 'derived', 'args:' + target.tool);
+            }
+          }
+          // An MCP call's arguments are not kept either: only the files, folders and addresses they name (lib/arg-paths.js).
+          // Grok's own record wraps them as { tool_name, tool_input }; either shape is read.
+          if (target.server && root) {
+            const inner = own(input, 'tool_input');
+            const args = inner && typeof inner === 'object' && typeof own(input, 'tool_name') === 'string' ? inner : input;
+            for (const touch of mcpTouches(args, { root, cwd: from, server: target.server })) {
+              add('resource.touch', { call, ...touch }, 'derived', 'args:' + target.tool);
             }
           }
           break;

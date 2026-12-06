@@ -77,6 +77,11 @@ function codexFields(row, session, call) {
     if (item.type === 'McpToolCall') return { tool: item.tool, input: item.arguments, output: item.result ?? item.error };
     if (item.type === 'FileChange') return { tool: item.type, changes: item.changes, output: shellOutput(item) };
     if (item.type === 'WebSearch') return { tool: item.type, input: item.query || item.action?.queries || item.action?.query, output: item.results };
+    // Later records (0.172) write a web search as an Extension item of kind "web.search", and name an image it looked at.
+    if (item.type === 'Extension' && /^web\./.test(item.kind)) {
+      return { tool: 'WebSearch', input: item.query || item.action?.queries || item.action?.query || item.action?.url, output: item.results };
+    }
+    if (item.type === 'ImageView') return { tool: item.type, input: { path: item.path } };
   }
   if (row.type !== 'response_item' || !sameCall(event?.call_id, call)) return {};
   if (event.type === 'function_call') {
@@ -199,15 +204,34 @@ async function* scanRecords(file, match, signal) {
   if (row && typeof row === 'object') yield row;
 }
 
+/** Workflow runs of one session that are looked in for its agents' records. */
+const MAX_WORKFLOWS = 500;
+/**
+ * The folders that hold a Claude Code session's subagent records: `subagents` itself (agent-<id>.jsonl), and one
+ * folder for each workflow the session ran, `subagents/workflows/<run>` (seen in Claude Code 2.1). Real folders
+ * only: a link is not entered.
+ */
+async function claudeSubagentFolders(subagents) {
+  const folders = [subagents], runs = path.join(subagents, 'workflows');
+  const entries = await fs.readdir(runs, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (folders.length > MAX_WORKFLOWS) break;
+    if (entry.isDirectory() && /^[A-Za-z0-9_.-]{1,128}$/.test(entry.name)) folders.push(path.join(runs, entry.name));
+  }
+  return folders;
+}
+
 async function subagentRecord({ agent, session, sub }, parentFile, record) {
   if (!C.isSessionId(session) || !C.isSessionId(sub) || sub === session) return null;
   if (agent === 'claude' && isLocal(parentFile)) {
     const dir = await fs.realpath(path.dirname(parentFile));
     if (!isLocal(dir)) return null;
-    const file = path.join(dir, session, 'subagents', 'agent-' + sub + '.jsonl');
-    const actual = await fs.realpath(file).catch(() => '');
-    if (isLocal(actual) && C.relativeIn(file, actual) === '.' && (await fs.stat(actual)).isFile()) {
-      return { file: actual, session, sub };
+    for (const folder of await claudeSubagentFolders(path.join(dir, session, 'subagents'))) {
+      const file = path.join(folder, 'agent-' + sub + '.jsonl');
+      const actual = await fs.realpath(file).catch(() => '');
+      if (isLocal(actual) && C.relativeIn(file, actual) === '.' && (await fs.stat(actual)).isFile()) {
+        return { file: actual, session, sub };
+      }
     }
     const parent = path.join(dir, path.basename(parentFile));
     if (C.relativeIn(parent, await fs.realpath(parent).catch(() => '')) === '.') {
@@ -267,4 +291,4 @@ async function readCall(file, { agent, session, call, sub, inline, tool, finishe
   }
 }
 
-module.exports = { callRequest, readCall, readRecords, scanRecords, subagentRecord, commandText, shellOutput, isLocal };
+module.exports = { callRequest, readCall, readRecords, scanRecords, subagentRecord, claudeSubagentFolders, commandText, shellOutput, isLocal };

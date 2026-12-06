@@ -27,12 +27,22 @@ function fileDiff(hunks) {
       ...hunk.lines.filter(line => typeof line === 'string')].join('\n')).join('\n') || undefined;
 }
 
+/** An edit's before and after texts, under each agent's names for them. Antigravity's CLI: `Target` and `Replacement`, alone or in `Edits`. */
 function replacements(input) {
-  const edits = input?.edits ?? input?.ReplacementChunks ?? [input];
+  const edits = input?.edits ?? input?.ReplacementChunks ?? input?.Edits ?? [input];
   return Array.isArray(edits) ? edits.map(edit => ({
-    before: asText(edit?.old_string ?? edit?.old_str ?? edit?.TargetContent),
-    after: asText(edit?.new_string ?? edit?.new_str ?? edit?.ReplacementContent)
+    before: asText(edit?.old_string ?? edit?.old_str ?? edit?.TargetContent ?? edit?.Target),
+    after: asText(edit?.new_string ?? edit?.new_str ?? edit?.ReplacementContent ?? edit?.Replacement)
   })).filter(edit => edit.before !== undefined || edit.after !== undefined) : [];
+}
+
+/**
+ * Codex's file changes as [path, change] pairs. Its record holds a table from each path to
+ * { type, unified_diff | content, move_path } (0.172); a list of { path, diff } is read too.
+ */
+function fileChanges(changes) {
+  if (Array.isArray(changes)) return changes.filter(object).map(change => [change.path, change]);
+  return object(changes) ? Object.entries(changes).filter(([, change]) => object(change)) : [];
 }
 
 function searchResults(output, native) {
@@ -120,19 +130,22 @@ function presentation(fields, tool) {
     return { type: 'question', sections };
   }
 
-  const file = input?.file_path ?? input?.TargetFile ?? input?.AbsolutePath ?? native?.filePath;
+  const file = input?.file_path ?? input?.TargetFile ?? input?.AbsolutePath ?? input?.Path ?? native?.filePath;
   const applied = fileDiff(native?.structuredPatch);
   const beforeAfter = replacements(input);
-  const written = input?.content ?? input?.CodeContent ?? input?.new_source;
+  const written = input?.content ?? input?.CodeContent ?? input?.Content ?? input?.new_source;
   const patch = (name === 'applypatch' || name === 'filechange') && typeof input === 'string' ? input : undefined;
   if (applied || beforeAfter.length || patch || fields.changes || (file && typeof written === 'string')) {
     add('File', file);
     if (applied) add('Recorded changes', applied, 'diff');
     else if (patch) add('Patch', patch, 'diff');
     else if (fields.changes) {
-      for (const change of fields.changes) {
-        add('File', change?.path);
-        add('Recorded changes', change?.diff, 'diff');
+      for (const [path, change] of fileChanges(fields.changes)) {
+        add('File', path);
+        if (typeof change.move_path === 'string' && change.move_path) add('Moved to', change.move_path);
+        const diff = change.unified_diff ?? change.diff;
+        if (typeof diff === 'string') add('Recorded changes', diff, 'diff');
+        else if (typeof change.content === 'string') add(change.type === 'delete' ? 'Removed content' : 'Written content', change.content, change.type === 'delete' ? 'remove' : 'add');
       }
     } else if (beforeAfter.length) {
       for (const edit of beforeAfter) {
@@ -156,4 +169,4 @@ function presentation(fields, tool) {
   return { type: 'tool', sections };
 }
 
-module.exports = { presentation, displayText, textBlocks, toolKey, shellTools, fileDiff, replacements };
+module.exports = { presentation, displayText, textBlocks, toolKey, shellTools, fileDiff, fileChanges, replacements };

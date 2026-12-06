@@ -292,6 +292,21 @@ function entry(p, st, hop) {
   return found;
 }
 const kindAt = (abs, st) => { const e = entry(abs, st, 0); return !e ? null : e.dir ? 'dir' : e.file ? 'file' : null; };
+/**
+ * A reader of this machine's disk for one call's arguments: `kind(abs)` says what an absolute path names, "file",
+ * "dir", or null for nothing (or for a path that is not this machine's). It looks at MAX_STATS entries at most,
+ * follows a link only to a place on this machine, and never throws.
+ */
+function createDisk() {
+  const st = { real: new Map(), stats: 0 };
+  return {
+    kind(abs) {
+      try { return typeof abs === 'string' && contract.isLocalPath(abs) ? kindAt(contract.lexical(abs), st) : null; } catch { return null; }
+    }
+  };
+}
+/** What one absolute path names on this machine's disk: "file", "dir" or null. */
+const onDisk = abs => createDisk().kind(abs);
 /** Is the folder `abs` would be in there? `climb` folders above it may be missing too (mkdir -p). */
 function hasFolder(abs, st, climb) {
   let p = path.dirname(abs);
@@ -608,4 +623,4 @@ function commandLine(value) {
   return value.map(part => (/^[A-Za-z0-9_.\/:=@%+-]+$/.test(part) ? part : "'" + part + "'")).join(' ');
 }
 
-module.exports = { shellPaths, commandLine, MAX_TOUCHES, MAX_COMMAND };
+module.exports = { shellPaths, commandLine, onDisk, createDisk, MAX_TOUCHES, MAX_COMMAND };
