@@ -9,6 +9,8 @@ node --test "ui-concepts/monitor-3d-live/test/*.test.js"
 node ui-concepts/monitor-3d-live/tools/pack.js
 ```
 
+The **Tests** workflow runs the same tests on Linux and Windows for every push and pull request. [Tests workflow](https://github.com/r-spring/wyarden/actions/workflows/test.yml)
+
 Use synthetic session events in tests and examples. If you test manually, install the built VSIX in a separate editor profile and use a disposable local workspace. Describe the host, provider, and exact steps in the pull request.
 
 Keep the per-session data filters and loopback-only hub intact. Preserve attribution in adapted files. Discuss bigger runtime or privacy changes in an issue before implementing them. [Issues](https://github.com/r-spring/wyarden/issues) · [Code of conduct](https://github.com/r-spring/wyarden/blob/main/CODE_OF_CONDUCT.md) · [Private security reporting](https://github.com/r-spring/wyarden/security/advisories/new)
@@ -16,7 +18,7 @@ Keep the per-session data filters and loopback-only hub intact. Preserve attribu
 ## Release a build
 
 1. Prepare the version in `ui-concepts/monitor-3d-live/package.json`, the source-build instructions, and `CHANGELOG.md` (a `## <version>` section). Run the relevant tests.
-2. Push the version to `main`. The **Release** workflow builds the VSIX with `tools/pack.js`, writes `SHA256SUMS`, tags the commit `v<version>`, and creates the GitHub release with the changelog section and install steps. It then publishes that release's VSIX, checked against `SHA256SUMS`, to Open VSX and the VS Code Marketplace by trusted publishing. [Release workflow](https://github.com/r-spring/wyarden/actions/workflows/release.yml)
+2. Push the version to `main`. The **Release** workflow first runs the tests on Linux and Windows and stops if one fails. It then builds the VSIX with `tools/pack.js`, writes `SHA256SUMS`, tags the commit `v<version>`, and creates the GitHub release with the changelog section and install steps. It then publishes that release's VSIX, checked against `SHA256SUMS`, to Open VSX and the VS Code Marketplace by trusted publishing. [Release workflow](https://github.com/r-spring/wyarden/actions/workflows/release.yml)
 3. To write the release notes by hand, create the release with the VSIX and `SHA256SUMS` before pushing; the workflow then publishes it as it is. To publish an existing release again, run **Release** by hand with its tag. A version a store already has is skipped there.
 4. The checksum file holds the SHA-256, two spaces and the VSIX filename on one line (`sha256sum wyarden-monitor-3d-<version>.vsix > SHA256SUMS` on Linux, `Get-FileHash` on Windows).
 5. Trusted publishing needs, once per store, a trusted publisher for this repository with workflow file `release.yml`: on open-vsx.org under Settings > Trusted Publishers (the account must own the `r-spring` namespace), and on the Marketplace publisher page under Trusted Publishing. [Marketplace publisher dashboard](https://marketplace.visualstudio.com/manage) · [Open VSX trusted publishers](https://open-vsx.org/user-settings/trusted-publishers)

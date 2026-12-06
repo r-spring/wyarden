@@ -1,0 +1,31 @@
+# Runs the monitor's tests on every push and pull request, on Linux and Windows.
+# The Release workflow calls this one first, so no release is built from a commit whose tests fail.
+# The page tests drive a headless Chrome or Edge; both runner images have one.
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Run the tests
+        run: node --test "ui-concepts/monitor-3d-live/test/*.test.js"

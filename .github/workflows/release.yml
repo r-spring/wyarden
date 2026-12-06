@@ -30,7 +30,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    # The tests run first: a commit whose tests fail is not released.
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+
   release:
+    needs: test
     permissions:
       contents: write
     runs-on: ubuntu-latest
