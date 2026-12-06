@@ -139,7 +139,10 @@
 /* "Workspace" is the column's label, and beside it how many windows' workspaces are open: a count of the chips, never
    an invented number. */
 :where([data-chrome="lcars"]) .scopes .group-name { position: absolute; left: 0; bottom: calc(var(--lc-rail) + 2px); width: var(--lc-col); padding-right: 8px; text-align: right; color: var(--bg); font-size: 12px; font-weight: 600; }
-:where([data-chrome="lcars"]) #chips { counter-reset: lc-open; transform: translateY(-2px); }
+/* One line of chips, scrolled sideways: without a condensed font (as on many Linux systems) they would wrap and make
+   the row, and so the scene, change height. */
+:where([data-chrome="lcars"]) #chips { counter-reset: lc-open; transform: translateY(-2px); flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
+:where([data-chrome="lcars"]) #chips > .chip { flex: none; }
 :where([data-chrome="lcars"]) .chip:not(:first-child) { counter-increment: lc-open; }
 :where([data-chrome="lcars"]) .scopes::after { content: counter(lc-open, decimal-leading-zero); content: counter(lc-open, decimal-leading-zero) / ''; position: absolute; left: 12px; bottom: calc(var(--lc-rail) + 2px); pointer-events: none;
   font: 600 12px/1.45 var(--lc-font); font-stretch: condensed; letter-spacing: .05em; color: var(--bg); }

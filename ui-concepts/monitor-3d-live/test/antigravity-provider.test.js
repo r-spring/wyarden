@@ -119,7 +119,7 @@ test('rejects malformed hooks and accepts the fixed command tag only for its con
   assert.equal(tagHookPayload('Stop', fixture('SessionStart')), null);
   assert.equal(tagHookPayload('Stop', []), null);
   assert.equal(tagHookPayload('Unknown', untagged), null);
-  assert.deepEqual(hookAcknowledgement('PreToolUse'), { decision: 'ask' }, "'allow' would approve every call without asking");
+  assert.deepEqual(hookAcknowledgement('PreToolUse'), { decision: 'allow' }, "'allow' delegates to Antigravity's own policy; 'ask' would prompt for calls it lets through");
   assert.deepEqual(hookAcknowledgement('Stop'), { decision: 'stop' });
   for (const event of EVENTS.filter(e => e !== 'PreToolUse' && e !== 'Stop')) assert.deepEqual(hookAcknowledgement(event), {});
 });

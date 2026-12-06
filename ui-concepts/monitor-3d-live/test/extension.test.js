@@ -414,7 +414,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   const agyPayload = { conversationId: session, workspacePaths: [other], cwd: other, modelName: 'fixture-model' };
   assert.deepEqual(await invokeHook(agy.SessionStart[0].command, agyPayload), {});
   const agyTool = { ...agyPayload, stepIdx: 1, toolCall: { name: 'read_file', args: { Path: remoteFile } } };
-  assert.deepEqual(await invokeHook(agy.PreToolUse[0].hooks[0].command, agyTool), { decision: 'ask' });
+  assert.deepEqual(await invokeHook(agy.PreToolUse[0].hooks[0].command, agyTool), { decision: 'allow' });
   assert.deepEqual(await invokeHook(agy.PostToolUse[0].hooks[0].command, agyTool), {});
 
   const grokBase = { sessionId: session, session_id: session, cwd: other, workspaceRoot: other, timestamp: '2026-11-28T00:00:00Z' };
@@ -422,7 +422,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   const grokPost = (event, snake, payload) => invokeHook(grok[event][0].hooks[0].command,
     { ...payload, hook_event_name: event, hookEventName: snake });
   assert.deepEqual(await grokPost('SessionStart', 'session_start', { ...grokBase, source: 'new' }), {});
-  assert.deepEqual(await grokPost('PreToolUse', 'pre_tool_use', grokTool), { decision: 'defer' });
+  assert.deepEqual(await grokPost('PreToolUse', 'pre_tool_use', grokTool), { decision: 'allow' });
   assert.deepEqual(await grokPost('PostToolUse', 'post_tool_use', { ...grokTool, toolResult: { status: 'success' } }), {});
   for (const provider of ['codex', 'grok', 'antigravity']) {
     const start = await until(provider + ' native tool start', () => events().find(e => e.agent === provider && e.ev === 'tool.start'));

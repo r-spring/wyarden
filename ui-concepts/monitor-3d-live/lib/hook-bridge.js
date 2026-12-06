@@ -28,9 +28,11 @@ function tagHookPayload(event, payload) {
 }
 
 function hookAcknowledgement(event) {
-  // 'ask' leaves the call to Antigravity's own permission rules. 'allow' approves it without asking, and {} blocks it
-  // (its hooks.md, and measured with agy 1.5.x in print mode: no hook and 'ask' ran the command, {} was denied).
-  if (event === 'PreToolUse') return { decision: 'ask' };
+  // 'allow' leaves the call to Antigravity's own rules: it "allows the tool call to proceed, delegating to the next hook
+  // or default policy" (https://antigravity.google/docs/hooks). 'auto_approve' is the answer that skips the prompt, and
+  // 'ask' prompts even where the default policy would not. An empty decision failed with "unknown pre-tool hook
+  // decision" before agy handled it (its changelog), and {} was denied in agy 1.5.x print mode.
+  if (event === 'PreToolUse') return { decision: 'allow' };
   if (event === 'Stop') return { decision: 'stop' };
   return {};
 }
@@ -105,8 +107,10 @@ async function run(provider, event) {
     if (body.length <= MAX_BYTES) await forward(provider, hub, body);
   } catch { /* A monitoring failure never changes the provider's action or prints a diagnostic. */ }
   finally {
+    // Grok Build: 'allow' "means only 'not blocked' — it does not auto-approve" (its hooks guide). 'defer' would do the
+    // same but writes a warning naming the hook to Grok's log on every call.
     const answer = valid && provider === 'antigravity' ? hookAcknowledgement(event) :
-      valid && provider === 'grok' && event === 'PreToolUse' ? { decision: 'defer' } : {};
+      valid && provider === 'grok' && event === 'PreToolUse' ? { decision: 'allow' } : {};
     process.stdout.write(JSON.stringify(answer) + '\n');
   }
 }
