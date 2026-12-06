@@ -1,13 +1,13 @@
-// A process and its ancestors: the pure walk, the two systems' readers, and one run against real
-// processes. Every pid, start time and process name below is invented, except in the last test,
-// which starts two Node processes of its own and ends them.
+// A process and its ancestors: the pure walk, the three systems' readers, and runs against real
+// processes. Every pid, start time, process name and path below is invented, except in the "real"
+// tests, which start Node processes and files of their own and end them.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
-const { ancestors, walk, MAX_DEPTH, parseWindows, parseStat, readLinux, powershellCall } = require('../lib/procs.js');
+const { ancestors, walk, MAX_DEPTH, parseWindows, parseStat, readLinux, powershellCall, parsePs, parseLsof, psCall, lsofCall } = require('../lib/procs.js');
 
 /** A table from [pid, parent, start?] rows. */
 const table = rows => new Map(rows.map(([pid, parent, start]) => [pid, start === undefined ? { parent } : { parent, start }]));
@@ -118,10 +118,10 @@ test('ancestors: a pid that is not a positive whole number gives an empty chain 
   assert.equal(reads, 0, 'nothing is read for a bad pid');
 });
 
-test('ancestors: a system that is neither Windows nor Linux is not known, and nothing is read', async () => {
+test('ancestors: a system that is not Windows, Linux or macOS is not known, and nothing is read', async () => {
   let reads = 0;
   const readTable = () => { reads++; return table([[40, 30], [30, 0]]); };
-  for (const platform of ['darwin', 'freebsd', 'aix', '', 'Win32']) {
+  for (const platform of ['freebsd', 'aix', '', 'Win32', 'Darwin']) {
     assert.deepEqual(await ancestors(40, { platform, readTable }), { chain: [40], known: false }, platform);
   }
   assert.equal(reads, 0);
@@ -136,7 +136,7 @@ test('ancestors: a reader that throws, rejects, or gives no table, or an empty o
     'gives a plain object': () => ({ get: () => ({ parent: 0 }) }),
     'gives an array': () => [[40, { parent: 30 }]]
   };
-  for (const platform of ['win32', 'linux']) {
+  for (const platform of ['win32', 'linux', 'darwin']) {
     for (const [name, readTable] of Object.entries(readers)) {
       assert.deepEqual(await ancestors(40, { platform, readTable }), { chain: [40], known: false }, platform + ': ' + name);
     }
@@ -175,7 +175,7 @@ test('ancestors on Linux: the chain, and the start of the pid itself in clock ti
 });
 
 test('ancestors: start and unit are there together or not at all; a missing process still is known', async () => {
-  for (const platform of ['win32', 'linux']) {
+  for (const platform of ['win32', 'linux', 'darwin']) {
     // No start for the pid (none, 0, not digits), or the pid not in the list: both keys are left out, and known stays true.
     for (const start of [undefined, 0, '0', 'x1', 1.5]) {
       const r = await ancestors(40, { platform, readTable: () => table([[40, 30, start], [30, 0, '100']]) });
@@ -284,9 +284,142 @@ test('Linux reader: one file per step, this process\'s own row, null with no /pr
   assert.equal(deep.length, MAX_DEPTH + 1);
 });
 
+/* ---------- macOS: ps and lsof ---------- */
+
+/** A line as macOS's ps writes it: pid and ppid right-aligned in 5, lstart left-aligned in 28, then the program. */
+const psLine = (pid, parent, lstart, comm) => String(pid).padStart(5) + ' ' + String(parent).padStart(5) + ' ' + lstart.padEnd(28) + ' ' + comm;
+const DEC1 = 'Tue Dec  1 09:10:03 2026', DEC1_MS = '1796116203000';
+const ID = '01a2292e-b744-7680-b5c4-1c1be3c3aef8', TWO = '32cdd33e-a0df-4f8e-b9f8-440ef2831bf4', TAIL = 'b744-7680-b5c4-1c1be3c3aef8';
+const PS = [
+  psLine(0, 0, 'Sun Nov 29 08:00:01 2026', 'kernel_task'),
+  psLine(1, 0, 'Sun Nov 29 08:00:01 2026', '/sbin/launchd'),
+  psLine(612, 1, 'Sun Nov 29 08:05:12 2026', '/Applications/Visual Studio Code.app/Contents/MacOS/Electron'),
+  psLine(640, 612, 'Sun Nov 29 08:05:14 2026', '/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)'),
+  psLine(650, 1, 'Mon Nov 30 18:44:20 2026', '/Applications/Codex Desktop.app/Contents/Resources/codex'),
+  psLine(701, 640, DEC1, '/bin/zsh'),                                     // the same second as its child: still its parent
+  psLine(702, 701, DEC1, '/Users/example/.local/bin/codex'),
+  psLine(720, 701, DEC1, '/usr/bin/tail'),
+  psLine(730, 701, 'Tue Dec  1 09:12:40 2026', '/Users/example/.grok/bin/grok-1.0.92-darwin-arm64'),
+  psLine(740, 612, 'Tue Dec  1 09:20:00 2026', 'agy'),
+  psLine(741, 612, 'Tue Dec  1 09:21:00 2026', '/Users/example/.local/bin/agy'),
+  psLine(750, 1, 'Tue Dec  1 09:30:00 2026', '(agy)'),                    // arguments not readable: ps shows the name
+  psLine(760, 1, 'Tue Dec  1 09:30:00 2026', '/Users/example/.codex/tmp/node'),
+  psLine(761, 1, 'Tue Dec  1 09:30:00 2026', '/usr/local/bin/agyx'),
+  psLine(800, 900, 'Tue Dec  1 10:00:00 2026', '/bin/sleep'),             // its parent's pid is now a later process's
+  psLine(900, 1, 'Tue Dec  1 11:00:00 2026', '/usr/bin/login'),
+  '  PID  PPID STARTED                      COMM',                        // a header
+  'garbage',
+  '  703   702',
+  '  704   702 ' + DEC1.padEnd(28),                                       // no program
+  '    x   702 ' + DEC1.padEnd(28) + ' /bin/x',                           // not a pid
+  '  705   702 mar. déc.  1 09:10:03 2026 /bin/x',                        // another language's date
+  psLine(706, 702, 'Mon Feb 31 09:10:03 2026', '/bin/sleep'),             // no such day: no start
+  psLine(707, 702, 'Tue Foo  1 09:10:03 2026', '/bin/sleep'),             // no such month
+  psLine(708, 702, 'Tue Dec  1 25:10:03 2026', '/bin/sleep'),             // no such hour
+  psLine(709, 702, DEC1, '/bin/sleep') + '\r',                            // CRLF
+  ''
+].join('\n');
+
+test('macOS ps output: pid, parent, lstart as UTC milliseconds, and the program to the end of the line; other lines are skipped', () => {
+  const t = parsePs(PS);
+  assert.deepEqual([...t.keys()], [0, 1, 612, 640, 650, 701, 702, 720, 730, 740, 741, 750, 760, 761, 800, 900, 706, 707, 708, 709]);
+  assert.deepEqual(t.get(702), { parent: 701, start: DEC1_MS, comm: '/Users/example/.local/bin/codex' });
+  assert.deepEqual(t.get(0), { parent: 0, start: '1795939201000', comm: 'kernel_task' });
+  assert.deepEqual(t.get(640), { parent: 612, start: '1795939514000',
+    comm: '/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)' }, 'a path with spaces');
+  for (const pid of [706, 707, 708]) assert.deepEqual(t.get(pid), { parent: 702, comm: '/bin/sleep' }, 'a date that does not exist: ' + pid);
+  assert.deepEqual(t.get(709), { parent: 702, start: DEC1_MS, comm: '/bin/sleep' });
+  for (const empty of ['', '\n', 'nothing here', null, undefined]) assert.equal(parsePs(empty).size, 0, JSON.stringify(empty));
+});
+
+test('macOS ps output into ancestors: the chain, a stranger refused, and the start of the pid itself in lstart-ms', async () => {
+  const readTable = () => parsePs(PS);
+  assert.deepEqual(await ancestors(702, { platform: 'darwin', readTable }),
+    { chain: [702, 701, 640, 612, 1], known: true, start: DEC1_MS, unit: 'lstart-ms' });
+  assert.deepEqual(await ancestors(800, { platform: 'darwin', readTable }), { chain: [800], known: true, start: '1796119200000', unit: 'lstart-ms' });
+  assert.deepEqual(await ancestors(706, { platform: 'darwin', readTable }), { chain: [706, 702, 701, 640, 612, 1], known: true }, 'no start of its own');
+  assert.deepEqual(await ancestors(99, { platform: 'darwin', readTable }), { chain: [99], known: true }, 'not in the list');
+  for (const empty of ['', 'not ps output\n']) {
+    assert.deepEqual(await ancestors(702, { platform: 'darwin', readTable: () => parsePs(empty) }), { chain: [702], known: false });
+  }
+});
+
+test('macOS: ps and lsof by their full paths, no shell, the C locale and UTC, the Windows query\'s limits', () => {
+  const env = { PATH: '/invented/bin', LC_ALL: 'fr_FR.UTF-8', TZ: 'Europe/Paris' };
+  const options = { shell: false, windowsHide: true, timeout: 15000, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8', env: { PATH: '/invented/bin', LC_ALL: 'C', TZ: 'UTC' } };
+  assert.deepEqual(psCall(env), { file: '/bin/ps', args: ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'comm='], options });
+  assert.deepEqual(lsofCall([650, 702], env), { file: '/usr/sbin/lsof', args: ['-nP', '-w', '-Fpfn', '-p', '650,702'], options });
+  assert.equal(env.LC_ALL, 'fr_FR.UTF-8', 'the environment it is given is not changed');
+});
+
+const ROLLOUT = '/Users/example/Library/Application Support/Codex/sessions/2026/12/01/rollout-2026-12-01T09-10-03-' + ID + '.jsonl';
+const GROK = '/Users/example/.grok/sessions/%2FUsers%2Fexample%2FMy%20Projects%2Fshop/' + ID;
+const AG = '/Users/example/.gemini/antigravity';
+const LSOF = [
+  'n/orphan before any process',
+  'p702', 'fcwd', 'n/Users/example/My Projects/shop', 'ftxt', 'n/Users/example/.local/bin/codex', 'f0', 'n/dev/ttys004', 'f25', 'n' + ROLLOUT,
+  'p650', 'fcwd', 'n/', 'f31', 'n' + ROLLOUT, 'f32', 'n->0x1234abcd', 'n/a second name for one descriptor',
+  'p720', 'fcwd', 'n/Users/example', 'f3', 'n' + ROLLOUT,
+  'p730', 'fcwd', 'n/Users/example/My Projects/shop', 'f39', 'f40', 'n/Users/example/.grok/logs/unified.jsonl',
+  'f41', 'n' + GROK + '/terminal/call-1.log', 'f42', 'n' + GROK + '/events.jsonl',
+  // Mapped into memory (`txt`), not open on a descriptor: not held, as on Linux.
+  'p740', 'ftxt', 'n' + AG + '/conversations/' + TWO + '.db', 'f12', 'n' + AG + '/conversations/' + ID + '.db',
+  'f13', 'n' + AG + '/conversations/' + ID + '.db-wal', 'f14', 'n' + AG + '/conversation_summaries.db', 'f15', 'n' + AG + '/log/cli.log',
+  'p741', 'fcwd\r', 'n/Users/example/late\r', 'f8', 'n', 'f9\r', 'n' + AG + '/presence/' + TWO + '.lock\r',
+  'pabc', 'f7', 'n' + AG + '/presence/' + ID + '.lock',                     // not a pid: its files are no one's
+  'p0', 'f7', 'n' + AG + '/presence/' + ID + '.lock',
+  'x junk',
+  'p702', 'f26', 'n/Users/example/notes.txt',                               // the same process again
+  ''
+].join('\n');
+
+test('macOS lsof output: grouped by process; only numbered descriptors are open files; a name keeps its spaces; other lines are skipped', () => {
+  const open = parseLsof(LSOF);
+  assert.deepEqual([...open.keys()], [702, 650, 720, 730, 740, 741]);
+  assert.deepEqual(open.get(702), { cwd: '/Users/example/My Projects/shop', files: ['/dev/ttys004', ROLLOUT, '/Users/example/notes.txt'] });
+  assert.deepEqual(open.get(650), { cwd: '/', files: [ROLLOUT, '->0x1234abcd'] });
+  assert.deepEqual(open.get(730).files, ['/Users/example/.grok/logs/unified.jsonl', GROK + '/terminal/call-1.log', GROK + '/events.jsonl']);
+  assert.deepEqual(open.get(740), { files: [AG + '/conversations/' + ID + '.db', AG + '/conversations/' + ID + '.db-wal', AG + '/conversation_summaries.db', AG + '/log/cli.log'] });
+  assert.deepEqual(open.get(741), { cwd: '/Users/example/late', files: [AG + '/presence/' + TWO + '.lock'] }, 'CRLF');
+  for (const empty of ['', '\n', 'garbage', 'n/orphan\nf3\nn/orphan', null, undefined]) assert.equal(parseLsof(empty).size, 0, JSON.stringify(empty));
+});
+
+test('heldSessions on macOS: ps names the tools\' processes, lsof their open files; the same whole-id rules as on Linux', () => {
+  const { heldSessions, holder } = require('../lib/procs.js');
+  const calls = [];
+  const run = call => { calls.push(call); return call.file === '/bin/ps' ? PS : LSOF; };
+  const mac = { platform: 'darwin', run };
+  assert.deepEqual(heldSessions(undefined, mac), [
+    { agent: 'codex', session: ID, pid: 650, cwd: '/' },
+    { agent: 'grok', session: ID, pid: 730, cwd: '/Users/example/My Projects/shop' },
+    { agent: 'antigravity', session: ID, pid: 740, cwd: undefined },
+    { agent: 'antigravity', session: TWO, pid: 741, cwd: '/Users/example/late' }
+  ]);
+  // lsof is asked only about the tools' processes, lowest first: not tail, node under .codex, or agyx.
+  assert.deepEqual(calls.map(c => c.file), ['/bin/ps', '/usr/sbin/lsof']);
+  assert.deepEqual(calls[0].args, psCall().args);
+  assert.deepEqual(calls[1].args, lsofCall([650, 702, 730, 740, 741, 750]).args);
+  assert.equal(holder('codex', ID, undefined, mac), 650);
+  assert.equal(holder('codex', TAIL, undefined, mac), undefined, 'the end of another thread\'s id is not that thread');
+  assert.equal(holder('grok', 'terminal', undefined, mac), undefined);
+  assert.equal(holder('antigravity', TWO, undefined, mac), 741);
+  // No tool runs: lsof is not run.
+  calls.length = 0;
+  assert.deepEqual(heldSessions(undefined, { platform: 'darwin', run: call => { calls.push(call); return psLine(10, 1, DEC1, '/bin/zsh'); } }), []);
+  assert.equal(calls.length, 1);
+  // ps or lsof gives nothing, or the runner throws: none, and no throw.
+  for (const bad of [() => null, () => '', call => (call.file === '/bin/ps' ? PS : null), () => { throw new Error('invented failure'); }]) {
+    assert.deepEqual(heldSessions(undefined, { platform: 'darwin', run: bad }), []);
+  }
+  // A folder that is given is read as /proc on every system, so ps and lsof are not run.
+  calls.length = 0;
+  assert.deepEqual(heldSessions(require('node:path').join(require('node:os').tmpdir(), 'wyarden-no-such-proc-7c1e'), mac), []);
+  assert.equal(calls.length, 0);
+});
+
 /* ---------- real processes ---------- */
 
-const REAL = process.platform === 'win32' || process.platform === 'linux';
+const REAL = process.platform === 'win32' || process.platform === 'linux' || process.platform === 'darwin';
 // The grandchild prints its pid and waits; both scripts end themselves after 60 s, so nothing outlives a crashed run.
 const GRANDCHILD = 'console.log(process.pid); setTimeout(() => {}, 60000);';
 const CHILD = "require('node:child_process').spawn(process.execPath, ['-e', " + JSON.stringify(GRANDCHILD) + "], { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true }); setTimeout(() => {}, 60000);";
@@ -306,7 +439,7 @@ function firstPid(child, ms) {
 }
 
 test('real processes: a grandchild, its parent and this test, nearest first', {
-  skip: REAL ? false : 'the process list is read only on Windows and Linux, and this is ' + process.platform,
+  skip: REAL ? false : 'the process list is read only on Windows, Linux and macOS, and this is ' + process.platform,
   timeout: 60000
 }, async t => {
   const child = spawn(process.execPath, ['-e', CHILD], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
@@ -324,6 +457,11 @@ test('real processes: a grandchild, its parent and this test, nearest first', {
     // FILETIME: 100 ns units since 1601. 11644473600000 ms lie between 1601 and 1970.
     const started = Number(BigInt(r.start) / 10000n - 11644473600000n);
     assert.ok(started <= before + 1000 && started >= before - 120000, 'started ' + (before - started) + ' ms ago');
+  } else if (process.platform === 'darwin') {
+    assert.equal(r.unit, 'lstart-ms');
+    // Milliseconds since 1970 UTC, in whole seconds: up to 1 s before the true start.
+    const started = Number(r.start);
+    assert.ok(started <= before + 1000 && started >= before - 120000, 'started ' + (before - started) + ' ms ago');
   } else {
     assert.equal(r.unit, 'ticks');
     // Read by the test itself: field 22 of the grandchild's own stat file, counted after the last ")".
@@ -332,6 +470,24 @@ test('real processes: a grandchild, its parent and this test, nearest first', {
     assert.match(field22, /^\d+$/);
     assert.equal(r.start, field22);
   }
+});
+
+test('real ps and lsof on macOS: this process\'s row, a file it holds open in a folder with spaces, and its folder', {
+  skip: process.platform === 'darwin' ? false : 'macOS only, and this is ' + process.platform
+}, t => {
+  const os = require('node:os'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wyarden procs '));
+  const fd = fs.openSync(path.join(dir, 'held file.txt'), 'w');
+  t.after(() => { fs.closeSync(fd); fs.rmSync(dir, { recursive: true, force: true }); });
+  const run = call => spawnSync(call.file, call.args, call.options).stdout;
+  const row = parsePs(run(psCall())).get(process.pid);
+  assert.equal(row.parent, process.ppid);
+  assert.equal(path.posix.basename(row.comm), path.basename(process.execPath));
+  const started = Date.now() - process.uptime() * 1000;
+  assert.ok(Math.abs(Number(row.start) - started) < 5000, 'lstart is ' + (Number(row.start) - started) + ' ms from this process\'s start');
+  const open = parseLsof(run(lsofCall([process.pid]))).get(process.pid);
+  assert.ok(open.files.some(f => f.endsWith('/held file.txt') && f.includes('/wyarden procs ')), 'the open file, with its spaces');
+  assert.equal(fs.realpathSync(open.cwd), fs.realpathSync(process.cwd()));
 });
 
 /* ---------- heldSessions: the sessions whose own files a tool's process holds open ---------- */
