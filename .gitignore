@@ -41,9 +41,10 @@ firebase-debug.log
 /docs/monitor-3d/
 /docs/publishing/
 /workflows/
-# Only the packer ships with the source; the preview and picture tools stay local.
+# Only the packer and the live check ship with the source; the preview and picture tools stay local.
 /ui-concepts/monitor-3d-live/tools/*
 !/ui-concepts/monitor-3d-live/tools/pack.js
+!/ui-concepts/monitor-3d-live/tools/live-check.js
 /ui-concepts/monitor-3d-live/test/preview.test.js
 
 # Claude Code's project settings hold saved permissions with local paths: local only.
