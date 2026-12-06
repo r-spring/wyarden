@@ -70,6 +70,7 @@ A window’s chip shows the sessions whose working directory is inside one of it
 
 - **Move around in any look.** Left-drag to rotate, scroll the mouse wheel to zoom in or out, and right-drag to pan horizontally or vertically.
 - **Find an agent.** Each provider has its own colour. Hover over a node for its title and its current or most recent call. As you zoom in, more labels appear. **Frame all** brings the session nodes back into view.
+- **Find by name.** Press **Ctrl+F** or **/** and type part of a name: a session’s provider, tab title or folder, or a subagent, tool, file or MCP server. **Up** and **Down** move through the matches, **Enter** selects one and moves the view to it, and **Escape** closes the box.
 - **Follow its calls.** The lines connect agents to their tools, MCP servers, and touched resources. Select a workspace file for its edit history, or a tool or server for its calls. **Earlier** and **Later** move between calls on a tool.
 - **Return to work.** Double-click an agent or press **Ctrl+Enter** to bring its editor window forward. Wyarden also shows the matching session’s terminal or known chat panel when it can identify it. **Ctrl+Enter** on a file opens it beside the monitor. Wyarden asks before opening a URL.
 

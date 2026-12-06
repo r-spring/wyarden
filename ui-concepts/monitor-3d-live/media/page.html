@@ -108,8 +108,12 @@
 <main class="work">
   <section class="stage" aria-label="Scene">
     <canvas id="scene" tabindex="0" role="application" aria-label="3D scene: agents, tools, resources and MCP servers" aria-describedby="scene-help"></canvas>
-    <p id="scene-help" class="sr-only">Arrow keys move the selection: Left and Right along a floor, Up and Down between floors. Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected agent's column alone, Ctrl+Enter opens the selected file or address, or shows the selected session. Shift with an arrow key turns the camera, plus and minus zoom, F frames everything, R resets the camera.</p>
+    <p id="scene-help" class="sr-only">Arrow keys move the selection: Left and Right along a floor, Up and Down between floors. Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected agent's column alone, Ctrl+Enter opens the selected file or address, or shows the selected session. Shift with an arrow key turns the camera, plus and minus zoom, F frames everything, R resets the camera. Ctrl+F or slash finds a node by name.</p>
     <p id="empty" class="empty-scene" role="note">Waiting for the hub…</p>
+    <div id="find" class="find" role="search" hidden>
+      <input id="find-input" type="text" placeholder="Find a session, file, tool or server" aria-label="Find a node by name" role="combobox" aria-expanded="false" aria-controls="find-list" aria-autocomplete="list" autocomplete="off" spellcheck="false">
+      <ul id="find-list" role="listbox" aria-label="Matches"></ul>
+    </div>
     <div class="view-buttons" id="view-buttons" role="group" aria-label="View">
       <button type="button" id="frame">Frame all</button>
       <button type="button" id="spread" aria-pressed="false">Separate floors</button>

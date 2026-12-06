@@ -108,6 +108,43 @@
     const what = { subagent: 'subagent', tool: 'tool', resource: 'resource', mcp: 'MCP server' }[n.of];
     return 'Stack: ' + plural(n.count, what) + ' folded' + (n.open ? ', ' + n.open + ' in use' : '') + '.';
   }
+  /* ---------- find a node by name ---------- */
+
+  const FIND_RANK = { agent: 0, subagent: 1, tool: 2, resource: 3, mcp: 4 };
+  /** The words a node is found by: its label, and for an agent its provider, its tab's title and its folder. */
+  function findText(n) {
+    if (n.cls === 'agent') return [providerName(n.kind), text(n.title), text(n.root), text(n.space), n.label].join(' ');
+    if (n.cls === 'resource') return [n.label, text(n.member)].join(' ');
+    return String(n.label || '');
+  }
+  /** What a match says in the list. */
+  function findLabel(n) {
+    if (n.cls === 'agent') return providerName(n.kind) + (text(n.title) ? ' “' + text(n.title) + '”' : '') + (text(n.root) ? ' · ' + text(n.root) : '');
+    const what = n.cls === 'resource' ? (n.file ? 'File' : 'Resource') : { subagent: 'Subagent', tool: 'Tool', mcp: 'MCP server' }[n.cls];
+    return what + ': ' + n.label;
+  }
+  /**
+   * The nodes whose name holds every word of `query`, case ignored, at most `max`: first those whose name starts
+   * with the first word, then agents, subagents, tools, resources and MCP servers, then by name. A node folded into
+   * a stack is found as that stack. [{ id, node, text }]: `id` is what to select, `node` the node found.
+   */
+  function find(model, query, max = 8) {
+    const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    const hits = [];
+    for (const n of model.nodes.values()) {
+      if (!(n.cls in FIND_RANK)) continue;                    // a stack has no name of its own
+      const hay = findText(n).toLowerCase();
+      if (!words.every(w => hay.includes(w))) continue;
+      const label = String(n.label || '').toLowerCase();
+      const id = n.folded ? model.stackId(n.col, n.floor) : n.id;
+      if (!id) continue;
+      hits.push({ id, node: n.id, text: findLabel(n) + (n.folded ? ' (in a stack)' : ''), first: label.startsWith(words[0]) || hay.startsWith(words[0]) ? 0 : 1, rank: FIND_RANK[n.cls], label });
+    }
+    hits.sort((a, b) => a.first - b.first || a.rank - b.rank || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
+    return hits.slice(0, max).map(({ id, node, text }) => ({ id, node, text }));
+  }
+
   /* ---------- the inspector ---------- */
 
   /** Whether a double-click or Ctrl+Enter on this node asks the host to open something. */
@@ -354,7 +391,7 @@
     return parts.join(' · ');
   }
 
-  const api = { order, move, line, describe, clock, opens, act, sourceOf, providerName, providerOf, agentName,
+  const api = { order, move, line, find, describe, clock, opens, act, sourceOf, providerName, providerOf, agentName,
     TIME_CHOICES, TIME_DEFAULTS, timeSettings, validTime, span, ago, when, fullTime };
   if (inNode) module.exports = api; else root.MonitorNav = api;
 })(typeof window === 'undefined' ? globalThis : window);

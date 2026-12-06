@@ -1088,6 +1088,38 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(h.errors, []);
   });
 
+  it('27. Ctrl+F finds a node by part of its name: Enter selects it, Escape closes the box and selects nothing', T, async () => {
+    await h.open({ width: 1100, height: 700 });
+    await h.deliver(S.scene({ agents: 4 }).message);
+    await sleep(300);
+    // A file that is not folded into a stack, and a part of its name that no other node holds.
+    const file = await h.eval(`(() => { const nodes = [...Monitor3D.model.nodes.values()];
+      for (const n of nodes) { if (n.cls !== 'resource' || !n.file || n.folded) continue;
+        const part = n.label.split('/').pop().slice(0, 6).toLowerCase();
+        if (part.length >= 3 && nodes.filter(m => (m.label || '').toLowerCase().includes(part)).length === 1) return { id: n.id, part }; }
+      return null; })()`);
+    assert.ok(file, 'a file with a part of its name no other node has');
+    await h.eval('document.getElementById("scene").focus()');
+    await h.key('f', 'KeyF', 70, 2);
+    await sleep(100);
+    assert.deepEqual(await h.eval('[document.getElementById("find").hidden, document.activeElement.id]'), [false, 'find-input'], 'Ctrl+F opens the box with the focus in it');
+    await h.cdp.send('Input.insertText', { text: file.part });
+    await sleep(100);
+    assert.equal(await h.eval('document.querySelectorAll("#find-list [role=option]").length'), 1, 'one match');
+    await h.key('Enter', 'Enter', 13);
+    await sleep(200);
+    assert.deepEqual(await h.eval('[Monitor3D.state.selected, document.getElementById("find").hidden, document.activeElement.id]'), [file.id, true, 'scene'],
+      'Enter selects the file, closes the box and gives the scene the focus back');
+    await h.key('/', 'Slash', 191);
+    await sleep(100);
+    await h.cdp.send('Input.insertText', { text: 'no node has this name' });
+    assert.equal(await h.eval('document.querySelector("#find-list .none") !== null'), true, 'a search with no match says so');
+    await h.key('Escape', 'Escape', 27);
+    await sleep(100);
+    assert.deepEqual(await h.eval('[Monitor3D.state.selected, document.getElementById("find").hidden]'), [file.id, true], 'Escape closes the box and keeps the selection');
+    assert.deepEqual(h.errors, []);
+  });
+
   it('screenshots of NEXUS in both its themes at 1280 x 720, with 4 agents and three workspace chips', T, async () => {
     const wanted = process.env.WYARDEN_PAGE_SHOTS, dir = wanted ? path.resolve(wanted) : fs.mkdtempSync(path.join(os.tmpdir(), 'wym-shots-'));
     fs.mkdirSync(dir, { recursive: true });
