@@ -48,11 +48,11 @@ cd wyarden
 node ui-concepts/monitor-3d-live/tools/pack.js
 ~~~
 
-The output names the `.vsix` in `ui-concepts/monitor-3d-live/dist/`. Use **Extensions: Install from VSIX…** to install it. To use the editor CLI, run the command for your editor from the repository root. These filenames match source version 0.6.8.
+The output names the `.vsix` in `ui-concepts/monitor-3d-live/dist/`. Use **Extensions: Install from VSIX…** to install it. To use the editor CLI, run the command for your editor from the repository root. These filenames match source version 0.6.9.
 
 ~~~sh
-code --install-extension ui-concepts/monitor-3d-live/dist/wyarden-monitor-3d-0.6.8.vsix
-codium --install-extension ui-concepts/monitor-3d-live/dist/wyarden-monitor-3d-0.6.8.vsix
+code --install-extension ui-concepts/monitor-3d-live/dist/wyarden-monitor-3d-0.6.9.vsix
+codium --install-extension ui-concepts/monitor-3d-live/dist/wyarden-monitor-3d-0.6.9.vsix
 ~~~
 
 ## 2. See your first session

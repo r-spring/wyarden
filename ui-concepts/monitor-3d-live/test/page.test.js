@@ -79,7 +79,7 @@ describe('the live page in a headless browser', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'media', 'page.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
     assert.doesNotMatch(source, /<style|\sstyle\s*=|\son[a-z]+\s*=/i);
     const tags = source.match(/<script\b[^>]*>/g) || [];
-    assert.equal(tags.length, 27);          // 6 of the page, looks.js, themes.js, and one for each of the 19 looks
+    assert.equal(tags.length, 28);          // 6 of the page, looks.js, themes.js, and one for each of the 20 looks
     for (const tag of tags) assert.match(tag, /^<script nonce="\{\{nonce\}\}" src="\{\{base\}\}\/[a-z-]+\.js">$/);
     for (const tag of source.match(/<link\b[^>]*>/g) || []) assert.match(tag, /href="\{\{base\}\}\/[a-z-]+\.css"/);
     assert.ok(source.includes('content="{{csp}}"'));
@@ -463,7 +463,7 @@ describe('the live page in a headless browser', () => {
     assert.ok(agent, 'an agent to click');
     await h.click(agent.x, agent.y);
     await sleep(200);
-    assert.equal(await h.eval('document.querySelectorAll("input, textarea, form, [contenteditable]").length'), 0);
+    assert.equal(await h.eval('document.querySelectorAll("input:not([type=color]), textarea, form, [contenteditable]").length'), 0, 'nothing to type in: the only inputs are the colour pickers under the gear');
     assert.deepEqual(await h.eval("[...document.querySelectorAll('#inspector button')].map(button => button.textContent)"),
       ['Conversation', 'Terminal', 'Tool activity']);
     // The inspector has no "In VS Code" section (the owner, 30 November 2026: it can go for good).
