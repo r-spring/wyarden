@@ -18,6 +18,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    # macOS support is experimental: its job reports, but a failure there does not stop a release.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -27,10 +29,15 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - name: Run the tests
+      - name: Give the temporary folder its long name (Windows)
         # Windows runners give TEMP as an 8.3 short path (RUNNER~1). The record readers refuse a path that differs
-        # from its real path, so the temporary records the tests write would be refused. TMPDIR is Linux's and macOS's.
-        env:
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
+        # from its real path, so the temporary records the tests write would be refused. The folder stays the
+        # account's own: the runner's work folder lets other accounts write, and the hub refuses a profile there.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $long = node -e "process.stdout.write(require('fs').realpathSync.native(require('os').tmpdir()))"
+          "TEMP=$long" >> $env:GITHUB_ENV
+          "TMP=$long" >> $env:GITHUB_ENV
+      - name: Run the tests
         run: node --test "ui-concepts/monitor-3d-live/test/*.test.js"

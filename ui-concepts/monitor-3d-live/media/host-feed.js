@@ -95,7 +95,7 @@
       } else if (m.type === 'file-history') {
         call(feed.onFileHistory, [m]);
       } else if (m.type === 'settings') {
-        call(feed.onSettings, [m.timestamps]);
+        call(feed.onSettings, [m.timestamps, m.alerts]);
       } else feed.ignored++;
     }
     function onMessage(e) {

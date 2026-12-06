@@ -24,7 +24,9 @@ const install = require('./lib/install.js');
 const collectors = require('./lib/collectors.js');
 const procs = require('./lib/procs.js');
 const thinkingRecords = require('./lib/thinking-records.js');
-const { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, THEMES_SETTING, TIME_SETTING } = require('./lib/view.js');
+const { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, THEMES_SETTING, TIME_SETTING, ALERT_SETTING } = require('./lib/view.js');
+const alerts = require('./lib/alerts.js');
+const actions = require('./lib/actions.js');
 
 const DIFF_SCHEME = 'wyarden-monitor-change';
 
@@ -110,12 +112,12 @@ function activate(context) {
   });
 
   client.onState = state => { log('hub', state + (client.role ? ' (' + client.role + ')' : '')); view.setHubState(state); showBar(); };
-  client.onMessage = message => { view.fromHub(message); if (message && message.type === 'workspaces') showBar(); };
+  client.onMessage = message => { view.fromHub(message); if (message && message.type === 'workspaces') { showBar(); tell(message); } };
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => client.update({ folders: folders() })));
   context.subscriptions.push(vscode.window.onDidChangeActiveColorTheme(() => view.sendLook()));
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
     if (e.affectsConfiguration(THEMES_SETTING)) view.sendThemes();
-    if (e.affectsConfiguration(TIME_SETTING)) view.sendSettings();
+    if (e.affectsConfiguration(TIME_SETTING) || e.affectsConfiguration(ALERT_SETTING)) view.sendSettings();
   }));
 
   /* ---------- the sidebar ---------- */
@@ -153,6 +155,26 @@ function activate(context) {
     bar.show();
   }
   showBar();
+
+  /* ---------- alerts: an agent waits for you, two agents wrote one file (wyardenMonitor.alerts.*) ---------- */
+
+  const nextAlerts = alerts.createAlerts();
+  function tell(message) {
+    // An editor without settings (as view.js allows): alerts are off.
+    const config = typeof vscode.workspace.getConfiguration === 'function' ? vscode.workspace.getConfiguration(ALERT_SETTING) : null;
+    const on = key => !!config && config.get(key, false) === true;
+    const told = nextAlerts(message, { own: message.own || view.own(), hub: client.role === 'hub', waiting: on('waiting'), clash: on('clash') });
+    for (const alert of told) void show(alert);
+  }
+  async function show(alert) {
+    const go = alert.kind === 'waiting' ? 'Show' : 'Open Monitor';
+    const answer = await vscode.window[alert.kind === 'waiting' ? 'showInformationMessage' : 'showWarningMessage']('Wyarden: ' + alerts.sentence(alert), go);
+    if (answer !== go) return;
+    if (alert.kind === 'clash') { await open(); return; }
+    try { await actions.focus(vscode, view.actionDeps(), { action: 'focus', target: { class: 'agent', id: 'a:' + alert.key } }); }
+    catch (error) { void vscode.window.showWarningMessage('3D Monitor: that could not be shown (' + error.message + ').'); }
+  }
+
   // The hub client starts only now. Its first state ("connecting") arrives inside start(), and what hears it
   // sets the status bar item: started before the item was made, every start-up logged a ReferenceError.
   client.start();

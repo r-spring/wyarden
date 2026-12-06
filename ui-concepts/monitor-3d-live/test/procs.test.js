@@ -384,7 +384,7 @@ test('macOS lsof output: grouped by process; only numbered descriptors are open 
   for (const empty of ['', '\n', 'garbage', 'n/orphan\nf3\nn/orphan', null, undefined]) assert.equal(parseLsof(empty).size, 0, JSON.stringify(empty));
 });
 
-test('heldSessions on macOS: ps names the tools\' processes, lsof their open files; the same whole-id rules as on Linux', () => {
+test('heldSessions on macOS: ps names the tools\' processes, lsof their open files; the same whole-id rules as on Linux', async () => {
   const { heldSessions, holder } = require('../lib/procs.js');
   const calls = [];
   const run = call => { calls.push(call); return call.file === '/bin/ps' ? PS : LSOF; };
@@ -410,6 +410,17 @@ test('heldSessions on macOS: ps names the tools\' processes, lsof their open fil
   // ps or lsof gives nothing, or the runner throws: none, and no throw.
   for (const bad of [() => null, () => '', call => (call.file === '/bin/ps' ? PS : null), () => { throw new Error('invented failure'); }]) {
     assert.deepEqual(heldSessions(undefined, { platform: 'darwin', run: bad }), []);
+  }
+  // The hub's way (`later`): it never waits. It gets the last answer, and one look runs in the background at a time.
+  {
+    let asked = 0;
+    const slow = call => { asked++; return new Promise(resolve => setTimeout(() => resolve(call.file === '/bin/ps' ? PS : LSOF), 20)); };
+    const later = { platform: 'darwin', later: true, run: slow };
+    assert.deepEqual(heldSessions(undefined, later), [], 'no answer has come back yet');
+    assert.deepEqual(heldSessions(undefined, later), [], 'and a second look is not started while the first runs');
+    await new Promise(resolve => setTimeout(resolve, 120));
+    assert.equal(asked, 2, 'one ps and one lsof');
+    assert.equal(heldSessions(undefined, later).length, 4, 'now the last answer');
   }
   // A folder that is given is read as /proc on every system, so ps and lsof are not run.
   calls.length = 0;

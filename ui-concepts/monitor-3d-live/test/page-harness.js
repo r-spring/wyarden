@@ -250,6 +250,8 @@ class Harness {
   async open({ width = 1280, height = 720, state = null } = {}) {
     this.server.nextState = state;
     await this.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    // Windows Server, as on a CI runner, asks for reduced motion; the tests are for a system that does not.
+    await this.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     this.errors = [];
     const loaded = new Promise(resolve => this.cdp.once('Page.loadEventFired', resolve));
     await this.cdp.send('Page.navigate', { url: 'http://127.0.0.1:' + this.server.address().port + '/page.html' });

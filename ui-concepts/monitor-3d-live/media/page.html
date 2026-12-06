@@ -84,6 +84,14 @@
       <span class="seg"><button type="button" data-setting="timeZone" data-value="local">Local</button><button type="button" data-setting="timeZone" data-value="utc">UTC</button></span>
     </div>
     <p class="hint" id="settings-example"></p>
+    <div class="setting" role="group" aria-labelledby="setting-waiting">
+      <span class="group-name" id="setting-waiting">Agent waits for you</span>
+      <span class="seg"><button type="button" data-setting="waiting" data-value="true">Tell me</button><button type="button" data-setting="waiting" data-value="false">Don’t</button></span>
+    </div>
+    <div class="setting" role="group" aria-labelledby="setting-clash">
+      <span class="group-name" id="setting-clash">Two agents write one file</span>
+      <span class="seg"><button type="button" data-setting="clash" data-value="true">Tell me</button><button type="button" data-setting="clash" data-value="false">Don’t</button></span>
+    </div>
     <div class="setting setting-all">
       <span class="hint">Kept in your editor’s settings, under Wyarden 3D Monitor.</span>
       <button type="button" id="settings-all" title="Opens your editor's settings at Wyarden 3D Monitor.">All settings…</button>

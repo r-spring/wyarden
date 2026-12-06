@@ -240,7 +240,7 @@ function startHub(options = {}) {
       let held;
       if (typeof heldSessions === 'function') {
         try {
-          held = heldSessions();
+          held = heldSessions(undefined, { later: true });     // on a Mac, the last answer: the hub never waits for lsof
           for (const provider of ['grok', 'antigravity']) {
             const list = (Array.isArray(held) ? held : []).filter(item => item && item.agent === provider);
             for (const item of list) if (typeof item.cwd === 'string' && !item.root) { try { item.root = contract.rootInfo(item.cwd); } catch { /* no root */ } }

@@ -637,9 +637,13 @@
 
   const gear = $('settings'), settingsPanel = $('settings-panel');
   const coloursButton = $('settings-theme-edit'), coloursBox = $('theme-colours');
-  const valueOf = b => (b.dataset.setting === 'seconds' ? b.dataset.value === 'true' : b.dataset.value);
+  // The editor's alerts (wyardenMonitor.alerts.*): the host tells them; the page only shows and changes the choice.
+  const ALERTS = ['waiting', 'clash'];
+  let alerts = { waiting: false, clash: false };
+  const valueOf = b => (b.dataset.setting === 'seconds' || ALERTS.includes(b.dataset.setting) ? b.dataset.value === 'true' : b.dataset.value);
+  const chosen = key => (ALERTS.includes(key) ? alerts[key] : times[key]);
   function showSettings() {
-    for (const b of settingsPanel.querySelectorAll('button[data-setting]')) b.setAttribute('aria-pressed', String(times[b.dataset.setting] === valueOf(b)));
+    for (const b of settingsPanel.querySelectorAll('button[data-setting]')) b.setAttribute('aria-pressed', String(chosen(b.dataset.setting) === valueOf(b)));
     showColours();
     const now = Date.now();
     setText($('settings-example'), times.style === 'off' ? 'Times are hidden. Work that is happening now still says “Running now”.'
@@ -661,13 +665,19 @@
     const b = e.target.closest ? e.target.closest('button[data-setting]') : null;
     if (!b) return;
     const key = b.dataset.setting, value = valueOf(b);
-    if (times[key] === value) return;
-    times = N.timeSettings(Object.assign({}, times, { [key]: value }));
+    if (chosen(key) === value) return;
+    if (ALERTS.includes(key)) alerts = Object.assign({}, alerts, { [key]: value });
+    else times = N.timeSettings(Object.assign({}, times, { [key]: value }));
     feed.post({ type: 'setting', key, value });
     showSettings(); tick();
-    $('live').textContent = 'Timestamps: ' + b.textContent + '.';
+    const group = b.closest('.setting')?.querySelector('.group-name')?.textContent;
+    $('live').textContent = (ALERTS.includes(key) ? group + ': ' : 'Timestamps: ') + b.textContent + '.';
   });
-  feed.onSettings = value => { times = N.timeSettings(value); showSettings(); tick(); };
+  feed.onSettings = (value, told) => {
+    times = N.timeSettings(value);
+    alerts = { waiting: told?.waiting === true, clash: told?.clash === true };
+    showSettings(); tick();
+  };
   // Every setting of the extension, in the editor's own settings.
   $('settings-all').addEventListener('click', () => { openSettings(false); gear.focus(); feed.post({ type: 'settings-open' }); $('live').textContent = 'Opening your settings for Wyarden 3D Monitor.'; });
 
@@ -1277,7 +1287,8 @@
     problems: () => state.problems, current: () => applied.themeId, choose: chooseTheme, edit: editTheme
   });
   $('motion').addEventListener('click', () => { setMotion(!view.motion); save(); });
-  if (reducedMotion) { $('motion').disabled = true; $('motion').textContent = 'Motion off (system setting)'; }
+  // The words stay as short as ever, so a narrow bar keeps the look's and the theme's names in full; the reason is in the tooltip.
+  if (reducedMotion) { $('motion').disabled = true; $('motion').textContent = 'Motion off'; $('motion').title = 'Motion is off: the system asks for reduced motion'; }
   $('frame').addEventListener('click', () => { if (view.isolated == null) frameAll(false); else view.frame([view.isolated]); });
   $('spread').addEventListener('click', () => {
     setSpread(view.spread === 1);

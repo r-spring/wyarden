@@ -281,20 +281,48 @@ function runSync({ file, args, options }) {
   return r.error || r.signal || (r.status !== 0 && r.status !== 1) ? null : r.stdout;
 }
 
-/** heldSessions on macOS: one `ps` for the tools' processes, then, only while one runs, one `lsof` for their open files. */
-function heldMac(run) {
-  const table = parsePs(run(psCall()));
+/** The tools' processes in a `ps` table: pid -> agent. */
+function macAgents(psText) {
   const agents = new Map();
-  for (const [pid, row] of table) { const agent = isPid(pid) ? toolOf(programOf(row.comm)) : undefined; if (agent) agents.set(pid, agent); }
-  if (!agents.size) return [];
-  const pids = [...agents.keys()].sort((x, y) => x - y);
-  const open = parseLsof(run(lsofCall(pids)));
+  for (const [pid, row] of parsePs(psText)) { const agent = isPid(pid) ? toolOf(programOf(row.comm)) : undefined; if (agent) agents.set(pid, agent); }
+  return agents;
+}
+const macPids = agents => [...agents.keys()].sort((x, y) => x - y);
+/** The sessions those processes hold a file of, from `lsof`'s answer. */
+function macSessions(agents, lsofText) {
+  const open = parseLsof(lsofText);
   const out = [], seen = new Set();
-  for (const pid of pids) {
+  for (const pid of macPids(agents)) {
     const proc = open.get(pid);                                            // none: ended, or another user's
     if (proc) for (const file of proc.files) take(out, seen, agents.get(pid), pid, proc.cwd, file);
   }
   return out;
+}
+/** heldSessions on macOS: one `ps` for the tools' processes, then, only while one runs, one `lsof` for their open files. */
+function heldMac(run) {
+  const agents = macAgents(run(psCall()));
+  return agents.size ? macSessions(agents, run(lsofCall(macPids(agents)))) : [];
+}
+async function heldMacAsync(run) {
+  const agents = macAgents(await run(psCall()));
+  return agents.size ? macSessions(agents, await run(lsofCall(macPids(agents)))) : [];
+}
+/** A call's output, not waited for; null as runSync gives it. */
+function runLater({ file, args, options }) {
+  return new Promise(resolve => {
+    const child = execFile(file, args, options, (error, stdout) => resolve(!error || error.code === 1 ? stdout : null));
+    if (child.stdin) child.stdin.end();
+  });
+}
+// The hub asks every 3 seconds, and lsof can take seconds on a Mac: there the hub is given the last answer that came
+// back, and one new look starts in the background when none is running. The answer is one look old.
+let macLast = [], macBusy = false;
+function heldMacLater(run) {
+  if (!macBusy) {
+    macBusy = true;
+    heldMacAsync(run).then(list => { macLast = list; }, () => { macLast = []; }).finally(() => { macBusy = false; });
+  }
+  return macLast;
 }
 
 /**
@@ -310,6 +338,7 @@ function heldMac(run) {
 function heldSessions(procDir, options) {
   const o = options && typeof options === 'object' ? options : {};
   if (procDir === undefined && (o.platform === undefined ? process.platform : o.platform) === 'darwin') {
+    if (o.later) return heldMacLater(typeof o.run === 'function' ? o.run : runLater);
     try { return heldMac(typeof o.run === 'function' ? o.run : runSync); } catch { return []; }
   }
   const root = procDir === undefined ? '/proc' : procDir;

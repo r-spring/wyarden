@@ -28,6 +28,7 @@ const MAX_TAILS = 24;
 const MAX_FOLDERS = 64;             // folders one window may name
 const RANK = { 'sessions-file': 1, 'codex:app-server': 1, process: 1, transcript: 2, hook: 3 };
 const COUNTING = /^(session|turn|wait)\./;       // the events that can change a chip's counts
+const MAX_ALERTS = 12;                           // waiting sessions and clashes told to the windows, each
 const STATUSES = new Set(['busy', 'idle', 'waiting']);
 const TITLE_MAX = 120;              // a session's tab title, as the list gives it
 
@@ -533,14 +534,38 @@ function createHubCore(options = {}) {
     }
     return false;
   }
+  /** A waiting session, for the windows' alerts: who, why, since when, and which windows own it. */
+  function waitingEntry(s) {
+    for (const scope of [...s.owners, ALL]) {
+      const node = models.get(scope)?.nodes.get('a:' + s.key);
+      if (!node) continue;
+      const wait = node.wait || {};
+      return { key: s.key, agent: s.agent, why: wait.why || 'question', tool: String(wait.tool || '').slice(0, 80), since: wait.since || 0,
+        title: String(node.title || '').slice(0, 80), folder: String(node.root || '').slice(0, 80), owners: s.owners.slice(0, 8) };
+    }
+    return null;
+  }
+  /** Two sessions that wrote one file, for the windows' alerts: from the `all` model's clash arcs, newest last. */
+  function clashList() {
+    const all = models.get(ALL), out = [];
+    for (const arc of all.arcs.values()) {
+      const a = all.nodes.get(arc.a), b = all.nodes.get(arc.b);
+      const keys = [a?.owner, b?.owner].filter(k => typeof k === 'string' && sessions.has(k));
+      if (keys.length !== 2) continue;
+      out.push({ id: arc.id.slice(0, 600), sessions: keys, path: String(arc.paths[0] || '').slice(0, 300),
+        owners: [...new Set(keys.flatMap(k => sessions.get(k).owners))].slice(0, 8) });
+    }
+    return out.slice(-MAX_ALERTS);
+  }
   function workspaceList() {
-    const list = [];
+    const list = [], waiting = [];
     let total = 0, totalNeeds = 0;
     const per = new Map(), elsewhere = { sessions: 0, needs: 0 };
     for (const s of sessions.values()) {
       if (s.ended) continue;
       const needs = needsOwner(s);
       total++; if (needs) totalNeeds++;
+      if (needs && waiting.length < MAX_ALERTS) { const entry = waitingEntry(s); if (entry) waiting.push(entry); }
       // No window has its folder open: counted in the total, and apart for the `elsewhere` chip.
       if (!s.owners.length) { elsewhere.sessions++; if (needs) elsewhere.needs++; }
       for (const owner of s.owners) {
@@ -555,13 +580,15 @@ function createHubCore(options = {}) {
         folders: ws.folders.slice(0, 16).map(f => f.name) });
     }
     list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    return { list, total, totalNeeds, elsewhere };
+    return { list, total, totalNeeds, elsewhere, waiting, clashes: clashList() };
   }
   function sendWorkspaces(w, built) {
     // `watching` false: no window shows a scope, the hub has not looked, and the counts are not known.
     // `hidden` is what a hub before 0.6.9 counted and showed nowhere; a page of that age still reads it. No session is hidden now.
+    // `waiting` and `clashes` (0.6.10) are for the editor's alerts, not the page.
     const message = { type: 'workspaces', list: built.list, hidden: 0, scope: w.scope,
-      total: built.total, totalNeeds: built.totalNeeds, watching: core.needsDiscovery(), own: w.own || '', elsewhere: built.elsewhere };
+      total: built.total, totalNeeds: built.totalNeeds, watching: core.needsDiscovery(), own: w.own || '', elsewhere: built.elsewhere,
+      waiting: built.waiting, clashes: built.clashes };
     const text = JSON.stringify(message);
     if (text === w.lastWorkspaces) return false;
     w.lastWorkspaces = text;

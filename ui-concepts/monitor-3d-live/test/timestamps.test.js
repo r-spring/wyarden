@@ -85,7 +85,7 @@ describe('the settings the host keeps', () => {
   it('sends the known ones, and saves a choice from the page as a user setting', async () => {
     const { view, updates, posted } = host({ [TIME_SETTING + '.style']: 'age', [TIME_SETTING + '.clock']: 'sundial', [TIME_SETTING + '.seconds']: false });
     view.sendSettings();
-    assert.deepEqual(posted, [{ type: 'settings', timestamps: { style: 'age', seconds: false } }]);
+    assert.deepEqual(posted, [{ type: 'settings', timestamps: { style: 'age', seconds: false }, alerts: {} }]);
     assert.deepEqual(checkSetting({ key: 'timeZone', value: 'utc' }), { key: 'timeZone', value: 'utc' });
     for (const bad of [{ key: 'timeZone', value: 'Mars' }, { key: 'seconds', value: 'true' }, { key: 'toString', value: 'x' }, { key: '__proto__', value: 'off' }]) {
       assert.equal(checkSetting(bad), null, JSON.stringify(bad));

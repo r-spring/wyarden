@@ -10,7 +10,7 @@
 2. Click **3D Monitor** in the status bar or press **F1** and run **Wyarden 3D Monitor: Open**. Pick a workspace chip or **All**.
 3. Ask the agent to read a project file. For direct tool events, run **Wyarden 3D Monitor: Set Up Collectors…**, review the preview, and restart the provider. In Codex, open `/hooks` and review and approve the Wyarden entries.
 
-Wyarden supports Windows and Linux with VS Code 1.88 or later, VSCodium, and equivalent Code – OSS builds. After updating, reload each editor window when its active work is finished. Check provider setup and approval under **Wyarden 3D Monitor: Status**. [Illustrated setup and troubleshooting](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md)
+Wyarden supports Windows and Linux with VS Code 1.88 or later, VSCodium, and equivalent Code – OSS builds. macOS support is experimental. After updating, reload each editor window when its active work is finished. Check provider setup and approval under **Wyarden 3D Monitor: Status**. [Illustrated setup and troubleshooting](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md)
 
 ## See what a session did
 
@@ -19,6 +19,8 @@ Click an agent for its recorded **Conversation**, **Terminal** or **Tool activit
 ![A recorded checkout conversation in the selected agent’s inspector](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-conversation.webp)
 
 Use **Look** to change the layout and **Theme** to choose its colours. There are 20 looks and 21 shipped themes. The examples use synthetic sessions. [Screenshot gallery](https://wyarden.com/#looks)
+
+To be told when an agent waits for your permission or answer, or when two agents write the same file, turn on the alerts under the gear next to **Motion**.
 
 ## Local session data
 

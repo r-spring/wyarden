@@ -35,10 +35,14 @@ const THEME_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** How the page writes times: each setting under wyardenMonitor.timestamps and its choices (media/nav.js TIME_CHOICES). */
 const TIME_SETTING = 'wyardenMonitor.timestamps';
 const TIME_CHOICES = Object.freeze({ style: ['time-and-age', 'time', 'age', 'off'], clock: ['24-hour', '12-hour'], seconds: [true, false], timeZone: ['local', 'utc'] });
+/** The editor's alerts (lib/alerts.js): each setting under wyardenMonitor.alerts, on or off. */
+const ALERT_SETTING = 'wyardenMonitor.alerts';
+const ALERT_CHOICES = Object.freeze({ waiting: [true, false], clash: [true, false] });
+const known = (choices, key, value) => Object.prototype.hasOwnProperty.call(choices, key) && choices[key].includes(value);
 /** A setting the page may change: { key, value } when both are known choices, else null. */
 function checkSetting(message) {
   const { key, value } = message;
-  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(TIME_CHOICES, key) && TIME_CHOICES[key].includes(value) ? { key, value } : null;
+  return typeof key === 'string' && (known(TIME_CHOICES, key, value) || known(ALERT_CHOICES, key, value)) ? { key, value } : null;
 }
 
 const plain = value => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -441,16 +445,20 @@ class MonitorView {
   /** The owner's timestamp settings: each one that is a known choice. The page fills in the rest with its defaults. */
   sendSettings() {
     const config = this.vscode.workspace && typeof this.vscode.workspace.getConfiguration === 'function' ? this.vscode.workspace.getConfiguration() : null;
-    const timestamps = {};
-    for (const [key, choices] of Object.entries(TIME_CHOICES)) {
-      const value = config ? config.get(TIME_SETTING + '.' + key) : undefined;
-      if (choices.includes(value)) timestamps[key] = value;
-    }
-    this.post({ type: 'settings', timestamps });
+    const read = (setting, choices) => {
+      const out = {};
+      for (const [key, among] of Object.entries(choices)) {
+        const value = config ? config.get(setting + '.' + key) : undefined;
+        if (among.includes(value)) out[key] = value;
+      }
+      return out;
+    };
+    this.post({ type: 'settings', timestamps: read(TIME_SETTING, TIME_CHOICES), alerts: read(ALERT_SETTING, ALERT_CHOICES) });
   }
   /** A choice made in the page's settings, kept in the user's settings. Changing it sends the settings back (extension.js). */
   async saveSetting({ key, value }) {
-    await this.vscode.workspace.getConfiguration().update(TIME_SETTING + '.' + key, value, this.vscode.ConfigurationTarget.Global);
+    const setting = Object.prototype.hasOwnProperty.call(ALERT_CHOICES, key) ? ALERT_SETTING : TIME_SETTING;
+    await this.vscode.workspace.getConfiguration().update(setting + '.' + key, value, this.vscode.ConfigurationTarget.Global);
   }
   /** "All settings…" in the page's settings: the editor's settings, at this extension's own. */
   async openSettings() {
@@ -498,4 +506,4 @@ class MonitorView {
   }
 }
 
-module.exports = { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, SCOPE_KEY, THEMES_SETTING, TIME_SETTING, TIME_CHOICES, policy, fillTemplate, validScope, checkThemeEdit, checkThemeColours, checkSetting };
+module.exports = { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, SCOPE_KEY, THEMES_SETTING, TIME_SETTING, TIME_CHOICES, ALERT_SETTING, ALERT_CHOICES, policy, fillTemplate, validScope, checkThemeEdit, checkThemeColours, checkSetting };

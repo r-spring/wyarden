@@ -1516,8 +1516,14 @@ describe('the looks in a headless browser', () => {
       for (let i = 0; i < IDS.length; i++) { await clickOn('#look-next'); seen.push((await h.eval(LOOK_STATE)).look); }
       assert.deepEqual(seen, IDS, 'next goes through the list in order');
       // A press outside the open list closes it, and chooses nothing.
+      // The press is at a corner the list does not cover: at 560 wide, with wider fonts, the brand has no width left to press.
       await clickOn('#look-name');
-      await clickOn('.brand');
+      const outside = await h.eval(`(() => { const rects = ['look-panel', 'look-name'].map(id => document.getElementById(id).getBoundingClientRect());
+        const free = ([x, y]) => rects.every(r => x < r.left || x > r.right || y < r.top || y > r.bottom);
+        return [[4, innerHeight - 4], [innerWidth - 4, innerHeight - 4], [4, 4]].find(free) || null; })()`);
+      assert.ok(outside, 'a corner of the window is outside the open list');
+      await h.click(outside[0], outside[1]);
+      await sleep(120);
       assert.deepEqual([(await h.eval(LOOK_STATE)).open, (await h.eval(LOOK_STATE)).look], [false, IDS[IDS.length - 1]]);
       if (process.env.WYARDEN_PAGE_SHOTS || size.width === 800) { await clickOn('#look-name'); await h.screenshot(path.join(SHOTS, 'switcher-' + size.width + 'x' + size.height + '.png')); }
       await noErrors('the switcher at ' + size.width);

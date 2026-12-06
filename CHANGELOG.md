@@ -21,6 +21,9 @@
 - On Windows, Wyarden starts when the editor runs as administrator. Before, it stopped with “The monitor profile permissions could not be secured.”
 - LCARS: the workspace chips stay on one line and scroll sideways. Without a condensed font, as on many Linux systems, they wrapped onto a second line and made the scene shorter.
 - **Status** says when each collector last sent an event. When a collector is set up but nothing has arrived from it for two minutes while its provider’s sessions work, the monitor says so once, with **Open Status**. A session started before setup has to be restarted. Before, a collector that failed on every event, as Claude Code’s did in 0.6.7, still showed as installed.
+- Alerts, off until you turn them on in the gear’s settings. **Agent waits for you** shows a notice when a session starts waiting for your permission or your answer, with **Show** to go to it. **Two agents write one file** warns when two sessions have written the same file. Each notice comes once, in the window whose folder the session works in, or in the hub’s window for a session in no open folder. The settings are kept under **Wyarden 3D Monitor › Alerts**.
+- macOS, experimental: the monitor finds idle Codex, Grok Build and Antigravity sessions on a Mac too, as it does on Linux, from the process list and the session files each process holds open. It has not been tried on a real Mac yet. Tests run on macOS as well, but a failure there does not stop a release yet.
+- With your system set to reduce motion, the **Motion** button reads **Motion off**, with the reason in its tooltip. Before, its longer label cut the look’s name short in a narrow tab.
 
 ## 0.6.9
 

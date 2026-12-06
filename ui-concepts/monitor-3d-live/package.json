@@ -176,6 +176,18 @@
           "scope": "application",
           "markdownDescription": "The time zone of the monitor's times."
         },
+        "wyardenMonitor.alerts.waiting": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "Tell me when an agent starts waiting for me: for a permission or for an answer. A notification names the agent, and **Show** goes to its session. The window that owns the agent's folder tells you, even with no monitor tab open. Without collectors, an agent's waiting is seen only while a monitor tab is open somewhere. Also set from the gear in the monitor."
+        },
+        "wyardenMonitor.alerts.clash": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "Tell me when two agents write the same file. A notification names them and the file; the monitor draws the two with an arc between them. Also set from the gear in the monitor."
+        },
         "wyardenMonitor.themes": {
           "type": "object",
           "scope": "application",
