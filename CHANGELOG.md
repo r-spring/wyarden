@@ -1,5 +1,15 @@
 # Wyarden changelog
 
+## 0.6.10
+
+- A file’s edit history lists the shell commands that wrote, moved or removed the file, labelled **Changed by a command**, with the command in place of a diff. Before, a file changed only through a shell said **No edits were recorded**.
+- A tool shows the files and folders its arguments name, whatever the argument is called. This covers MCP tools and any tool the monitor has no list for, from every provider. Codex and Grok Build MCP calls show their files and addresses for the first time. An argument is kept only when it is, whole, the path of a file or folder on this machine’s disk. No other argument text is kept.
+- A search of one file shows that file, not a folder. A file pattern such as `src/**/*.js` shows the folder it starts in. Grok Build’s web fetch shows its address.
+- Antigravity’s command-line edits (`edit_file`) are shown as file changes: in the scene, in the file’s edit history and in the call’s details. Its subagent and question calls have their own class.
+- Codex: a file change shows its diff in the call’s details again. Later Codex versions record changes in a new form, and the details were empty. Web searches and viewed images are in **Tool activity**, with details.
+- Claude Code: an agent started by a workflow has its conversation, tool activity and thinking, and its edits are in a file’s history. Before, its record was not found.
+- Grok Build’s calls are listed in **Tool activity** under their own names. More Claude Code and Antigravity calls have a title, such as a search’s pattern.
+
 ## 0.6.9
 
 - A new look, **LCARS**. Each session is a panel in a frame of bands and elbows. Its agent is the block in the corner, in its provider’s colour, and its subagents are the blocks up the side. Tools and resources stand in grids that grow upward. The MCP servers are dials on a rail below, and a call to one runs to it in square lines. **Wide panels** gives the columns more room, and **One panel** shows the selected session alone.
@@ -12,13 +22,6 @@
 - **Conversation**, **Terminal** and **Tool activity** have **Load earlier**, which reads the part of the session before the one shown, as far back as its start.
 - A session that works in a folder no editor window has open is shown. Before, it was left out and its activity was discarded. It is under **All**, the chip that was **All open**, which now counts every live session, and under a new **Other folders** chip. It is named after its folder with **no window**. **Choose Workspace** lists **Other folders** too.
 - The files and folders a shell command names are shown, connected to the shell tool: what the command reads, writes, removes, copies or redirects to. This covers Claude Code’s Bash and PowerShell tools and the shell tools of Codex, Grok Build and Antigravity. A name is kept only when it is on disk, or when the command clearly creates or removes it. The command’s text is still not kept. What a script or program opens by itself is not seen.
-- A file’s edit history lists the shell commands that wrote, moved or removed the file, labelled **Changed by a command**, with the command in place of a diff. Before, a file changed only through a shell said **No edits were recorded**.
-- A tool shows the files and folders its arguments name, whatever the argument is called. This covers MCP tools and any tool the monitor has no list for, from every provider. Codex and Grok Build MCP calls show their files and addresses for the first time. An argument is kept only when it is, whole, the path of a file or folder on this machine’s disk. No other argument text is kept.
-- A search of one file shows that file, not a folder. A file pattern such as `src/**/*.js` shows the folder it starts in. Grok Build’s web fetch shows its address.
-- Antigravity’s command-line edits (`edit_file`) are shown as file changes: in the scene, in the file’s edit history and in the call’s details. Its subagent and question calls have their own class.
-- Codex: a file change shows its diff in the call’s details again. Later Codex versions record changes in a new form, and the details were empty. Web searches and viewed images are in **Tool activity**, with details.
-- Claude Code: an agent started by a workflow has its conversation, tool activity and thinking, and its edits are in a file’s history. Before, its record was not found.
-- Grok Build’s calls are listed in **Tool activity** under their own names. More Claude Code and Antigravity calls have a title, such as a search’s pattern.
 
 ## 0.6.8
 
