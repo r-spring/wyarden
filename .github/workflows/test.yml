@@ -41,3 +41,23 @@ jobs:
           { echo "TEMP=$real"; echo "TMP=$real"; echo "TMPDIR=$real"; } >> "$GITHUB_ENV"
       - name: Run the tests
         run: node --test "ui-concepts/monitor-3d-live/test/*.test.js"
+
+  types:
+    # Type checks the files ui-concepts/monitor-3d-live/jsconfig.json lists, each of which starts with // @ts-check. TypeScript and
+    # Node's types are fetched here at pinned versions; neither is a dependency of the extension or ships in the VSIX.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Check the types
+        # tsc looks for Node's types only in node_modules folders above the config, and the checkout has none, so they
+        # go to a temporary folder that --typeRoots names.
+        run: |
+          npm install --no-save --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/types" @types/node@22.20.7
+          npx --yes -p typescript@5.9.3 tsc -p ui-concepts/monitor-3d-live/jsconfig.json --typeRoots "$RUNNER_TEMP/types/node_modules/@types"

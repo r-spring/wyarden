@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: the hub's logic, with no I/O of its own.
  *
  * The hub is one per machine. It hears about Claude Code sessions from three sources (hooks,
@@ -91,10 +92,17 @@ function createHubCore(options = {}) {
   const hookAt = {};
 
   const core = {
+    /** @type {(id: string, message: object) => void} */
     onSend: () => {},
-    /** Called when a `workspaces` message may be due; the server coalesces through `schedule`. */
+    /**
+     * Called when a `workspaces` message may be due; the server coalesces through `schedule`.
+     * @type {() => void}
+     */
     onWorkspacesPending: () => {},
-    /** Called just before a window's snapshot is made, with its scope. */
+    /**
+     * Called just before a window's snapshot is made, with its scope.
+     * @type {(scope: string) => void}
+     */
     onBeforeSnapshot: () => {},
     epoch
   };
@@ -605,6 +613,7 @@ function createHubCore(options = {}) {
   };
   core.workspacesPending = () => wsPending;
 
+  /** @param {Record<string, any>} [win] what the window sent; every field is checked here */
   core.attach = function attach(win = {}) {
     if (!win || typeof win !== 'object') return null;
     const t = now();
@@ -623,6 +632,7 @@ function createHubCore(options = {}) {
     if (w.scope) sendSnapshot(w);
     return id;
   };
+  /** @param {Record<string, any>} [change] what the window sent; every field is checked here */
   core.update = function update(id, change = {}) {
     const w = windows.get(contract.safeId(id));
     if (!w || !change || typeof change !== 'object') return false;
