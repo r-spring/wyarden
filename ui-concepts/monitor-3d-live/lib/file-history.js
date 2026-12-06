@@ -213,12 +213,34 @@ function antigravityEdits(row, state) {
   }
 }
 
+/* Gemini CLI writes a file with write_file and edits one with replace (old_string, new_string), each naming file_path. A
+   message's toolCalls are written again with the message each time it changes: each call is read once, when it succeeded. */
+function geminiEdits(row, state) {
+  const messages = Array.isArray(row.$set?.messages) ? row.$set.messages : [row];
+  state.done ??= new Set();
+  for (const message of messages) {
+    if (message?.type !== 'gemini' || !Array.isArray(message.toolCalls)) continue;
+    for (const call of message.toolCalls) {
+      if (typeof call?.id !== 'string' || call.status !== 'success' || state.done.has(call.id)) continue;
+      state.done.add(call.id);
+      const input = call.args;
+      let changes = null;
+      if ((call.name === 'write_file' || call.name === 'replace') && state.matches(input?.file_path)) {
+        changes = [{ label: call.name === 'write_file' ? 'Written' : 'Edited',
+          diff: replacementDiff(input) || changedText(undefined, input.content) }];
+      } else if (call.name === 'run_shell_command') changes = commandEdit(state, input?.command, input?.dir_path);
+      state.keep(call.id, changes, call.timestamp ?? message.timestamp);
+    }
+  }
+}
+
 // These markers let us pass over attachments, reasoning and chat text before JSON parsing.
 const readers = {
   claude: { read: claudeEdits, marker: /"(?:tool_use|tool_result)"/ },
   codex: { read: codexEdits, marker: /"(?:session_meta|turn_context|FileChange|CommandExecution|patch_apply_begin|patch_apply_end|apply_patch|custom_tool_call_output)"/ },
   grok: { read: grokEdits, marker: /"tool_call(?:_update)?"/ },
-  antigravity: { read: antigravityEdits, marker: /"(?:PLANNER_RESPONSE|GENERIC)"/ }
+  antigravity: { read: antigravityEdits, marker: /"(?:PLANNER_RESPONSE|GENERIC)"/ },
+  gemini: { read: geminiEdits, marker: /"toolCalls"/ }
 };
 const MAX_EDITS = 100;
 const MAX_SUBAGENT_RECORDS = 1000;   // subagent and workflow agent records of one session that are read for a file's edits

@@ -48,8 +48,8 @@
   };
   /** board.css lines 22 and 29: the provider colours, and their darker shades on light themes. */
   const PROVIDER = {
-    dark: { claude: '#d97757', codex: '#4fa8ff', grok: '#3fa95a', antigravity: '#b392f0' },
-    light: { claude: '#b5512a', codex: '#0069a8', grok: '#1a7f37', antigravity: '#7e4fc9' }
+    dark: { claude: '#d97757', codex: '#4fa8ff', grok: '#3fa95a', antigravity: '#b392f0', gemini: '#2ec4b6' },
+    light: { claude: '#b5512a', codex: '#0069a8', grok: '#1a7f37', antigravity: '#7e4fc9', gemini: '#00838f' }
   };
 
   /** Relative luminance of a CSS colour (#rgb, #rgba, #rrggbb, #rrggbbaa, rgb(), rgba()), or null when it cannot be read. */

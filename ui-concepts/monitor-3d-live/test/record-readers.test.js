@@ -83,6 +83,42 @@ test('Antigravity: the CLI\'s edit_file is in a file\'s history and shows as a f
   assert.deepEqual((await listed(file, { agent: 'antigravity', session })).filter(tool => tool[1] === 'list_dir'), [['step-8', 'list_dir', proj]]);
 });
 
+test('Gemini CLI: a message written again whole counts once, its calls are listed with details, and its edits are in a file\'s history', async () => {
+  const session = '5e0c1d2a-3b4c-4d5e-8f60-718293a4b5c6';
+  const replace = { id: 'replace-1', name: 'replace', args: { file_path: notes, old_string: 'old line', new_string: 'new line' }, status: 'success', timestamp: at, resultDisplay: 'ok' };
+  const shell = { id: 'shell-1', name: 'run_shell_command', args: { command: 'echo done > notes.md', dir_path: proj, description: 'Mark it done' }, status: 'success', timestamp: later, resultDisplay: 'done' };
+  const write = { id: 'write-1', name: 'write_file', args: { file_path: other, content: 'fresh text' }, status: 'success', timestamp: later };
+  const look = { id: 'read-1', name: 'read_file', args: { file_path: notes }, status: 'success', timestamp: later };
+  const answer = (content, toolCalls) => ({ id: 'g1', timestamp: at, type: 'gemini', model: 'example-model', content, toolCalls });
+  const file = record('gemini.jsonl', [
+    { sessionId: session, projectHash: 'invented-hash', startTime: at, lastUpdated: at, kind: 'main' },
+    { id: 'u1', timestamp: at, type: 'user', content: [{ text: 'Sort the invented list.' }] },
+    answer('', [replace]),
+    answer('Sorted it.', [replace, shell, write, look]),
+    { id: 'i1', timestamp: later, type: 'info', content: 'An invented notice.' }
+  ]);
+  const target = call => ({ agent: 'gemini', session, call });
+  assert.deepEqual(await history(file, 'gemini', session), [
+    { at: Date.parse(later), label: 'Changed by a command', diff: 'echo done > notes.md' },
+    { at: Date.parse(at), label: 'Edited', diff: '-old line\n+new line' }
+  ], 'the replace written twice is one edit, and the read is none');
+  assert.deepEqual(await history(file, 'gemini', session, other), [{ at: Date.parse(later), label: 'Written', diff: '+fresh text' }]);
+  assert.deepEqual(await sections(file, target('replace-1')), ['file', ['File', notes], ['Before', 'old line'], ['After', 'new line'], ['Response', 'ok']]);
+  assert.deepEqual(await sections(file, target('shell-1')), ['terminal', ['Purpose', 'Mark it done'], ['Command', 'echo done > notes.md'], ['Output', 'done']]);
+  assert.deepEqual(await listed(file, { agent: 'gemini', session }), [['read-1', 'read_file', notes], ['replace-1', 'replace', notes], ['write-1', 'write_file', other]]);
+  const content = await readSession(file, { agent: 'gemini', session });
+  assert.deepEqual(content.messages.map(m => [m.role, m.text]), [['assistant', 'Sorted it.'], ['user', 'Sort the invented list.']]);
+  assert.deepEqual(content.commands.map(c => [c.call, c.command, c.output]), [['shell-1', 'echo done > notes.md', 'done']]);
+  // Every message written again in one line: the newest text of the answer replaces the one shown.
+  const again = record('gemini-set.jsonl', [
+    { id: 'u1', timestamp: at, type: 'user', content: 'An invented question.' },
+    answer('First words.', []),
+    { $set: { messages: [{ id: 'u1', timestamp: at, type: 'user', content: 'An invented question.' }, answer('First words, and the rest.', [])] } }
+  ]);
+  assert.deepEqual((await readSession(again, { agent: 'gemini', session })).messages.map(m => m.text), ['First words, and the rest.', 'An invented question.']);
+  assert.deepEqual(await require('../lib/session-facts.js').readFacts(file, 'gemini'), { model: 'example-model' });
+});
+
 test('Claude Code: a workflow agent\'s record is found, its edits are in a file\'s history, and so is a command that wrote the file', async () => {
   const session = 'example-claude-session', sub = 'a1b2c3d4e5f60718';
   const row = (type, block, more = {}) => ({ type, sessionId: session, cwd: proj, timestamp: at, message: { content: [block] }, ...more });

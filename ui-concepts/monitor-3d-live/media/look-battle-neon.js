@@ -33,7 +33,8 @@
   const M = typeof module !== 'undefined' && module.exports ? require('./model.js') : root.MonitorModel;
   const S = E.shapes;
 
-  const NEON = { claude: '#ff6a00', codex: '#00b3ff', grok: '#39ff14', antigravity: '#ff2bd6' };
+  // Gemini CLI's neon, an aqua, is this look's own: the board had four.
+  const NEON = { claude: '#ff6a00', codex: '#00b3ff', grok: '#39ff14', antigravity: '#ff2bd6', gemini: '#00ffd5' };
   const FACE = "Impact, Haettenschweiler, 'Arial Narrow Bold', 'DejaVu Sans Condensed', sans-serif";
   // The page's running text: the same list from its second font. Impact there sets the status line under the scene on
   // one line where every other look takes two, so the scene grows at 560 x 600 and the looks test's size check fails.
@@ -99,8 +100,8 @@
   };
 
   /* ---------- the space: Camps, an arena seen from above ----------
-     One corner for each entry of M.AGENT_KINDS, at 225, 315, 45 and 135 degrees (claude, codex, grok, antigravity), so a
-     corner never moves whether its provider is present or not. A provider's sessions take the berths of its wedge in the
+     One corner for each entry of M.AGENT_KINDS, spread evenly from 225 degrees (claude, codex, grok, antigravity, gemini:
+     225, 297, 9, 81 and 153), so a corner never moves whether its provider is present or not. A provider's sessions take the berths of its wedge in the
      order they arrived among its sessions (model.sessions keeps insertion order); a session that leaves lets the later ones
      of its camp move up one berth, in one frame. Each session is a formation facing the middle: its agent in front, then
      staggered ranks of subagents, tools and resources, a node's file in its rank its slot (slot 8, the "+N" pile, at the

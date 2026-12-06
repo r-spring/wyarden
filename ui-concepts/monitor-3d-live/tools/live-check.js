@@ -2,9 +2,9 @@
 /* Wyarden 3D monitor: the live check before a release.
  *
  *   node tools/live-check.js                      every provider whose collector is set up on this machine
- *   node tools/live-check.js claude codex         only these (claude, codex, grok, antigravity)
+ *   node tools/live-check.js claude codex         only these (claude, codex, grok, antigravity, gemini)
  *   node tools/live-check.js --within 60          an event in the last 60 minutes counts (default 30)
- *   node tools/live-check.js --run                first runs one short task in each of Claude Code, Codex and Grok Build
+ *   node tools/live-check.js --run                first runs one short task in each of Claude Code, Codex, Grok Build and Gemini CLI
  *
  * The tests use recorded and invented events; only a real provider shows that its hooks still reach the hub.
  * Before a release, with the new build installed and the monitor open in an editor window, run one short
@@ -29,7 +29,7 @@ const { createHubClient } = require('../lib/hub-client.js');
 const PROMPT = 'Read README.md and reply with its first line only.';
 // The temporary folder is no Git repository, which `codex exec` refuses without its flag. Grok Build's -p asks
 // before a tool runs; its PreToolUse hook has fired by then, and that event is what is checked.
-const RUNS = { claude: ['claude', ['-p', PROMPT]], codex: ['codex', ['exec', '--skip-git-repo-check', PROMPT]], grok: ['grok', ['-p', PROMPT]] };
+const RUNS = { claude: ['claude', ['-p', PROMPT]], codex: ['codex', ['exec', '--skip-git-repo-check', PROMPT]], grok: ['grok', ['-p', PROMPT]], gemini: ['gemini', ['-p', PROMPT]] };
 
 /** One short task in each provider that has a non-interactive mode, in a new temporary folder. */
 function runTasks(providers) {

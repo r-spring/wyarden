@@ -53,7 +53,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
 /** What a picker of the page may set (media/page.js PICKERS): a colour of the palette (null), or the colours of one of its groups. */
 const PICKED = Object.freeze({
   bg: null, panel: null, line: null, ink: null, caption: null, muted: null, accent: null,
-  cls: ['agent', 'subagent', 'tool', 'mcp', 'resource'], provider: ['claude', 'codex', 'grok', 'antigravity'], state: ['needs', 'failed', 'working', 'unclear', 'idle', 'done']
+  cls: ['agent', 'subagent', 'tool', 'mcp', 'resource'], provider: ['claude', 'codex', 'grok', 'antigravity', 'gemini'], state: ['needs', 'failed', 'working', 'unclear', 'idle', 'done']
 });
 /**
  * A colour chosen in the page's pickers: { theme: an id, colours: { bg: '#rrggbb' } or { cls: { agent: '#rrggbb' } } },
@@ -364,7 +364,7 @@ class MonitorView {
         void this.vscode.window.showWarningMessage('3D Monitor: that could not be opened (' + error.message + ').');
       });
     }
-    // "select" itself needs nothing from the host: the selection lives in the page. An agent of Claude Code, Codex, Grok Build or Antigravity also sends "thinking", above.
+    // "select" itself needs nothing from the host: the selection lives in the page. An agent of Claude Code, Codex, Grok Build, Antigravity or Gemini CLI also sends "thinking", above.
   }
 
   async showCall(request, signal) {

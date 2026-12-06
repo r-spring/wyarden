@@ -19,7 +19,7 @@ const { execFileSync } = require('node:child_process');
 const VERSION = 1;
 /** In every collector address. It is how set-up and removal recognise their own entries. */
 const MARK = 'wyarden-monitor';
-const AGENTS = ['claude', 'codex', 'grok', 'antigravity'];
+const AGENTS = ['claude', 'codex', 'grok', 'antigravity', 'gemini'];
 const ALL = 'all';                       // the scope that shows every live session
 /* The scope of the sessions that work in a folder no editor window has open. Like ALL it is no workspace's key
    (those are 12 hex characters), so it cannot be mistaken for one. */

@@ -3,8 +3,9 @@
 const credentials = /(?:\b[\w-]*(?:password|token|secret|api[_-]?key)\s*=|(?:^|\s)--?[\w-]*(?:password|token|secret|api[_-]?key)\s+|["'](?:password|access[_-]?token|token|client[_-]?secret|secret|api[_-]?key|authorization)["']\s*:|\bauthorization:\s*(?:basic|bearer)\s+|:\/\/[^\s/@]+:[^\s/@]+@|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i;
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const toolKey = value => typeof value === 'string' ? value.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
-const shellTools = new Set(['bash', 'powershell', 'runcommand', 'runterminalcommand', 'execcommand', 'shellcommand', 'shell', 'commandexecution', 'localshellcall']);
-const webTools = new Set(['websearch', 'searchweb', 'searchquery', 'websearchcall']);
+const shellTools = new Set(['bash', 'powershell', 'runcommand', 'runterminalcommand', 'execcommand', 'shellcommand', 'shell', 'commandexecution', 'localshellcall',
+  'runshellcommand']);
+const webTools = new Set(['websearch', 'searchweb', 'searchquery', 'websearchcall', 'googlewebsearch']);
 const asText = value => typeof value === 'string' ? value : undefined;
 
 function displayText(value) {

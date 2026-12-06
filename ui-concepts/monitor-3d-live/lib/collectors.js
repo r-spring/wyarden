@@ -8,6 +8,7 @@ const { createProviderRouter } = require('./provider-router.js');
 const codex = require('./providers/codex.js');
 const grok = require('./providers/grok.js');
 const antigravity = require('./providers/antigravity.js');
+const gemini = require('./providers/gemini.js');
 
 const fileIn = (...parts) => dir => path.join(dir, ...parts);
 const providers = Object.freeze({
@@ -18,10 +19,12 @@ const providers = Object.freeze({
   grok: { ...grok, label: 'Grok Build', fileIn: fileIn('hooks', 'wyarden-monitor.json'), events: require('./providers/grok-config.js').EVENTS, command: true,
     restart: 'Restart Grok Build to load the Wyarden commands.' },
   antigravity: { ...antigravity, label: 'Antigravity', fileIn: fileIn('hooks.json'), events: antigravity.EVENTS, command: true,
-    restart: 'Restart Antigravity to load the wyarden-monitor-antigravity hook group.' }
+    restart: 'Restart Antigravity to load the wyarden-monitor-antigravity hook group.' },
+  gemini: { ...gemini, label: 'Gemini CLI', fileIn: fileIn('settings.json'), events: gemini.EVENTS, command: true,
+    restart: 'Restart Gemini CLI to load the Wyarden hooks. It runs them only in folders it trusts.' }
 });
 
-const adapters = () => [codex, grok, antigravity].map(provider => provider.createAdapter());
+const adapters = () => [codex, grok, antigravity, gemini].map(provider => provider.createAdapter());
 let configRouter;
 function planConfig(...args) {
   configRouter ??= createProviderRouter(adapters());

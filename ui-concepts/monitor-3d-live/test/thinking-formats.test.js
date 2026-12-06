@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { readThinking, LIMITS } = require('../lib/thinking.js');
-const { FORMATS, READERS, claudeItems, codexItems, grokItems, antigravityItems } = require('../lib/thinking-formats.js');
+const { FORMATS, READERS, claudeItems, codexItems, grokItems, antigravityItems, geminiItems } = require('../lib/thinking-formats.js');
 
 const SID = '11111111-2222-4333-8444-555555555555';
 const T0 = Date.parse('2026-01-02T03:00:00.000Z');
@@ -87,6 +87,14 @@ function agStep(type, fields = {}, { step = ++uid, at = iso(0) } = {}) {
 const agThought = (text, { step, at, ...extra } = {}) =>
   agStep('PLANNER_RESPONSE', { model: 'example-model', content: 'An invented answer.', thinking: text, tool_calls: [], input_tokens: 10, ...extra }, { step, at });
 
+/* ---------- Gemini CLI: tmp/<project>/chats/session-*.jsonl ---------- */
+
+function gmMessage(type, fields = {}, { id = 'msg-' + (++uid), at = iso(0) } = {}) {
+  return line({ id, timestamp: at, type, content: '', ...fields });
+}
+const gmThought = (subject, { at = iso(0), id, description = '' } = {}) =>
+  gmMessage('gemini', { content: 'An invented answer.', thoughts: subject || description ? [{ subject, description, timestamp: at }] : [], model: 'example-model' }, { id, at });
+
 /* ---------- the same questions of each format ---------- */
 
 /** For each format: a thought at second n, a call that reasoned with no text, records that are not reasoning, and one very big record. */
@@ -115,6 +123,15 @@ const KITS = {
     noise: () => agStep('USER_INPUT', { content: 'An invented question.', thinking: 'A thinking key on a user step.' }) +
       agStep('RUN_COMMAND', { content: 'An invented result.', thinking: 'A thinking key on a tool step.' }),
     big: text => agStep('RUN_COMMAND', { content: text, thinking: 'A thinking key on a tool step.' })
+  },
+  gemini: {
+    tells: false,
+    thought: (text, n) => gmThought(text, { at: iso(n) }),
+    blank: n => gmThought('', { at: iso(n) }),
+    noise: () => gmMessage('user', { content: [{ text: 'An invented question.' }], thoughts: [{ subject: 'A thoughts key on a user message.' }] }) +
+      gmMessage('gemini', { content: '', toolCalls: [{ id: 'call-N' + (++uid), name: 'run_shell_command', args: { command: 'ls' }, status: 'success' }] }) +
+      gmMessage('info', { content: 'An invented notice.', thoughts: [{ subject: 'A thoughts key on an info message.' }] }),
+    big: text => gmMessage('info', { content: text, thoughts: [{ subject: 'A thoughts key on an info message.' }] })
   }
 };
 
@@ -508,7 +525,7 @@ function assertOnly(got, C, dir, file) {
 test('an unknown format is unreadable, before the path is looked at, and the disk is not touched', async t => {
   const file = write(t, cxThought(['Present.']));
   const disk = countDisk(t);
-  const unknown = ['Codex', 'CLAUDE', 'gemini', '', ' codex', 'codex ', 'constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf',
+  const unknown = ['Codex', 'CLAUDE', 'Gemini', 'cursor', '', ' codex', 'codex ', 'constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf',
     null, 0, 42, true, {}, ['codex'], new String('codex')];
   for (const format of unknown) {
     const pending = readThinking(file, { format });
@@ -516,7 +533,7 @@ test('an unknown format is unreadable, before the path is looked at, and the dis
     assert.deepEqual(await pending, { ok: false, why: 'unreadable' }, String(format));
   }
   for (const where of ['relative/session.jsonl', '\\\\server\\share\\session.jsonl', 42]) {
-    assert.deepEqual(await readThinking(where, { format: 'gemini' }), { ok: false, why: 'unreadable' }, 'the format is checked first');
+    assert.deepEqual(await readThinking(where, { format: 'cursor' }), { ok: false, why: 'unreadable' }, 'the format is checked first');
   }
   assert.deepEqual(disk, { stat: 0, open: 0 }, 'nothing was asked of the disk');
   assert.equal((await readThinking(file, { format: 'codex' })).recorded, 1);
@@ -574,17 +591,23 @@ test('each extractor takes any JSON value without throwing, and gives only key, 
   assert.deepEqual(grokItems(JSON.parse(gkThought('G.', ms(2)))), [{ key: 'at\n' + ms(2) + '\nG.', at: ms(2), text: 'G.' }]);
   assert.deepEqual(antigravityItems(JSON.parse(agThought('A.', { step: 3, at: iso(3), truncated_fields: ['thinking'] }))), [{ key: 'step\n3', at: ms(3), text: 'A.', cut: true }]);
   assert.deepEqual(antigravityItems(JSON.parse(agThought('A.', { step: null, at: iso(3) }))), [{ key: 'at\n' + ms(3) + '\nA.', at: ms(3), text: 'A.' }]);
+  for (const value of values) assert.ok(Array.isArray(geminiItems(value)), 'geminiItems');
+  assert.deepEqual(geminiItems(JSON.parse(gmThought('Subject', { id: 'm1', at: iso(2), description: 'Invented detail.' }))),
+    [{ key: 'thought\nm1\n' + ms(2) + '\nSubject\n\nInvented detail.', at: ms(2), text: 'Subject\n\nInvented detail.' }]);
+  const set = { $set: { messages: [JSON.parse(gmThought('In a set.', { id: 'm2', at: iso(4) })), { type: 'user', thoughts: [{ subject: 'Not a gemini message.' }] }] } };
+  assert.deepEqual(geminiItems(set).map(x => x.text), ['In a set.'], 'every message written again: only the gemini ones');
 });
 
 test('lib/thinking-formats.js needs no other module, holds no raw control character, and exports only its API', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'lib', 'thinking-formats.js'), 'utf8');
   assert.ok(!/\brequire\s*\(/.test(source), 'no module');
   assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/.test(source), 'no raw control character');
-  assert.deepEqual(Object.keys(require('../lib/thinking-formats.js')), ['FORMATS', 'READERS', 'claudeSessionRow', 'claudeItems', 'codexItems', 'grokItems', 'antigravityItems']);
-  assert.deepEqual(FORMATS, ['claude', 'codex', 'grok', 'antigravity']);
+  assert.deepEqual(Object.keys(require('../lib/thinking-formats.js')), ['FORMATS', 'READERS', 'claudeSessionRow', 'claudeItems', 'codexItems', 'grokItems', 'antigravityItems', 'geminiItems']);
+  assert.deepEqual(FORMATS, ['claude', 'codex', 'grok', 'antigravity', 'gemini']);
   assert.deepEqual(Object.keys(READERS), FORMATS);
   assert.deepEqual(Object.fromEntries(Object.entries(READERS).map(([name, r]) => [name, [r.mark, r.items, r.tellsUnrecorded]])), {
-    claude: ['thinking"', claudeItems, true], codex: ['"reasoning"', codexItems, true], grok: ['agent_thought_chunk', grokItems, false], antigravity: ['"thinking"', antigravityItems, false]
+    claude: ['thinking"', claudeItems, true], codex: ['"reasoning"', codexItems, true], grok: ['agent_thought_chunk', grokItems, false], antigravity: ['"thinking"', antigravityItems, false],
+    gemini: ['"thoughts"', geminiItems, false]
   });
   assert.ok(Object.isFrozen(FORMATS) && Object.isFrozen(READERS) && Object.values(READERS).every(Object.isFrozen));
 });

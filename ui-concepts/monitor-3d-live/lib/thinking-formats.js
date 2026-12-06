@@ -1,4 +1,4 @@
-/* Wyarden 3D monitor, working mock-up: what one record of a Claude Code, Codex, Grok Build or Antigravity session holds as reasoning.
+/* Wyarden 3D monitor, working mock-up: what one record of a Claude Code, Codex, Grok Build, Antigravity or Gemini CLI session holds as reasoning.
  *
  * lib/thinking.js reads the thinking one session has done, and says what was seen of a Claude Code
  * transcript. For every format here, `readThinking(file, { format })` takes the same steps (one stat,
@@ -56,6 +56,14 @@
  * text, and the record does not say so reliably, so a blank one is passed over and `unrecorded` is 0. A
  * thought is counted once by its step_index when that is a number, else by its time and text.
  *
+ * Gemini CLI 0.62.0: <Gemini home>/tmp/<project>/chats/session-*.jsonl, written by its ChatRecordingService (read
+ * from its bundle; the shape of the messages and their thoughts seen here, from keys and types only). A message is {id, timestamp, type: "user" | "gemini",
+ * content, thoughts: [{subject, description, timestamp}], tokens, model, toolCalls}, appended again whole, with the
+ * same id, each time it changes; {$set: {messages: [...]}} writes every message again. Only messages of type "gemini"
+ * are read, and only their `thoughts`: a thought's text is its subject and description with a blank line between
+ * them. `content` and `toolCalls` are never read. A model call that left no thought summary leaves no entry, so a
+ * blank one is passed over and `unrecorded` is 0. A thought is counted once by its message's id, its time and its text.
+ *
  * Privacy: these records also hold prompts, answers, tool inputs and results, ids, paths and encrypted
  * content. An item holds the reasoning text, its time, whether the tool cut it, and a key that
  * lib/thinking.js hashes and never returns. This file needs no other module and keeps nothing.
@@ -63,7 +71,7 @@
 'use strict';
 
 /** Every format readThinking takes, each read by its reader in READERS. */
-const FORMATS = Object.freeze(['claude', 'codex', 'grok', 'antigravity']);
+const FORMATS = Object.freeze(['claude', 'codex', 'grok', 'antigravity', 'gemini']);
 
 const isObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -139,13 +147,35 @@ function antigravityItems(record) {
   return [cut ? { key, at, text, cut: true } : { key, at, text }];
 }
 
+/** Gemini CLI: the `thoughts` of each message of type "gemini", in the record itself or in a `$set` of every message. */
+function geminiItems(record) {
+  if (!isObject(record)) return [];
+  const messages = isObject(record.$set) && Array.isArray(record.$set.messages) ? record.$set.messages : [record];
+  const items = [];
+  for (const m of messages) {
+    if (!isObject(m) || m.type !== 'gemini' || !Array.isArray(m.thoughts)) continue;
+    const id = typeof m.id === 'string' ? m.id : '';
+    for (const thought of m.thoughts) {
+      if (!isObject(thought)) continue;
+      const subject = typeof thought.subject === 'string' ? thought.subject.trim() : '';
+      const description = typeof thought.description === 'string' ? thought.description.trim() : '';
+      const text = subject && description ? subject + '\n\n' + description : subject || description;
+      if (!text) continue;
+      const at = msOf(thought.timestamp) ?? msOf(m.timestamp);
+      items.push({ key: 'thought\n' + id + '\n' + at + '\n' + text, at, text });
+    }
+  }
+  return items;
+}
+
 const reader = (mark, items, tellsUnrecorded) => Object.freeze({ mark, items, tellsUnrecorded });
 /** The reader of each format, by its name in FORMATS. `thinking"` matches both "thinking" and "redacted_thinking". */
 const READERS = Object.freeze({
   claude: reader('thinking"', claudeItems, true),
   codex: reader('"reasoning"', codexItems, true),
   grok: reader('agent_thought_chunk', grokItems, false),
-  antigravity: reader('"thinking"', antigravityItems, false)
+  antigravity: reader('"thinking"', antigravityItems, false),
+  gemini: reader('"thoughts"', geminiItems, false)
 });
 
-module.exports = { FORMATS, READERS, claudeSessionRow, claudeItems, codexItems, grokItems, antigravityItems };
+module.exports = { FORMATS, READERS, claudeSessionRow, claudeItems, codexItems, grokItems, antigravityItems, geminiItems };

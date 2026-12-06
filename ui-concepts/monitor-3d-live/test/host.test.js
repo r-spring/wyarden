@@ -949,7 +949,7 @@ test('focus: a window asked by another shows the Codex tab only once its claim i
 });
 
 test('focus: a session of any tool in another window\'s workspace is passed to that window first', async () => {
-  for (const agent of ['claude', 'codex', 'grok', 'antigravity']) {
+  for (const agent of ['claude', 'codex', 'grok', 'antigravity', 'gemini']) {
     const vscode = fakeVscode({ terminals: [] });
     const asked = [];
     const deps = { ...focusDeps({ answer: codexAnswer({ agent, ownsWorkspace: false }) }), elsewhere: async (action, target) => { asked.push([action, target]); return 'panel'; } };

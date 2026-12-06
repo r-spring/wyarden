@@ -35,8 +35,9 @@
       // One colour for each provider, for its agents and their subagents, as the owner named them: Claude orange,
       // Codex blue, Antigravity purple, Grok green. Three of those hues are also a class's (an MCP server's amber, a
       // resource's violet, a tool's mint), so each is a shade well away from that class's: a full orange, a magenta
-      // purple and a pure green. A shape still says what class a thing is; among agents the colour says whose.
-      provider: { claude: '#ff8a2a', codex: '#4d8dff', antigravity: '#c45cff', grok: '#3ddc4b' },
+      // purple and a pure green. Gemini CLI's is a teal, greener than an agent's cyan. A shape still says what class a
+      // thing is; among agents the colour says whose.
+      provider: { claude: '#ff8a2a', codex: '#4d8dff', antigravity: '#c45cff', grok: '#3ddc4b', gemini: '#22d3b0' },
       // The floor agents stand on: a quiet steel, so that no provider's colour runs into it.
       floor: { agent: '#6f8996' },
       state: { needs: '#ffe14d', failed: '#ff647f', working: '#f4feff', unclear: '#b8c4cc', idle: '#9db4bf', done: '#7b919d' },

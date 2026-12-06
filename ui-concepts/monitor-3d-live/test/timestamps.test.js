@@ -167,7 +167,7 @@ describe('the gear and the inspector\'s times in a headless browser', () => {
     await h.eval("document.getElementById('settings-theme-edit').click()");
     c = await h.eval(COLOURS);
     assert.deepEqual([c.open, c.button, c.expanded], [true, 'Hide colours', 'true']);
-    assert.deepEqual(c.groups, ['Page 7', 'Classes 5', 'Providers 4', 'States 6'], 'a picker for each colour of the theme');
+    assert.deepEqual(c.groups, ['Page 7', 'Classes 5', 'Providers 5', 'States 6'], 'a picker for each colour of the theme');
     assert.equal(c.bg, c.drawn, 'each at the theme\'s colour');
     if (process.env.WYARDEN_PAGE_SHOTS) await h.screenshot(path.join(process.env.WYARDEN_PAGE_SHOTS, 'timestamps-colours.png'));
     // A colour shows while it is being chosen, on the page only; once chosen, the host is asked to keep it.

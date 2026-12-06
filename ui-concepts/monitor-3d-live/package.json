@@ -1,7 +1,7 @@
 {
   "name": "wyarden-monitor-3d",
   "displayName": "Wyarden 3D Monitor",
-  "description": "Watch live Claude Code, Codex, Grok Build and Antigravity activity across your open editor windows.",
+  "description": "Watch live Claude Code, Codex, Grok Build, Antigravity and Gemini CLI activity across your open editor windows.",
   "version": "0.6.9",
   "publisher": "r-spring",
   "icon": "media/wyarden-icon.png",
@@ -29,6 +29,7 @@
     "codex",
     "grok",
     "antigravity",
+    "gemini cli",
     "subagents",
     "mcp",
     "monitor",
@@ -344,6 +345,11 @@
                     "type": "string",
                     "format": "color-hex",
                     "description": "antigravity"
+                  },
+                  "gemini": {
+                    "type": "string",
+                    "format": "color-hex",
+                    "description": "gemini"
                   }
                 }
               },

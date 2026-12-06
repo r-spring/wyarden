@@ -59,9 +59,9 @@
       // periwinkle, a tool mint, a resource lilac, an MCP server gold.
       cls: { agent: '#99ccff', subagent: '#9999ff', tool: '#88ddaa', resource: '#cc99cc', mcp: '#ffcc66' },
       // One colour for each provider, as the owner named them and as every other theme has them: Claude orange,
-      // Codex blue, Antigravity purple, Grok green. Each is a full shade, well away from the pastel class that
-      // shares its hue, so among agents the colour still says whose.
-      provider: { claude: '#ff8800', codex: '#5599ff', antigravity: '#bb66ff', grok: '#44dd66' },
+      // Codex blue, Antigravity purple, Grok green, and Gemini CLI teal. Each is a full shade, well away from the pastel
+      // class that shares its hue, so among agents the colour still says whose.
+      provider: { claude: '#ff8800', codex: '#5599ff', antigravity: '#bb66ff', grok: '#44dd66', gemini: '#33cccc' },
       floor: { agent: '#666699' },          // a quiet slate blue, so that no provider's colour runs into it
       state: { needs: '#ffff66', failed: '#ff4455', working: '#ffffff', unclear: '#bbbbdd', idle: '#8888bb', done: '#777799' },
       clash: '#ff4455',

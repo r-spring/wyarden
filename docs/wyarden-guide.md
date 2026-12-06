@@ -90,7 +90,7 @@ Each message, command, call, thought and edit shows when it happened. Something 
 
 The same panel turns on two alerts, both off at first. **Agent waits for you** shows a notice when a session starts waiting for your permission or your answer; **Show** goes to its window and, when Wyarden can find it, its terminal or chat. **Two agents write one file** warns when two sessions have written the same file. With collectors set up, they also work while no monitor tab is open. Each notice comes once, in the window whose folder the session works in, or in the window that runs the hub for a session in no open folder. The settings are kept under **Wyarden 3D Monitor › Alerts**.
 
-**Thinking** displays recorded reasoning summaries for the selection when its provider left readable text. Claude Code transcripts and Codex turns can record counts without text. Codex depends on its reasoning-summary setting. Grok Build and Antigravity may record thinking for some calls. If Wyarden cannot find the session record, it keeps looking while that session is selected.
+**Thinking** displays recorded reasoning summaries for the selection when its provider left readable text. Claude Code transcripts and Codex turns can record counts without text. Codex depends on its reasoning-summary setting. Grok Build, Antigravity and Gemini CLI may record thinking for some calls. If Wyarden cannot find the session record, it keeps looking while that session is selected.
 
 ### Inspect a file or tool
 
@@ -106,7 +106,7 @@ Click the gear and choose **Edit colours**, or choose **Theme → Edit colours�
 
 ## Optional collectors
 
-Collectors give Wyarden direct events from providers. Claude Code can also supply **derived** activity from its transcript and from each subagent’s own record, and a reachable Codex app server can report loaded threads before hooks fire.
+Collectors give Wyarden direct events from providers. Claude Code can also supply **derived** activity from its transcript and from each subagent’s own record, and a reachable Codex app server can report loaded threads before hooks fire. A Gemini CLI session shows without a collector while its record in `~/.gemini/tmp` has changed in the last 10 minutes.
 
 1. Start each provider you want to monitor at least once so its profile exists.
 2. Press **F1** and run **Wyarden 3D Monitor: Set Up Collectors…**.
@@ -119,6 +119,7 @@ Collectors give Wyarden direct events from providers. Claude Code can also suppl
 | Codex | Wyarden command hooks in the Codex profile’s `hooks.json`. | Restart Codex, open `/hooks`, review and approve the Wyarden entries, and start or resume your session. |
 | Grok Build | `hooks/wyarden-monitor.json` in the Grok profile. | Restart Grok Build and start a turn. Review the provider’s workspace trust prompt if it appears. |
 | Antigravity | A `wyarden-monitor-antigravity` group in `~/.gemini/config/hooks.json`. | Restart Antigravity and start a turn. Review the provider’s workspace trust prompt if it appears. |
+| Gemini CLI | `wyarden-monitor` command hooks under `hooks` in `~/.gemini/settings.json`. | Restart Gemini CLI and start a turn. Gemini CLI runs hooks only in folders it trusts. |
 
 Collector commands require Node.js 18 or later on the editor’s PATH and Windows PowerShell on Windows. On Linux, and on macOS (experimental), Wyarden can discover idle Grok Build and Antigravity sessions. On Linux it can also look up Codex threads when the editor runtime can read the local SQLite index.
 

@@ -922,9 +922,9 @@ describe('the live page in a headless browser', () => {
         return { head: heads[at] ? heads[at].textContent : '', rows, firstClass: agent.parentElement.textContent.trim(), color: agent.dataset.color, rgb, providers: Monitor3D.view.look.palette.provider, muted: Monitor3D.view.look.palette.muted };
       })()`);
       assert.equal(legend.head, 'Providers (the colour of an agent and its subagents)');
-      const counts = { claude: 0, codex: 0, grok: 0, antigravity: 0 };
+      const counts = { claude: 0, codex: 0, grok: 0, antigravity: 0, gemini: 0 };
       for (const n of scene.model.nodes.values()) if (n.cls === 'agent') counts[n.kind]++;
-      assert.deepEqual(legend.rows, ['Claude (' + counts.claude + ')', 'Codex (' + counts.codex + ')', 'Grok (0)', 'Antigravity (0)'], look);
+      assert.deepEqual(legend.rows, ['Claude (' + counts.claude + ')', 'Codex (' + counts.codex + ')', 'Grok (0)', 'Antigravity (0)', 'Gemini (0)'], look);
       assert.match(legend.firstClass, /^Agent \(4\)$/);
       assert.equal(legend.color, legend.muted, look + ': the Agent entry is drawn in the look\'s muted colour');
       for (const c of Object.values(legend.providers)) assert.ok(distance(legend.rgb, hexRgb(c)) > distance(legend.rgb, hexRgb(legend.muted)), look + ': the Agent swatch is nearer muted than ' + c);

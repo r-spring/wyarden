@@ -2,8 +2,8 @@
 // Written by hand, event by event, so it never changes unless this file does. Everything in it is invented.
 //
 // It shows each class and each state once at least:
-//   four sessions, one for each provider: Claude working, Codex waiting for its owner ("needs you"),
-//   Grok interrupted ("unclear"), Antigravity idle;
+//   five sessions, one for each provider: Claude working, Codex waiting for its owner ("needs you"),
+//   Grok interrupted ("unclear"), Antigravity and Gemini CLI idle;
 //   two subagents (one working, one done); eleven tools in the first session, so some fold into a stack;
 //   two MCP servers with ports, one port in use; files, a searched folder, an address, a web search and
 //   an MCP resource; three open calls (a write, a search, an MCP call); a failed call; and one file that
@@ -84,6 +84,13 @@ function events() {
   anti.tool('run_command');
   anti({ ev: 'turn.end', grade: 'derived', src: 'transcript:Stop', outcome: 'done' });   // idle
 
+  const gemini = who('gemini', 'looks-gemini-05');
+  gemini({ ev: 'session.start', grade: 'derived', src: 'gemini:record', root: { name: 'e5e5e5' }, space: 'Field Guide', title: 'Sort the bird list by family' });
+  gemini({ ev: 'turn.start', turn: 'turn-1', src: 'hook:BeforeAgent' });
+  gemini.tool('read_file', { touch: [file('birds/list.csv', 'read')] });
+  gemini.tool('run_shell_command');
+  gemini({ ev: 'turn.end', turn: 'turn-1', src: 'hook:AfterAgent', outcome: 'done' });    // idle
+
   // Last, what is still going on when the picture is taken.
   codex({ ev: 'wait.start', src: 'hook:PermissionRequest', why: 'permission', tool: 'shell' });                  // needs you
   claude.tool('Edit', { open: true, touch: [file('src/shared/total.js', 'write')] });                            // an open write, and the clash
@@ -105,7 +112,7 @@ function message() {
 /** The other messages a tab gets: the hub is up, and one workspace chip for each invented window. */
 function around() {
   const list = [
-    { key: SCOPE, name: 'looks-demo', apps: ['VS Code'], windows: 1, sessions: 4, needs: 1 },
+    { key: SCOPE, name: 'looks-demo', apps: ['VS Code'], windows: 1, sessions: 5, needs: 1 },
     { key: '8f3a62c4d0e7', name: 'notes-app', apps: ['VS Code'], windows: 1, sessions: 0, needs: 0 }
   ];
   return [

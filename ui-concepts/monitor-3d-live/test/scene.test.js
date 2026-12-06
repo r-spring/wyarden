@@ -140,7 +140,7 @@ test('each look has one colour for each provider, and none of them is another cl
     assert.deepEqual(Object.keys(E.PROVIDERS).sort(), M.AGENT_KINDS.slice().sort());
     const taken = [look.palette.cls.tool, look.palette.cls.resource, look.palette.cls.mcp, ...Object.values(look.palette.state), look.palette.clash, look.palette.bg];
     const all = Object.values(p).map(c => c.toLowerCase());
-    assert.equal(new Set(all).size, 4, look.id + ': four different colours');
+    assert.equal(new Set(all).size, M.AGENT_KINDS.length, look.id + ': a different colour for each provider');
     for (const c of all) { assert.match(c, /^#[0-9a-f]{6}$/); assert.ok(!taken.map(x => x.toLowerCase()).includes(c), look.id + ': ' + c + ' is used for something else'); }
     assert.equal(look.palette.captionBack, 0, look.id + ': no plate behind a caption');
     // The owner named the colours: Claude orange, Codex blue, Antigravity purple, Grok green. Each provider's colour

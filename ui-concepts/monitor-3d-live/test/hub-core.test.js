@@ -583,6 +583,22 @@ test('Grok Build and Antigravity sessions a process holds open are shown though 
   }
 });
 
+test('Gemini CLI sessions found from their record are shown with no hook; one its hooks spoke for is not ended by leaving the list', () => {
+  const h = harness();
+  h.win('A', [P], contract.ALL);
+  const listed = [{ agent: 'gemini', session: 'gem1', cwd: P }];
+  h.core.setLiveSessions(listed, h.clock.now(), 'gemini');
+  assert.deepEqual(h.records('A').filter(e => e.ev === 'session.start').map(e => [e.agent, e.session, e.src]), [['gemini', 'gem1', 'gemini:record']]);
+  assert.equal(h.core.status().sessions.shown, 1);
+  for (let i = 0; i < 3; i++) h.core.setLiveSessions([], h.clock.now(), 'antigravity');
+  assert.equal(h.core.status().sessions.shown, 1, 'another tool\'s list says nothing about it');
+  for (let i = 0; i < 3; i++) h.core.setLiveSessions([], h.clock.now(), 'gemini');
+  assert.deepEqual(h.records('A').filter(e => e.ev === 'session.end').map(e => e.agent + ' ' + e.reason), ['gemini gone'], 'off the list: gone');
+  h.core.ingest({ agent: 'gemini', session: 'gem2', cwd: P, events: [{ ev: 'turn.start' }] });
+  for (let i = 0; i < 3; i++) h.core.setLiveSessions([], h.clock.now(), 'gemini');
+  assert.ok(h.core.session('gemini:gem2') && !h.core.session('gemini:gem2').ended, 'its collector, or the silence rule, ends it');
+});
+
 test('a Grok Build or Antigravity session its hooks spoke for is not ended when no process holds its file; the silence rule decides again', () => {
   const h = harness();
   h.win('A', [P], contract.ALL);

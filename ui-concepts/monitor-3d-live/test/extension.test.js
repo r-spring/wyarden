@@ -154,8 +154,9 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   // The extension, the hub's worker and discovery all read these; set before anything loads.
   const saved = {};
   const codexDir = path.join(home, 'codex'), grokDir = path.join(home, 'grok'), antiDir = path.join(home, '.gemini', 'config');
+  const geminiRecords = path.join(home, '.gemini', 'tmp');   // Gemini CLI's own folder in the Gemini home Antigravity shares
   for (const [key, value] of Object.entries({ WYARDEN_MONITOR_HOME: monitor, USERPROFILE: home, HOME: home, CLAUDE_CONFIG_DIR: undefined,
-    CODEX_HOME: codexDir, GROK_HOME: grokDir, PATH: path.dirname(process.execPath) })) {
+    CODEX_HOME: codexDir, GROK_HOME: grokDir, GEMINI_CLI_HOME: undefined, PATH: path.dirname(process.execPath) })) {
     saved[key] = process.env[key];
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
@@ -362,29 +363,32 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   await vscode.commands_.get('wyardenMonitor.removeCollectors')();
   assert.equal(fs.readFileSync(settingsFile, 'utf8'), original, 'after removal the file is byte for byte what it was');
 
-  // Same production commands, with three more profiles present and existing native hooks to preserve.
-  for (const dir of [codexDir, grokDir, antiDir]) fs.mkdirSync(dir, { recursive: true });
+  // Same production commands, with four more profiles present and existing native hooks to preserve.
+  for (const dir of [codexDir, grokDir, antiDir, geminiRecords]) fs.mkdirSync(dir, { recursive: true });
   const codexFile = path.join(codexDir, 'hooks.json'), antiFile = path.join(antiDir, 'hooks.json');
   const grokFile = path.join(grokDir, 'hooks', 'wyarden-monitor.json'), bridgeFile = path.join(monitor, 'collector-v2.js');
+  const geminiFile = path.join(home, '.gemini', 'settings.json');
   const secret = 'synthetic-private-command-value';
   const codexOriginal = { hooks: { Stop: [{ hooks: [{ type: 'command', command: secret }] }] } };
   const antiOriginal = '{"unrelated":{"enabled":false,"value":"' + secret + '"}}\n';
+  const geminiOriginal = { general: { value: secret }, hooks: { enabled: true, AfterAgent: [{ hooks: [{ type: 'command', command: secret }] }] } };
   fs.writeFileSync(codexFile, JSON.stringify(codexOriginal, null, 2) + '\n');
   fs.writeFileSync(antiFile, antiOriginal);
+  fs.writeFileSync(geminiFile, JSON.stringify(geminiOriginal, null, 2) + '\n');
   const grokOther = path.join(grokDir, 'hooks', 'other.json');
   fs.mkdirSync(path.dirname(grokOther));
   fs.writeFileSync(grokOther, secret);
-  const beforeCancel = [settingsFile, codexFile, antiFile].map(file => fs.readFileSync(file, 'utf8'));
+  const beforeCancel = [settingsFile, codexFile, antiFile, geminiFile].map(file => fs.readFileSync(file, 'utf8'));
   pressed = buttons => buttons[1]; // review all, then close the final confirmation
   await vscode.commands_.get('wyardenMonitor.setupCollectors')();
-  assert.deepEqual([settingsFile, codexFile, antiFile].map(file => fs.readFileSync(file, 'utf8')), beforeCancel);
+  assert.deepEqual([settingsFile, codexFile, antiFile, geminiFile].map(file => fs.readFileSync(file, 'utf8')), beforeCancel);
   assert.equal(fs.existsSync(grokFile), false);
   assert.equal(fs.existsSync(bridgeFile), true, 'Claude has already installed the shared bridge');
-  const diffs = vscode.calls.filter(c => c[0] === 'command' && c[1] === 'vscode.diff').slice(-4);
-  assert.equal(diffs.length, 4);
+  const diffs = vscode.calls.filter(c => c[0] === 'command' && c[1] === 'vscode.diff').slice(-5);
+  assert.equal(diffs.length, 5);
   const contents = vscode.providers.get('wyarden-monitor-change');
   const previews = diffs.flatMap(call => call.slice(2, 4).map(file => contents.provideTextDocumentContent(vscode.Uri.from({ scheme: 'wyarden-monitor-change', path: file }))));
-  assert.equal(previews.filter(Boolean).length, 8, 'all redacted previews');
+  assert.equal(previews.filter(Boolean).length, 10, 'all redacted previews');
   for (const value of [secret, 'example-notify', hub.ingest, hub.control]) assert.ok(previews.every(p => !p.includes(value)));
   assert.ok(previews.some(p => p.includes('collector-v2.js')));
 
@@ -393,12 +397,16 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   const cfg = JSON.parse(fs.readFileSync(codexFile, 'utf8')).hooks;
   const agy = JSON.parse(fs.readFileSync(antiFile, 'utf8'))['wyarden-monitor-antigravity'];
   const grok = JSON.parse(fs.readFileSync(grokFile, 'utf8')).hooks;
+  const gem = JSON.parse(fs.readFileSync(geminiFile, 'utf8'));
+  assert.deepEqual([gem.general, gem.hooks.enabled, gem.hooks.AfterAgent[0].hooks[0]], [geminiOriginal.general, true, geminiOriginal.hooks.AfterAgent[0].hooks[0]],
+    'the other hook is still there, and first');
+  assert.ok(!('wyarden-monitor-antigravity' in gem) && !fs.readFileSync(antiFile, 'utf8').includes('BeforeTool'), 'neither file names the other provider');
   assert.deepEqual(cfg.Stop[0], codexOriginal.hooks.Stop[0]);
   assert.equal(fs.readFileSync(grokOther, 'utf8'), secret);
   assert.ok(fs.existsSync(bridgeFile));
   const added = [...panel.posted].reverse().find(m => m.type === 'hub');
   assert.deepEqual(Object.fromEntries(Object.entries(added.collectors).map(([k, v]) => [k, v.state])),
-    { claude: 'installed', codex: 'approval-unknown', grok: 'installed', antigravity: 'installed' });
+    { claude: 'installed', codex: 'approval-unknown', grok: 'installed', antigravity: 'installed', gemini: 'installed' });
   const modalCount = vscode.modals.length;
   await vscode.commands_.get('wyardenMonitor.setupCollectors')();
   assert.equal(vscode.modals.length, modalCount, 'repeat setup is a no-op for every provider');
@@ -424,9 +432,16 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   assert.deepEqual(await grokPost('SessionStart', 'session_start', { ...grokBase, source: 'new' }), {});
   assert.deepEqual(await grokPost('PreToolUse', 'pre_tool_use', grokTool), { decision: 'allow' });
   assert.deepEqual(await grokPost('PostToolUse', 'post_tool_use', { ...grokTool, toolResult: { status: 'success' } }), {});
-  for (const provider of ['codex', 'grok', 'antigravity']) {
+  // Gemini CLI: every answer is {}, which sets no decision, so its own policy decides each call (lib/hook-bridge.js).
+  const geminiBase = { session_id: session, transcript_path: '', cwd: other, timestamp: '2026-11-28T00:00:00.000Z' };
+  const geminiTool = { ...geminiBase, tool_name: 'read_file', tool_input: { file_path: remoteFile } };
+  const geminiPost = (event, payload) => invokeHook(gem.hooks[event][gem.hooks[event].length - 1].hooks[0].command, { ...payload, hook_event_name: event });
+  assert.deepEqual(await geminiPost('SessionStart', { ...geminiBase, source: 'startup' }), {});
+  assert.deepEqual(await geminiPost('BeforeTool', geminiTool), {});
+  assert.deepEqual(await geminiPost('AfterTool', { ...geminiTool, tool_response: { llmContent: 'invented' } }), {});
+  for (const provider of ['codex', 'grok', 'antigravity', 'gemini']) {
     const start = await until(provider + ' native tool start', () => events().find(e => e.agent === provider && e.ev === 'tool.start'));
-    assert.deepEqual([start.session, start.grade, start.src], [session, 'exact', 'hook:PreToolUse']);
+    assert.deepEqual([start.session, start.grade, start.src], [session, 'exact', provider === 'gemini' ? 'hook:BeforeTool' : 'hook:PreToolUse']);
     await until(provider + ' native tool end', () => events().find(e => e.agent === provider && e.ev === 'tool.end'));
   }
   assert.equal(events().filter(e => e.agent === 'codex' && e.ev === 'tool.end').length, 1);
@@ -440,7 +455,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
     return state.sessions.$map.map(([key]) => key).sort();
   }
   assert.deepEqual(await shownKeys(own), ['claude:' + session, 'codex:' + session]);
-  assert.deepEqual(await shownKeys(C.windowKey([other])), ['antigravity:' + session, 'claude:' + remoteSession, 'grok:' + session]);
+  assert.deepEqual(await shownKeys(C.windowKey([other])), ['antigravity:' + session, 'claude:' + remoteSession, 'gemini:' + session, 'grok:' + session]);
 
   fs.writeFileSync(sessionPath, JSON.stringify({ pid: process.pid, sessionId: session, cwd: project, entrypoint: 'cli' }));
   let lookups = 0;
@@ -463,6 +478,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   assert.equal(fs.readFileSync(settingsFile, 'utf8'), original);
   assert.deepEqual(JSON.parse(fs.readFileSync(codexFile, 'utf8')), codexOriginal);
   assert.equal(fs.readFileSync(antiFile, 'utf8'), antiOriginal);
+  assert.deepEqual(JSON.parse(fs.readFileSync(geminiFile, 'utf8')), geminiOriginal);
   assert.equal(fs.existsSync(grokFile), false);
   assert.equal(fs.readFileSync(grokOther, 'utf8'), secret);
 
@@ -470,7 +486,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   await vscode.commands_.get('wyardenMonitor.status')();
   const printed = vscode.output.join('\n');
   assert.match(printed, /Hub: up/);
-  for (const name of ['Claude Code', 'Codex', 'Grok Build', 'Antigravity']) assert.ok(printed.includes(name + ' collector: missing'));
+  for (const name of ['Claude Code', 'Codex', 'Grok Build', 'Antigravity', 'Gemini CLI']) assert.ok(printed.includes(name + ' collector: missing'));
   assert.ok(!printed.includes(hub.ingest) && !printed.includes(hub.control), 'no token in the output channel');
   // The hub client catches what its listeners throw and logs it. Up to 0.1.3 the first state arrived before the
   // status bar item was made, so every start-up logged "onState failed: ReferenceError".

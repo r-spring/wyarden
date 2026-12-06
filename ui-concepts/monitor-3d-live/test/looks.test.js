@@ -214,7 +214,7 @@ for (const id of IDS.filter(id => id !== 'nexus')) {
 test('the fixed scene holds every class and every state, a growing tool array, open calls, a failed call and a clash', () => {
   const m = FIXED.model(), nodes = [...m.nodes.values()];
   assert.equal(m.counts.rejected, 0);
-  assert.deepEqual([...m.sessions.values()].map(s => s.kind).sort(), M.AGENT_KINDS.slice().sort(), 'four sessions, one for each provider');
+  assert.deepEqual([...m.sessions.values()].map(s => s.kind).sort(), M.AGENT_KINDS.slice().sort(), 'one session for each provider');
   for (const cls of ['agent', 'subagent', 'tool', 'mcp', 'resource']) assert.ok(nodes.some(n => n.cls === cls), 'a ' + cls);
   for (const kind of M.RESOURCE_KINDS) assert.ok(nodes.some(n => n.cls === 'resource' && n.kind === kind), 'a resource of kind ' + kind);
   for (const status of Object.keys(M.STATES)) assert.ok(nodes.some(n => n.status === status && !n.folded), 'a standing node that is "' + status + '"');
@@ -306,7 +306,7 @@ for (const id of BUILT) {
     if (claims.providers) {
       // One hue for each provider, and none of them another class's, a state's, the clash colour or the background.
       const own = M.AGENT_KINDS.map(kind => pal.provider[kind].toLowerCase());
-      assert.equal(new Set(own).size, 4, id + ' claims a colour for each provider');
+      assert.equal(new Set(own).size, M.AGENT_KINDS.length, id + ' claims a colour for each provider');
       const taken = [pal.cls.tool, pal.cls.resource, pal.cls.mcp, ...Object.values(pal.state), pal.clash, pal.bg].map(c => c.toLowerCase());
       for (const c of own) assert.ok(!taken.includes(c), id + ': the provider colour ' + c + ' is used for something else');
     }
@@ -822,8 +822,11 @@ test('the contract: an outline colour apart from the fill, faces, and a caption 
   const sizes = new Set(drawn.texts.map(t => /(\d+(?:\.\d+)?)px/.exec(t.font)[1]));
   assert.ok(sizes.has('15') && sizes.has('13.5'), [...sizes].join(' '));
   assert.ok(!sizes.has('10') && !sizes.has('11'), 'no caption is left at the default size: ' + [...sizes].join(' '));
-  const plain = sceneIn(LOOKS.nexus);
-  const tall = Math.max(...view.labels.map(b => b.h)), usual = Math.max(...plain.view.labels.map(b => b.h));
+  // Measured on the scene's first four sessions: at their zoom the nearest agent's caption has two lines, its model and
+  // its title. A fifth session's floor sets the camera back past the zoom that shows titles.
+  const four = () => { const m = M.create(); for (const e of FIXED.events()) if (e.agent !== 'gemini') m.apply(e); return m; };
+  const plain = sceneIn(LOOKS.nexus, four());
+  const tall = Math.max(...sceneIn(KNOBS, four()).view.labels.map(b => b.h)), usual = Math.max(...plain.view.labels.map(b => b.h));
   assert.equal(usual, 2 * 12 + 3);
   assert.equal(tall, 2 * 12 * 1.5 + 3);
   // merge carries faces, and a mesh of the looks before this contract has none.
