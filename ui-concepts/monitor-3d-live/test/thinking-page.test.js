@@ -293,7 +293,7 @@ describe('the thinking section in a headless browser', () => {
     await h.eval(`Monitor3D.select(${JSON.stringify(id)}, 'model')`);
     await h.deliver(recorded(id, [{ at: T1, text: 'An invented thought with <a href="x">a link</a> and <button>a button</button>.' }]));
     assert.equal(await h.eval("document.querySelectorAll('#thinking button, #thinking a, #thinking input, #thinking select, #thinking textarea, #thinking [contenteditable], #thinking form').length"), 0);
-    assert.equal(await h.eval('document.querySelectorAll("input, select, textarea, form, [contenteditable]").length'), 0, 'nor anywhere in the page');
+    assert.equal(await h.eval('document.querySelectorAll("input:not([type=color]), select, textarea, form, [contenteditable]").length'), 0, 'nor anywhere in the page, but for the colour pickers under the gear');
   });
 
   it('6. at rest with an agent selected and its thinking shown: 0 frames, 0 animation frames; the same answer again changes no node', T, async () => {
