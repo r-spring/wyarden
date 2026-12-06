@@ -1,5 +1,5 @@
-/* Wyarden 3D monitor: the LCARS look. A wall of console panels, as television drew a starship's library computer
- * from 1987: flat blocks on black, a frame of bands and elbows, lettering in condensed capitals.
+/* Wyarden 3D monitor: the Elbow Room look. A wall of console panels: flat blocks on a blue black, a frame of bands
+ * and elbows whose corners are cut at 45 degrees, lettering in condensed capitals.
  *
  * Each session is one panel. Its agent is the block in the panel's bottom left corner, where the side column meets
  * the band along the foot; its subagents are the blocks up that column. Its tools stand in a grid over the band,
@@ -10,8 +10,11 @@
  * The panels are in twelve fixed sites, three to a row, the first row lowest. A row is as tall as its tallest panel,
  * so a session that starts or ends moves no other, and only a grid that outgrows its row lifts the rows above it.
  *
- * Its palette is the LCARS theme (themes.js lists it; chrome-lcars.css dresses the page in it). The frame here is
+ * Its palette is the Elbow Room theme (themes.js lists it; chrome-elbows.css dresses the page in it). The frame here is
  * scenery, which the engine draws faintly: what is bright in the scene is always a node.
+ *
+ * Its shapes keep one rule, as the page's dress does: where a frame turns or a block ends, the corner is cut straight
+ * at 45 degrees, never rounded.
  */
 (function (root) {
   'use strict';
@@ -19,12 +22,12 @@
   const S = E.shapes;
 
   /* The system's own condensed faces: no font file can load. */
-  const FONT = "'Antonio', 'Swiss911 XCm BT', 'Bahnschrift', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', 'Liberation Sans Narrow', sans-serif";
+  const FONT = "'Bahnschrift', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', 'Liberation Sans Narrow', sans-serif";
 
   /* ---------- shapes: an outline in x and y, given a little depth ---------- */
 
   const round = v => Math.round(v * 100) / 100;
-  /** Points on a circle round (cx, cy), from one angle to another in degrees, both ends included. */
+  /** Points on a circle round (cx, cy), from one angle to another in degrees, both ends included: with few steps, a polygon. */
   function arc(cx, cy, r, from, to, steps) {
     const out = [];
     for (let i = 0; i <= steps; i++) { const a = (from + (to - from) * i / steps) * Math.PI / 180; out.push([round(cx + Math.cos(a) * r), round(cy + Math.sin(a) * r)]); }
@@ -41,12 +44,12 @@
   const bar = y => S.polygon([[-18, y, 0], [18, y, 0], [18, y + 6, 0], [-18, y + 6, 0]]);
 
   const look = {
-    id: 'lcars',
-    name: 'LCARS',
-    themeName: 'LCARS',
+    id: 'elbows',
+    name: 'Elbow Room',
+    themeName: 'Elbow Room',
     themes: ['nexus', 'battle-neon'],
     theme: 'dark',
-    chrome: 'lcars',                     // its theme dresses the page too: chrome-lcars.css (themes.js, CHROMES)
+    chrome: 'elbows',                    // its theme dresses the page too: chrome-elbows.css (themes.js, CHROMES)
     claims: { classes: true, providers: true },
     font: FONT,
     lineWidth: 1,
@@ -54,40 +57,40 @@
     caption: text => text.toUpperCase(),
     captionSize: 11,
     palette: {
-      bg: '#000000', panel: '#000000', line: '#555588', ink: '#fff4dd', caption: '#ffcc99', muted: '#9999cc', accent: '#ff9900',
-      // The classes keep the hues they have in NEXUS, in this palette's shades: an agent ice blue, a subagent
-      // periwinkle, a tool mint, a resource lilac, an MCP server gold.
-      cls: { agent: '#99ccff', subagent: '#9999ff', tool: '#88ddaa', resource: '#cc99cc', mcp: '#ffcc66' },
+      bg: '#0a0e14', panel: '#0a0e14', line: '#4a6878', ink: '#f2f7f8', caption: '#d6e4e8', muted: '#6f9fb8', accent: '#3ee6c8',
+      // The classes keep the hues they have in NEXUS, in this palette's shades: an agent sky blue, a subagent
+      // cornflower, a tool mint, a resource violet, an MCP server amber.
+      cls: { agent: '#8fd3f4', subagent: '#8aa2ff', tool: '#7fe0b0', resource: '#b7a4f5', mcp: '#f2c46b' },
       // One colour for each provider, as the owner named them and as every other theme has them: Claude orange,
       // Codex blue, Antigravity purple, Grok green, and Gemini CLI teal. Each is a full shade, well away from the pastel
       // class that shares its hue, so among agents the colour still says whose.
       provider: { claude: '#ff8800', codex: '#5599ff', antigravity: '#bb66ff', grok: '#44dd66', gemini: '#33cccc' },
-      floor: { agent: '#666699' },          // a quiet slate blue, so that no provider's colour runs into it
-      state: { needs: '#ffff66', failed: '#ff4455', working: '#ffffff', unclear: '#bbbbdd', idle: '#8888bb', done: '#777799' },
+      floor: { agent: '#5f7f8f' },          // a quiet slate, so that no provider's colour runs into it
+      state: { needs: '#ffff66', failed: '#ff4455', working: '#ffffff', unclear: '#b4c6cf', idle: '#7f9aa8', done: '#6c7f89' },
       clash: '#ff4455',
       captionNode: true,
-      // The frame's own blocks, on the page and in any look's scenery: periwinkle, lilac, blue, peach, red, gold, ice, aubergine.
-      decor: ['#9999cc', '#cc99cc', '#6688cc', '#ffcc99', '#cc6666', '#ffcc66', '#99ccff', '#664466'],
+      // The frame's own blocks, on the page and in any look's scenery: steel, sand, cobalt, frost, coral, brass, sky, deep slate.
+      decor: ['#6f9fb8', '#c9b98f', '#5a88d0', '#d6e4e8', '#e0715c', '#d9b45a', '#9dd3e6', '#26404a'],
       fill: .92, solid: .95, floorFill: 0, floorLine: .4, post: .3, captionBack: 0, captionHalo: .8
     },
-    page: { titleFont: FONT, headFont: FONT, labelFont: FONT, titleCase: 'uppercase', titleWeight: '600', titleColor: '#ff9900', radius: '12px' },
+    page: { titleFont: FONT, headFont: FONT, labelFont: FONT, titleCase: 'uppercase', titleWeight: '600', titleColor: '#3ee6c8', radius: '2px' },
     mesh(key) {
       switch (key) {
-        // The corner block of a panel: square but for its outer corner, which is one wide curve.
-        case 'agent': return slab([[31, 0], [31, 34], [-31, 34], ...arc(-11, 20, 20, 180, 270, 5)], 8);
+        // The corner block of a panel: square but for its outer corner, which is cut off wide.
+        case 'agent': return slab([[31, 0], [31, 34], [-31, 34], [-31, 20], [-11, 0]], 8);
         // A block of the side column.
         case 'subagent': return slab([[-31, 0], [31, 0], [31, 26], [-31, 26]], 8);
-        // A button: round at both ends.
-        case 'tool': return slab([...arc(8, 10, 10, -90, 90, 6), ...arc(-8, 10, 10, 90, 270, 6)], 6);
-        // A dial, seen from its face: the space turns it to the viewer, and its ports stand round it.
-        case 'mcp': return S.prism(16, 14, 6);
-        // A sheet with one corner cut, a round button, and a tab round at one end. Small: a resource grows with use.
+        // A button: its top left and bottom right corners cut.
+        case 'tool': return slab([[-18, 0], [12, 0], [18, 6], [18, 20], [-12, 20], [-18, 14]], 6);
+        // A dial, seen from its face: an octagon. The space turns it to the viewer, and its ports stand round it.
+        case 'mcp': return S.prism(8, 15, 6, 0, Math.PI / 8);
+        // A sheet with one corner cut, an octagonal button, and a tab cut to a point at one end. Small: a resource grows with use.
         case 'resource.file': return slab([[-9, 0], [9, 0], [9, 17], [3, 24], [-9, 24]], 4);
-        case 'resource.url': return slab(arc(0, 9, 9, 0, 330, 11), 4);
-        case 'resource.context': return slab([[9, 0], [9, 18], ...arc(0, 9, 9, 90, 270, 6)], 4);
+        case 'resource.url': return slab(arc(0, 9, 9, 22.5, 337.5, 7), 4);
+        case 'resource.context': return slab([[9, 0], [9, 18], [-3, 18], [-9, 12], [-9, 6], [-3, 0]], 4);
         case 'stack': return S.merge(bar(0), bar(10), bar(20));
       }
-      throw new Error('LCARS look: no mesh for "' + key + '"');
+      throw new Error('Elbow Room look: no mesh for "' + key + '"');
     }
   };
 
@@ -113,11 +116,13 @@
     return { pt, pf, tools: SIDE + g1, files, width: files + 9 * pf, gapX: 76 * s, gapY: 100 };
   }
   const rect = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-  /** A block from x0 to x1 whose right end is round. */
-  const capped = (x0, y0, x1, y1) => { const r = (y1 - y0) / 2; return [[x0, y0], ...arc(x1 - r, y0 + r, r, -90, 90, 5), [x0, y1]]; };
+  /** How far a band's cut end reaches along its edges: three quarters of its height. */
+  const cutOf = (y0, y1) => (y1 - y0) * 3 / 4;
+  /** A block from x0 to x1 whose right end is cut: its bottom right corner, at 45 degrees. */
+  const capped = (x0, y0, x1, y1) => { const c = cutOf(y0, y1); return [[x0, y0], [x1 - c, y0], [x1, y0 + c], [x1, y1], [x0, y1]]; };
 
   look.space = {
-    id: 'lcars',
+    id: 'elbows',
     words: {
       isolate: { label: 'One panel', title: 'The selected session\'s panel alone, over the MCP servers' },
       separate: { label: 'Wide panels', title: 'More room between the columns of every panel' },
@@ -182,7 +187,7 @@
       }
 
       /* The frame. Every colour is the palette's: its scenery colours, a class's, a provider's. */
-      const C = { bell: E.decor(pal, 0), lilac: E.decor(pal, 1), blue: E.decor(pal, 2), peach: E.decor(pal, 3) };
+      const C = { steel: E.decor(pal, 0), sand: E.decor(pal, 1), cobalt: E.decor(pal, 2), frost: E.decor(pal, 3) };
       const fills = new Map(), strokes = new Map(), words = [], labels = [];
       const flat = (points, dx, dy) => points.map(q => [q[0] + dx, q[1] + dy, 0]);
       const fill = (color, points, dx, dy) => { if (!fills.has(color)) fills.set(color, []); fills.get(color).push(flat(points, dx, dy)); };
@@ -191,34 +196,34 @@
       for (const p of panels.values()) {
         const own = p.agent ? (pal.provider && pal.provider[p.agent.kind]) || pal.cls.agent : pal.cls.agent;
         const yb = topOf(p.rows) - CAP, yt = yb + CAP, x = p.x0, y = p.y0;
-        // Along the foot, from the agent's block: a short block in the agent's own colour with the corner's inner curve, then one under each grid.
-        fill(own, [[SIDE + 4, 0], [SIDE + 22, 0], [SIDE + 22, BAND], ...arc(SIDE + 14, BAND + 10, 10, 270, 180, 4)], x, y);
-        fill(C.peach, rect(SIDE + 26, 0, split - 2, BAND), x, y);
-        fill(C.lilac, capped(split + 2, 0, right, BAND), x, y);
-        stroke(C.peach, [[SIDE + 26, BAND], [split - 2, BAND]], x, y);
-        stroke(C.lilac, [[split + 2, BAND], [right - BAND / 2, BAND]], x, y);
+        // Along the foot, from the agent's block: a short block in the agent's own colour with the corner's inner cut, then one under each grid.
+        fill(own, [[SIDE + 4, 0], [SIDE + 22, 0], [SIDE + 22, BAND], [SIDE + 14, BAND], [SIDE + 4, BAND + 10]], x, y);
+        fill(C.frost, rect(SIDE + 26, 0, split - 2, BAND), x, y);
+        fill(C.sand, capped(split + 2, 0, right, BAND), x, y);
+        stroke(C.frost, [[SIDE + 26, BAND], [split - 2, BAND]], x, y);
+        stroke(C.sand, [[split + 2, BAND], [right, BAND]], x, y);
         // The side column over the agent's block, up to the elbow.
-        fill(C.bell, rect(0, 38, SIDE, yb - 34), x, y);
-        // The elbow, and the band that closes the panel.
-        fill(C.peach, [[0, yb - 30], ...arc(22, yt - 22, 22, 180, 90, 5), [96, yt], [96, yb], ...arc(SIDE + 10, yb - 10, 10, 90, 180, 4), [SIDE, yb - 30]], x, y);
-        fill(C.bell, rect(100, yb, split - 2, yt), x, y);
-        fill(C.blue, capped(split + 2, yb, right, yt), x, y);
-        stroke(C.peach, [[SIDE, yb - 30], ...arc(SIDE + 10, yb - 10, 10, 180, 90, 4), [96, yb]], x, y);
-        stroke(C.bell, [[100, yb], [split - 2, yb]], x, y);
-        stroke(C.blue, [[split + 2, yb], [right - CAP / 2, yb]], x, y);
+        fill(C.steel, rect(0, 38, SIDE, yb - 34), x, y);
+        // The elbow, its outer corner cut wide and its inner corner cut short, and the band that closes the panel.
+        fill(C.frost, [[0, yb - 30], [0, yt - 22], [22, yt], [96, yt], [96, yb], [SIDE + 10, yb], [SIDE, yb - 10], [SIDE, yb - 30]], x, y);
+        fill(C.steel, rect(100, yb, split - 2, yt), x, y);
+        fill(C.cobalt, capped(split + 2, yb, right, yt), x, y);
+        stroke(C.frost, [[SIDE, yb - 30], [SIDE, yb - 10], [SIDE + 10, yb], [96, yb]], x, y);
+        stroke(C.steel, [[100, yb], [split - 2, yb]], x, y);
+        stroke(C.cobalt, [[split + 2, yb], [right - cutOf(yb, yt), yb]], x, y);
         // Its words, read when the view is near: the session's place, each grid's name, and the agent's calls so far.
         if (p.name) labels.push({ label: p.name, at: [x + 100, y + yt + 18, 0], end: [x + right - 70, y + yt + 18, 0] });
-        labels.push({ label: 'TOOLS', kind: 'title', at: [x + m.tools + 4, y + yb - 2, 0], color: C.peach });
-        labels.push({ label: 'RESOURCES', kind: 'title', at: [x + m.files + 4, y + yb - 2, 0], color: C.lilac });
-        if (p.agent) words.push({ text: String(p.col + 1).padStart(2, '0') + '-' + String(Math.min(9999, p.agent.calls || 0)).padStart(4, '0'), at: [x + right, y + yt + 6, 0], color: C.peach, alpha: 1, size: 12, align: 'right' });
+        labels.push({ label: 'TOOLS', kind: 'title', at: [x + m.tools + 4, y + yb - 2, 0], color: C.frost });
+        labels.push({ label: 'RESOURCES', kind: 'title', at: [x + m.files + 4, y + yb - 2, 0], color: C.sand });
+        if (p.agent) words.push({ text: String(p.col + 1).padStart(2, '0') + '-' + String(Math.min(9999, p.agent.calls || 0)).padStart(4, '0'), at: [x + right, y + yt + 6, 0], color: C.frost, alpha: 1, size: 12, align: 'right' });
       }
-      // The servers' rail: an elbow at its left, and the rail under the dials.
+      // The servers' rail: an elbow at its left, its corners cut as a panel's are, and the rail under the dials.
       const railLeft = dialX(0) - 44, railRight = dialX(8) + 44, r0 = DIAL_Y - 56, r1 = r0 + CAP, xl = railLeft - 100, arm = railLeft - 4, head = DIAL_Y + 30;
       if (servers.length) {
-        fill(pal.cls.mcp, [[xl, head], ...arc(xl + 22, r0 + 22, 22, 180, 270, 5), [arm, r0], [arm, r1], ...arc(xl + 62, r1 + 10, 10, 270, 180, 4), [xl + 52, head]], 0, 0);
-        fill(C.bell, capped(railLeft, r0, railRight, r1), 0, 0);
-        stroke(pal.cls.mcp, [[xl + 52, head], ...arc(xl + 62, r1 + 10, 10, 180, 270, 4), [arm, r1]], 0, 0);
-        stroke(C.bell, [[railLeft, r1], [railRight - CAP / 2, r1]], 0, 0);
+        fill(pal.cls.mcp, [[xl, head], [xl, r0 + 22], [xl + 22, r0], [arm, r0], [arm, r1], [xl + 62, r1], [xl + 52, r1 + 10], [xl + 52, head]], 0, 0);
+        fill(C.steel, capped(railLeft, r0, railRight, r1), 0, 0);
+        stroke(pal.cls.mcp, [[xl + 52, head], [xl + 52, r1 + 10], [xl + 62, r1], [arm, r1]], 0, 0);
+        stroke(C.steel, [[railLeft, r1], [railRight, r1]], 0, 0);
         labels.push({ label: 'MCP SERVERS', kind: 'title', at: [railLeft + 4, r0 - 2, 0], color: pal.cls.mcp });
       }
       const scenery = [];

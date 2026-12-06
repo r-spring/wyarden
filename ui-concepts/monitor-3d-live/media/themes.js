@@ -30,7 +30,7 @@
   };
   /** The order of the theme list: dark ones, light ones, then the one that takes the editor's colours. */
   const ORDER = ['nexus', 'lattice', 'circuit-city', 'orbital', 'synapse', 'event-horizon', 'signal-terrain', 'battle-neon', 'control-room', 'paper-dark',
-    'lcars', 'abacus', 'apiary', 'switchboard',
+    'elbows', 'abacus', 'apiary', 'switchboard',
     'glasshouse', 'glasshouse-original', 'skyline', 'signal-house', 'paper', 'loom', 'editor-theme'];
 
   /** Shipped themes that are not a look's own palette. */
@@ -51,8 +51,8 @@
     }
   };
   /** The page dressings a theme may name in `chrome`: each is media/chrome-<name>.css, keyed on <html data-chrome>. A
-      look names its own theme's in `look.chrome` (LCARS does); it dresses the page in that theme alone, under any look. */
-  const CHROMES = ['lcars'];
+      look names its own theme's in `look.chrome` (Elbow Room does); it dresses the page in that theme alone, under any look. */
+  const CHROMES = ['elbows'];
 
   const copy = value => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
   const has = (object, key) => !!object && Object.prototype.hasOwnProperty.call(object, key);

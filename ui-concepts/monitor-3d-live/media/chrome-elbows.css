@@ -1,0 +1,304 @@
+/* Wyarden 3D monitor: the Elbow Room dress of the page. A theme that names `chrome: 'elbows'` (themes.js) wears it:
+   page.js then sets data-chrome="elbows" on <html>, and every rule here is keyed on that. Under any other theme this file
+   does nothing. It dresses the page round the scene only; the scene itself is the look's, drawn in the theme's colours.
+
+   The frame: the bar is one thick band of blocks, with an elbow at its left that runs down into a column beside the
+   workspace chips; a thin rail runs under the chips, and a second rail hangs from it down the left edge of the side
+   panel. A toggle has a lamp at its left, lit when it is pressed. Labels are dark blocks with light letters; controls
+   are light blocks with dark letters; mint is kept for what is pressed.
+
+   Its shapes keep one rule: where the frame turns a corner, or a run of controls ends, the corner is cut straight at 45
+   degrees, never rounded. A run's first corner is cut at its top left, its last at its bottom right. A cut is a triangle
+   of --bg laid over the block (--eb-cut-tl, --eb-cut-br), never a clip-path: a clip-path would cut off a control's focus
+   ring, and the frame's power-up animates clip-path. Every block stands on --bg, the scene's own ground included, so the
+   triangle reads as a cut. A control's colour is therefore set as background-color, so that its cuts stay.
+
+   Three rules it keeps:
+   - The scene keeps its size (LOOKS.md): the bar, the chips row and the main area are as tall as in every other theme.
+     So nothing here changes a height, a vertical padding, a border width or a line height of those rows. A few lengths
+     below mirror style.css to line the frame up with them (marked "mirrors"); were style.css to change, the frame would
+     sit a few pixels off and nothing else.
+   - Every selector starts with :where(...), which adds no specificity: a rule here weighs what the same rule in
+     style.css weighs, and wins only because this file is loaded after it.
+   - Motion: a short power-up when the dress is put on, wherever the system allows motion. Everything that keeps moving
+     (the lamps, the rail's sweep, the readouts) runs only while Motion is on (data-motion="on", page.js).
+
+   Colours: the ground is --bg, a blue black. The blocks take the theme's own colours, so "Edit colours…" changes the
+   frame too: --accent (mint), --text (frost), --muted (steel), and the theme's decor colours, which page.js copies to
+   --decor-0…7. */
+
+:where([data-chrome="elbows"]) {
+  --eb-mint: var(--accent); --eb-frost: var(--text); --eb-steel: var(--muted);
+  --eb-sand: var(--decor-1, #c9b98f); --eb-cobalt: var(--decor-2, #5a88d0); --eb-coral: var(--decor-4, #e0715c);
+  --eb-brass: var(--decor-5, #d9b45a); --eb-sky: var(--decor-6, #9dd3e6); --eb-slate: var(--decor-7, #26404a);
+  /* The system's own condensed faces: no font file can load (the page's policy). `font-stretch: condensed` picks the
+     narrow width of a family that has one (Bahnschrift on Windows). */
+  --eb-font: 'Bahnschrift', 'DIN Condensed', 'Roboto Condensed', 'Ubuntu Condensed', 'Arial Narrow', 'Liberation Sans Narrow', 'Nimbus Sans Narrow', sans-serif;
+  --eb-band: 26px;          /* the bar's band: as tall as a button (mirrors button's min-height) */
+  --eb-gap: 4px;            /* the black between two blocks */
+  --eb-rail: 4px;           /* the thin rail under the chips */
+  --eb-col: 104px;          /* the column at the left of the bar and the chips */
+  --eb-arm: 36px;           /* how far the elbow's band reaches past the column */
+  --eb-top: 6px;            /* the band's top in the bar (mirrors .bar's padding-top) */
+  /* A control's cut corners: a triangle of the ground, 7 px along each edge. */
+  --eb-cut-tl: linear-gradient(135deg, var(--bg) 4.5px, transparent 5.5px);
+  --eb-cut-br: linear-gradient(315deg, var(--bg) 4.5px, transparent 5.5px);
+}
+
+/* ---------- lettering ---------- */
+
+/* Labels, headings and controls are in the condensed face, in capitals. What is read at length (a conversation, a
+   command's output, a hint) keeps the look's own font and case. The ids are in the list so that it outweighs every
+   `font:` in style.css. */
+:where([data-chrome="elbows"]) :is(button, summary, .group-name, .brand strong, .brand span, .settings-panel h2, .side h2, .side h3, .activity-card h3, .activity-field h4,
+  .file-edit-heading h4, .insp-class, .legend-item, .empty-scene, .chip-count, .colour, #legend summary, #thinking summary) { font-family: var(--eb-font); font-stretch: condensed; }
+:where([data-chrome="elbows"]) :is(button, summary, .group-name, .brand span, .settings-panel h2, .side h3, .activity-field h4, .insp-class, .legend-item, .empty-scene, .colour) { text-transform: uppercase; letter-spacing: .05em; }
+:where([data-chrome="elbows"]) .brand strong { text-transform: uppercase; }
+:where([data-chrome="elbows"]) ::selection { background: var(--eb-mint); color: var(--bg); }
+:where([data-chrome="elbows"]) :focus-visible { outline-color: var(--ink); }
+
+/* ---------- controls: flat blocks ---------- */
+
+:where([data-chrome="elbows"]) button { border: 0; border-radius: 0; padding: 0 9px 0 12px; background: var(--eb-steel); color: var(--bg); font-size: 13px; font-weight: 600; line-height: 1.15; text-align: right; transition: filter .1s; }
+:where([data-chrome="elbows"]) button:hover { color: var(--bg); filter: brightness(1.18); }
+:where([data-chrome="elbows"]) button:active { filter: brightness(1.45); }
+:where([data-chrome="elbows"]) button:disabled { opacity: .4; filter: none; }
+:where([data-chrome="elbows"]) .seg { gap: 2px; }
+:where([data-chrome="elbows"]) .seg button { margin-left: 0; border-radius: 0; }
+:where([data-chrome="elbows"]) .seg button:first-child { border-radius: 0; background-image: var(--eb-cut-tl); }
+:where([data-chrome="elbows"]) .seg button:last-child { border-radius: 0; background-image: var(--eb-cut-br); }
+:where([data-chrome="elbows"]) .seg button:only-child { background-image: var(--eb-cut-tl), var(--eb-cut-br); }
+:where([data-chrome="elbows"]) .setting .seg button, :where([data-chrome="elbows"]) .setting > button { font-size: 12px; }
+:where([data-chrome="elbows"]) .setting > button { background-color: var(--eb-frost); background-image: var(--eb-cut-tl), var(--eb-cut-br); }
+/* A toggle's lamp: a strip at its left, dark while it is off and lit while it is on. The room for it is always there,
+   so pressing a toggle never changes its width. It covers the toggle's top left cut. */
+:where([data-chrome="elbows"]) button[aria-pressed] { padding-left: 18px; box-shadow: inset 5px 0 0 var(--eb-slate), inset 9px 0 0 var(--bg); }
+:where([data-chrome="elbows"]) button[aria-pressed="true"], :where([data-chrome="elbows"]) button.on { color: var(--bg); background-color: var(--eb-mint); box-shadow: inset 5px 0 0 var(--ink), inset 9px 0 0 var(--bg); }
+
+/* ---------- the bar: one band of blocks, with an elbow at its left ---------- */
+
+:where([data-chrome="elbows"]) .bar { align-items: flex-start; column-gap: var(--eb-gap); padding-left: calc(var(--eb-col) + var(--eb-arm) + var(--eb-gap) + 6px); border-bottom-color: transparent; background: var(--bg); }
+/* The elbow: a column as wide as --eb-col, a band as tall as the bar's, its outer corner cut wide and its inner corner,
+   where the two meet, cut short. */
+:where([data-chrome="elbows"]) .bar::before { content: ''; position: absolute; left: 0; top: var(--eb-top); bottom: -1px; width: calc(var(--eb-col) + var(--eb-arm)); pointer-events: none;
+  background:
+    linear-gradient(135deg, var(--bg) 13px, transparent 14px) 0 0 / 30px 30px no-repeat,
+    linear-gradient(135deg, transparent 9.4px, var(--bg) 10.4px) var(--eb-col) var(--eb-band) / 14px 14px no-repeat,
+    linear-gradient(var(--bg), var(--bg)) calc(var(--eb-col) + 14px) var(--eb-band) / 100% 100% no-repeat,
+    linear-gradient(var(--bg), var(--bg)) var(--eb-col) calc(var(--eb-band) + 14px) / 100% 100% no-repeat,
+    var(--eb-sand); }
+/* The product's name on the elbow, as a block's label. Decoration: the page's title says it to a screen reader. */
+:where([data-chrome="elbows"]) .bar::after { content: 'Wyarden'; content: 'Wyarden' / ''; position: absolute; left: 0; bottom: 0; width: var(--eb-col); padding-right: 8px; text-align: right; pointer-events: none;
+  font: 600 11px/13px var(--eb-font); font-stretch: condensed; letter-spacing: .08em; text-transform: uppercase; color: var(--bg); }
+
+/* The title stands on the ground and interrupts the band, which runs on to the controls. */
+:where([data-chrome="elbows"]) .brand { position: relative; z-index: 0; }
+:where([data-chrome="elbows"]) .brand::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: 0; height: var(--eb-band);
+  background: linear-gradient(to left, var(--eb-cobalt) 0 56px, var(--bg) 0 60px, var(--eb-brass) 0 78px, var(--bg) 0 82px, var(--eb-steel) 0); }
+:where([data-chrome="elbows"]) .brand strong { position: relative; align-self: flex-start; padding-right: 12px; background: var(--bg); box-shadow: 0 -5px 0 var(--bg), 0 5px 0 var(--bg);
+  font-size: 27px; font-weight: 600; letter-spacing: .02em; transform: translateY(4.6px); }      /* 4.6px: from its 16.8px line to the middle of the band */
+/* Under the band, in the bar's own second line. */
+:where([data-chrome="elbows"]) .brand span { font-weight: 600; letter-spacing: .03em; color: var(--eb-steel); transform: translateY(9px); }
+
+:where([data-chrome="elbows"]) .group { gap: var(--eb-gap); }
+:where([data-chrome="elbows"]) .bar .group > .group-name { display: inline-flex; align-items: flex-end; justify-content: flex-end; height: var(--eb-band); padding: 0 6px 2px 10px; background: var(--eb-slate); color: var(--eb-frost); font-size: 12px; font-weight: 600; }
+/* The band is one run of blocks: no cuts inside it. */
+:where([data-chrome="elbows"]) .bar .seg button { border-radius: 0; background-image: none; }
+:where([data-chrome="elbows"]) #look-prev, :where([data-chrome="elbows"]) #look-next, :where([data-chrome="elbows"]) #theme-prev, :where([data-chrome="elbows"]) #theme-next { padding: 0 0 2px; text-align: center; font-size: 17px; }
+:where([data-chrome="elbows"]) #look-prev, :where([data-chrome="elbows"]) #look-next, :where([data-chrome="elbows"]) #look-name { background-color: var(--eb-frost); }
+:where([data-chrome="elbows"]) #theme-prev, :where([data-chrome="elbows"]) #theme-next, :where([data-chrome="elbows"]) #theme-name { background-color: var(--eb-sand); }
+:where([data-chrome="elbows"]) #look-name[aria-expanded="true"], :where([data-chrome="elbows"]) #theme-name[aria-expanded="true"], :where([data-chrome="elbows"]) #settings[aria-expanded="true"] { background-color: var(--eb-mint); }
+:where([data-chrome="elbows"]) .look-label { text-align: right; }
+:where([data-chrome="elbows"]) .look-caret { color: var(--bg); }
+:where([data-chrome="elbows"]) .look-tag { border-color: var(--bg); color: var(--bg); }
+:where([data-chrome="elbows"]) #motion { background-color: var(--eb-cobalt); white-space: nowrap; }
+:where([data-chrome="elbows"]) #motion[aria-pressed="true"] { background-color: var(--eb-mint); }
+/* The gear ends the band: its bottom right corner cut long. */
+:where([data-chrome="elbows"]) #settings { width: 38px; padding: 0 6px 0 0; border-radius: 0; background-color: var(--eb-coral); background-image: linear-gradient(315deg, var(--bg) 6.5px, transparent 7.5px); }
+
+/* The lists that open under the bar: a square bracket of their own. */
+:where([data-chrome="elbows"]) .look-panel, :where([data-chrome="elbows"]) .settings-panel { padding: 10px 12px 12px 14px; border: 0 solid var(--eb-steel); border-width: 6px 0 0 18px; border-radius: 0; background: var(--bg); box-shadow: 0 0 0 4px var(--bg), 0 16px 30px #000; }
+:where([data-chrome="elbows"]) .settings-panel { border-color: var(--eb-coral); }
+:where([data-chrome="elbows"]) #theme-panel { border-color: var(--eb-sand); }
+:where([data-chrome="elbows"]) #look-panel { border-color: var(--eb-frost); }
+:where([data-chrome="elbows"]) .look-group .group-name, :where([data-chrome="elbows"]) .setting .group-name, :where([data-chrome="elbows"]) .colour-group .group-name { color: var(--eb-mint); font-size: 12px; font-weight: 600; }
+:where([data-chrome="elbows"]) .look-panel button { border-radius: 0; min-height: 24px; background-image: var(--eb-cut-tl), var(--eb-cut-br); }
+:where([data-chrome="elbows"]) .look-group:nth-of-type(4n+2) button { background-color: var(--eb-sand); }
+:where([data-chrome="elbows"]) .look-group:nth-of-type(4n+3) button { background-color: var(--eb-frost); }
+:where([data-chrome="elbows"]) .look-group:nth-of-type(4n+4) button { background-color: var(--eb-sky); }
+:where([data-chrome="elbows"]) .look-group button[aria-pressed="true"] { background-color: var(--eb-mint); }
+:where([data-chrome="elbows"]) .look-panel button[data-stub], :where([data-chrome="elbows"]) .look-panel button[data-missing] { color: var(--bg); opacity: .5; }
+:where([data-chrome="elbows"]) .swatch { border-color: var(--bg); border-radius: 0; }
+:where([data-chrome="elbows"]) .theme-foot, :where([data-chrome="elbows"]) .setting-all { border-top-color: transparent; }
+:where([data-chrome="elbows"]) #theme-edit { border-radius: 0; background-color: var(--eb-frost); background-image: var(--eb-cut-tl), var(--eb-cut-br); }
+:where([data-chrome="elbows"]) .settings-panel h2 { color: var(--eb-mint); font-size: 17px; font-weight: 600; line-height: 1; text-align: right; }
+/* The theme's colour pickers: each a small block of its colour, between two rails. */
+:where([data-chrome="elbows"]) #settings-theme-edit[aria-expanded="true"] { background-color: var(--eb-mint); }
+:where([data-chrome="elbows"]) .theme-colours { border-color: var(--eb-slate); border-width: 3px 0; }
+:where([data-chrome="elbows"]) .colour { color: var(--eb-frost); font-size: 12px; font-weight: 600; }
+:where([data-chrome="elbows"]) .colour input { border: 0; border-radius: 0; background: var(--eb-cut-tl), var(--eb-slate); }
+:where([data-chrome="elbows"]) .colour input:hover { background-color: var(--eb-mint); }
+:where([data-chrome="elbows"]) .colour input::-webkit-color-swatch-wrapper { padding: 2px 2px 2px 6px; }
+:where([data-chrome="elbows"]) .colour input::-webkit-color-swatch { border-radius: 0; }
+
+/* ---------- the chips row: the column's foot, and the rail under it ---------- */
+
+:where([data-chrome="elbows"]) .scopes { position: relative; z-index: 0; padding-left: calc(var(--eb-col) + 12px); border-bottom-color: transparent; background: var(--bg); }
+/* The column's outer corner, at its foot, is cut wide; where it meets the rail, its inner corner is cut short. */
+:where([data-chrome="elbows"]) .scopes::before { content: ''; position: absolute; z-index: -1; inset: var(--eb-gap) 0 -1px 0; pointer-events: none;
+  background:
+    linear-gradient(45deg, var(--bg) 11px, transparent 12px) left bottom / 24px 24px no-repeat,
+    linear-gradient(45deg, var(--eb-frost) 8px, var(--bg) 9px) left var(--eb-col) bottom var(--eb-rail) / 12px 12px no-repeat,
+    linear-gradient(to right, var(--eb-frost) 0 calc(var(--eb-col) + 44px), var(--bg) 0 calc(var(--eb-col) + 48px), var(--eb-brass) 0 calc(var(--eb-col) + 108px), var(--bg) 0 calc(var(--eb-col) + 112px), var(--eb-steel) 0) left bottom / 100% var(--eb-rail) no-repeat,
+    linear-gradient(var(--eb-frost), var(--eb-frost)) left top / var(--eb-col) 100% no-repeat; }
+/* "Workspace" is the column's label, and beside it how many windows' workspaces are open: a count of the chips, never
+   an invented number. */
+:where([data-chrome="elbows"]) .scopes .group-name { position: absolute; left: 0; bottom: calc(var(--eb-rail) + 2px); width: var(--eb-col); padding-right: 8px; text-align: right; color: var(--bg); font-size: 12px; font-weight: 600; }
+/* One line of chips, scrolled sideways: without a condensed font (as on many Linux systems) they would wrap and make
+   the row, and so the scene, change height. */
+:where([data-chrome="elbows"]) #chips { counter-reset: eb-open; transform: translateY(-2px); flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
+:where([data-chrome="elbows"]) #chips > .chip { flex: none; }
+:where([data-chrome="elbows"]) .chip:not(:first-child) { counter-increment: eb-open; }
+:where([data-chrome="elbows"]) .scopes::after { content: counter(eb-open, decimal-leading-zero); content: counter(eb-open, decimal-leading-zero) / ''; position: absolute; left: 12px; bottom: calc(var(--eb-rail) + 2px); pointer-events: none;
+  font: 600 12px/1.45 var(--eb-font); font-stretch: condensed; letter-spacing: .05em; color: var(--bg); }
+:where([data-chrome="elbows"]) .chip { gap: 5px; padding: 0 4px 0 10px; border-radius: 0; background-image: var(--eb-cut-tl), var(--eb-cut-br); font-size: 11px; letter-spacing: .03em; }
+:where([data-chrome="elbows"]) .chip:nth-child(3n+2) { background-color: var(--eb-sand); }
+:where([data-chrome="elbows"]) .chip:nth-child(3n+3) { background-color: var(--eb-sky); }
+:where([data-chrome="elbows"]) .chip[aria-pressed] { padding-left: 14px; box-shadow: inset 4px 0 0 var(--eb-slate), inset 7px 0 0 var(--bg); }
+:where([data-chrome="elbows"]) .chip[aria-pressed="true"] { background-color: var(--eb-mint); box-shadow: inset 4px 0 0 var(--ink), inset 7px 0 0 var(--bg); }
+:where([data-chrome="elbows"]) .chip-count { min-width: 20px; padding: 0 5px; border-radius: 0; background: var(--bg); color: var(--eb-frost); font-weight: 600; line-height: 18px; }
+:where([data-chrome="elbows"]) .chip-needs { padding: 0 6px; border-radius: 0; background: var(--needs); color: var(--bg); line-height: 18px; }
+:where([data-chrome="elbows"]) .chip-note { color: var(--bg); font-style: normal; }
+
+/* ---------- the stage ---------- */
+
+:where([data-chrome="elbows"]) .view-buttons { gap: 3px; }
+:where([data-chrome="elbows"]) .view-buttons button { min-height: 24px; padding: 0 10px 0 12px; background-color: var(--eb-frost); font-size: 12px; }
+:where([data-chrome="elbows"]) .view-buttons button[aria-pressed] { padding-left: 18px; }
+:where([data-chrome="elbows"]) .view-buttons button:nth-child(2) { background-color: var(--eb-steel); }
+:where([data-chrome="elbows"]) .view-buttons button:nth-child(3) { background-color: var(--eb-sand); }
+:where([data-chrome="elbows"]) .view-buttons button:nth-child(4) { background-color: var(--eb-sky); }
+:where([data-chrome="elbows"]) .view-buttons button[aria-pressed="true"] { background-color: var(--eb-mint); }
+:where([data-chrome="elbows"]) .view-buttons button:first-child { border-radius: 0; background-image: var(--eb-cut-tl); }
+:where([data-chrome="elbows"]) .view-buttons button:last-child { border-radius: 0; background-image: var(--eb-cut-br); }
+:where([data-chrome="elbows"]) .empty-scene { padding: 5px 16px; border: 0 solid var(--eb-mint); border-width: 0 20px; border-radius: 0; background: var(--bg); color: var(--eb-mint); font-size: 17px; font-weight: 600; letter-spacing: .1em; }
+
+/* ---------- the side panel: a rail down its left edge, hung from the rail under the chips ---------- */
+
+:where([data-chrome="elbows"]) .side { position: relative; padding-left: 16px; border-left: 0; background: var(--bg); }
+/* Where it hangs from the rail above, its inner corner is cut short. */
+:where([data-chrome="elbows"]) .side::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 22px; pointer-events: none;
+  background:
+    linear-gradient(135deg, var(--eb-steel) 6.6px, var(--bg) 7.6px) 12px 0 / 10px 10px no-repeat,
+    linear-gradient(to bottom, var(--eb-steel) 0 92px, var(--bg) 0 96px, var(--eb-sand) 0 44%, var(--bg) 0 calc(44% + 4px), var(--eb-brass) 0 calc(44% + 40px), var(--bg) 0 calc(44% + 44px), var(--eb-frost) 0 calc(100% - 84px), var(--bg) 0 calc(100% - 80px), var(--eb-cobalt) 0) left top / 12px 100% no-repeat; }
+:where([data-chrome="elbows"]) .insp-head h2 { font-size: 17px; font-weight: 600; letter-spacing: .02em; line-height: 1.2; }
+:where([data-chrome="elbows"]) #inspector > h2 { color: var(--eb-mint); font-size: 15px; letter-spacing: .05em; text-transform: uppercase; }
+:where([data-chrome="elbows"]) .insp-class { color: var(--eb-steel); font-weight: 600; }
+/* A small heading, and a line that runs on from it. */
+:where([data-chrome="elbows"]) .side h3 { display: flex; align-items: center; gap: 8px; color: var(--eb-steel); font-size: 12px; font-weight: 600; }
+:where([data-chrome="elbows"]) .side h3::after { content: ''; flex: 1 1 24px; height: 3px; border-radius: 0; background: var(--eb-slate); }
+:where([data-chrome="elbows"]) .activity-card h3 { display: block; color: var(--ink); font-size: 15px; font-weight: 600; letter-spacing: normal; text-transform: none; }     /* a card's title is the session's own words */
+:where([data-chrome="elbows"]) .activity-card h3::after { content: none; }
+:where([data-chrome="elbows"]) .activity-controls { gap: 3px; }
+:where([data-chrome="elbows"]) .activity-button { min-height: 24px; font-size: 12px; }
+:where([data-chrome="elbows"]) .activity-controls .activity-button:first-child { border-radius: 0; background-image: var(--eb-cut-tl); }
+:where([data-chrome="elbows"]) .activity-controls .activity-button:last-child { border-radius: 0; background-image: var(--eb-cut-br); }
+:where([data-chrome="elbows"]) .activity-controls .activity-button:only-child { border-radius: 0; background-image: var(--eb-cut-tl), var(--eb-cut-br); }
+/* A card is a square bracket: a thick left edge. */
+:where([data-chrome="elbows"]) .activity-card { padding: 5px 0 7px 12px; border: 0 solid var(--eb-steel); border-left-width: 8px; border-radius: 0; }
+/* A card's first label is never broken: its time, beside it, takes the room that is left and wraps there. */
+:where([data-chrome="elbows"]) .activity-card.stamped { grid-template-columns: auto minmax(0, 1fr); }
+:where([data-chrome="elbows"]) .activity-card:nth-of-type(3n+2) { border-color: var(--eb-sand); }
+:where([data-chrome="elbows"]) .activity-card:nth-of-type(3n+3) { border-color: var(--eb-frost); }
+:where([data-chrome="elbows"]) .activity-field h4, :where([data-chrome="elbows"]) .file-edit-heading h4 { color: var(--eb-steel); font-size: 12px; font-weight: 600; }
+:where([data-chrome="elbows"]) pre.activity-text { border-radius: 0; background: color-mix(in srgb, var(--eb-steel) 14%, var(--bg)); }
+:where([data-chrome="elbows"]) .thoughts li { border-left: 6px solid var(--eb-slate); border-radius: 0; }
+/* "Thinking" and "Legend": a band with a lamp, lit while the section is open. The lamp's top left corner is cut. */
+:where([data-chrome="elbows"]) #thinking, :where([data-chrome="elbows"]) #legend { border-top-color: transparent; }
+:where([data-chrome="elbows"]) #thinking summary, :where([data-chrome="elbows"]) #legend summary { display: flex; align-items: center; justify-content: flex-end; height: 22px; margin-right: -12px; padding: 0 12px 0 0; border-radius: 0; list-style: none;
+  background: var(--eb-cut-tl), linear-gradient(to right, var(--eb-slate) 0 24px, var(--bg) 0 28px, var(--eb-sand) 0); color: var(--bg); font-size: 13px; font-weight: 600; }
+:where([data-chrome="elbows"]) #thinking summary { background: var(--eb-cut-tl), linear-gradient(to right, var(--eb-slate) 0 24px, var(--bg) 0 28px, var(--eb-steel) 0); }
+:where([data-chrome="elbows"]) #legend[open] summary { background: var(--eb-cut-tl), linear-gradient(to right, var(--eb-mint) 0 24px, var(--bg) 0 28px, var(--eb-sand) 0); }
+:where([data-chrome="elbows"]) #thinking[open] summary { background: var(--eb-cut-tl), linear-gradient(to right, var(--eb-mint) 0 24px, var(--bg) 0 28px, var(--eb-steel) 0); }
+:where([data-chrome="elbows"]) summary::-webkit-details-marker { display: none; }
+:where([data-chrome="elbows"]) .legend-item { font-size: 12px; }
+
+/* ---------- narrower tabs ---------- */
+
+/* Up to 1100 px the bar has one line (style.css hides the line under the title): the band fills it. */
+@media (max-width: 1100px) {
+  :where([data-chrome="elbows"]) { --eb-col: 62px; --eb-arm: 18px; }
+  :where([data-chrome="elbows"]) .bar { align-items: center; }
+  :where([data-chrome="elbows"]) .brand::before { top: calc(50% - var(--eb-band) / 2); }
+  :where([data-chrome="elbows"]) .brand strong { padding-right: 8px; font-size: 22px; transform: none; }
+  :where([data-chrome="elbows"]) .scopes .group-name { padding-right: 6px; font-size: 11px; letter-spacing: .02em; }
+  :where([data-chrome="elbows"]) .scopes::after { content: none; }
+}
+@media (max-width: 900px) {
+  :where([data-chrome="elbows"]) .bar .group > .group-name { display: none; }
+}
+/* A narrow tab: no room for the column. The band's blocks and the rails stay. */
+@media (max-width: 640px) {
+  :where([data-chrome="elbows"]) { --eb-top: 4px; }
+  :where([data-chrome="elbows"]) .bar { padding-left: 8px; }
+  :where([data-chrome="elbows"]) .bar::before, :where([data-chrome="elbows"]) .bar::after { content: none; }
+  /* Closer lettering in the band's blocks, so that the title keeps a place at the left, as it does in any other theme. */
+  :where([data-chrome="elbows"]) .bar .group button { letter-spacing: 0; }
+  :where([data-chrome="elbows"]) #motion { padding-right: 6px; }
+  :where([data-chrome="elbows"]) #settings { width: 30px; padding-right: 4px; }
+  :where([data-chrome="elbows"]) .scopes { padding-left: 8px; }
+  :where([data-chrome="elbows"]) .scopes::before { background: linear-gradient(to right, var(--eb-frost) 0 44px, var(--bg) 0 48px, var(--eb-brass) 0 108px, var(--bg) 0 112px, var(--eb-steel) 0) left bottom / 100% var(--eb-rail) no-repeat; }
+  :where([data-chrome="elbows"]) .scopes .group-name { position: static; width: auto; height: 24px; padding: 0 6px 0 10px; border-radius: 0; background: var(--eb-cut-tl), var(--eb-frost); line-height: 24px; transform: translateY(-2px); }
+  /* Slimmer chips, so that as many fit on a line as in any other theme. */
+  :where([data-chrome="elbows"]) .chip { gap: 4px; padding-right: 3px; letter-spacing: 0; }
+  :where([data-chrome="elbows"]) .chip[aria-pressed] { padding-left: 10px; box-shadow: inset 3px 0 0 var(--eb-slate), inset 5px 0 0 var(--bg); }
+  :where([data-chrome="elbows"]) .chip[aria-pressed="true"] { box-shadow: inset 3px 0 0 var(--ink), inset 5px 0 0 var(--bg); }
+  :where([data-chrome="elbows"]) .chip-count { min-width: 18px; padding: 0 4px; }
+  :where([data-chrome="elbows"]) .chip-needs { padding: 0 4px; }
+  /* The side panel lies under the scene: its rail lies along its top. */
+  :where([data-chrome="elbows"]) .side { padding-left: 0; border-top: 0; }
+  :where([data-chrome="elbows"]) .side::before { bottom: auto; width: auto; right: 0; height: var(--eb-rail); background: linear-gradient(to right, var(--eb-steel) 0 30%, var(--bg) 0 calc(30% + 4px), var(--eb-sand) 0 70%, var(--bg) 0 calc(70% + 4px), var(--eb-frost) 0); }
+}
+
+/* ---------- motion ---------- */
+
+@keyframes eb-wipe-right { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes eb-wipe-down { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes eb-power-up { 0% { opacity: 0; } 25% { opacity: .5; } 50% { opacity: .15; } 100% { opacity: 1; } }
+@keyframes eb-blink { 50% { opacity: .2; } }
+@keyframes eb-lamp { 50% { box-shadow: inset 5px 0 0 var(--eb-slate), inset 9px 0 0 var(--bg); } }
+@keyframes eb-sweep { from { background-position: -160px 0; } to { background-position: calc(100% + 160px) 0; } }
+@keyframes eb-readout { from { background-position: 0 0; } to { background-position: 0 66px; } }
+@keyframes eb-fill { 0% { clip-path: inset(0 0 100% 0); } 60%, 100% { clip-path: inset(0 0 0 0); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Putting the dress on (a theme chosen, a tab shown): the frame is drawn from its corner outward and the blocks come on. Once. */
+  :where([data-chrome="elbows"]) .bar::before { animation: eb-wipe-right .45s cubic-bezier(.2, .8, .2, 1) both; }
+  :where([data-chrome="elbows"]) .brand::before { animation: eb-wipe-right .7s .15s cubic-bezier(.2, .8, .2, 1) both; }
+  :where([data-chrome="elbows"]) .scopes::before { animation: eb-wipe-right .9s .1s cubic-bezier(.2, .8, .2, 1) both; }
+  :where([data-chrome="elbows"]) .side::before { animation: eb-wipe-down .8s .5s cubic-bezier(.2, .8, .2, 1) both; }
+  :where([data-chrome="elbows"]) .bar .group > * { animation: eb-power-up .4s .35s linear both; }
+  :where([data-chrome="elbows"]) .bar .group > :nth-child(n+3) { animation-delay: .45s; }
+  :where([data-chrome="elbows"]) .bar .group > :nth-child(n+5) { animation-delay: .55s; }
+  :where([data-chrome="elbows"]) .look-panel:not([hidden]), :where([data-chrome="elbows"]) .settings-panel:not([hidden]) { animation: eb-wipe-down .18s ease-out backwards; }
+
+  /* While Motion is on. */
+  /* A light runs along the rail under the chips. */
+  :where([data-chrome="elbows"][data-motion="on"]) .work { position: relative; }
+  :where([data-chrome="elbows"][data-motion="on"]) .work::before { content: ''; position: absolute; z-index: 1; left: 0; right: 0; top: calc(-1 * var(--eb-rail)); height: var(--eb-rail); pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--ink) 50%, transparent) no-repeat 0 0 / 160px 100%; animation: eb-sweep 7s linear infinite; }
+  /* One block of the side rail, the lamp of Motion itself, and the word that an agent needs you: on and off. */
+  :where([data-chrome="elbows"][data-motion="on"]) .side::after { content: ''; position: absolute; left: 0; top: calc(44% + 4px); width: 12px; height: 36px; background: var(--ink); pointer-events: none; animation: eb-blink 2.4s step-end infinite; }
+  :where([data-chrome="elbows"][data-motion="on"]) #motion { animation: eb-lamp 1.2s step-end infinite; }
+  :where([data-chrome="elbows"][data-motion="on"]) .chip-needs { animation: eb-blink 1s step-end infinite; }
+  :where([data-chrome="elbows"][data-motion="on"]) .empty-scene { animation: eb-blink 1.6s step-end infinite; }
+  /* A readout in the scene's corner: rows of hex figures that fill in and are gone over by a light. Decoration only
+     (they say nothing, and are hidden from a screen reader), so it is shown only while Motion is on. */
+  :where([data-chrome="elbows"][data-motion="on"]) .stage::after { content: '3F 0A1C 77E2 0B9 D4\A 1C 9E40 02B6 F18 05\A 08 44D1 93A2 5C3 1E\A 2A 0F96 4E17 3B2 7C\A 6D 3310 8B52 1A0 36\A 02 77C9 0E43 6F1 9A'; position: absolute; left: 12px; bottom: 10px; pointer-events: none; white-space: pre;
+    font: 600 10px/11px var(--eb-font); font-stretch: condensed; letter-spacing: .16em; color: transparent; opacity: .8;
+    background: linear-gradient(to bottom, var(--eb-mint) 0 11px, var(--eb-steel) 0 44px, var(--eb-sand) 0 55px, var(--eb-steel) 0) 0 0 / 100% 66px; -webkit-background-clip: text; background-clip: text;
+    animation: eb-readout 4.8s steps(6) infinite, eb-fill 9.6s steps(7, jump-none) infinite; }
+}
+@media (prefers-reduced-motion: no-preference) and (max-width: 640px) {
+  :where([data-chrome="elbows"][data-motion="on"]) .side::after { content: none; }
+}

@@ -35,7 +35,7 @@
     { id: 'apiary', name: 'Apiary', group: GROUPS[3] },
     { id: 'loom', name: 'Loom', group: GROUPS[3] },
     { id: 'switchboard', name: 'Switchboard', group: GROUPS[3] },
-    { id: 'lcars', name: 'LCARS', group: GROUPS[3] }
+    { id: 'elbows', name: 'Elbow Room', group: GROUPS[3] }
   ];
   const ids = () => LIST.map(entry => entry.id);
   const entry = id => LIST.find(e => e.id === id) || null;
