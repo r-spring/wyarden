@@ -119,7 +119,7 @@ Collectors give Wyarden direct events from providers. Claude Code can also suppl
 | Codex | Wyarden command hooks in the Codex profile’s `hooks.json`. | Restart Codex, open `/hooks`, review and approve the Wyarden entries, and start or resume your session. |
 | Grok Build | `hooks/wyarden-monitor.json` in the Grok profile. | Restart Grok Build and start a turn. Review the provider’s workspace trust prompt if it appears. |
 | Antigravity | A `wyarden-monitor-antigravity` group in `~/.gemini/config/hooks.json`. | Restart Antigravity and start a turn. Review the provider’s workspace trust prompt if it appears. |
-| Gemini CLI | `wyarden-monitor` command hooks under `hooks` in `~/.gemini/settings.json`. | Restart Gemini CLI and start a turn. Gemini CLI runs hooks only in folders it trusts. |
+| Gemini CLI (experimental) | `wyarden-monitor` command hooks under `hooks` in `~/.gemini/settings.json`. | Restart Gemini CLI and start a turn. Gemini CLI runs hooks only in folders it trusts. Not yet tried with a live session. |
 
 Collector commands require Node.js 18 or later on the editor’s PATH and Windows PowerShell on Windows. On Linux, and on macOS (experimental), Wyarden can discover idle Grok Build and Antigravity sessions. On Linux it can also look up Codex threads when the editor runtime can read the local SQLite index.
 

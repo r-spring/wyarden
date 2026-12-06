@@ -43,7 +43,9 @@ function runTasks(providers) {
       const win = process.platform === 'win32';
       const options = { cwd: dir, stdio: 'ignore', timeout: 180000 };
       const r = win ? spawnSync([command, ...args.map(a => (a.includes(' ') ? '"' + a + '"' : a))].join(' '), { ...options, shell: true }) : spawnSync(command, args, options);
-      console.log('  ' + collectors.providers[provider].label + ': ' + (r.error ? 'did not start (' + (r.error.code || r.error.name) + ')' : r.status === 0 ? 'task ran' : 'task ended with ' + (r.status ?? r.signal)));
+      console.log('  ' + collectors.providers[provider].label + ': ' + (r.error ? 'did not start (' + (r.error.code || r.error.name) + ')' : r.status === 0 ? 'task ran' : 'task ended with ' + (r.status ?? r.signal)) +
+        // Gemini CLI runs hooks only in a folder it trusts, and this one is new: a FAIL below may mean only that.
+        (provider === 'gemini' ? ' (its hooks run only in a trusted folder: if it fails, run a short session by hand in one)' : ''));
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
