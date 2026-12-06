@@ -1,0 +1,281 @@
+/* Monitor 3D mock-up, the renderer: steps 3 to 6 of a frame, one method for the floors and for a look's space. The
+ * calls, the nodes with their state marks, the captions by level of detail, and what is left to do after the frame.
+ * The view's own method (ViewDrawRest); engine.js makes it the view's. Steps 1 and 2 are engine-draw.js.
+ *
+ * Split from engine.js, which puts the renderer together (MonitorEngine).
+ */
+(function (root) {
+  'use strict';
+  const inNode = typeof module !== 'undefined' && module.exports;
+  const M = inNode ? require('./model.js') : root.MonitorModel;
+  const G = inNode ? require('./engine-geometry.js') : root.MonitorEngineGeometry;
+  const Nodes = inNode ? require('./engine-nodes.js') : root.MonitorEngineNodes;
+  const { TAU, NO_DASH, GLOW_MS, ZOOMED, TITLE_RESTING, arch, overlap, filled, trace } = G;
+  const { captionColor, nodeFill, badgeSize, BADGE_OUT, drawBadge, dotSprites } = Nodes;
+
+  class ViewDrawRest {
+    /**
+     * Steps 3 to 6 of a frame, for the floors (draw, S null) and for a space (drawSpace, S its kept build): calls,
+     * nodes, captions and what is left to do. What differs between the two comes in `f`: the projection P, the nodes
+     * on screen (vis), where a call meets a node (middle, portAt), the scale captions are read at (reference), the
+     * nodes read first (near) and the side a caption tries first (third). The "space: n" marks are where S is used.
+     */
+    drawRest(reasons, S, f) {
+      let ctx = this.ctx;          // the canvas, or with motion on the under layer until step 4 and the over layer from there
+      const w = this.width, h = this.height, model = this.model, look = this.look, pal = look.palette;
+      const { started, P, vis, offscreen, placed, k, px, middle, portAt } = f;
+      const seg = (a, b) => { if (a && b) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } };
+      const stroke = (color, alpha, width, dash) => { ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || NO_DASH); ctx.stroke(); };
+
+      /* 3. Calls: a link exists only while its call is open. Clash arcs join two agents' copies of a file both wrote. */
+      const busy = new Set(), now = started;
+      this.frameNow = now;
+      for (const link of model.takeClosed()) this.afterglow.push({ link, until: now + GLOW_MS });
+      this.afterglow = this.afterglow.filter(g => g.until > now);
+      let links = 0;
+      this.drawnLinks = []; this.drawnArcs = [];
+      const drawLink = (link, faded) => {
+        const a = vis.get(model.visibleId(link.from)), b = vis.get(model.visibleId(link.to));
+        if (!a || !b || a === b) return;
+        const color = pal.cls[link.kind === 'touch' ? 'resource' : link.kind];
+        const dash = faded ? [2, 6] : link.kind === 'touch' ? (link.op === 'read' ? [5, 4] : link.op === 'search' ? [1, 4] : link.op === 'unknown' ? [7, 3, 1, 3] : NO_DASH) : NO_DASH;
+        const width = faded ? 1 : link.kind === 'touch' ? 1.5 : 1.9, pulse = faded ? undefined : this.pulses.get(link.id), moving = pulse !== undefined && now - pulse < GLOW_MS;
+        const route = S ? S.routeFor(link, a.rec, b.rec) : null;                              /* space: 6 */
+        let mid = null, end, before, along = null;      // along(ms): where the pulse stands that long after it set out
+        if (!route) {
+          // The default: today's line, from the ends' middles; an MCP call arches to its port's tip.
+          const from = middle(a);
+          let to = middle(b);
+          if (link.kind === 'mcp' && b.n.cls === 'mcp') { const port = portAt(b, link.port); if (port) to = port[1]; }
+          const curved = link.kind === 'mcp', steps = curved ? 14 : 1, lift = curved ? 46 : 0;
+          ctx.beginPath();
+          let prev = P(from);
+          for (let i = 1; i <= steps; i++) { const next = P(curved ? arch(from, to, i / steps, lift) : to); seg(prev, next); if (i === Math.ceil(steps / 2)) mid = prev && next ? { x: (prev.x + next.x) / 2, y: (prev.y + next.y) / 2 } : null; prev = next; }
+          stroke(color, faded ? .55 : .95, width, dash);
+          end = P(to); before = P(curved ? arch(from, to, 1 - 1 / steps, lift) : from);
+          if (moving) along = ms => P(curved ? arch(from, to, ms / GLOW_MS, lift) : from.map((value, i) => value + (to[i] - value) * ms / GLOW_MS));
+        } else {
+          // The space's route: one path along its points. The marks stand at its middle; the pulse travels its length.
+          const points = route.points, count = points.length, on = points.map(P), half = Math.ceil((count - 1) / 2);
+          ctx.beginPath();
+          for (let i = 1; i < count; i++) seg(on[i - 1], on[i]);
+          if (on[half - 1] && on[half]) mid = { x: (on[half - 1].x + on[half].x) / 2, y: (on[half - 1].y + on[half].y) / 2 };
+          stroke(color, faded ? .55 : .95, width * route.weight, dash);
+          end = on[count - 1]; before = on[count - 2];
+          if (moving) {
+            const far = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+            let whole = 0;
+            for (let i = 1; i < count; i++) whole += far(points[i - 1], points[i]);
+            along = ms => {
+              let left = whole * ms / GLOW_MS, at = points[count - 1];
+              for (let i = 1; i < count; i++) {
+                const step = far(points[i - 1], points[i]);
+                if (left <= step) { const t = step > 0 ? left / step : 0; at = points[i - 1].map((value, j) => value + (points[i][j] - value) * t); break; }
+                left -= step;
+              }
+              return P(at);
+            };
+          }
+        }
+        if (!faded && link.kind === 'touch' && link.op === 'write' && end && before) {          // a write points at what it wrote
+          const ang = Math.atan2(end.y - before.y, end.x - before.x), back = Math.min(14, Math.hypot(end.x - before.x, end.y - before.y) * .4);
+          const tip = { x: end.x - Math.cos(ang) * back, y: end.y - Math.sin(ang) * back };
+          ctx.setLineDash(NO_DASH); ctx.fillStyle = color; ctx.globalAlpha = 1; ctx.beginPath();
+          ctx.moveTo(tip.x, tip.y); ctx.lineTo(tip.x - Math.cos(ang - .5) * 7, tip.y - Math.sin(ang - .5) * 7); ctx.lineTo(tip.x - Math.cos(ang + .5) * 7, tip.y - Math.sin(ang + .5) * 7); ctx.closePath(); ctx.fill();
+        }
+        if (mid && faded && link.ok === false) drawBadge(ctx, 'cross', mid.x, mid.y, 4, pal.state.failed, pal.bg);
+        if (mid && !faded && link.unclear) drawBadge(ctx, 'diamond', mid.x, mid.y, 4, pal.state.unclear, pal.bg);
+        if (!faded) {
+          links++; busy.add(a.n.id); busy.add(b.n.id); this.drawnLinks.push(link.id);
+          // With motion's layers the dot is drawn between them, after this frame (draw); else here, over its call.
+          if (along) { const d = { at: along, pulse, color }; if (this.dots) this.dots.push(d); else this.paintDot(ctx, d, now); }
+        }
+      };
+      for (const [key, arc] of model.arcs) {
+        const a = vis.get(model.visibleId(arc.a)), b = vis.get(model.visibleId(arc.b));
+        if (!a || !b || a === b) continue;
+        const id = arc.id !== undefined ? arc.id : key, route = S ? S.routeFor({ kind: 'clash', id, a: arc.a, b: arc.b }, a.rec, b.rec) : null;   /* space: 7 */
+        ctx.beginPath();
+        let mid = null;
+        if (!route) {
+          const from = middle(a), to = middle(b);
+          let prev = P(from);
+          for (let i = 1; i <= 14; i++) { const next = P(arch(from, to, i / 14, 58)); seg(prev, next); if (i === 7) mid = next; prev = next; }
+          stroke(pal.clash, .8, 1.2, [6, 4]);
+        } else {
+          const on = route.points.map(P);
+          for (let i = 1; i < on.length; i++) seg(on[i - 1], on[i]);
+          mid = on[Math.floor((on.length - 1) / 2)];
+          stroke(pal.clash, .8, 1.2 * route.weight, [6, 4]);
+        }
+        this.drawnArcs.push(id);
+        if (mid) {
+          ctx.setLineDash(NO_DASH); ctx.globalAlpha = 1; ctx.fillStyle = pal.bg; ctx.strokeStyle = pal.clash; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.arc(mid.x, mid.y, 5.5, 0, TAU); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = pal.clash; ctx.font = 'bold 9px ' + look.font; ctx.textAlign = 'center'; ctx.fillText('!', mid.x, mid.y + 3.2);
+        }
+      }
+      if (this.motion) {
+        for (const link of model.links.values()) if (!this.seenLinks.has(link.id)) { this.seenLinks.add(link.id); this.pulses.set(link.id, now); }
+        for (const id of this.seenLinks) if (!model.links.has(id)) { this.seenLinks.delete(id); this.pulses.delete(id); }
+      }
+      for (const g of this.afterglow) drawLink(g.link, true);
+      for (const link of model.links.values()) drawLink(link, false);
+
+      /* 4. Nodes, far to near. The mesh and its colour come from the class; the state adds a mark beside it. */
+      if (this.overCtx) {
+        // Motion's over layer from here on, in the state the under layer has now, so it draws what the canvas would.
+        const below = ctx;
+        ctx = this.overCtx;
+        ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+        for (const key of ['globalAlpha', 'fillStyle', 'strokeStyle', 'lineWidth', 'lineCap', 'lineJoin', 'font', 'textAlign', 'textBaseline']) ctx[key] = below[key];
+        ctx.setLineDash(below.getLineDash());
+      }
+      const order = f.order || [...vis.values()].sort((a, b) => b.c.depth - a.c.depth);
+      if (this.quietDots?.palette !== pal || this.quietDots?.ratio !== this.ratio) this.quietDots = dotSprites(pal, this.ratio);
+      const quietDots = this.quietDots;
+      this.hit = [];
+      for (const item of order) {
+        const n = item.n, v = item.v, chosen = n.id === this.selected, hovered = n.id === this.hover, lit = !!S && S.lit.has(n.id);   /* space: 8 */
+        const opacity = Math.min(1, pal.fill * (chosen || hovered || lit ? 2 : 1));
+        const faces = filled(item.mesh, item.pts, item.hull);
+        if (faces.length && (pal.solid || opacity)) {
+          trace(ctx, faces);
+          const composite = nodeFill(pal, v.color, chosen || hovered || lit);
+          if (composite) { ctx.globalAlpha = composite.alpha; ctx.fillStyle = composite.color; ctx.fill(); }
+          else {
+            if (pal.solid) { ctx.globalAlpha = pal.solid; ctx.fillStyle = pal.bg; ctx.fill(); }
+            if (opacity) { ctx.globalAlpha = opacity; ctx.fillStyle = v.color; ctx.fill(); }
+          }
+        }
+        if (chosen || hovered) {
+          if (item.mesh.faces || (!pal.solid && !opacity)) trace(ctx, [item.hull]);
+          stroke(pal.ink, chosen ? 1 : .6, chosen ? 2.6 : 1.4, chosen ? NO_DASH : [3, 3]);
+        }
+        if (n.file && !chosen && !hovered && !item.mesh.faces && Math.max(item.maxX - item.minX, item.maxY - item.minY) < 10) {
+          // Interior edges merge at this size. Keep the hit area and the outer edge until zoom or focus brings the detail back.
+          if (!pal.solid && !opacity) trace(ctx, [item.hull]);
+        } else {
+          ctx.beginPath();
+          for (const [a, b] of item.mesh.lines) seg(item.pts[a], item.pts[b]);
+        }
+        // The edges: the class's colour, or the look's one outline colour (palette.outline) over a fill in the class's colour.
+        const dash = v.outline === 'dashed' ? [4, 4] : NO_DASH, edge = pal.outline || v.color;
+        if (look.glow) stroke(v.color, .16, look.lineWidth * 3.4, dash);
+        stroke(edge, 1, look.lineWidth * (chosen || lit ? 1.5 : 1), dash);
+        if (n.cls === 'mcp') {                              // the server's tools are ports on its rim
+          for (const [name, port] of n.ports) {
+            const at = portAt(item, name);
+            if (!at) break;
+            const a = P(at[0]), b = P(at[1]);
+            if (!a || !b) continue;
+            ctx.beginPath(); seg(a, b); stroke(edge, 1, look.lineWidth);
+            ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(2, 3.2 * b.scale + 1.2), 0, TAU);
+            ctx.globalAlpha = 1; ctx.fillStyle = port.open ? v.color : pal.bg; ctx.fill(); stroke(edge, 1, look.lineWidth);
+          }
+        }
+        if (n.cls === 'resource' && item.c.scale > .22) {   // read: a hollow ring on the left; write: a solid square on the right
+          const y = item.maxY + 4.5, r = 2.6;
+          ctx.setLineDash(NO_DASH); ctx.globalAlpha = 1; ctx.lineWidth = 1.2; ctx.strokeStyle = v.color; ctx.fillStyle = v.color;
+          if (n.reads) { ctx.beginPath(); ctx.arc(item.c.x - 5, y, r, 0, TAU); ctx.stroke(); }
+          if (n.writes) ctx.fillRect(item.c.x + 5 - r, y - r, r * 2, r * 2);
+        }
+        if (v.badge && n.status === 'failed' && (n.cls === 'tool' || n.cls === 'mcp')) {
+          // A failed tool or server has its cross in its middle (owner, 2026-11-29), a little smaller than a mark beside.
+          drawBadge(ctx, v.badge, (item.minX + item.maxX) / 2, (item.minY + item.maxY) / 2, badgeSize(item.c.scale) * .8, pal.state.failed, pal.bg);
+        } else if (v.badge) {
+          // The mark stands clear of the shape, up and to the right. On the shape's corner its backdrop hid half of a small node.
+          const s = badgeSize(item.c.scale), out = (s + 2.5) * BADGE_OUT;
+          const x = item.maxX + out, y = item.minY - out, color = pal.state[n.status];
+          if (v.badge !== 'dot' || !quietDots?.draw(ctx, x, y, s, color)) drawBadge(ctx, v.badge, x, y, s, color, pal.bg);
+        }
+        this.hit.push({ id: n.id, hull: item.hull, x: item.c.x, y: item.c.y, depth: item.c.depth, base: item.base });
+      }
+
+      /* 5. Captions by level of detail. They are placed in priority order, and one that would cover
+            another (or one of the page's overlays) is left out: pointing at the shape shows it. */
+      const reference = f.reference, cap = reference < .45 ? 18 : reference < 1 ? 34 : 64, wanted = [];
+      for (const item of vis.values()) {
+        const n = item.n, s = item.c.scale, rank = M.STATES[n.status].rank;
+        let priority = -1;
+        if (n.id === this.selected) priority = 0;
+        else if (n.id === this.hover) priority = 1;
+        else if (n.cls === 'agent') priority = 2 + rank / 10;
+        else if (s < ZOOMED.names) priority = -1;                       // zoomed out: the sessions' headers alone
+        else if (n.cls === 'stack') priority = 3;
+        else if (n.status === 'needs' || n.status === 'failed') priority = 4;
+        else if (busy.has(n.id)) priority = 5;
+        else if (n.cls === 'mcp') priority = 6;
+        else if (f.near(n)) priority = 6.5;                                                      /* space: 9 */
+        else priority = 7 + rank / 10;
+        if (priority >= 0) wanted.push({ item, priority });
+      }
+      wanted.sort((a, b) => a.priority - b.priority || a.item.c.depth - b.item.c.depth || (a.item.n.id < b.item.n.id ? -1 : 1));
+      this.labels = [];
+      let resting = 0, skipped = 0;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      for (const { item, priority } of wanted) {
+        const n = item.n, focus = priority < 2, s = item.c.scale;
+        if (!focus && resting >= cap) { skipped++; continue; }
+        // Each line: its text, its font and its colour. The first names the node; the last gives its state.
+        const lines = [{ text: this.captionOf(n, focus), font: (focus ? 'bold ' : '') + px(focus ? 11 : 10) + look.font, color: focus ? pal.ink : captionColor(pal, item.v.color) }];
+        // The title of an agent's tab, under its model, as written: its start once zoomed in, more of it while pointed at.
+        // Before the model is known the title is the header already.
+        const pointed = n.id === this.hover;
+        const title = n.cls !== 'agent' || !this.headerOf(n) ? '' : pointed ? this.titleOf(n) : s >= ZOOMED.title ? this.titleOf(n, TITLE_RESTING) : '';
+        if (title) lines.push({ text: title, font: px(10) + look.font, color: n.id === this.hover ? pal.ink : pal.caption, title: true });
+        if (n.cls !== 'stack' && (pointed || s >= (n.cls === 'agent' ? ZOOMED.detail : ZOOMED.nameDetail))) lines.push({ text: look.caption(this.detailOf(n)), font: px(9) + look.font, color: pal.muted });
+        // And, still only while pointed at, the call it is making or the last one it made.
+        const doing = n.id === this.hover ? this.doingOf(n) : '';
+        if (doing) lines.push({ text: look.caption(doing), font: px(9) + look.font, color: pal.muted });
+        const widths = lines.map(line => { ctx.font = line.font; return ctx.measureText(line.text).width; });
+        const bw = Math.max(...widths) + 8, bh = lines.length * 12 * k + 3, marks = n.cls === 'resource' ? 9 : 3;
+        // Four places to try, the side that f.third gives first (0 left, 2 right): a full cell, or a space's `side`, can be read.
+        const at = (x, y) => ({ x, y, w: bw, h: bh, id: n.id });
+        // A state mark takes room up and to the right of its shape (see where it is drawn): a caption there starts beyond it.
+        const mark = item.v.badge ? (badgeSize(s) + 2.5) * (1 + BADGE_OUT) : 0;
+        const below = at(item.c.x - bw / 2, item.maxY + marks), above = at(item.c.x - bw / 2, item.minY - bh - (mark ? mark + 2 : 4));
+        const right = at(item.maxX + (mark ? mark + 3 : 5), item.c.y - bh / 2), left = at(item.minX - bw - 5, item.c.y - bh / 2);
+        const third = f.third(item), tries = third === 0 ? [left, below, above, right] : third === 2 ? [right, below, above, left] : [below, above, right, left];   /* space: 10 */
+        const blocked = b => b.x < 0 || b.x + b.w > w || b.y < 0 || b.y + b.h > h || placed.some(other => overlap(other, b));
+        let box = tries.find(b => !blocked(b));
+        if (!box && n.cls === 'agent') {
+          const secondRow = at(below.x, below.y + bh + 3);
+          if (!blocked(secondRow)) box = secondRow;
+        }
+        if (!box) {
+          if (!focus || placed.some(other => other.id && overlap(other, below))) { skipped++; continue; }
+          box = below;                                     // the selected or pointed-at node is always named
+        }
+        box.lines = lines.map(line => line.text); box.title = title;
+        placed.push(box); this.labels.push(box);
+        if (!focus) resting++;
+        // A caption is see-through: no plate behind it, so it never hides the shapes it lies over. A thin outline
+        // in the background's colour, around the letters only, keeps it readable where a line runs through it.
+        if (pal.captionBack > 0) { ctx.globalAlpha = pal.captionBack; ctx.fillStyle = pal.bg; ctx.fillRect(box.x, box.y, box.w, box.h); }
+        lines.forEach((line, i) => {
+          const x = box.x + bw / 2, y = box.y + (11 + i * 12) * k;
+          ctx.font = line.font;
+          if (pal.captionHalo > 0) { ctx.globalAlpha = pal.captionHalo; ctx.strokeStyle = pal.bg; ctx.lineWidth = 3; ctx.setLineDash(NO_DASH); ctx.strokeText(line.text, x, y); }
+          ctx.globalAlpha = 1; ctx.fillStyle = line.color; ctx.fillText(line.text, x, y);
+        });
+      }
+      ctx.globalAlpha = 1; ctx.setLineDash(NO_DASH);
+
+      /* 6. What is left to do after this frame: one more frame when an ended call's trace runs out,
+            and frames in a row only while a pulse is travelling (motion is off unless the owner turns it on). */
+      this.armGlow();
+      if (this.motion) {
+        let moving = false;
+        for (const [id, at] of this.pulses) { if (now - at < GLOW_MS) moving = true; else this.pulses.delete(id); }
+        if (moving) this.redraw.request('motion');
+      }
+      if (S) this.spaceInfo.routeErrors = S.routeErrors;          // a route is asked when its line is first drawn, so its mistakes are known here
+      this.stats = { frames: this.redraw.frames, ms: this.redraw.now() - started, nodes: vis.size, links, labels: this.labels.length, skipped, offscreen };
+      if (this.onFrame) this.onFrame(this.stats, reasons || new Set());
+    }
+  }
+
+  const api = { ViewDrawRest };
+  if (inNode) module.exports = api; else root.MonitorEngineDrawRest = api;
+})(typeof window === 'undefined' ? globalThis : window);
