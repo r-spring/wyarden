@@ -2,7 +2,7 @@
 
 ## 0.6.10
 
-- The monitor uses far less of your computer and shows activity sooner. On Windows with Codex installed, the hub used 12 to 17 % of one processor core and now uses 2 to 3 %. Its peak memory went from about 480 MB to about 125 MB. Activity read from a transcript reaches the scene in about 130 ms instead of about 380 ms, because transcripts are read every 250 ms instead of every 700 ms.
+- The monitor uses far less of your computer and shows activity sooner. On Windows with Codex installed, the hub used 12 to 17 % of one processor core and now uses 2 to 3 %. Its peak memory went from about 480 MB to about 125 MB, and its usual memory from about 125 MB to about 105 MB. Activity read from a transcript reaches the scene in about 130 ms instead of about 380 ms, because transcripts are read every 250 ms instead of every 700 ms.
 - Codex: when Codex does not answer the hub's question about its live sessions, the hub asks again later and later, up to every 30 seconds. Each question starts a Codex process, which can cost seconds of processor time on Windows. It asks again at the next look after an answer, a Codex hook, a thread a Codex process holds open, or a change to Codex's session list. The **Set Up Collectors** approval check is asked again only when `hooks.json` or `config.toml` changes, or after 10 minutes.
 - With **Motion** on, a frame that only moves the dots along the lines redraws small squares around the dots instead of the whole scene. The page's drawing code uses about a quarter of the processor time it did. A moving dot is now drawn over other calls' lines.
 

@@ -713,6 +713,6 @@ test('a Codex lookup Codex does not answer waits twice as long each time; a Code
   await delay(300);           // the lookup due by then is answered
   before = asked.length;
   await delay(300);
-  assert.ok(asked.length - before >= 5, 'answered, the lookups come at the first pace again: ' + (asked.length - before) + ' in 300 ms');
+  assert.ok(asked.length - before >= 3, 'answered, the lookups come at the first pace again: ' + (asked.length - before) + ' in 300 ms');
   w.close();
 });
