@@ -20,6 +20,7 @@
   const TAU = Math.PI * 2, NO_DASH = [];
   const DATA_GAP = 100;        // ms between two frames caused by data: at most 10 a second
   const GLOW_MS = 600;         // how long an ended call stays visible as a thin trace
+  const DOT_ROOM = 5;          // px round a travelling dot's centre that its paint may touch: its radius of 3, and the edge's smoothing
   const MIN_HIT = 8;           // px: a node smaller than this can still be clicked
   const MAX_GROWTH = .8;       // the most a resource grows: 1.8 times, which still fits its slot
   const CAMERA = { yaw: -0.42, pitch: 0.36, distance: 1800, target: [375, 250, 0] };
@@ -1031,6 +1032,7 @@
       this.keepClear = [];        // boxes, in canvas px, that no caption may cover (the page's overlays)
       this.hit = []; this.labels = []; this.tileLabels = []; this.afterglow = []; this.pulses = new Map(); this.seenLinks = new Set(); this.glowTimer = null;
       this.meshes = new Map();
+      this.layers = null; this.noLayers = false; this.overCtx = null; this.dots = null; this.frameNow = 0;      // motion's two layers (draw)
       this.stats = { frames: 0, ms: 0, nodes: 0, links: 0, labels: 0, skipped: 0, offscreen: 0 };
       this.redraw = new Redraw(reasons => this.draw(reasons), options.env);
       if (typeof canvas.addEventListener === 'function') this.bind();
@@ -1475,8 +1477,90 @@
       return 'folded' + (n.open ? ' / ' + n.open + ' in use' : '');
     }
 
-    /* ----- one frame ----- */
+    /* ----- one frame -----
+     * With motion off, the scene is drawn on the canvas. With motion on, the scene is drawn in two kept layers, `under`
+     * (the ground to the calls) and `over` (the nodes and the captions), and the canvas is the two put together with the
+     * travelling dots between them, where a call's own frame drew its dot. A frame asked for by motion alone then mends
+     * only the small squares round each dot, where it was and where it is now: the same picture at the display's rate,
+     * without drawing the whole scene again for every display frame.
+     */
     draw(reasons) {
+      const layers = this.motion ? this.motionLayers() : (this.layers = null);
+      if (!layers) return this.drawScene(reasons);
+      if (layers.fresh && reasons && reasons.size === 1 && reasons.has('motion')) return this.drawDots(reasons, layers);
+      const main = this.ctx, under = layers.under, over = layers.over;
+      over.ctx.setTransform(1, 0, 0, 1, 0, 0); over.ctx.clearRect(0, 0, over.canvas.width, over.canvas.height);
+      this.ctx = under.ctx; this.overCtx = over.ctx; this.dots = [];
+      let dots;
+      try { this.drawScene(reasons); }
+      finally { dots = this.dots; this.ctx = main; this.overCtx = null; this.dots = null; }
+      main.setTransform(1, 0, 0, 1, 0, 0); main.globalAlpha = 1;
+      main.drawImage(under.canvas, 0, 0);
+      main.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+      layers.shown = [];
+      for (const d of dots) { const q = this.paintDot(main, d, this.frameNow); if (q) layers.shown.push(q); }
+      main.setTransform(1, 0, 0, 1, 0, 0); main.globalAlpha = 1;
+      main.drawImage(over.canvas, 0, 0);
+      layers.dots = dots; layers.fresh = true;
+    }
+    /** The two layers of motion, the canvas's size, made once while motion is on. Null where a canvas cannot be made: then every frame draws the scene. */
+    motionLayers() {
+      const cw = this.canvas.width, ch = this.canvas.height;
+      let L = this.layers;
+      if (!L) {
+        if (this.noLayers) return null;
+        const make = () => {
+          try {
+            const canvas = typeof root.OffscreenCanvas === 'function' ? new root.OffscreenCanvas(cw, ch)
+              : root.document && typeof root.document.createElement === 'function' ? Object.assign(root.document.createElement('canvas'), { width: cw, height: ch }) : null;
+            const ctx = canvas && canvas.getContext('2d');
+            return ctx ? { canvas, ctx } : null;
+          } catch { return null; }
+        };
+        const under = make(), over = under && make();
+        if (!over) { this.noLayers = true; return null; }
+        L = this.layers = { under, over, dots: [], shown: [], fresh: false };
+      }
+      if (L.under.canvas.width !== cw || L.under.canvas.height !== ch) {
+        for (const layer of [L.under, L.over]) { layer.canvas.width = cw; layer.canvas.height = ch; }
+        L.fresh = false;
+      }
+      return L;
+    }
+    /** One travelling dot, at `now`, in the canvas's current transform. Returns where it stands, or null when it does not. */
+    paintDot(ctx, d, now) {
+      const q = d.at(now - d.pulse);
+      if (!q) return null;
+      ctx.globalAlpha = 1; ctx.fillStyle = d.color; ctx.beginPath(); ctx.arc(q.x, q.y, 3, 0, TAU); ctx.fill();
+      return q;
+    }
+    /** A frame of motion alone: each square round a dot, where it was and where it is now, is the under layer, the dots, and the over layer again. */
+    drawDots(reasons, layers) {
+      const started = this.redraw.now(), now = started, ctx = this.ctx, r = this.ratio, cw = this.canvas.width, ch = this.canvas.height;
+      const live = layers.dots.filter(d => now - d.pulse < GLOW_MS);
+      const squares = [];
+      for (const q of layers.shown.concat(live.map(d => d.at(now - d.pulse)))) {
+        if (!q) continue;
+        const x = Math.max(0, Math.floor((q.x - DOT_ROOM) * r)), y = Math.max(0, Math.floor((q.y - DOT_ROOM) * r));
+        const w = Math.min(cw, Math.ceil((q.x + DOT_ROOM) * r)) - x, h = Math.min(ch, Math.ceil((q.y + DOT_ROOM) * r)) - y;
+        if (w > 0 && h > 0) squares.push([x, y, w, h]);
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+      for (const [x, y, w, h] of squares) ctx.drawImage(layers.under.canvas, x, y, w, h, x, y, w, h);
+      ctx.setTransform(r, 0, 0, r, 0, 0);
+      layers.shown = [];
+      for (const d of live) { const q = this.paintDot(ctx, d, now); if (q) layers.shown.push(q); }
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+      for (const [x, y, w, h] of squares) ctx.drawImage(layers.over.canvas, x, y, w, h, x, y, w, h);
+      layers.dots = live;
+      // Step 6 of a frame, for the pulses: frames in a row only while one is travelling.
+      let moving = false;
+      for (const [id, at] of this.pulses) { if (now - at < GLOW_MS) moving = true; else this.pulses.delete(id); }
+      if (moving) this.redraw.request('motion');
+      this.stats = Object.assign({}, this.stats, { frames: this.redraw.frames, ms: this.redraw.now() - started });
+      if (this.onFrame) this.onFrame(this.stats, reasons);
+    }
+    drawScene(reasons) {
       if (this.look.space !== undefined) { const S = this.spaced(); if (S) return this.drawSpace(reasons, S); }      // a look with a space: drawSpace, below
       const started = this.redraw.now(), ctx = this.ctx, w = this.width, h = this.height, model = this.model, look = this.look, pal = look.palette, spread = this.spread;
       const P = frameProjection(this.camera, w, h);
@@ -1739,13 +1823,15 @@
      * nodes read first (near) and the side a caption tries first (third). The "space: n" marks are where S is used.
      */
     drawRest(reasons, S, f) {
-      const ctx = this.ctx, w = this.width, h = this.height, model = this.model, look = this.look, pal = look.palette;
+      let ctx = this.ctx;          // the canvas, or with motion on the under layer until step 4 and the over layer from there
+      const w = this.width, h = this.height, model = this.model, look = this.look, pal = look.palette;
       const { started, P, vis, offscreen, placed, k, px, middle, portAt } = f;
       const seg = (a, b) => { if (a && b) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } };
       const stroke = (color, alpha, width, dash) => { ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || NO_DASH); ctx.stroke(); };
 
       /* 3. Calls: a link exists only while its call is open. Clash arcs join two agents' copies of a file both wrote. */
       const busy = new Set(), now = started;
+      this.frameNow = now;
       for (const link of model.takeClosed()) this.afterglow.push({ link, until: now + GLOW_MS });
       this.afterglow = this.afterglow.filter(g => g.until > now);
       let links = 0;
@@ -1757,7 +1843,7 @@
         const dash = faded ? [2, 6] : link.kind === 'touch' ? (link.op === 'read' ? [5, 4] : link.op === 'search' ? [1, 4] : link.op === 'unknown' ? [7, 3, 1, 3] : NO_DASH) : NO_DASH;
         const width = faded ? 1 : link.kind === 'touch' ? 1.5 : 1.9, pulse = faded ? undefined : this.pulses.get(link.id), moving = pulse !== undefined && now - pulse < GLOW_MS;
         const route = S ? S.routeFor(link, a.rec, b.rec) : null;                              /* space: 6 */
-        let mid = null, end, before, dot = null;
+        let mid = null, end, before, along = null;      // along(ms): where the pulse stands that long after it set out
         if (!route) {
           // The default: today's line, from the ends' middles; an MCP call arches to its port's tip.
           const from = middle(a);
@@ -1769,7 +1855,7 @@
           for (let i = 1; i <= steps; i++) { const next = P(curved ? arch(from, to, i / steps, lift) : to); seg(prev, next); if (i === Math.ceil(steps / 2)) mid = prev && next ? { x: (prev.x + next.x) / 2, y: (prev.y + next.y) / 2 } : null; prev = next; }
           stroke(color, faded ? .55 : .95, width, dash);
           end = P(to); before = P(curved ? arch(from, to, 1 - 1 / steps, lift) : from);
-          if (moving) dot = P(curved ? arch(from, to, (now - pulse) / GLOW_MS, lift) : from.map((value, i) => value + (to[i] - value) * (now - pulse) / GLOW_MS));
+          if (moving) along = ms => P(curved ? arch(from, to, ms / GLOW_MS, lift) : from.map((value, i) => value + (to[i] - value) * ms / GLOW_MS));
         } else {
           // The space's route: one path along its points. The marks stand at its middle; the pulse travels its length.
           const points = route.points, count = points.length, on = points.map(P), half = Math.ceil((count - 1) / 2);
@@ -1782,13 +1868,15 @@
             const far = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
             let whole = 0;
             for (let i = 1; i < count; i++) whole += far(points[i - 1], points[i]);
-            let left = whole * (now - pulse) / GLOW_MS, at = points[count - 1];
-            for (let i = 1; i < count; i++) {
-              const step = far(points[i - 1], points[i]);
-              if (left <= step) { const t = step > 0 ? left / step : 0; at = points[i - 1].map((value, j) => value + (points[i][j] - value) * t); break; }
-              left -= step;
-            }
-            dot = P(at);
+            along = ms => {
+              let left = whole * ms / GLOW_MS, at = points[count - 1];
+              for (let i = 1; i < count; i++) {
+                const step = far(points[i - 1], points[i]);
+                if (left <= step) { const t = step > 0 ? left / step : 0; at = points[i - 1].map((value, j) => value + (points[i][j] - value) * t); break; }
+                left -= step;
+              }
+              return P(at);
+            };
           }
         }
         if (!faded && link.kind === 'touch' && link.op === 'write' && end && before) {          // a write points at what it wrote
@@ -1801,7 +1889,8 @@
         if (mid && !faded && link.unclear) drawBadge(ctx, 'diamond', mid.x, mid.y, 4, pal.state.unclear, pal.bg);
         if (!faded) {
           links++; busy.add(a.n.id); busy.add(b.n.id); this.drawnLinks.push(link.id);
-          if (dot) { ctx.globalAlpha = 1; ctx.fillStyle = color; ctx.beginPath(); ctx.arc(dot.x, dot.y, 3, 0, TAU); ctx.fill(); }
+          // With motion's layers the dot is drawn between them, after this frame (draw); else here, over its call.
+          if (along) { const d = { at: along, pulse, color }; if (this.dots) this.dots.push(d); else this.paintDot(ctx, d, now); }
         }
       };
       for (const [key, arc] of model.arcs) {
@@ -1836,6 +1925,14 @@
       for (const link of model.links.values()) drawLink(link, false);
 
       /* 4. Nodes, far to near. The mesh and its colour come from the class; the state adds a mark beside it. */
+      if (this.overCtx) {
+        // Motion's over layer from here on, in the state the under layer has now, so it draws what the canvas would.
+        const below = ctx;
+        ctx = this.overCtx;
+        ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+        for (const key of ['globalAlpha', 'fillStyle', 'strokeStyle', 'lineWidth', 'lineCap', 'lineJoin', 'font', 'textAlign', 'textBaseline']) ctx[key] = below[key];
+        ctx.setLineDash(below.getLineDash());
+      }
       const order = f.order || [...vis.values()].sort((a, b) => b.c.depth - a.c.depth);
       if (this.quietDots?.palette !== pal || this.quietDots?.ratio !== this.ratio) this.quietDots = dotSprites(pal, this.ratio);
       const quietDots = this.quietDots;

@@ -17,7 +17,7 @@
  * `lookback` bytes, so a view that opens on a live session is not empty; those payloads carry
  * `_wy.replay: true`.
  *
- * The hub polls every 700 ms: a poll is one `stat` when nothing changed, never throws, and never
+ * The hub polls every 250 ms: a poll is one `stat` when nothing changed, never throws, and never
  * keeps the file open between polls, since on Windows an open handle can stop the CLI from
  * replacing its file. Tool inputs are passed on in memory only; result content is never kept.
  */

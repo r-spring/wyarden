@@ -1060,6 +1060,34 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(h.errors, []);
   });
 
+  it('26. with Motion on, a frame that only moves the dots along the lines shows what a whole frame at that moment shows', T, async () => {
+    await h.open({ width: 1100, height: 700, state: { v: 1, motion: true } });
+    await h.deliver(S.scene({ agents: 4 }).message);
+    await sleep(500);
+    const out = await h.eval(`(() => {
+      const v = Monitor3D.view, c = v.canvas, real = v.redraw.now, T0 = real() + 100000;
+      const pixels = ctx => ctx.getImageData(0, 0, c.width, c.height).data;
+      // Every line starts a pulse at T0, in a whole frame; 300 ms later a frame moves only the dots.
+      v.pulses.clear(); v.seenLinks.clear();
+      v.redraw.now = () => T0; v.draw(new Set(['input']));
+      const layered = !!v.layers, pulses = v.pulses.size;
+      v.redraw.now = () => T0 + 300; v.draw(new Set(['motion']));
+      const a = pixels(c.getContext('2d')), dots = v.layers ? v.layers.shown.length : 0;
+      // The whole scene at T0 + 300, drawn directly on a canvas of the layers' kind (the page's own may rasterise otherwise).
+      const keep = v.layers, main = v.ctx, off = new OffscreenCanvas(c.width, c.height);
+      v.layers = null; v.noLayers = true; v.ctx = off.getContext('2d');
+      try { v.draw(new Set(['input'])); } finally { v.ctx = main; v.noLayers = false; v.layers = keep; v.redraw.now = real; }
+      const b = pixels(off.getContext('2d'));
+      let much = 0;
+      for (let i = 0; i < a.length; i += 4) if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 40) much++;
+      return { layered, pulses, dots, much };
+    })()`);
+    assert.ok(out.layered && out.pulses > 0 && out.dots > 0, 'dots moved on a layered frame: ' + JSON.stringify(out));
+    // A dot is now drawn over the other lines, under the nodes and captions: where two cross, a few pixels differ.
+    assert.ok(out.much < 200, 'pixels that differ much from a whole frame: ' + out.much);
+    assert.deepEqual(h.errors, []);
+  });
+
   it('screenshots of NEXUS in both its themes at 1280 x 720, with 4 agents and three workspace chips', T, async () => {
     const wanted = process.env.WYARDEN_PAGE_SHOTS, dir = wanted ? path.resolve(wanted) : fs.mkdtempSync(path.join(os.tmpdir(), 'wym-shots-'));
     fs.mkdirSync(dir, { recursive: true });

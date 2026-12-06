@@ -135,20 +135,28 @@ function planConfig(_hub, { dirs = configDirs(), mode = 'add', commandFor } = {}
   return dirs.filter(dir => typeof dir === 'string' && path.isAbsolute(dir)).map(dir => editConfig(dir, mode, commandFor));
 }
 
-// Each answer starts a Codex process, so a profile is asked again only after a minute or a change to its hooks file.
+// Each answer starts a Codex process, which on Windows can cost the editor seconds of CPU. Codex writes an approval made
+// in /hooks to the profile's config.toml ([hooks.state]), so a profile is asked again at once when its hooks file or its
+// config.toml changes. Otherwise an answer stands for TRUST_MS, and an unanswered ask (Codex unavailable) for ASK_MS.
 const ASK_MS = 60_000;
+const TRUST_MS = 10 * 60_000;
 const asked = new Map();
+const stampOf = file => { try { const s = fs.statSync(file); return s.size + ':' + s.mtimeMs; } catch { return ''; } };
 
 async function status(dirs, _hub, { executable, commandFor, inspectHooks = inspectCodexHooks } = {}) {
   return Promise.all(dirs.map(async dir => {
     const { c, hooks, own } = readConfig(dir, commandFor);
     const result = { dir, file: c.file, state: c.state, error: c.error, approval: 'unavailable' };
     if (!own?.size || c.state === 'stale') return result;
+    const trust = stampOf(path.join(dir, 'config.toml'));
     let last = asked.get(dir);
-    if (last?.text !== c.before || last.inspectHooks !== inspectHooks || Date.now() - last.at >= ASK_MS) {
+    if (last?.text !== c.before || last.trust !== trust || last.inspectHooks !== inspectHooks ||
+        Date.now() - last.at >= (last.answered ? TRUST_MS : ASK_MS)) {
       // status stays unknown when Codex is unavailable
-      last = { text: c.before, inspectHooks, at: Date.now(), answer: Promise.resolve().then(() => inspectHooks(dir, { executable })).catch(() => null) };
-      asked.set(dir, last);
+      const entry = { text: c.before, trust, inspectHooks, at: Date.now(), answered: false };
+      entry.answer = Promise.resolve().then(() => inspectHooks(dir, { executable })).catch(() => null)
+        .then(data => { entry.answered = Array.isArray(data?.data); return data; });
+      asked.set(dir, last = entry);
     }
     const data = await last.answer;
     if (!data) return { ...result, state: 'approval-unknown' };

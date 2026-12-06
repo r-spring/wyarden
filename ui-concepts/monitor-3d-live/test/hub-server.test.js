@@ -653,3 +653,41 @@ test('a signed header works once and only near its own time: a replay or an old 
   const timeless = 'A'.repeat(24);
   assert.equal((await request(s.port, { method: 'GET', path: '/v1/status', headers: { Authorization: sign(s, 'GET', '/v1/status', timeless) } })).status, 404, 'no time in it');
 });
+
+test('a Codex lookup Codex does not answer waits twice as long each time; a Codex hook asks once a quiet spell; an answer brings back the first pace', async t => {
+  // Each lookup starts a Codex process. Here a fake one: it answers null (no shared daemon) until told otherwise.
+  const codex = require('../lib/collectors.js').providers.codex;
+  const real = codex.liveCodexSessions;
+  let answer = null;
+  const asked = [];
+  codex.liveCodexSessions = async () => { asked.push(Date.now()); return answer; };
+  t.after(() => { codex.liveCodexSessions = real; });
+  const { home, hub } = await hubFile();
+  const userHome = fs.mkdtempSync(path.join(os.tmpdir(), 'wym-'));
+  const codexHome = path.join(userHome, '.codex'), bin = path.join(userHome, 'bin');
+  fs.mkdirSync(codexHome); fs.mkdirSync(bin);
+  const exe = path.join(bin, process.platform === 'win32' ? 'codex.exe' : 'codex');
+  fs.writeFileSync(exe, ''); fs.chmodSync(exe, 0o755);
+  const h = await startHub({ home, userHome, env: { CODEX_HOME: codexHome, PATH: bin }, hub, deps: fakeDeps().deps,
+    timings: { discoveryMs: 10, tailMs: 40, workspacesMs: 20, codexMs: 30, codexQuietMs: 240 } });
+  t.after(async () => { await h.close(); fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(userHome, { recursive: true, force: true }); });
+  const s = { port: hub.port, hub };
+  const w = open(s, winBody('A', [P], 'all'));
+  await w.waitFor(snapshotOf);
+  await delay(800);
+  // Unanswered: at about 0, 60, 180, 420 and 660 ms. At the first pace it would be some 26.
+  assert.ok(asked.length >= 3 && asked.length <= 8, 'lookups in 800 ms with no answer: ' + asked.length);
+  const hook = () => request(s.port, { path: contract.hookPath(hub.ingest, 'codex'), headers: { 'Content-Type': 'application/json' }, body: { session: 'c1', cwd: P, events: [] } });
+  let before = asked.length;
+  await hook(); await delay(60);
+  assert.ok(asked.length > before, 'a Codex hook asks at the next pass');
+  before = asked.length;
+  await hook(); await delay(60);
+  assert.equal(asked.length, before, 'a second hook in the same quiet spell does not');
+  answer = [];
+  await delay(300);           // the lookup due by then is answered
+  before = asked.length;
+  await delay(300);
+  assert.ok(asked.length - before >= 5, 'answered, the lookups come at the first pace again: ' + (asked.length - before) + ' in 300 ms');
+  w.close();
+});

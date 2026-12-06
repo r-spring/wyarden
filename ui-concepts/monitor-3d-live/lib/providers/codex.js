@@ -161,6 +161,7 @@ function createAdapter(options = {}) {
 // Codex names each thread's tab in session_index.jsonl, appending a line when the name changes.
 const INDEX_READ = 8 * 1024 * 1024;   // only the newest part of a larger index is read
 const indexes = new Map();            // file -> { mtimeMs, size, titles }
+let indexReads = 0;                   // how many times an index was (re)read: it changes when Codex wrote one
 
 function readIndex(file, size) {
   const titles = new Map();
@@ -190,6 +191,7 @@ function codexTitles(dirs = configDirs()) {
       if (!kept || kept.mtimeMs !== stat.mtimeMs || kept.size !== stat.size) {
         kept = { mtimeMs: stat.mtimeMs, size: stat.size, titles: readIndex(file, stat.size) };
         indexes.set(file, kept);
+        indexReads++;
       }
       for (const [id, title] of kept.titles) titles.set(id, title);
     } catch { /* no index in this profile */ }
@@ -220,4 +222,7 @@ function heldCodexSessions(held, dir) {
   finally { if (db) db.close(); }
 }
 
-module.exports = { createAdapter, configDirs, planConfig, status, liveCodexSessions, heldCodexSessions, codexTitles, EVENTS };
+/** A number that changes each time codexTitles reads an index again: Codex wrote to it. */
+const codexIndexReads = () => indexReads;
+
+module.exports = { createAdapter, configDirs, planConfig, status, liveCodexSessions, heldCodexSessions, codexTitles, codexIndexReads, EVENTS };

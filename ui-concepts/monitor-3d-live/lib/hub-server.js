@@ -23,7 +23,9 @@ const { createHubCore, MAX_TAILS } = require('./hub-core.js');
 const { LIMITS } = contract;
 const HOST = '127.0.0.1';
 const TIMINGS = {
-  discoveryMs: 3000, tailMs: 700, workspacesMs: 250,
+  discoveryMs: 3000, tailMs: 250, workspacesMs: 250,
+  codexQuietMs: 30000,      // the longest wait between two Codex lookups that Codex did not answer (codexMs, the first
+                            // pace, is the discovery pace but at least 3 s when not given)
   headersMs: 5000,          // a request's headers must arrive in this time
   requestMs: 10000,         // and the whole request (headers and body) in this; an attach RESPONSE is not timed
   bodyMs: 10000,            // a body that stops arriving is dropped after this, and its memory freed
@@ -205,8 +207,19 @@ function startHub(options = {}) {
 
     let codexLookup;
     let watchingGeneration = 0;
-    const codexEveryMs = Math.max(timings.discoveryMs, 3000);
-    let nextCodexLookup = 0;
+    const codexEveryMs = Number.isFinite(timings.codexMs) ? timings.codexMs : Math.max(timings.discoveryMs, 3000);
+    // Each lookup starts a Codex process, and on Windows about one start in eight costs the hub seconds of CPU. A lookup
+    // that Codex does not answer (no shared daemon) is tried again later and later, up to codexQuietMs. An answer, a
+    // thread a Codex process holds open, or a change to Codex's session index asks again at the next pass, at the first
+    // pace. A Codex hook asks at the next pass too, but at most once in codexQuietMs and without the first pace: a Codex
+    // CLI session sends hooks every few seconds and needs no shared daemon, so its hooks alone say little of one.
+    const codexQuietMs = Math.max(codexEveryMs, Number.isFinite(timings.codexQuietMs) ? timings.codexQuietMs : 0);
+    let nextCodexLookup = 0, codexWaitMs = codexEveryMs, codexWake = 0, codexIndexSeen, codexHookAt = -Infinity;
+    const codexAwake = () => { codexWake++; codexWaitMs = codexEveryMs; nextCodexLookup = 0; };
+    const codexHook = now => {
+      if (now - codexHookAt < codexQuietMs) return;
+      codexHookAt = now; codexWake++; nextCodexLookup = 0;
+    };
     const discoverOnce = () => {
       if (closing) return;
       const t = Date.now();
@@ -231,27 +244,44 @@ function startHub(options = {}) {
           }
         } catch (error) { log('warn', 'the process list failed: ' + className(error)); }
       }
-      if (!Array.isArray(options.providerAdapters) && !codexLookup && t >= nextCodexLookup) {
+      if (!Array.isArray(options.providerAdapters) && !codexLookup) {
         const codexDirs = collectors.dirsFor('codex', { home: userHome, env });
-        const executable = codexDirs.length > 0 && collectors.executable('codex', env);
-        nextCodexLookup = t + codexEveryMs;
-        // Hook-only sessions get their tab's title from Codex's index; a live list without a name takes it too.
+        // Hook-only sessions get their tab's title from Codex's index; a live list without a name takes it too. Read
+        // every pass, as before the lookups waited: the index is read again only when it changed.
         let titles = new Map();
         try {
           titles = collectors.providers.codex.codexTitles(codexDirs);
           if (core.needsDiscovery()) core.setTitles('codex', titles, t);
         } catch (error) { log('warn', 'codex titles failed: ' + className(error)); }
+        const indexReads = typeof collectors.providers.codex.codexIndexReads === 'function' ? collectors.providers.codex.codexIndexReads() : 0;
+        if (codexIndexSeen !== undefined && indexReads !== codexIndexSeen) codexAwake();
+        codexIndexSeen = indexReads;
         const local = collectors.providers.codex.heldCodexSessions(held, codexDirs[0]);
-        const generation = watchingGeneration;
-        const shared = executable
-          ? collectors.providers.codex.liveCodexSessions({ executable, env, retainOnFailure: true })
-          : Promise.resolve(null);
-        codexLookup = shared.catch(() => null).then(list => {
-          if (closing || generation !== watchingGeneration || !core.needsDiscovery()) return;
-          for (const item of [...(list || []), ...(local || [])]) if (item.title === undefined) item.title = titles.get(item.session);
-          core.setLiveSessions(list, Date.now(), 'codex', local);
-        }).catch(error => log('warn', 'Codex discovery failed: ' + className(error)))
-          .finally(() => { codexLookup = null; });
+        if (Array.isArray(local) && local.length) codexAwake();
+        if (t >= nextCodexLookup) {
+          const executable = codexDirs.length > 0 && collectors.executable('codex', env);
+          const generation = watchingGeneration, wake = codexWake;
+          nextCodexLookup = t + codexWaitMs;
+          const shared = executable
+            ? collectors.providers.codex.liveCodexSessions({ executable, env, retainOnFailure: true })
+            : Promise.resolve(null);
+          codexLookup = shared.catch(() => null).then(list => {
+            // Not answered (or no Codex to ask): the next lookup waits twice as long, up to codexQuietMs. A sign of
+            // Codex that came while this one ran has asked for the next pass already, and stands.
+            if (wake === codexWake) {
+              codexWaitMs = Array.isArray(list) ? codexEveryMs : Math.min(codexQuietMs, codexWaitMs * 2);
+              nextCodexLookup = t + codexWaitMs;
+            }
+            if (closing || generation !== watchingGeneration || !core.needsDiscovery()) return;
+            for (const item of [...(list || []), ...(local || [])]) if (item.title === undefined) item.title = titles.get(item.session);
+            core.setLiveSessions(list, Date.now(), 'codex', local);
+          }).catch(error => log('warn', 'Codex discovery failed: ' + className(error)))
+            .finally(() => { codexLookup = null; });
+        } else if (Array.isArray(local) && core.needsDiscovery()) {
+          // Between lookups the threads Codex processes hold open are still surveyed every pass, so one that closed ends on time.
+          for (const item of local) if (item.title === undefined) item.title = titles.get(item.session);
+          core.setLiveSessions(null, t, 'codex', local);
+        }
       }
       try { core.sweep(t); } catch (error) { log('warn', 'the silence rule failed: ' + className(error)); }
       if (factReaders && !factsRunning && t >= nextFacts) {
@@ -398,6 +428,7 @@ function startHub(options = {}) {
             payload = parse(buffer);
             if (payload === undefined) { core.countBody('rejected'); log('warn', 'a hook body is not JSON: ' + size + ' bytes'); return; }
             if (payload && typeof payload.hook_event_name === 'string' && /^[A-Za-z]{1,40}$/.test(payload.hook_event_name)) event = payload.hook_event_name;
+            if (agent === 'codex') codexHook(Date.now());
             core.ingest(payload, { route: agent, source: 'hook', t: Date.now() });
           } catch (error) {
             log('warn', 'a hook payload failed: event ' + event + ', ' + size + ' bytes, ' + className(error));

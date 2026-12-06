@@ -219,6 +219,10 @@ test('approval status asks Codex once a minute per profile, and again at once af
   fs.writeFileSync(change.file, change.after.replace(/\n$/, ''));
   await status([dir], {}, { inspectHooks });
   assert.equal(asked, 2, 'a changed hooks file is asked about again');
+  // Codex writes an approval made in /hooks to the profile's config.toml: that is asked about again at once too.
+  fs.writeFileSync(path.join(dir, 'config.toml'), '[hooks.state]\n');
+  await status([dir], {}, { inspectHooks });
+  assert.equal(asked, 3, 'a changed config.toml is asked about again');
 });
 
 test('app-server fallback requests only loaded thread metadata and redacts editor session content', async () => {
