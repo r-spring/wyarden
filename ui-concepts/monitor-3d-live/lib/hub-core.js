@@ -23,6 +23,7 @@ const { ALL, ELSEWHERE, LIMITS, VERSION } = contract;
 const NO_WINDOW = 'no window';
 const MAX_SESSIONS = 500;           // sessions remembered; the least recently active unowned go first
 const MAX_DUPES = 500;              // duplicate keys remembered per session
+const MAX_INSTRUCTIONS = 64;        // instruction files one session is said to have loaded
 const MAX_TAILS = 24;
 const MAX_FOLDERS = 64;             // folders one window may name
 const RANK = { 'sessions-file': 1, 'codex:app-server': 1, process: 1, transcript: 2, hook: 3 };
@@ -381,6 +382,26 @@ function createHubCore(options = {}) {
     if (!s || s.ended || !facts) return;
     for (const k of ['model', 'effort']) if (typeof facts[k] === 'string' && facts[k] && facts[k].length <= TITLE_MAX && facts[k] !== s[k]) extra[k] = facts[k];
     if (Object.keys(extra).length) hubEvent(s, t, 'session.info', s.agent + ':record', extra);
+  };
+  /** The instruction files a session's record says it loaded (lib/session-facts.js readInstructions): each is a file
+      the session read, said once. No call read it, so the touch names none. `files` are [{ path (absolute), at? }].
+      False when the session has no root to write a path from yet: the caller gives them again later. */
+  core.setInstructions = function setInstructions(key, files, time) {
+    const s = sessions.get(key), t = Number.isFinite(time) ? time : now();
+    if (!s || s.ended || !Array.isArray(files)) return true;
+    if (!s.root) return !files.length;
+    const told = s.instructions || (s.instructions = new Set());
+    for (const f of files.slice(0, MAX_INSTRUCTIONS)) {
+      const kept = f && typeof f.path === 'string' ? contract.keptPath(s.root, s.cwd, f.path) : null;
+      if (kept == null) continue;
+      // A file outside the root keeps its base name and, when it can be kept exactly, its whole path (as the normaliser writes one).
+      const shown = typeof kept === 'string' ? kept : typeof kept.path === 'string' ? { outside: true, name: kept.name, path: kept.path } : { outside: true, name: kept.name };
+      const id = JSON.stringify(shown);
+      if (told.has(id) || told.size >= MAX_INSTRUCTIONS) continue;
+      told.add(id);
+      hubEvent(s, t, 'resource.touch', s.agent + ':record', Object.assign({ kind: 'file', op: 'read', path: shown }, Number.isFinite(f.at) ? { at: f.at } : {}));
+    }
+    return true;
   };
   /** The 30-minute silence rule, for sessions no process id watches. Run from the discovery timer. */
   core.sweep = function sweep(time) {

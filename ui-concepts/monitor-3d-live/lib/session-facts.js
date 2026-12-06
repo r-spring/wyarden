@@ -10,6 +10,15 @@
  * Only the two fields leave this file, and only in the shape of a name; nothing else of a record is kept.
  * The path is the caller's (the hub's session file entry, or lib/thinking-records.js recordOf); it is checked
  * as lib/thinking.js checks one before the disk is touched. readFacts never rejects: {} is "nothing found".
+ *
+ * The instruction files a session loaded (CLAUDE.md, AGENTS.md, a memory file) are read from the same records
+ * by readInstructions. No tool call reads them, so no hook and no transcript call names them. Seen on this
+ * machine on 5 December 2026:
+ *   Claude Code 2.1.335: {type: "attachment", attachment: {type: "instructions", files: [{path, type, content}]}}
+ *     in its transcript, first near the start, and again when a file is loaded later.
+ *   Grok Build: prompt_context.json beside updates.jsonl, {agents_md_files: [{file_path, file_name, content}]}.
+ *   Codex CLI and Antigravity write no such list; nothing is read for them.
+ * Only each file's path leaves this file, never its content.
  */
 'use strict';
 const fs = require('node:fs');
@@ -78,4 +87,85 @@ async function readFacts(file, agent) {
   }
 }
 
-module.exports = { readFacts, WINDOW };
+/* ---------- the instruction files a session loaded ---------- */
+
+const HEAD = 2 * 1024 * 1024;            // the files a session began with are named this near the start of its record
+const STEP = 4 * 1024 * 1024;            // most bytes read past the start in one look; more than this new is jumped over
+const MAX_FILES = 64;                    // files taken from one look
+const GROK_CONTEXT = 'prompt_context.json';
+const GROK_CONTEXT_MAX = 8 * 1024 * 1024;
+const NL = 0x0a;
+const NAMES_THEM = /"type"\s*:\s*"instructions"/;   // as a record writes it; inside a text the quotes are escaped, so a mention does not match
+
+const usable =p => typeof p === 'string' && !!p && p.length <= C.MAX_PATH && !p.includes('\0') && C.isAbsolute(p) && !C.isNetworkPath(p);
+
+/** The files these whole lines name, added to `out`. A line is parsed only when it holds the word; its content is dropped with it. */
+function instructionsIn(text, out) {
+  for (const line of text.split('\n')) {
+    if (out.length >= MAX_FILES) return;
+    if (line[0] !== '{' || !NAMES_THEM.test(line)) continue;
+    let r;
+    try { r = JSON.parse(line); } catch { continue; }
+    const a = r && r.type === 'attachment' && r.isSidechain !== true ? r.attachment : null;
+    if (!a || typeof a !== 'object' || a.type !== 'instructions' || !Array.isArray(a.files)) continue;
+    const at = typeof r.timestamp === 'string' ? Date.parse(r.timestamp) : NaN;
+    for (const f of a.files.slice(0, MAX_FILES)) {
+      if (f && typeof f === 'object' && usable(f.path)) out.push(Number.isFinite(at) ? { path: f.path, at } : { path: f.path });
+    }
+  }
+}
+
+/**
+ * async readInstructions(file, agent, state) -> [{ path, at? }]
+ *   file, agent  as for readFacts
+ *   state        the caller's own object for this record, kept between calls: what was read is not read again
+ * The paths are absolute, as the record wrote them; `at` is the record's own time for them (ms). A file may be
+ * named again by a later call; the caller says each once. Never rejects: [] is "nothing new".
+ *
+ * Claude's transcript: the first HEAD bytes once, then only what is new, whole lines only. A record that grew by
+ * more than STEP since the last look is read from its last STEP bytes, so a file loaded in the part jumped over is missed.
+ */
+async function readInstructions(file, agent, state) {
+  const out = [];
+  try {
+    if (!state || typeof state !== 'object' || (agent !== 'claude' && agent !== 'grok')) return out;
+    if (typeof file !== 'string' || file.length > C.MAX_PATH || file.includes('\0') || !path.isAbsolute(file) || C.isNetworkPath(file)) return out;
+    if (agent === 'grok') {
+      const context = path.join(path.dirname(file), GROK_CONTEXT);
+      const st = await fs.promises.stat(context), stamp = st.size + ':' + st.mtimeMs;
+      if (!st.isFile() || st.size > GROK_CONTEXT_MAX || state.stamp === stamp) return out;
+      state.stamp = stamp;
+      const list = JSON.parse(await fs.promises.readFile(context, 'utf8')).agents_md_files;
+      for (const f of Array.isArray(list) ? list.slice(0, MAX_FILES) : []) if (f && typeof f === 'object' && usable(f.file_path)) out.push({ path: f.file_path });
+      return out;
+    }
+    const st = await fs.promises.stat(file);
+    if (!st.isFile()) return out;
+    // Another record, or this one written again from its start: begin again.
+    if (state.file !== file || !(st.size >= state.pos)) Object.assign(state, { file, pos: 0, head: false, cut: false });
+    for (let reads = 0; reads < 2 && state.pos < st.size; reads++) {
+      if (state.head && st.size - state.pos > STEP) { state.pos = st.size - STEP; state.cut = true; }
+      const cap = state.head ? STEP : HEAD;
+      const buf = await readRange(file, state.pos, Math.min(cap, st.size - state.pos));
+      state.head = true;
+      let start = 0;
+      if (state.cut) {                                  // the bytes up to the next newline are the end of a line not read
+        const nl = buf.indexOf(NL);
+        if (nl < 0) { state.pos += buf.length; if (!buf.length) break; continue; }
+        start = nl + 1; state.cut = false;
+      }
+      const end = buf.lastIndexOf(NL) + 1;
+      if (end <= start) {
+        // No whole line: one longer than a look is passed over; one still being written waits for its end.
+        if (buf.length >= cap) { state.pos += buf.length; state.cut = true; continue; }
+        state.pos += start;
+        break;
+      }
+      instructionsIn(buf.toString('utf8', start, end), out);
+      state.pos += end;
+    }
+  } catch { /* missing, mid-write or unreadable: looked at again later */ }
+  return out;
+}
+
+module.exports = { readFacts, readInstructions, WINDOW };

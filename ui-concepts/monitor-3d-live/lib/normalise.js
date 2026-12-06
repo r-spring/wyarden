@@ -354,7 +354,11 @@ function createNormaliser(options) {
           // A repeated start names the same parent; it must not claim a second Agent call.
           let parent = s.subs.get(by);
           if (parent === undefined) {
-            parent = parentOf(s);
+            // A subagent's own record names the Agent call that started it (transcript.js). That one, when it is known
+            // here; when it is not (it began before what was read), no call is guessed in its place.
+            const named = fromTranscript ? safeId(own(wy, 'parent')) : '';
+            const call = named ? s.calls.get(named) : undefined;
+            parent = named ? (call && call.info.cls === 'agent' ? named : '') : parentOf(s);
             if (parent) s.calls.get(parent).claimed = true;
             s.subs.set(by, parent);
             if (s.subs.size > MAX_CALLS) s.subs.delete(s.subs.keys().next().value);

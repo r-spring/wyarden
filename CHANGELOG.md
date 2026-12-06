@@ -9,6 +9,10 @@
 - Codex: a file change shows its diff in the call’s details again. Later Codex versions record changes in a new form, and the details were empty. Web searches and viewed images are in **Tool activity**, with details.
 - Claude Code: an agent started by a workflow has its conversation, tool activity and thinking, and its edits are in a file’s history. Before, its record was not found.
 - Grok Build’s calls are listed in **Tool activity** under their own names. More Claude Code and Antigravity calls have a title, such as a search’s pattern.
+- Claude Code without collectors: a subagent’s calls, tools and files are shown, as **derived** activity. Wyarden reads each subagent’s own record beside the session’s transcript, a workflow’s agents included. Before, such a session showed only its own calls.
+- The instruction files a session loaded, such as `CLAUDE.md`, `AGENTS.md` or a memory file, are shown as files it read, for Claude Code and Grok Build. No tool call reads them, so they were missing. Only their paths are kept. Codex and Antigravity do not record which files they loaded.
+- A shell command’s files show up when the command holds a path in a variable. This covers a name the command sets itself (a text, a list, `Join-Path`), the name of a loop (`foreach`, `for … in`), what a pipe hands to `ForEach-Object`, and the home, temporary and app-data folders. A name set by an earlier command, or worked out while the command runs, is still skipped.
+- A session’s model and effort are read as soon as the monitor opens. Before, they could take ten seconds to appear.
 
 ## 0.6.9
 

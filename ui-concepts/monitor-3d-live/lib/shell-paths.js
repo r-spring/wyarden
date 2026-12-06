@@ -17,6 +17,7 @@
  */
 'use strict';
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const contract = require('./contract.js');
 
@@ -88,7 +89,22 @@ const GIT_SPEC = { values: set('-m --message -b --author --date --grep --since -
 
 const HOME_WORD = /^(?:~|\$HOME|\$\{HOME\}|\$env:USERPROFILE|\$env:HOME|\$\{env:USERPROFILE\}|%USERPROFILE%|%HOME%)(?=$|[\\/])/i;
 const DEVICE = /^(?:nul|con|prn|aux|com\d|lpt\d)(?:\..*)?$/i;
+/* Where one command ends: SEP, or a pipe. PIPE has a command's own words on its left; BARE_PIPE has a block or a bracket. */
 const SEP = Object.freeze({ sep: true });
+const PIPE = Object.freeze({ sep: true, pipe: true, plain: true });
+const BARE_PIPE = Object.freeze({ sep: true, pipe: true });
+
+/* Names a command may give a value, and how many values one may have (a list, a loop). */
+const MAX_VARS = 64;
+const MAX_VALUES = 12;
+/* Words in front of an assignment: `export NAME=value`. */
+const DECLARE = set('export local declare typeset readonly');
+/* The folders the environment names besides the home folder. Their values are this process's own: it runs for the
+   same account, so they are the same folders. No other name of the environment is ever looked up. */
+const ENV_FOLDERS = ['TEMP', 'TMP', 'TMPDIR', 'APPDATA', 'LOCALAPPDATA'];
+const NAME_REF = { posix: /\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g, powershell: /\$(?:\{((?:[A-Za-z]+:)?[A-Za-z_]\w*)\}|((?:[A-Za-z]+:)?[A-Za-z_]\w*))/g };
+/* `$name`, `$env:NAME`, `$script:name`: a PowerShell name standing by itself. */
+const PS_NAME = /^\$(?:\{((?:[A-Za-z]+:)?[A-Za-z_]\w*)\}|((?:[A-Za-z]+:)?[A-Za-z_]\w*))$/;
 
 /* ---------- reading the text ---------- */
 
@@ -134,19 +150,30 @@ function afterHeredocs(text, from, marks) {
 }
 
 /**
- * The command's words, its redirects ({redir}) and the places one command ends and the next begins (SEP).
- * A word is {w, q, q0, dyn}: its text with the quotes taken off, whether any of it was quoted, whether it began
- * quoted, and whether part of it is worked out when the command runs. The text of a `$(...)` goes to `nested`.
+ * The command's words, its redirects ({redir}) and the places one command ends and the next begins (SEP, or a pipe).
+ * A word is {w, q, q0, dyn, lit}: its text with the quotes taken off, whether any of it was quoted, whether it began
+ * quoted, whether part of it is worked out when the command runs, and whether it holds a "$" that is only a
+ * character (in single quotes, or escaped). The text of a `$(...)` goes to `nested`.
  * `mode` is "posix" (a backslash escapes) or "powershell" (a backslash is a separator, a comma parts two words).
  */
 function lex(text, mode, nested) {
   const posix = mode === 'posix', n = text.length;
-  const out = [], heredocs = [];
-  let word = null, braces = 0, i = 0;
-  const open = () => (word || (word = { w: '', q: false, q0: false, dyn: false }));
+  const out = [], heredocs = [], brackets = [];
+  let word = null, braces = 0, i = 0, called = false;
+  // `call`: PowerShell's `&` stands in front of it, so a quoted text there is a program to run.
+  const open = () => {
+    if (!word) { word = { w: '', q: false, q0: false, dyn: false, lit: false, call: called }; called = false; }
+    return word;
+  };
   const quoted = () => { const fresh = !word, w = open(); w.q = true; if (fresh) w.q0 = true; return w; };
   const close = () => { if (word) { out.push(word); word = null; braces = 0; } };
-  const sep = () => { close(); if (out.length && out[out.length - 1] !== SEP) out.push(SEP); };
+  const sep = () => { close(); if (out.length && !out[out.length - 1].sep) out.push(SEP); };
+  /* A pipe says what the next command is given: the words on its left, when they are still the last thing read. */
+  const pipe = () => {
+    close();
+    if (!out.length) return;
+    if (out[out.length - 1].sep) out[out.length - 1] = BARE_PIPE; else out.push(PIPE);
+  };
   /* `2>` and `*>` name a stream, not a word. */
   const stream = () => { if (word && !word.q && /^(?:\d+|\*)$/.test(word.w)) word = null; close(); };
   const redirect = kind => { stream(); out.push({ redir: kind }); };
@@ -162,7 +189,7 @@ function lex(text, mode, nested) {
     if (c === "'") {
       const w = quoted();
       for (i++; i < n; i++) {
-        if (text[i] !== "'") { w.w += text[i]; continue; }
+        if (text[i] !== "'") { w.w += text[i]; if (text[i] === '$') w.lit = true; continue; }
         if (!posix && text[i + 1] === "'") { w.w += "'"; i++; continue; }
         break;
       }
@@ -188,7 +215,7 @@ function lex(text, mode, nested) {
     if (c === '\\' && posix) {
       if (d === '\n') { i += 2; continue; }
       if (d === '\r' && text[i + 2] === '\n') { i += 3; continue; }
-      if (i + 1 < n) quoted().w += d;
+      if (i + 1 < n) { const w = quoted(); w.w += d; if (d === '$') w.lit = true; }
       i += 2; continue;
     }
     if (c === '`') {
@@ -208,13 +235,16 @@ function lex(text, mode, nested) {
       i = end < 0 ? n : end + 3;
       continue;
     }
-    if (c === '|') { sep(); i += d === '|' || d === '&' ? 2 : 1; continue; }
+    if (c === '|') { if (d === '|') sep(); else pipe(); i += d === '|' || d === '&' ? 2 : 1; continue; }
     if (c === ';') { sep(); i++; continue; }
     if (c === '&') {
       if (d === '>') { redirect('write'); i += text[i + 2] === '>' ? 3 : 2; continue; }
-      sep(); i += d === '&' ? 2 : 1; continue;
+      sep(); called = !posix && d !== '&'; i += d === '&' ? 2 : 1; continue;
     }
-    if (c === '(' || c === ')') { sep(); i++; continue; }
+    // PowerShell's `@( ... )` is a list: its items are words of the command it stands in, not a command of their own.
+    if (c === '@' && d === '(' && !posix && !word) { brackets.push(true); i += 2; continue; }
+    if (c === '(') { brackets.push(false); sep(); i++; continue; }
+    if (c === ')') { if (brackets.pop()) close(); else sep(); i++; continue; }
     if (c === '{') {
       if (!word && d === '}') { open().dyn = true; i += 2; continue; }  // the placeholder of xargs and find
       if (word) { word.w += c; braces++; } else sep();
@@ -528,14 +558,146 @@ function inner(rest, name, st, depth) {
     const runs = name === 'cmd' ? f === '/c' || f === '/k' : mode === 'posix' ? /^-[a-z]{0,2}c$/.test(f) : f === '-c' || f === '-command';
     if (!runs) continue;
     const script = mode === 'posix' ? (rest[i + 1] ? rest[i + 1].w : '') : rest.slice(i + 1).map(word => word.w).join(' ');
-    if (script && depth < MAX_DEPTH) { const keep = st.cwd; read(script, mode, st, depth + 1); st.cwd = keep; }
+    // Another shell: it starts where this one stands, with none of this one's names.
+    if (script && depth < MAX_DEPTH) { const keep = st.cwd, vars = st.vars; st.vars = new Map(); read(script, mode, st, depth + 1); st.cwd = keep; st.vars = vars; }
     return true;
   }
   return false;
 }
 
+/* ---------- what a name stands for ---------- */
+
+/* A command may hold a path in a name: `OUT=build/o.txt; cat "$OUT"`, `$p = Join-Path $dir 'a.txt'`,
+   `for f in a b; do cat "$f"; done`, `'a', 'b' | ForEach-Object { Get-Content "src/$_" }`. The name is given its
+   value only when the command says the value in plain text; a value that is worked out when the command runs is
+   not known here, and a word that uses it stays unread, as before. A value is used for one thing: to make the word
+   it stands in, which is then a path only under the same rule as any other word. */
+
+function setVar(st, name, values) {
+  const key = st.mode === 'posix' ? name : name.toLowerCase();
+  st.vars.delete(key);
+  if (st.vars.size >= MAX_VARS) st.vars.delete(st.vars.keys().next().value);
+  // null: the name was given a value that is not known here, so the environment's does not show through.
+  st.vars.set(key, Array.isArray(values) && values.length && values.every(v => typeof v === 'string' && v) ? values.slice(0, MAX_VALUES) : null);
+}
+
+/** The folders the environment names, by name in capitals. `given` is for tests; else this process's own, and the temporary folder. */
+function envFolders(given) {
+  const out = new Map();
+  const source = given && typeof given === 'object' ? given : null;
+  for (const name of ENV_FOLDERS) {
+    let value;
+    try { value = source ? source[name] : name === 'APPDATA' || name === 'LOCALAPPDATA' ? process.env[name] : os.tmpdir(); } catch { value = undefined; }
+    if (typeof value === 'string' && value.length <= MAX_WORD && path.isAbsolute(value) && contract.isLocalPath(value)) out.set(name, contract.lexical(value));
+  }
+  return out;
+}
+
+/** The values a name has where it is used, or null when they are not known. `ref` is the name as written, scope and all. */
+function valueOf(ref, st) {
+  const cut = ref.indexOf(':'), scope = cut < 0 ? '' : ref.slice(0, cut).toLowerCase(), name = cut < 0 ? ref : ref.slice(cut + 1);
+  const posix = st.mode === 'posix', env = scope === 'env';
+  const key = posix ? name : (env ? 'env:' : '') + name.toLowerCase();
+  if (st.vars.has(key)) return st.vars.get(key);
+  const upper = name.toUpperCase();
+  // PowerShell keeps its own names apart from the environment's, but for the two it sets itself.
+  if (!posix && !env && upper !== 'HOME' && upper !== 'PWD') return null;
+  if (posix && !WIN && name !== upper) return null;                      // the environment's names are spelt one way there
+  if (upper === 'PWD') return st.cwd ? [st.cwd] : null;
+  if (upper === 'HOME' || upper === 'USERPROFILE') return st.home ? [st.home] : null;
+  const folder = st.env.get(upper);
+  return folder ? [folder] : null;
+}
+
+/**
+ * A word with the names in it written out: one word for each value, or the word itself, untouched, when it holds
+ * no name or one that is not known. A home folder at its start is left as written: fromHome reads it.
+ */
+function expanded(word, st) {
+  if (!word || word.dyn || word.lit || !word.w.includes('$') || word.w.length > MAX_WORD) return [word];
+  const lead = HOME_WORD.exec(word.w), head = lead ? lead[0] : '', rest = word.w.slice(head.length);
+  if (!rest.includes('$')) return [word];
+  const posix = st.mode === 'posix', pattern = NAME_REF[posix ? 'posix' : 'powershell'];
+  let texts = [head], at = 0;
+  pattern.lastIndex = 0;
+  for (let m; (m = pattern.exec(rest));) {
+    const plain = rest.slice(at, m.index), end = m.index + m[0].length;
+    // Outside quotes PowerShell reads `$file.Name` and `$list[0]` as part of the name: a value worked out when it runs.
+    if (plain.includes('$') || (!posix && !word.q && /^(?:\.[A-Za-z_]|\[)/.test(rest.slice(end)))) return [word];
+    const values = valueOf(m[1] || m[2], st);
+    if (!values) return [word];
+    texts = texts.flatMap(text => values.map(value => text + plain + value)).slice(0, MAX_VALUES);
+    at = end;
+  }
+  const tail = rest.slice(at);
+  if (tail.includes('$')) return [word];
+  return texts.map(text => ({ w: text + tail, q: word.q, q0: word.q0, dyn: false, lit: false, call: word.call }));
+}
+
+/** The values a list of words gives, when each word is plain text or a name that is known; else null. */
+function valuesOf(words, st) {
+  const out = [];
+  for (const word of words) {
+    if (word.redir || word.dyn || !word.w) return null;
+    const made = expanded(word, st);
+    // Still holding a name: its value is not known. A home folder at the start is not one of those.
+    if (made.some(w => !w.lit && w.w.slice((HOME_WORD.exec(w.w) || [''])[0].length).includes('$'))) return null;
+    for (const w of made) out.push(w.w);
+  }
+  return out.length ? out.slice(0, MAX_VALUES) : null;
+}
+
+/** PowerShell: are these words a value, or a list of them, and not a command? Each is a quoted text or a name by itself. */
+const isValueList = words => words.length > 0 && !words[0].call && words.every(word => !word.redir && (word.q0 || PS_NAME.test(word.w)));
+
+/**
+ * A statement that only gives a name its value: `NAME=value`, `export NAME=value`, `for NAME in a b`,
+ * `$name = 'value'`, `$name = 'a', 'b'`, `$name = Join-Path a b`, `foreach ($name in 'a', 'b')`. True when the words
+ * were one, so there is no command in them to read. `piped` says a pipe follows: the name then takes what the pipe gives.
+ */
+function declares(words, st, piped) {
+  const first = words[0];
+  if (st.mode === 'posix') {
+    if (first.w === 'for' && !first.q && words[1] && /^[A-Za-z_]\w*$/.test(words[1].w)) {
+      const listed = words[2] && words[2].w === 'in' && !words[2].q ? words.slice(3) : [];
+      // A pattern in the list is a search of its folder; the files it finds are not known here.
+      for (const word of listed) if (!word.q && /[*?[\]]/.test(word.w)) existing(word, st, 'read');
+      setVar(st, words[1].w, listed.some(word => !word.q && /[*?[\]]/.test(word.w)) ? null : valuesOf(listed, st));
+      return true;
+    }
+    let at = 0;
+    if (DECLARE.has(first.w) && !first.q) { at = 1; while (at < words.length && isFlag(words[at])) at++; }
+    const rest = words.slice(at);
+    if (!rest.length || !rest.every(word => assigns(word) || (at > 0 && /^[A-Za-z_]\w*$/.test(word.w)))) return false;
+    for (const word of rest) {
+      const cut = word.w.indexOf('=');
+      if (cut > 0) setVar(st, word.w.slice(0, cut), valuesOf([Object.assign({}, word, { w: word.w.slice(cut + 1) })], st));
+    }
+    return true;
+  }
+  const named = !first.q && PS_NAME.exec(first.w);
+  if (!named || !words[1] || words[1].q) return false;
+  const name = named[1] || named[2], key = /^env:/i.test(name) ? 'env:' + name.slice(4) : name.slice(name.indexOf(':') + 1);
+  const rest = words.slice(2);
+  if (words[1].w.toLowerCase() === 'in') { setVar(st, key, isValueList(rest) ? valuesOf(rest, st) : null); return true; }
+  if (!/^[-+*\/]?=$/.test(words[1].w)) return false;
+  if (words[1].w !== '=' || piped) { setVar(st, key, null); return piped && isValueList(rest); }
+  if (isValueList(rest)) { setVar(st, key, valuesOf(rest, st)); return true; }
+  if (rest[0] && !rest[0].q && rest[0].w.toLowerCase() === 'join-path') {
+    // `Join-Path a b`, with or without its parameters' names: the parts in the order they are written.
+    const parts = rest.slice(1).filter(word => word.q0 || !isFlag(word)).map(word => valuesOf([word], st));
+    const whole = parts.length > 1 && parts.every(part => part && part.length === 1);
+    setVar(st, key, whole ? [parts.map(part => part[0]).reduce((a, b) => a.replace(/[\\/]+$/, '') + path.sep + b.replace(/^[\\/]+/, ''))] : null);
+    return whole;
+  }
+  setVar(st, key, null);
+  return false;
+}
+
 /** One command: its redirects, then its words by what the command is. */
-function command(items, st, depth) {
+function command(items, st, depth, piped) {
+  if (items.every(item => !item.redir) && declares(items, st, piped)) return;
+  items = items.flatMap(item => (item.redir ? [item] : expanded(item, st)));
   const words = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -559,6 +721,11 @@ function command(items, st, depth) {
   if (at >= words.length) return;
   const rest = words.slice(at), head = rest[0];
   if (head.dyn || /[$`]/.test(head.w)) return;                                           // a command whose name is not known here
+  if (st.mode === 'powershell' && head.q0 && !head.call) {
+    // PowerShell runs a quoted text only after `&`: by itself it is a value, or a list of them. Each is looked up like a loose word.
+    for (const word of rest.slice(0, MAX_LOOSE)) if (pathLike(word.w)) existing(word, st, 'unknown');
+    return;
+  }
   const name = nameOf(head);
   if (/[\\/]/.test(head.w)) {
     // The program is a file itself. It is kept when it is the project's: named from where the command runs, or inside the root.
@@ -576,16 +743,30 @@ function command(items, st, depth) {
 }
 
 function read(text, mode, st, depth) {
-  const nested = [];
+  const nested = [], before = st.mode;
+  st.mode = mode;
   let segment = [];
   for (const item of lex(text, mode, nested)) {
-    if (item !== SEP) { segment.push(item); continue; }
-    if (segment.length) command(segment, st, depth);
+    if (!item.sep) { segment.push(item); continue; }
+    // What a PowerShell pipe hands on as `$_`: the list on its left when that is plain text, else something not known here.
+    const given = mode === 'powershell' && item.plain ? pipedValues(segment, st) : null;
+    if (segment.length && !(given && isValueList(segment))) command(segment, st, depth, !!item.pipe);
+    if (mode === 'powershell' && item.pipe) setVar(st, '_', given);
     segment = [];
   }
-  if (segment.length) command(segment, st, depth);
-  if (depth >= MAX_DEPTH) return;
-  for (const inside of nested) { const keep = st.cwd; read(inside, mode, st, depth + 1); st.cwd = keep; }
+  if (segment.length) command(segment, st, depth, false);
+  if (depth < MAX_DEPTH) {
+    // A `$(...)` runs in a shell of its own: it sees the names, and what it sets stays inside it.
+    for (const inside of nested) { const keep = st.cwd, vars = st.vars; st.vars = new Map(vars); read(inside, mode, st, depth + 1); st.cwd = keep; st.vars = vars; }
+  }
+  st.mode = before;
+}
+
+/** The values the words left of a pipe are, when they are a list of plain texts, with or without `$name =` in front. */
+function pipedValues(segment, st) {
+  const assigned = segment.length > 2 && !segment[0].redir && !segment[1].redir && PS_NAME.test(segment[0].w) && segment[1].w === '=' && !segment[1].q;
+  const list = assigned ? segment.slice(2) : segment;
+  return isValueList(list) ? valuesOf(list, st) : null;
 }
 
 /**
@@ -595,6 +776,7 @@ function read(text, mode, st, depth) {
  *   options.root   the session's root: a program named by its whole path is kept only when it is inside
  *   options.shell  "posix" or "powershell"; anything else is this system's usual one
  *   options.home   the home folder that "~" and "$HOME" stand for (tests)
+ *   options.env    the folders the environment names, { TEMP: ... } (tests); else this process's own
  */
 function shellPaths(text, options) {
   try {
@@ -603,7 +785,8 @@ function shellPaths(text, options) {
     const st = {
       cwd: contract.lexical(o.cwd), found: new Map(), real: new Map(), stats: 0,
       home: typeof o.home === 'string' ? o.home : contract.HOME,
-      root: typeof o.root === 'string' && contract.isLocalPath(o.root) ? o.root : ''
+      root: typeof o.root === 'string' && contract.isLocalPath(o.root) ? o.root : '',
+      vars: new Map(), env: envFolders(o.env), mode: ''
     };
     const here = entry(st.cwd, st, 0);
     if (!here || !here.dir) return [];

@@ -385,6 +385,99 @@ test('a read that fails does not throw and is tried again', t => {
   assert.deepEqual(brief(tail.poll()), ['PreToolUse toolu_1 Read']);
 });
 
+/* A subagent's record beside the session's transcript, as the CLI lays them out (the note at the top of transcript.js). */
+const subUse = (agent, id, name, input) => use(id, name, input, { isSidechain: true, agentId: agent });
+const subResult = (agent, id, failed) => result(id, failed, { isSidechain: true, agentId: agent });
+function subFiles(file, agent, run) {
+  const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents', ...(run ? ['workflows', run] : []));
+  fs.mkdirSync(dir, { recursive: true });
+  return { record: path.join(dir, 'agent-' + agent + '.jsonl'), meta: path.join(dir, 'agent-' + agent + '.meta.json'), journal: path.join(dir, 'journal.jsonl') };
+}
+const life = list => list.map(p => p.hook_event_name + ' ' + (p.agent_id || '-') + ' ' + (p.tool_use_id || p.agent_type || ''));
+
+test('a subagent\'s own record is followed: its calls carry agent_id, between a start that names its Agent call and a stop', t => {
+  const file = path.join(tmp(t), SID + '.jsonl');
+  fs.writeFileSync(file, use('toolu_AG', 'Agent', { subagent_type: 'Explore' }));
+  let clock = Date.now();
+  const tail = createTail(file, { session: SID, cwd: CWD, now: () => clock });
+  assert.deepEqual(life(tail.poll()), ['PreToolUse - toolu_AG'], 'no subagents folder yet');
+
+  const sub = subFiles(file, 'a1');
+  fs.writeFileSync(sub.meta, JSON.stringify({ agentType: 'Explore', description: 'invented', toolUseId: 'toolu_AG', finished: false }));
+  fs.writeFileSync(sub.record, subUse('a1', 'toolu_S1', 'Read', { file_path: CWD + '/README.md' }));
+  assert.deepEqual(tail.poll(), [], 'the folder is listed again only after a while');
+  clock += 2000;
+  const started = tail.poll();
+  assert.deepEqual(life(started), ['SubagentStart a1 Explore', 'PreToolUse a1 toolu_S1']);
+  assert.deepEqual(started[0], { hook_event_name: 'SubagentStart', session_id: SID, cwd: CWD, agent_id: 'a1', agent_type: 'Explore', _wy: { src: 'transcript', parent: 'toolu_AG' } });
+  assert.equal(started[1]._wy.replay, undefined, 'a record that appears while the session is followed is read from its start, as it happens');
+
+  append(sub.record, subResult('a1', 'toolu_S1', false));
+  assert.deepEqual(life(tail.poll()), ['PostToolUse a1 toolu_S1']);
+  fs.writeFileSync(sub.meta, JSON.stringify({ agentType: 'Explore', toolUseId: 'toolu_AG', finished: true }));
+  append(sub.record, subUse('a1', 'toolu_S2', 'Grep', { pattern: 'x' }) + subResult('a1', 'toolu_S2', false));
+  clock += 2000;
+  assert.deepEqual(life(tail.poll()), ['PreToolUse a1 toolu_S2', 'PostToolUse a1 toolu_S2', 'SubagentStop a1 Explore'], 'its last lines come before its stop');
+  clock += 2000;
+  assert.deepEqual(tail.poll(), [], 'a finished subagent is not started again');
+
+  // Through the normaliser: the subagent hangs from the Agent call its record names, and its calls are its own.
+  const { createNormaliser } = require('../lib/normalise.js');
+  const n = createNormaliser({ rootInfo: cwd => ({ root: cwd, real: cwd, ws: 'wsexample001', name: 'example-project' }), salt: 'test-salt-0001' });
+  const events = [];
+  const feed =p => { for (const e of n.feed(p, { t: 1000 }).events) events.push(e); };
+  feed({ hook_event_name: 'PreToolUse', session_id: SID, cwd: CWD, tool_name: 'Agent', tool_input: {}, tool_use_id: 'toolu_OTHER', _wy: { src: 'transcript' } });
+  feed({ hook_event_name: 'PreToolUse', session_id: SID, cwd: CWD, tool_name: 'Agent', tool_input: {}, tool_use_id: 'toolu_AG', _wy: { src: 'transcript' } });
+  started.forEach(feed);
+  const start = events.find(e => e.ev === 'subagent.start');
+  assert.deepEqual([start.sub, start.type, start.parentCall, start.grade, start.src], ['a1', 'Explore', 'toolu_AG', 'derived', 'transcript:SubagentStart']);
+  assert.equal(events.find(e => e.ev === 'tool.start' && e.call === 'toolu_S1').by, 'a1');
+  // A record that names a call not known here is given no parent: another open Agent call is not guessed.
+  feed({ hook_event_name: 'SubagentStart', session_id: SID, cwd: CWD, agent_id: 'a2', _wy: { src: 'transcript', parent: 'toolu_BEFORE' } });
+  assert.equal(events.at(-1).sub, 'a2');
+  assert.equal(events.at(-1).parentCall, undefined);
+});
+
+test('a session opened late: subagents at work are replayed, old ones are not, and a workflow\'s journal ends its agents', t => {
+  const file = path.join(tmp(t), SID + '.jsonl');
+  fs.writeFileSync(file, '');
+  let clock = Date.now();
+  const old = subFiles(file, 'old'), live = subFiles(file, 'live'), flow = subFiles(file, 'w1', 'wf_run-1');
+  fs.writeFileSync(old.meta, JSON.stringify({ agentType: 'Explore', toolUseId: 'toolu_X', finished: true }));
+  fs.writeFileSync(old.record, subUse('old', 'toolu_O1', 'Read') + subResult('old', 'toolu_O1', false));
+  const before = new Date(clock - 10 * 60 * 1000);
+  fs.utimesSync(old.record, before, before);
+  fs.writeFileSync(live.meta, JSON.stringify({ agentType: 'general-purpose', toolUseId: 'toolu_Y', finished: false }));
+  fs.writeFileSync(live.record, subUse('live', 'toolu_L1', 'Bash', { command: 'npm test' }));
+  fs.writeFileSync(flow.meta, JSON.stringify({ agentType: 'workflow-agent', inWorkflowRun: 'wf_run-1' }));
+  fs.writeFileSync(flow.record, subUse('w1', 'toolu_W1', 'Read') + subResult('w1', 'toolu_W1', false));
+  fs.writeFileSync(flow.journal, JSON.stringify({ type: 'started', agentId: 'w1' }) + '\n');
+  // A link in the folder is not followed (where this machine lets a test make one).
+  try { fs.symlinkSync(live.record, path.join(path.dirname(live.record), 'agent-link.jsonl')); } catch { /* no right to make links here */ }
+
+  const tail = createTail(file, { session: SID, cwd: CWD, now: () => clock });
+  const first = tail.poll();
+  assert.deepEqual(life(first).sort(), ['PostToolUse w1 toolu_W1', 'PreToolUse live toolu_L1', 'PreToolUse w1 toolu_W1', 'SubagentStart live general-purpose', 'SubagentStart w1 workflow-agent']);
+  assert.ok(first.every(p => p._wy.replay === true), 'all of it read back, not seen as it happened');
+  assert.equal(first.find(p => p.hook_event_name === 'SubagentStart' && p.agent_id === 'w1')._wy.parent, undefined, 'a workflow\'s agent names no call');
+
+  append(flow.journal, JSON.stringify({ type: 'result', agentId: 'w1', result: 'invented' }) + '\n');
+  clock += 2000;
+  assert.deepEqual(life(tail.poll()), ['SubagentStop w1 workflow-agent']);
+
+  // The old subagent is carried on: its record grows, and it is followed from where it was.
+  fs.writeFileSync(old.meta, JSON.stringify({ agentType: 'Explore', toolUseId: 'toolu_X', finished: false }));
+  append(old.record, subUse('old', 'toolu_O2', 'Grep'));
+  const later = [];
+  for (let i = 0; i < 5; i++) { clock += 2000; later.push(...tail.poll()); }
+  assert.deepEqual(life(later), ['SubagentStart old Explore', 'PreToolUse old toolu_O2']);
+
+  tail.close();
+  append(live.record, subResult('live', 'toolu_L1', false));
+  clock += 2000;
+  assert.deepEqual(tail.poll(), []);
+});
+
 test('close() frees what is held; a poll after it gives nothing', t => {
   const file = path.join(tmp(t), 'a.jsonl');
   fs.writeFileSync(file, use('toolu_1', 'Read'));

@@ -105,6 +105,50 @@ test('outside the project: the home folder, the folder above, and no more than t
   assert.equal(named('touch ' + many.join(' ')).length, MAX_TOUCHES);
 });
 
+test('a path held in a name: one the command sets, a loop\'s, the folders the environment names', () => {
+  assert.deepEqual(named('OUT=build/o.txt; cat src/a.js > "$OUT"'), [['build/o.txt', 'file', 'write'], ['src/a.js', 'file', 'read']]);
+  assert.deepEqual(named('export DIR=src && cat "$DIR/a.js" ${DIR}/b.txt'), [['src/a.js', 'file', 'read'], ['src/b.txt', 'file', 'read']]);
+  assert.deepEqual(named('for f in notes.md src/b.txt; do cat "$f"; done'), [['notes.md', 'file', 'read'], ['src/b.txt', 'file', 'read']]);
+  assert.deepEqual(named('for f in src/*.js; do cat "$f"; done'), [['src', 'dir', 'search']], 'the files a pattern finds are not known: its folder is searched');
+  assert.deepEqual(named('cat "$PWD/notes.md"; cd src && cat $PWD/a.js'), [['notes.md', 'file', 'read'], ['src/a.js', 'file', 'read']]);
+  assert.deepEqual(named('cat "$TMP/x.log"', { env: { TMP: path.join(top, 'away') } }), [['../away/x.log', 'file', 'read']]);
+  for (const command of [
+    'F=$(mktemp); cat "$F"',                     // worked out when the command runs
+    "F=notes.md; cat '$F'",                      // in single quotes it is text
+    'F=notes.md; cat "\\$F"',
+    'F=notes.md; F=$OTHER; cat $F',              // given a second value that is not known
+    "F=notes.md bash -c 'cat $F'",               // another shell has its own names
+    'F=notes.md cat $F',                         // set for the command only, after its words were read
+    'cat ${F:-notes.md}',
+    'cat "$SECRET_DIR/notes.md" $GITHUB_TOKEN'   // the environment is not looked in for any other name
+  ]) assert.deepEqual(named(command), [], command);
+});
+
+test('PowerShell names: a text, a list, Join-Path, foreach, and what a pipe hands on', () => {
+  const ps = command => named(command, { shell: 'powershell', env: { TEMP: path.join(top, 'away') } });
+  assert.deepEqual(ps("$p = 'notes.md'; Get-Content $p"), [['notes.md', 'file', 'read']]);
+  assert.deepEqual(ps('$dir = "src"; Remove-Item "$dir/b.txt"; Get-Content ${dir}/a.js'), [['src/a.js', 'file', 'read'], ['src/b.txt', 'file', 'write']]);
+  assert.deepEqual(ps("$p = Join-Path src 'a.js'; Get-Content $p"), [['src/a.js', 'file', 'read']]);
+  assert.deepEqual(ps("$p = Join-Path -Path $env:TEMP -ChildPath 'x.log'; Get-Content $p"), [['../away/x.log', 'file', 'read']]);
+  assert.deepEqual(ps('Get-Content "$env:TEMP/x.log"'), [['../away/x.log', 'file', 'read']]);
+  assert.deepEqual(ps("foreach ($f in 'notes.md', 'src/b.txt') { Get-Content $f }"), [['notes.md', 'file', 'read'], ['src/b.txt', 'file', 'read']]);
+  assert.deepEqual(ps("$files = @('notes.md', 'src/b.txt'); foreach ($f in $files) { Remove-Item $f }"),
+    [['notes.md', 'file', 'write'], ['src/b.txt', 'file', 'write']]);
+  assert.deepEqual(ps("'notes.md', 'src/b.txt' | ForEach-Object { Get-Content $_ }"), [['notes.md', 'file', 'read'], ['src/b.txt', 'file', 'read']]);
+  assert.deepEqual(ps("'a', 'b' | ForEach-Object { Get-Content \"src/$_.js\" }"), [['src/a.js', 'file', 'read']], 'src/b.js is not there');
+  assert.deepEqual(ps("'notes.md', 'src/b.txt' | Set-Content out.txt"), [['out.txt', 'file', 'write']], 'a list that is piped is text, not files');
+  assert.deepEqual(ps("& './src/a.js' build"), [['src/a.js', 'file', 'read']], 'after & a quoted text is a program');
+  for (const command of [
+    '$p = Get-Date; Get-Content $p',
+    "$p = 'notes.md'; Get-Content '$p'",
+    "$p = 'notes.md'; $p = Get-Date; Get-Content $p",
+    "$item = 'notes.md'; Remove-Item $item.Name",                                        // a property is worked out when it runs
+    "'notes.md' | ForEach-Object { $_ } | ForEach-Object { Remove-Item $_ }",            // what a block hands on is not known
+    "$list = 'notes.md', 'src/b.txt' | Sort-Object; foreach ($f in $list) { Remove-Item $f }",
+    'Get-Content $temp/x.log'                                                           // its own name, not the environment's
+  ]) assert.deepEqual(ps(command), [], command);
+});
+
 test('PowerShell: named parameters, lists, assignments, here-strings', () => {
   const ps = command => named(command, { shell: 'powershell' });
   assert.deepEqual(ps('Get-Content -Path src/a.js -TotalCount 5'), [['src/a.js', 'file', 'read']]);

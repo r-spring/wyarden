@@ -102,10 +102,14 @@ function startHub(options = {}) {
     // sources (a test) reads it only when given a reader too.
     let heldSessions = options.deps ? options.deps.heldSessions : undefined;
     if (!options.deps) { try { heldSessions = require('./procs.js').heldSessions; } catch { off.push('heldSessions'); } }
-    // Each session's model and effort, from the tool's own record of it. Like the process list, a test's hub reads them only when given readers.
+    // Each session's model and effort, and the instruction files it loaded, from the tool's own record of it.
+    // Like the process list, a test's hub reads them only when given readers.
     let factReaders = options.deps ? options.deps.factReaders : undefined;
     if (!options.deps) {
-      try { factReaders = { readFacts: require('./session-facts.js').readFacts, recordOf: require('./thinking-records.js').recordOf }; } catch { off.push('factReaders'); }
+      try {
+        const facts = require('./session-facts.js');
+        factReaders = { readFacts: facts.readFacts, readInstructions: facts.readInstructions, recordOf: require('./thinking-records.js').recordOf };
+      } catch { off.push('factReaders'); }
     }
     const schedule = (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref(); return () => clearTimeout(timer); };
 
@@ -266,6 +270,8 @@ function startHub(options = {}) {
     const readFactsOnce = async () => {
       const targets = core.factTargets(), live = new Set(targets.map(x => x.key));
       for (const key of [...records.keys()]) if (!live.has(key)) records.delete(key);
+      // The pass before a window's first snapshot has no target yet: the next pass looks, not the one ten seconds on.
+      if (!targets.length) nextFacts = 0;
       for (const x of targets) {
         if (closing) return;
         let r = records.get(x.key);
@@ -280,6 +286,10 @@ function startHub(options = {}) {
         if (stamp === r.stamp) continue;
         r.stamp = stamp;
         core.setFacts(x.key, await factReaders.readFacts(r.file, x.agent), Date.now());
+        // The instruction files it loaded, from the same record. What was read is remembered with the record, so only what is new is read.
+        if (typeof factReaders.readInstructions !== 'function' || closing) continue;
+        const loaded = await factReaders.readInstructions(r.file, x.agent, r.loaded || (r.loaded = {}));
+        if (!core.setInstructions(x.key, loaded, Date.now())) r.loaded = null;   // no root to write a path from yet: read again when the record changes
       }
     };
     const targetsNow = () => {

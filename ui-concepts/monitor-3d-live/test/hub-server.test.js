@@ -516,6 +516,31 @@ test('discovery and tails run only while some window shows a scope, and once bef
   w.close();
 });
 
+test('the instruction files a session\'s record names become files it read, and the record is asked with what it was asked before', async t => {
+  const fake = fakeDeps();
+  const asked = [];
+  fake.deps.factReaders = {
+    readFacts: async () => ({}),
+    recordOf: async () => null,
+    readInstructions: async (file, agent, state) => {
+      state.n = (state.n || 0) + 1;
+      asked.push([file, agent, state.n]);
+      return state.n === 1 ? [{ path: P + '/CLAUDE.md' }, { path: '/etc/example/AGENTS.md' }] : [];
+    }
+  };
+  const s = await setup(t, { hubOptions: { deps: fake.deps } });
+  const record = path.join(s.home, 'd1.jsonl');
+  fs.writeFileSync(record, '{}\n');
+  fake.setLive([{ agent: 'claude', session: 'd1', key: 'claude:d1', cwd: P, root: { root: P, real: P, ws: kP, name: 'proj' }, pid: 77, status: 'busy', transcript: record }]);
+  const w = open(s, winBody('A', [P], 'all'));
+  t.after(() => w.close());
+  const files = () => [...s.h.core.models.get('all').nodes.values()].filter(n => n.cls === 'resource' && n.file && n.owner === 'claude:d1');
+  for (let i = 0; i < 100 && files().length < 2; i++) await delay(20);
+  assert.deepEqual(files().map(n => [n.reads, n.writes, !!n.outside]).sort(), [[1, 0, false], [1, 0, true]]);
+  // The pass before the window's first snapshot had no session to read: the next pass reads, not one ten seconds on.
+  assert.deepEqual(asked, [[record, 'claude', 1]], 'an unchanged record is not read again');
+});
+
 test('a new tail\'s replay lands inside the first snapshot, and a later attach does not poll an existing tail out of turn', async t => {
   const fake = fakeDeps();
   let polls = 0;
