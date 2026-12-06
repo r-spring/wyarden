@@ -7,7 +7,7 @@
  * window first hears from the hub is told: a reload does not repeat what was told before it.
  */
 
-const LABELS = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity' };
+const LABELS = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity', gemini: 'Gemini CLI' };
 const list = value => (Array.isArray(value) ? value : []);
 const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
 

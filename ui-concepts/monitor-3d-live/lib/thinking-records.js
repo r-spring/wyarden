@@ -1,6 +1,6 @@
-/* Wyarden 3D monitor, working mock-up: where Codex, Grok Build and Antigravity keep their own record of one session.
+/* Wyarden 3D monitor, working mock-up: where Codex, Grok Build, Antigravity and Gemini CLI keep their own record of one session.
  *
- * When the owner selects a Codex, Grok Build or Antigravity agent, the window's extension host reads that
+ * When the owner selects a Codex, Grok Build, Antigravity or Gemini CLI agent, the window's extension host reads that
  * session's reasoning from the tool's own record of it (lib/thinking.js `readThinking(file, { format })`).
  * The monitor knows such a session only by the id its hooks report. This file is the step in between:
  * from (tool, session id) to the record's path. The page never names a path and the hub is not asked; the
@@ -38,6 +38,14 @@
  * read from the tool's guide and fits the traces; it was not measured directly. <home> is found as in
  * lib/providers/antigravity.js: the `home` option, else USERPROFILE (Windows) or HOME, else the user's home.
  *
+ * Gemini CLI 0.62.0 (from its bundle, and the names seen here): <Gemini home>/tmp/<project>/chats/session-<YYYY-MM-
+ * DDTHH-MM>-<the session id's first 8 characters>.jsonl, written by its ChatRecordingService; its hooks' session_id
+ * is that id. The name holds only the id's start and no file is opened here, so the answer is the newest record (by
+ * name, which starts with its creation time) whose name ends in exactly those characters, in any project folder. Two
+ * sessions whose ids start alike would share it; a session resumed later keeps its first file. A subagent's record,
+ * chats/<parent id>/<id>.jsonl, is not looked for. The Gemini home is $GEMINI_CLI_HOME/.gemini, else <home>/.gemini,
+ * as in lib/providers/gemini-config.js. It is the folder Antigravity uses too, but nothing of Antigravity's is in tmp.
+ *
  * The rules:
  * - Before the disk is touched: the tool must be one of AGENTS, the id must pass contract.isSessionId
  *   (so it holds no separator, dot or colon and can be one path component), and the tool's home must be
@@ -65,7 +73,7 @@ const os = require('node:os');
 const path = require('node:path');
 const C = require('./contract.js');
 
-const AGENTS = Object.freeze(['codex', 'grok', 'antigravity']);
+const AGENTS = Object.freeze(['codex', 'grok', 'antigravity', 'gemini']);
 
 /**
  * Most folders listed in one Codex lookup, the sessions, year and month folders included. Codex makes one
@@ -78,6 +86,8 @@ const MAX_CODEX_FOLDERS = 5000;
  * folder a session was started in (386 here); past it the answer is null.
  */
 const MAX_GROK_PARENTS = 5000;
+/** Most project folders listed for one Gemini CLI lookup. Gemini CLI makes one for each folder it was started in. */
+const MAX_GEMINI_PROJECTS = 5000;
 
 const HOST = process.platform === 'win32' ? path.win32 : path.posix;
 const YEAR = /^\d{4}$/;
@@ -87,6 +97,8 @@ const ROLLOUT = /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-(.+)\.jsonl$/;
 const GROK_RECORD = 'updates.jsonl';
 const ANTIGRAVITY_ROOTS = Object.freeze(['antigravity-cli', 'antigravity', 'antigravity-ide']);
 const ANTIGRAVITY_FILES = Object.freeze(['transcript_full.jsonl', 'transcript.jsonl']);
+/** A Gemini CLI record's whole name: its creation time to the minute, then the session id's first 8 characters. */
+const GEMINI_RECORD = /^session-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-([A-Za-z0-9_-]{1,8})\.jsonl$/;
 
 /** A folder this window may look in: absolute, this machine's form, not on another machine, not too long, no NUL. */
 const localDir = dir => typeof dir === 'string' && dir.length > 0 && dir.length <= C.MAX_PATH && !dir.includes('\0') &&
@@ -114,8 +126,16 @@ function toolHome(agent, env, home) {
       : local(home) ? path.join(home, '.grok') : '';
     return checked(dir);
   }
-  const base = home || (env && (process.platform === 'win32' ? env.USERPROFILE : env.HOME)) || os.homedir();
-  return local(base) ? checked(path.join(base, '.gemini')) : null;
+  if (agent === 'gemini') {
+    const override = env && env.GEMINI_CLI_HOME;
+    const base = typeof override === 'string' && override ? override : home;
+    return local(base) ? checked(path.join(base, '.gemini')) : null;
+  }
+  if (agent === 'antigravity') {
+    const base = home || (env && (process.platform === 'win32' ? env.USERPROFILE : env.HOME)) || os.homedir();
+    return local(base) ? checked(path.join(base, '.gemini')) : null;
+  }
+  return null;
 }
 
 /** True when `file`'s real path is inside `root`'s real path (and is not the folder itself). */
@@ -220,12 +240,35 @@ async function antigravityRecord(gemini, id) {
   return null;
 }
 
+/** Gemini CLI: each project folder's chats folder, for the newest record named with the id's first 8 characters. */
+async function geminiRecord(gemini, id, cap) {
+  const tmp = path.join(gemini, 'tmp');
+  let entries;
+  try { entries = await fs.promises.readdir(tmp, { withFileTypes: true }); } catch { return null; }
+  if (!Array.isArray(entries)) return null;
+  const projects = [];
+  for (const e of entries) if (e && typeof e.name === 'string' && e.isDirectory()) projects.push(e.name);
+  projects.sort();
+  const start = id.slice(0, 8);
+  let best = null;
+  for (let i = 0; i < Math.min(projects.length, cap); i++) {
+    let names;
+    try { names = await fs.promises.readdir(path.join(tmp, projects[i], 'chats'), { withFileTypes: true }); } catch { continue; }
+    if (!Array.isArray(names)) continue;
+    for (const e of names) {
+      if (!e || typeof e.name !== 'string' || GEMINI_RECORD.exec(e.name)?.[1] !== start || !e.isFile()) continue;
+      if (!best || e.name > best.name) best = { project: projects[i], name: e.name };
+    }
+  }
+  return best ? fileAt(tmp, tmp, [best.project, 'chats', best.name]) : null;
+}
+
 /**
  * async recordOf(agent, sessionId, options?) -> { file, format } or null
- *   agent      'codex' | 'grok' | 'antigravity'  (anything else: null)
+ *   agent      'codex' | 'grok' | 'antigravity' | 'gemini'  (anything else: null)
  *   sessionId  as the hub gives it; must pass contract.isSessionId
  *   options    { env, home }: for tests; default process.env and os.homedir()
- *              { maxCodexFolders, maxGrokParents }: for tests; may only lower MAX_CODEX_FOLDERS and MAX_GROK_PARENTS
+ *              { maxCodexFolders, maxGrokParents, maxGeminiProjects }: for tests; may only lower the caps
  * `format` is the agent's name, as lib/thinking.js readThinking takes it.
  * Never throws and never rejects. Reads folder listings and file metadata only; never a record's content.
  * null means "no record found", for whatever reason; the caller looks again later.
@@ -241,11 +284,12 @@ async function recordOf(agent, sessionId, options) {
     let file = null;
     if (agent === 'codex') file = await codexRecord(path.join(dir, 'sessions'), sessionId, capOf(o.maxCodexFolders, MAX_CODEX_FOLDERS));
     else if (agent === 'grok') file = await grokRecord(path.join(dir, 'sessions'), sessionId, capOf(o.maxGrokParents, MAX_GROK_PARENTS));
-    else file = await antigravityRecord(dir, sessionId);
+    else if (agent === 'antigravity') file = await antigravityRecord(dir, sessionId);
+    else if (agent === 'gemini') file = await geminiRecord(dir, sessionId, capOf(o.maxGeminiProjects, MAX_GEMINI_PROJECTS));
     return typeof file === 'string' && file ? { file, format: agent } : null;
   } catch {
     return null;                                     // nothing of the error leaves this file
   }
 }
 
-module.exports = { recordOf, AGENTS, MAX_CODEX_FOLDERS, MAX_GROK_PARENTS };
+module.exports = { recordOf, AGENTS, MAX_CODEX_FOLDERS, MAX_GROK_PARENTS, MAX_GEMINI_PROJECTS };

@@ -24,7 +24,7 @@
   /** The keys inside the palette's colour groups. */
   const GROUP_KEYS = {
     cls: ['agent', 'subagent', 'tool', 'mcp', 'resource'],
-    provider: ['claude', 'codex', 'grok', 'antigravity'],
+    provider: ['claude', 'codex', 'grok', 'antigravity', 'gemini'],
     floor: ['agent', 'mcp', 'tool', 'resource'],
     state: ['needs', 'failed', 'working', 'unclear', 'idle', 'done']
   };
@@ -41,9 +41,9 @@
         bg: '#f1f4ee', panel: '#e6ece5', line: '#7f9c97', ink: '#12292e', caption: '#1f4046', muted: '#4f6b6a', accent: '#1f7480',
         cls: { agent: '#1f7480', subagent: '#2b5fd0', tool: '#2f7d46', resource: '#6c4bb0', mcp: '#b3541e' },
         // One colour for each provider, as the owner named them, dark enough for the light floor: Claude orange, Codex
-        // blue, Antigravity purple, Grok green. Each is a shade well away from the class that shares its hue (an MCP
-        // server's burnt orange, a resource's purple, a tool's green) and from the amber of "needs you".
-        provider: { claude: '#e36a12', codex: '#1f5fd6', antigravity: '#a02bd0', grok: '#3f9b0b' },
+        // blue, Antigravity purple, Grok green, and Gemini CLI teal. Each is a shade well away from the class that shares
+        // its hue (an MCP server's burnt orange, a resource's purple, a tool's green) and from the amber of "needs you".
+        provider: { claude: '#e36a12', codex: '#1f5fd6', antigravity: '#a02bd0', grok: '#3f9b0b', gemini: '#0e8c8c' },
         floor: { agent: '#8a9aa0' },          // a quiet slate, so that no provider's colour runs into it
         state: { needs: '#b87700', failed: '#c8323f', working: '#12292e', unclear: '#6b7c7c', idle: '#6b7c7c', done: '#8d9d9a' },
         clash: '#c8323f'

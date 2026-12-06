@@ -12,7 +12,10 @@ const CLAUDE_EVENTS = Object.freeze(['UserPromptSubmit', 'Stop', 'StopFailure', 
   'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied', 'Notification', 'SubagentStart', 'SubagentStop']);
 const GROK_EVENTS = Object.freeze(['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'Stop', 'StopFailure', 'StopCancelled',
   'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionDenied', 'Notification']);
-const EVENTS = Object.freeze({ claude: CLAUDE_EVENTS, codex: CODEX_EVENTS, grok: GROK_EVENTS, antigravity: ANTIGRAVITY_EVENTS });
+const GEMINI_EVENTS = Object.freeze(['SessionStart', 'SessionEnd', 'BeforeAgent', 'AfterAgent', 'BeforeTool', 'AfterTool',
+  'Notification']);
+const EVENTS = Object.freeze({ claude: CLAUDE_EVENTS, codex: CODEX_EVENTS, grok: GROK_EVENTS, antigravity: ANTIGRAVITY_EVENTS,
+  gemini: GEMINI_EVENTS });
 const MAX_BYTES = 8 * 1024 * 1024; // Drop hook input or output larger than 8 MiB, like the hub.
 const INPUT_MS = 400;
 const POST_MS = 350;
@@ -109,6 +112,10 @@ async function run(provider, event) {
   finally {
     // Grok Build: 'allow' "means only 'not blocked' — it does not auto-approve" (its hooks guide). 'defer' would do the
     // same but writes a warning naming the hook to Grok's log on every call.
+    // Gemini CLI: {} sets no decision. In 0.62.0 only 'deny' (alias 'block'), 'ask' or continue:false change a call:
+    // its BeforeTool check (evaluateBeforeToolHook, packages/core/src/scheduler) goes on unless a hook blocks or stops,
+    // and its Scheduler._processToolCall then runs its own policy check (checkPolicy) whatever the hook said. Its
+    // docs/hooks/reference.md: "decision: Set to "deny" (or "block") to prevent the tool from" running.
     const answer = valid && provider === 'antigravity' ? hookAcknowledgement(event) :
       valid && provider === 'grok' && event === 'PreToolUse' ? { decision: 'allow' } : {};
     process.stdout.write(JSON.stringify(answer) + '\n');

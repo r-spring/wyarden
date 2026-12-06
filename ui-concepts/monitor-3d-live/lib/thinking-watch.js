@@ -40,7 +40,7 @@ const FIRST_MS = 200;
  */
 const SLOW_TICKS = 5;
 /** The tools whose record lib/thinking-records.js finds and lib/thinking.js reads in their own format. Claude Code's transcript is found by its session file. */
-const RECORD_AGENTS = ['codex', 'grok', 'antigravity'];
+const RECORD_AGENTS = ['codex', 'grok', 'antigravity', 'gemini'];
 /** The longest node id taken from the page: an agent node is `a:<agent>:<session>`, and a session id is at most 128 characters. */
 const MAX_ID = 200;
 /** An agent node's id, exactly: no fourth part, so no path or member can ride along. */

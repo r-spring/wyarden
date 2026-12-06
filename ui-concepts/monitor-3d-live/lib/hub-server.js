@@ -104,6 +104,9 @@ function startHub(options = {}) {
     // sources (a test) reads it only when given a reader too.
     let heldSessions = options.deps ? options.deps.heldSessions : undefined;
     if (!options.deps) { try { heldSessions = require('./procs.js').heldSessions; } catch { off.push('heldSessions'); } }
+    // Gemini CLI's sessions, from the records it writes (no process holds one open): the same rule as the process list.
+    let geminiSessions = options.deps ? options.deps.geminiSessions : undefined;
+    if (!options.deps) { try { geminiSessions = require('./providers/gemini.js').liveGeminiSessions; } catch { off.push('geminiSessions'); } }
     // Each session's model and effort, and the instruction files it loaded, from the tool's own record of it.
     // Like the process list, a test's hub reads them only when given readers.
     let factReaders = options.deps ? options.deps.factReaders : undefined;
@@ -249,6 +252,13 @@ function startHub(options = {}) {
             core.setLiveSessions(list, t, provider);
           }
         } catch (error) { log('warn', 'the process list failed: ' + className(error)); }
+      }
+      if (typeof geminiSessions === 'function') {
+        try {
+          const list = geminiSessions({ home: userHome, env, now: t });
+          for (const item of Array.isArray(list) ? list : []) if (item && typeof item.cwd === 'string' && !item.root) { try { item.root = contract.rootInfo(item.cwd); } catch { /* no root */ } }
+          core.setLiveSessions(list, t, 'gemini');
+        } catch (error) { log('warn', 'Gemini CLI discovery failed: ' + className(error)); }
       }
       if (!Array.isArray(options.providerAdapters) && !codexLookup) {
         const codexDirs = collectors.dirsFor('codex', { home: userHome, env });

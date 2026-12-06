@@ -26,7 +26,7 @@ const MAX_DUPES = 500;              // duplicate keys remembered per session
 const MAX_INSTRUCTIONS = 64;        // instruction files one session is said to have loaded
 const MAX_TAILS = 24;
 const MAX_FOLDERS = 64;             // folders one window may name
-const RANK = { 'sessions-file': 1, 'codex:app-server': 1, process: 1, transcript: 2, hook: 3 };
+const RANK = { 'sessions-file': 1, 'codex:app-server': 1, 'gemini:record': 1, process: 1, transcript: 2, hook: 3 };
 const COUNTING = /^(session|turn|wait)\./;       // the events that can change a chip's counts
 const MAX_ALERTS = 12;                           // waiting sessions and clashes told to the windows, each
 const STATUSES = new Set(['busy', 'idle', 'waiting']);
@@ -304,7 +304,10 @@ function createHubCore(options = {}) {
     if (!Array.isArray(list) && !Array.isArray(heldCodex)) return;
     const t = Number.isFinite(time) ? time : now();
     const byProcess = provider === 'grok' || provider === 'antigravity';
-    const primary = provider === 'codex' ? 'codex:app-server' : byProcess ? 'process' : 'sessions-file';
+    // Gemini CLI: the sessions whose own record (lib/providers/gemini.js) was written lately. Like Codex's list, being on
+    // it is a sign of life, and leaving it ends a session no collector speaks for.
+    const byRecord = provider === 'gemini';
+    const primary = provider === 'codex' ? 'codex:app-server' : byProcess ? 'process' : byRecord ? 'gemini:record' : 'sessions-file';
     const named = new Set();
     const rows = Array.isArray(list) ? list : [];
     for (const item of rows.concat(heldCodex || [])) {
@@ -332,7 +335,7 @@ function createHubCore(options = {}) {
       better(s, source);
       const before = s.status, beforeReason = waitReason(s.waitingFor);
       if (!localCodex && status !== undefined) s.waitingFor = typeof item.waitingFor === 'string' ? item.waitingFor.slice(0, 200) : undefined;
-      const discovered = (provider === 'codex' || byProcess) && !s.hookSeen;
+      const discovered = (provider === 'codex' || byProcess || byRecord) && !s.hookSeen;
       if (discovered) s.lastAt = t;
       if (fresh || (discovered && s.ended)) {
         s.status = localCodex ? 'present' : status; s.title = title;
@@ -357,6 +360,8 @@ function createHubCore(options = {}) {
       if (provider === 'codex') {
         const surveyed = s.best === 'process' ? heldCodex : list;
         if (s.hookSeen || !Array.isArray(surveyed)) continue;
+      } else if (byRecord) {
+        if (s.hookSeen) continue;               // its collector's SessionEnd, or the silence rule, ends it
       } else if (s.pid == null) continue;
       if (++s.misses < goneAfter) continue;
       // No process holds its file now. One its hooks have spoken for may only have closed the file: the silence rule decides again.
@@ -648,7 +653,8 @@ function createHubCore(options = {}) {
   core.tailTargets = function tailTargets() {
     if (!core.needsDiscovery()) return [];
     return [...sessions.values()]
-      .filter(s => !s.hookSeen && !s.ended && typeof s.transcript === 'string' && s.cwd)
+      // Claude Code's transcripts only: lib/transcript.js reads no other tool's record.
+      .filter(s => s.agent === 'claude' && !s.hookSeen && !s.ended && typeof s.transcript === 'string' && s.cwd)
       .sort((a, b) => b.lastAt - a.lastAt).slice(0, MAX_TAILS)
       .map(s => ({ key: s.key, session: s.session, cwd: s.cwd, transcript: s.transcript }));
   };
@@ -766,6 +772,7 @@ function createHubCore(options = {}) {
       if (!s.ended && !s.hookSeen && s.best === 'transcript' && t - started >= QUIET_MS && t - s.lastAt <= QUIET_MS) unheard[s.agent] = (unheard[s.agent] || 0) + 1;
       if (s.best === 'hook') sources.hook++; else if (s.best === 'transcript') sources.transcript++; else if (s.best === 'sessions-file') sources.sessionsFile++;
       else if (s.best === 'codex:app-server') sources.codexAppServer = (sources.codexAppServer || 0) + 1;
+      else if (s.best === 'gemini:record') sources.geminiRecord = (sources.geminiRecord || 0) + 1;
       else if (s.best === 'process') sources.process = (sources.process || 0) + 1;
     }
     return {

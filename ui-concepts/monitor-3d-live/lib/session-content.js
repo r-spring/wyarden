@@ -23,6 +23,13 @@ function messageText(content) {
     .map(block => block.text).join('\n');
 }
 
+/** Gemini CLI's message content: a text, a part {text}, or a list of parts. A part the model marked as thought is left out. */
+function geminiText(content) {
+  if (typeof content === 'string') return content;
+  const parts = Array.isArray(content) ? content : content && typeof content === 'object' ? [content] : [];
+  return parts.filter(part => typeof part?.text === 'string' && part.thought !== true).map(part => part.text).join('');
+}
+
 /**
  * The user-visible conversation and tool traffic in the selected provider's local record.
  * A subagent's record is read whole. A session's is read one window at a time: the last 4 MiB, or with `end` the
@@ -165,6 +172,23 @@ async function readSession(file, { agent, session, sub, inline, from, end }, sig
         });
       } else if (row.type === 'GENERIC' && row.source === 'MODEL' && commands.has('step-' + row.step_index)) {
         addCommand('step-' + row.step_index, undefined, row.content ?? row.error);
+      }
+    } else if (agent === 'gemini') {
+      // Gemini CLI 0.62.0 (lib/thinking-formats.js): a message is appended again whole, with the same id, each time it
+      // changes, and {$set: {messages}} writes every message again. A message already shown takes its newest text.
+      for (const m of Array.isArray(row.$set?.messages) ? row.$set.messages : [row]) {
+        if (m?.type !== 'user' && m?.type !== 'gemini') continue;
+        at = timeOf(m);
+        const role = m.type === 'user' ? 'user' : 'assistant', key = typeof m.id === 'string' ? 'g:' + m.id : undefined;
+        const text = geminiText(m.type === 'user' && m.displayContent !== undefined ? m.displayContent : m.content);
+        const had = key && !closing ? messages.findLast(message => message.key === key) : undefined;
+        if (had) { if (text.trim()) had.value = clip(displayText(text)); }
+        else addMessage(role, text, key);
+        for (const tc of m.type === 'gemini' && Array.isArray(m.toolCalls) ? m.toolCalls : []) {
+          const args = tc?.args, done = tc?.status === 'success' || tc?.status === 'error';
+          if (tc?.name === 'run_shell_command') addCommand(tc.id, commandText(args?.command), done ? tc.resultDisplay ?? '' : undefined);
+          else addTool(tc?.id, tc?.name, args?.file_path ?? args?.dir_path ?? args?.pattern ?? args?.query ?? args?.url ?? args?.prompt);
+        }
       }
     }
   }

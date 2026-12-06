@@ -5,6 +5,7 @@
  *   Codex CLI: every turn's {type: "turn_context", payload: {model, effort}} in its rollout file.
  *   Grok Build 1.0.92: summary.json beside updates.jsonl, {current_model_id, reasoning_effort}.
  *   Antigravity: every model call's {model} in its transcript; the level is part of the model's name.
+ *   Gemini CLI 0.62.0: every answer's {type: "gemini", model} in its chats record (its bundle; seen here as keys only).
  *
  * The newest wins: the last WINDOW bytes are read, and when they hold none (one long turn), the first WINDOW.
  * Only the two fields leave this file, and only in the shape of a name; nothing else of a record is kept.
@@ -17,7 +18,7 @@
  *   Claude Code 2.1.335: {type: "attachment", attachment: {type: "instructions", files: [{path, type, content}]}}
  *     in its transcript, first near the start, and again when a file is loaded later.
  *   Grok Build: prompt_context.json beside updates.jsonl, {agents_md_files: [{file_path, file_name, content}]}.
- *   Codex CLI and Antigravity write no such list; nothing is read for them.
+ *   Codex CLI, Antigravity and Gemini CLI write no such list; nothing is read for them.
  * Only each file's path leaves this file, never its content.
  */
 'use strict';
@@ -35,7 +36,8 @@ const PICK = {
   claude: r => (r.type === 'assistant' && r.message && typeof r.message.model === 'string' ? { model: r.message.model, effort: r.effort } : null),
   codex: r => (r.type === 'turn_context' && r.payload ? { model: r.payload.model, effort: r.payload.effort } : null),
   antigravity: r => (typeof r.model === 'string' ? { model: r.model } : null),
-  grok: r => ({ model: r.current_model_id, effort: r.reasoning_effort })
+  grok: r => ({ model: r.current_model_id, effort: r.reasoning_effort }),
+  gemini: r => (r.type === 'gemini' && typeof r.model === 'string' ? { model: r.model } : null)
 };
 
 /** The fields that have a name's shape. Claude Code writes "<synthetic>" for a reply it made itself: not a model. */
@@ -68,8 +70,9 @@ function newest(text, pick) {
 
 /**
  * async readFacts(file, agent) -> { model?, effort? }
- *   file   the session's record: Claude's transcript, Codex's rollout, Grok's updates.jsonl, Antigravity's transcript
- *   agent  'claude' | 'codex' | 'grok' | 'antigravity'
+ *   file   the session's record: Claude's transcript, Codex's rollout, Grok's updates.jsonl, Antigravity's transcript,
+ *          Gemini CLI's chats record
+ *   agent  'claude' | 'codex' | 'grok' | 'antigravity' | 'gemini'
  */
 async function readFacts(file, agent) {
   try {

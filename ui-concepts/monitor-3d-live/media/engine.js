@@ -33,7 +33,7 @@
   const PHI = (1 + Math.sqrt(5)) / 2;
   /* What each provider is called in the legend and the inspector. An agent and its subagents take their provider's
      colour (the look's palette.provider); in the scene an agent is named by its model, which says the same in words. */
-  const PROVIDERS = { claude: 'Claude', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity' };
+  const PROVIDERS = { claude: 'Claude', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', gemini: 'Gemini' };
   const TITLE_SHOWN = 56;      // characters of a session's title shown under its agent when it is pointed at
   const TITLE_RESTING = 30;    // characters of it shown once zoomed in to ZOOMED.title
   /* Captions by zoom (the owner, 30 November 2026): how large a node is drawn (its scale, px per unit) decides how much

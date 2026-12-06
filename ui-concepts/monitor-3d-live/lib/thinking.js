@@ -23,9 +23,9 @@
  * else: no prompt, no answer text, no tool input, no signature, no path, no session id, and no
  * exception text. Nothing is kept between calls: no cache, no global.
  *
- * Codex, Grok Build and Antigravity keep their own record of a session, each in its own JSON-lines
+ * Codex, Grok Build, Antigravity and Gemini CLI keep their own record of a session, each in its own JSON-lines
  * format; lib/thinking-formats.js says what was seen of each. A call's `format` option names the one
- * to read: 'claude' when it is left out, or 'codex', 'grok', 'antigravity'. Any other value is
+ * to read: 'claude' when it is left out, or 'codex', 'grok', 'antigravity', 'gemini'. Any other value is
  * `unreadable`, and the disk is not touched. Every format goes through the same steps here: the one
  * stat and the bounded tail read, the window's cut first line dropped, the cheap line filter (each
  * format's own mark), a thought counted once (by a short hash of the key its format gives), the

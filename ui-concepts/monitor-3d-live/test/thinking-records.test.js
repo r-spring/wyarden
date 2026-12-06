@@ -373,6 +373,31 @@ test('Antigravity: a conversation folder without the logs, and one that is a lin
   assert.equal(await agy(ID, home), null, 'with lstat following links, the real-path check refuses');
 });
 
+/* ---------- Gemini CLI ---------- */
+
+const gem = (id, home, more = {}) => recordOf('gemini', id, { home, env: {}, ...more });
+const chats = (home, project) => path.join(home, '.gemini', 'tmp', project, 'chats');
+
+test('gemini: the newest record named with the id\'s first 8 characters, in any project; GEMINI_CLI_HOME wins over the home', async t => {
+  const home = tmp(t);
+  write(path.join(chats(home, 'project-a'), 'session-2026-11-28T09-00-11111111.jsonl'));
+  const newest = write(path.join(chats(home, 'project-b'), 'session-2026-11-28T10-30-11111111.jsonl'));
+  const others = write(path.join(chats(home, 'project-a'), 'session-2026-11-28T11-00-99999999.jsonl'));
+  write(path.join(chats(home, 'project-a'), 'notes-11111111.jsonl'));
+  mkdir(path.join(chats(home, 'project-c'), 'session-2026-11-28T12-00-11111111.jsonl'));   // a folder with a record's name
+  const AGY = '22222222-3333-4444-8555-666666666666';
+  write(path.join(home, '.gemini', 'antigravity-cli', 'brain', AGY, '.system_generated', 'logs', 'transcript_full.jsonl'));
+  assert.deepEqual(await gem(ID, home), { file: newest, format: 'gemini' });
+  assert.deepEqual(await gem(OTHER, home), { file: others, format: 'gemini' });
+  assert.equal(await gem(AGY, home), null, 'no record of this session: Antigravity\'s files are not looked at');
+  assert.equal((await gem(ID, home, { maxGeminiProjects: 1 })).file, path.join(chats(home, 'project-a'), 'session-2026-11-28T09-00-11111111.jsonl'),
+    'with a cap of one project, only the first is listed');
+  const other = tmp(t);
+  const there = write(path.join(chats(other, 'project-z'), 'session-2026-11-29T08-00-11111111.jsonl'));
+  assert.deepEqual(await recordOf('gemini', ID, { home, env: { GEMINI_CLI_HOME: other } }), { file: there, format: 'gemini' });
+  assert.equal(await gem(ID, tmp(t)), null, 'no tmp folder');
+});
+
 /* ---------- refusals ---------- */
 
 test('refusals: an unknown agent, a bad id, or a home that is not a local absolute path touch no disk at all', async t => {
@@ -409,8 +434,8 @@ test('refusals: an unknown agent, a bad id, or a home that is not a local absolu
 });
 function C_MAX_PATH() { return require('../lib/contract.js').MAX_PATH; }
 
-test('AGENTS is the three tools, and cannot be changed by a caller', () => {
-  assert.deepEqual([...AGENTS], ['codex', 'grok', 'antigravity']);
+test('AGENTS is the four tools, and cannot be changed by a caller', () => {
+  assert.deepEqual([...AGENTS], ['codex', 'grok', 'antigravity', 'gemini']);
   assert.ok(Object.isFrozen(AGENTS));
 });
 
@@ -427,6 +452,7 @@ test('never throws or rejects, logs nothing, and no error text comes out: option
   write(path.join(home, '.codex', 'sessions', '2026', '11', '28', rollout(ID)));
   write(path.join(home, '.grok', 'sessions', 'p', ID, 'updates.jsonl'));
   write(path.join(logs(home, 'antigravity-cli'), 'transcript_full.jsonl'));
+  write(path.join(home, '.gemini', 'tmp', 'project-a', 'chats', 'session-2026-11-28T10-00-11111111.jsonl'));
   const throwing = { get env() { throw new Error('CANARY-ERROR-TEXT'); }, home };
   const homeThrows = { env: {}, get home() { throw new Error('CANARY-ERROR-TEXT'); } };
   // No home here: with a home given, Antigravity never reads the environment (as in lib/providers/antigravity.js).
@@ -444,8 +470,8 @@ test('never throws or rejects, logs nothing, and no error text comes out: option
   for (const [name, fake] of odd) {
     const real = fs.promises[name];
     fs.promises[name] = fake;
-    // Antigravity's paths are fixed, so it lists no folder: an odd readdir is only Codex's and Grok's concern.
-    const users = name === 'readdir' ? ['codex', 'grok'] : AGENTS;
+    // Antigravity's paths are fixed, so it lists no folder: an odd readdir is only Codex's, Grok's and Gemini CLI's concern.
+    const users = name === 'readdir' ? ['codex', 'grok', 'gemini'] : AGENTS;
     try { for (const agent of users) answers.push(await recordOf(agent, ID, { home, env: {} })); } finally { fs.promises[name] = real; }
   }
   answers.forEach((r, i) => assert.equal(r, null, 'answer ' + i));

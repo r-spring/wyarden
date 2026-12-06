@@ -49,6 +49,18 @@ const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const isOurs = (h, event) => isObject(h) && (
   (h.type === 'http' && contract.isHookUrl(h.url) && h.url.endsWith('/claude')) ||
   contract.isBridgeHook(h, AGENT, event));
+/**
+ * The hooks table a settings file is read and written by: its events, which entries are ours, and the keys of `hooks`
+ * that are settings rather than events (none for Claude Code). Gemini CLI keeps its hooks in the same shape, in its own
+ * settings.json (lib/providers/gemini-config.js).
+ */
+const CLAUDE_TABLE = Object.freeze({ events: EVENTS, names: EVENT_NAMES, ours: isOurs, settings: new Set() });
+function hooksTable({ events, ours, settings = [] }) {
+  const list = Object.freeze(events.map(({ name, matcher }) => Object.freeze({ name, matcher: !!matcher })));
+  return Object.freeze({ events: list, names: new Set(list.map(e => e.name)), ours, settings: new Set(settings) });
+}
+/** The event keys of a `hooks` value: every key that is not one of the table's settings. */
+const eventKeys = (hooks, table) => Object.keys(hooks).filter(key => !table.settings.has(key));
 /** A value of an entry: text, a number, or the argument list, which is the same list when each text in it is. */
 const sameValue = (a, b) => Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((v, i) => v === b[i]) : a === b;
 /** The same keys and values as the current entry, in any order: a reordered entry is not rewritten. */
@@ -222,9 +234,9 @@ function lineBase(body, at) {
 /* ---------- the structure Claude Code expects, checked before anything is touched ---------- */
 
 /** The rule a `hooks` value breaks, or null. Names no key: a key is the file's content too. */
-function shapeRule(hooks) {
+function shapeRule(hooks, table = CLAUDE_TABLE) {
   if (!isObject(hooks)) return 'hooks-type';
-  for (const ev of Object.keys(hooks)) {
+  for (const ev of eventKeys(hooks, table)) {
     const groups = hooks[ev];
     if (!Array.isArray(groups)) return 'event-type';
     for (const g of groups) if (!isObject(g) || !Array.isArray(g.hooks)) return 'group-type';
@@ -249,22 +261,22 @@ const RULES = {
 const refusal = (file, rule) => 'The file ' + file + ' ' + RULES[rule] + ', so it was left unchanged.';
 
 /** installed, stale, partly or missing, for a `hooks` value that passed shapeRule (or none). */
-function stateOf(hooks, want) {
+function stateOf(hooks, want, table = CLAUDE_TABLE) {
   let stale = false;
   const current = new Map();
-  for (const ev of Object.keys(hooks || {})) {
+  for (const ev of eventKeys(hooks || {}, table)) {
     for (const g of hooks[ev]) {
       for (const h of g.hooks) {
-        if (!isOurs(h, ev)) continue;
-        if (!EVENT_NAMES.has(ev) || !isCurrent(h, want?.(ev))) stale = true;
+        if (!table.ours(h, ev)) continue;
+        if (!table.names.has(ev) || !isCurrent(h, want?.(ev))) stale = true;
         else current.set(ev, (current.get(ev) || 0) + 1);
       }
     }
   }
   for (const n of current.values()) if (n > 1) stale = true;      // a copy made by hand: set-up collapses it
   if (stale) return 'stale';
-  const have = EVENTS.filter(e => current.get(e.name) === 1).length;
-  if (have === EVENTS.length) return 'installed';
+  const have = table.events.filter(e => current.get(e.name) === 1).length;
+  if (have === table.events.length) return 'installed';
   return have > 0 ? 'partly' : 'missing';
 }
 
@@ -281,7 +293,7 @@ function blank(dir) {
  * The change record with `before` filled, and, when the file may be edited, `doc`: its text, the
  * spans of its top-level members, its style and its parsed `hooks` value (or undefined).
  */
-function readFolder(dir) {
+function readFolder(dir, table = CLAUDE_TABLE) {
   const c = blank(dir);
   if (typeof dir !== 'string' || !dir) { c.error = 'A Claude folder was not named, so nothing was done.'; return { c }; }
   let st;
@@ -330,7 +342,7 @@ function readFolder(dir) {
     const innerTokens = tokens.filter(t => t.s >= member.valueStart && t.e <= member.valueEnd)
       .map(t => ({ k: t.k, s: t.s - member.valueStart, e: t.e - member.valueStart }));
     hooks = JSON.parse(inner);                   // depth is bounded by MAX_DEPTH, so this cannot overflow
-    const rule = shapeRule(hooks);
+    const rule = shapeRule(hooks, table);
     if (rule) return refuse(rule);
     if (!survivesRoundTrip(inner, innerTokens)) return refuse('exact');
   }
@@ -341,14 +353,14 @@ function readFolder(dir) {
 /* ---------- the edits themselves, on the parsed `hooks` value ---------- */
 
 /** Deletes our entries from one event, and the groups and the event key this empties. A count. */
-function removeFromEvent(hooks, ev) {
+function removeFromEvent(hooks, ev, table = CLAUDE_TABLE) {
   const groups = hooks[ev];
   if (groups.length === 0) return 0;             // already empty: not ours to tidy
   let removed = 0;
   for (let gi = groups.length - 1; gi >= 0; gi--) {
     const g = groups[gi], n = g.hooks.length;
     if (n === 0) continue;                       // already empty: left alone
-    const kept = g.hooks.filter(h => !isOurs(h, ev));
+    const kept = g.hooks.filter(h => !table.ours(h, ev));
     if (kept.length === n) continue;
     removed += n - kept.length;
     if (kept.length === 0) groups.splice(gi, 1);
@@ -362,15 +374,15 @@ function removeFromEvent(hooks, ev) {
 const EXTRA = Symbol('a second entry of ours');
 
 /** Leaves exactly one current entry of ours (`want`, from entryFor) in each event of EVENTS. Mutates `hooks`. */
-function setUp(hooks, want, c) {
+function setUp(hooks, want, c, table = CLAUDE_TABLE) {
   let dirty = false;
   // Ours under an event no longer registered (an older set-up): it would post forever.
-  for (const ev of Object.keys(hooks)) {
-    if (EVENT_NAMES.has(ev)) continue;
-    const n = removeFromEvent(hooks, ev);
+  for (const ev of eventKeys(hooks, table)) {
+    if (table.names.has(ev)) continue;
+    const n = removeFromEvent(hooks, ev, table);
     if (n) { c.collapsed += n; dirty = true; }
   }
-  for (const { name, matcher } of EVENTS) {
+  for (const { name, matcher } of table.events) {
     const wanted = want(name);
     const groups = own(hooks, name) ? hooks[name] : null;
     let first = null;
@@ -378,7 +390,7 @@ function setUp(hooks, want, c) {
       for (let gi = 0; gi < groups.length; gi++) {
         const g = groups[gi];
         for (let hi = 0; hi < g.hooks.length; hi++) {
-          if (!isOurs(g.hooks[hi], name)) continue;
+          if (!table.ours(g.hooks[hi], name)) continue;
           if (!first) { first = { g, hi }; continue; }
           g.hooks[hi] = EXTRA;                   // a second one of ours: marked, removed below
         }
@@ -411,8 +423,8 @@ function setUp(hooks, want, c) {
 }
 
 /** Deletes every entry of ours, and the groups and event lists this empties. A count. */
-function takeDown(hooks, c) {
-  for (const ev of Object.keys(hooks)) c.removed += removeFromEvent(hooks, ev);
+function takeDown(hooks, c, table = CLAUDE_TABLE) {
+  for (const ev of eventKeys(hooks, table)) c.removed += removeFromEvent(hooks, ev, table);
   return c.removed > 0;
 }
 
@@ -536,6 +548,16 @@ function planProvider(provider, hub, dirs, options) {
   });
 }
 
+/**
+ * The SHA-256, of the text with LF line ends, of each earlier lib/hook-bridge.js Wyarden shipped as collector-v2.js:
+ * v0.6.6; v0.6.7 to v0.6.9; and the one just before Gemini CLI was added. Add the current one here before changing it.
+ */
+const EARLIER_BRIDGES = new Set([
+  'b23fe55869aff882a64b318a5343a70dee5b7f8a1ad812c66da62b18ae29b6ab',
+  '63f650a5810cc1957fe93e1884ba747c703f0393a11f375940e0e636e73dbca8',
+  '77e9229cb4a417145c3e9f58b68e7b6329ecf549ce19e8f65892a7662aca7452'
+]);
+
 function planBridge(dir, file) {
   let target;
   try { contract.checkedEntry(dir, true); target = targetOf(file, dir, 'bridge'); } catch { /* unsafe directory */ }
@@ -552,9 +574,9 @@ function planBridge(dir, file) {
         contract.checkedEntry(file);
         c.before = fs.readFileSync(file, 'utf8');
         const previous = crypto.createHash('sha256').update(c.before.replace(/\r\n/g, '\n')).digest('hex');
-        // The v0.6.6 bridge can be upgraded in place without changing any approved command string.
+        // An earlier bridge of ours can be upgraded in place without changing any approved command string.
         if (c.before === c.after) c.changed = false;
-        else if (previous === 'b23fe55869aff882a64b318a5343a70dee5b7f8a1ad812c66da62b18ae29b6ab') c.changed = true;
+        else if (EARLIER_BRIDGES.has(previous)) c.changed = true;
         else c.error = 'The existing local collector command differs from Wyarden’s copy.';
       }
     } catch { c.error = 'The local collector command could not be read.'; }
@@ -573,21 +595,35 @@ function plan(dirs, hub, { commandFor, argvFor } = {}) {
   const want = commandFor
     ? event => ({ type: 'command', ...run(event), timeout: 2, onFailure: 'continue' })
     : () => entryFor(hub);
-  return Array.from(dirs || [], dir => guarded(dir, () => {
-    const { c, doc } = readFolder(dir);
-    if (c.error) return c;
-    if (doc === null) {                          // no file yet: our entries alone
-      const hooks = {};
-      setUp(hooks, want, c);
-      c.after = serialize({ hooks }, NEW_STYLE);
-      c.changed = true;
-      return c;
-    }
-    const hooks = doc.hooks === undefined ? {} : doc.hooks;
-    c.state = stateOf(hooks, want);
-    const dirty = setUp(hooks, want, c) || doc.hooks === undefined;
-    return finish(c, doc, hooks, dirty, false);
-  }));
+  return Array.from(dirs || [], dir => guarded(dir, () => addIn(dir, want, CLAUDE_TABLE)));
+}
+
+/** Set-up's change to one folder's settings.json: exactly one current entry of ours (`want(event)`) in each event. */
+function addIn(dir, want, table) {
+  const { c, doc } = readFolder(dir, table);
+  if (c.error) return c;
+  if (doc === null) {                            // no file yet: our entries alone
+    const hooks = {};
+    setUp(hooks, want, c, table);
+    c.after = serialize({ hooks }, NEW_STYLE);
+    c.changed = true;
+    return c;
+  }
+  const hooks = doc.hooks === undefined ? {} : doc.hooks;
+  c.state = stateOf(hooks, want, table);
+  const dirty = setUp(hooks, want, c, table) || doc.hooks === undefined;
+  return finish(c, doc, hooks, dirty, false);
+}
+
+/** Removal's change to one folder's settings.json. `want` is null when any entry of ours counts as current. */
+function removeFrom(dir, want, table) {
+  const { c, doc } = readFolder(dir, table);
+  if (c.error || doc === null) return c;
+  c.state = stateOf(doc.hooks, want, table);
+  if (doc.hooks === undefined || Object.keys(doc.hooks).length === 0) return finish(c, doc, null, false, false);
+  const dirty = takeDown(doc.hooks, c, table);
+  // A `hooks` object this removal emptied goes with its member; one that was empty before stays.
+  return finish(c, doc, doc.hooks, dirty, dirty && Object.keys(doc.hooks).length === 0);
 }
 
 /**
@@ -597,15 +633,23 @@ function plan(dirs, hub, { commandFor, argvFor } = {}) {
 function planRemoval(dirs, hub) {
   let want = null;
   if (hub !== undefined) { checkHub(hub); want = () => entryFor(hub); }
-  return Array.from(dirs || [], dir => guarded(dir, () => {
-    const { c, doc } = readFolder(dir);
-    if (c.error || doc === null) return c;
-    c.state = stateOf(doc.hooks, want);
-    if (doc.hooks === undefined || Object.keys(doc.hooks).length === 0) return finish(c, doc, null, false, false);
-    const dirty = takeDown(doc.hooks, c);
-    // A `hooks` object this removal emptied goes with its member; one that was empty before stays.
-    return finish(c, doc, doc.hooks, dirty, dirty && Object.keys(doc.hooks).length === 0);
-  }));
+  return Array.from(dirs || [], dir => guarded(dir, () => removeFrom(dir, want, CLAUDE_TABLE)));
+}
+
+/**
+ * The same set-up and removal for another CLI's settings.json in this shape (Gemini CLI), by its own `table`
+ * (hooksTable). The records are not yet approved for writing: planProvider approves them. Never throws on a
+ * file's content: anything unexpected becomes an error record.
+ */
+function planSettings(table, dirs, want, mode) {
+  return Array.from(dirs || [], dir => {
+    try { return mode === 'remove' ? removeFrom(dir, want, table) : addIn(dir, want, table); } catch {
+      const c = blank(dir);
+      c.error = 'The file ' + c.file + ' ' + RULES.internal + ', so it was left unchanged.';
+      c.state = 'unreadable';
+      return c;
+    }
+  });
 }
 
 /** One line for the status bar, from the same per-file states. */
@@ -713,4 +757,4 @@ function apply(changes, options = {}) {
   return Array.from(changes || [], c => applyOne(c, io));
 }
 
-module.exports = { EVENTS, AGENT, FILE, MAX_BYTES, MAX_DEPTH, entryFor, isOurs, plan, planRemoval, planProvider, planBridge, apply, status, detectStyle, serialize, renameRetrying, rollUp };
+module.exports = { EVENTS, AGENT, FILE, MAX_BYTES, MAX_DEPTH, entryFor, isOurs, plan, planRemoval, planProvider, planBridge, apply, status, detectStyle, serialize, renameRetrying, rollUp, hooksTable, planSettings };

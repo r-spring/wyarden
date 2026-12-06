@@ -25,7 +25,7 @@
     'mcp.start', 'mcp.end', 'subagent.start', 'subagent.stop', 'wait.start', 'wait.end', 'session.info'];
   const TITLE_MAX = 120;       // a session's title, as its tab shows it; and the name of the workspace it works in
   const INFO = ['title', 'space', 'model', 'effort'];   // what session.info, and session.start, may say about a session besides its state
-  const AGENT_KINDS = ['claude', 'codex', 'grok', 'antigravity'];
+  const AGENT_KINDS = ['claude', 'codex', 'grok', 'antigravity', 'gemini'];
   const CLASSES = ['agent', 'subagent', 'tool', 'resource', 'mcp'];
   const CLASS_NAME = { agent: 'Agent', subagent: 'Subagent', tool: 'Tool', resource: 'Resource', mcp: 'MCP server', stack: 'Stack' };
   const RESOURCE_KINDS = ['file', 'url', 'context'];

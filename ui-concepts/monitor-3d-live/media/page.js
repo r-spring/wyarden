@@ -8,7 +8,7 @@
  *   - a double-click or Ctrl+Enter on a file or an address asks the host to open it, and on a session
  *     or one of its subagents asks the host to show that session's terminal or chat panel (only to show
  *     it: nothing is started or changed); a click tells the host what was selected, and on the agent of
- *     a Claude Code, Codex, Grok Build or Antigravity session also asks the host for that session's
+ *     a Claude Code, Codex, Grok Build, Antigravity or Gemini CLI session also asks the host for that session's
  *     thinking; a click changes nothing, and gives the inspector's whole readout at once;
  *   - the camera, the look and each look's theme, the pressed view buttons and the selection survive a
  *     reload through the webview's state, because VS Code destroys a hidden tab's page;
@@ -769,7 +769,7 @@
   const THOUGHTS_MAX = 40, THOUGHT_MAX = 12000;            // lib/thinking.js LIMITS: a message past them is not the host's
   const DATE_MAX = 8.64e15;                                // the latest time a Date holds; a later one would make N.clock throw
   /** The tools whose thinking the host reads: Claude Code's transcript, and the others' own records. */
-  const THINKING_KINDS = ['claude', 'codex', 'grok', 'antigravity'];
+  const THINKING_KINDS = ['claude', 'codex', 'grok', 'antigravity', 'gemini'];
   let thinkingBox = null, thinkingStatus = null, thinkingList = null;
   let watched = '';                                         // the agent whose thinking is asked for, or ''
   let watchedScope = null;
@@ -833,8 +833,8 @@
   }
   /**
    * The status line: counts and states only, never any of the text. Its words follow the watched agent's
-   * tool: Claude Code keeps a transcript; Codex, Grok Build and Antigravity keep records of their own, and
-   * the records of Grok Build and Antigravity cannot show reasoning that left no text.
+   * tool: Claude Code keeps a transcript; Codex, Grok Build, Antigravity and Gemini CLI keep records of their own,
+   * and the records of Grok Build, Antigravity and Gemini CLI cannot show reasoning that left no text.
    */
   function thinkingLine(m, kind) {
     const claude = kind === 'claude', codex = kind === 'codex';
@@ -848,7 +848,7 @@
     if (m.state === 'unrecorded') {
       if (claude) return 'Claude thought ' + plural(m.unrecorded, 'time', 'times') + ' here, and Claude Code recorded no text for it. It records the text for a session started with --thinking-display summarized.' + endOnly;
       if (codex) return 'Codex reasoned ' + plural(m.unrecorded, 'time', 'times') + ' here and kept no readable text for it. It keeps a summary only when its reasoning summaries are on (model_reasoning_summary), and not for every step.' + endOnly;
-      // Grok Build and Antigravity never send this state: their records cannot tell it. Should one come, no setting is named.
+      // Grok Build, Antigravity and Gemini CLI never send this state: their records cannot tell it. Should one come, no setting is named.
       return toolName(kind) + ' reasoned ' + plural(m.unrecorded, 'time', 'times') + ' here and kept no readable text for it.' + endOnly;
     }
     // Thinking further back than the part that was read is not "none": the line says only the end was read.
@@ -863,8 +863,8 @@
     if (m.state === 'unreadable') return claude ? 'This session\'s transcript could not be read. It is tried again.' : 'This session\'s record could not be read. It is tried again.';
     return 'The hub names no session for this node. It is asked again.';
   }
-  /** A tool's name as the status line says it: Grok's tool is Grok Build, as the collector line says. */
-  const toolName = kind => (kind === 'grok' ? 'Grok Build' : N.providerName(kind));
+  /** A tool's name as the status line says it: Grok's tool is Grok Build and Gemini's is Gemini CLI, as the collector line says. */
+  const toolName = kind => (kind === 'grok' ? 'Grok Build' : kind === 'gemini' ? 'Gemini CLI' : N.providerName(kind));
   /** The thoughts, newest first, as the host sends them. Rebuilt only when what is shown differs, so an identical answer changes no node. */
   function showThoughts(thoughts) {
     const items = thinkingList.children;
@@ -1060,7 +1060,8 @@
   /* ---------- the status line and the empty scene: text only, from the host's messages ---------- */
 
   const COMMAND = '“Wyarden 3D Monitor: Set Up Collectors…”';
-  const RESTART = { codex: 'Restart Codex and open /hooks to review Wyarden.', grok: 'Restart Grok Build.', antigravity: 'Restart Antigravity.' };
+  const RESTART = { codex: 'Restart Codex and open /hooks to review Wyarden.', grok: 'Restart Grok Build.', antigravity: 'Restart Antigravity.',
+    gemini: 'Restart Gemini CLI. It runs hooks only in folders it trusts.' };
   const collectorState = provider => state.hub?.collectors?.[provider];
   function collectorStep(provider) {
     const c = collectorState(provider);
@@ -1098,7 +1099,7 @@
     return Object.keys(RESTART).flatMap(provider => {
       const c = collectorState(provider);
       if (!c) return [];
-      const label = (provider === 'grok' ? 'Grok Build' : N.providerName(provider)) + ' collector: ';
+      const label = toolName(provider) + ' collector: ';
       if (c.state === 'installed' && c.silent) return [label + 'installed, but nothing has arrived from it while sessions worked.'];
       if (c.state === 'installed') return [label + 'installed.'];
       if (c.state === 'awaiting-approval') return [label + 'awaiting hook approval in /hooks.'];

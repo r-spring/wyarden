@@ -125,6 +125,24 @@ function antigravityFields(row, call, fields) {
   return {};
 }
 
+/**
+ * Gemini CLI: the toolCalls entry with this id in a message of type "gemini" (or in a `$set` of every message), written
+ * again whole each time the message changes: its name and arguments, and its result once it has one. The ids are
+ * Gemini CLI's own; its hooks name no call, so a call the monitor saw only from them is not found here.
+ */
+function geminiFields(row, call) {
+  const messages = Array.isArray(row.$set?.messages) ? row.$set.messages : [row];
+  for (const message of messages) {
+    if (message?.type !== 'gemini' || !Array.isArray(message.toolCalls)) continue;
+    const found = message.toolCalls.find(entry => sameCall(entry?.id, call));
+    if (!found) continue;
+    const shell = found.name === 'run_shell_command', args = found.args;
+    return { tool: found.name, shell, input: shell ? commandText(args?.command) : args, purpose: shell ? args?.description : undefined,
+      output: found.resultDisplay ?? found.result };
+  }
+  return {};
+}
+
 /** Past its window's end, this much is read for the results of calls the window started. */
 const AFTER = 1024 * 1024;
 /** A window that starts at a set place may grow to this before it goes back to the last 4 MiB. */
@@ -259,14 +277,16 @@ async function readCall(file, { agent, session, call, sub, inline, tool, finishe
   if (!isLocal(file)) return {};
   let fields = {};
   try {
-    const match = line => /tool_use|tool_result|tool_call|toolCallId|item_started|item_completed|function_call|"step_index"/.test(line);
+    const match = line => /tool_use|tool_result|tool_call|toolCallId|toolCalls|item_started|item_completed|function_call|"step_index"/.test(line);
     // An id made from a hash is not in the record's text, and Antigravity numbers its calls by step: every call line is read then.
     const named = line => (call.startsWith('id-') || agent === 'antigravity' || line.includes(call)) && match(line);
     const collect = async records => {
       for await (const row of records) {
         const next = agent === 'claude' ? claudeFields(row, { session, sub, inline }, call) :
           agent === 'codex' ? codexFields(row, session, call) :
-          agent === 'grok' ? grokFields(row, session, call, fields) : antigravityFields(row, call, fields);
+          agent === 'grok' ? grokFields(row, session, call, fields) :
+          agent === 'antigravity' ? antigravityFields(row, call, fields) :
+          agent === 'gemini' ? geminiFields(row, call) : {};
         for (const [name, value] of Object.entries(next)) if (value != null) fields[name] = value;
       }
     };

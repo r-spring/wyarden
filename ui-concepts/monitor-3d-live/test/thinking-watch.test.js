@@ -640,13 +640,14 @@ test('5e. a session of a tool that is not one of the four: nothing is posted, no
 const RECORD_FILE = {
   codex: '/home/example/.codex/sessions/2026/01/02/rollout-2026-01-02T03-00-00-' + SID + '.jsonl',
   grok: '/home/example/.grok/sessions/' + SID + '/updates.jsonl',
-  antigravity: '/home/example/.gemini/antigravity/brain/' + SID + '/transcript_full.jsonl'
+  antigravity: '/home/example/.gemini/antigravity/brain/' + SID + '/transcript_full.jsonl',
+  gemini: '/home/example/.gemini/tmp/project-a/chats/session-2026-01-02T03-00-' + SID.slice(0, 8) + '.jsonl'
 };
 const sessionOf = agent => ({ kind: 'session', agent, session: SID, cwd: '/home/example/proj', root: null, pid: 4242 });
 const recordOf = agent => ({ file: RECORD_FILE[agent], format: agent });
 
 test('9a. a Codex, Grok Build or Antigravity session: its record is asked for, read in its own format, and its thinking posted', async () => {
-  assert.deepEqual(RECORD_AGENTS, ['codex', 'grok', 'antigravity']);
+  assert.deepEqual(RECORD_AGENTS, ['codex', 'grok', 'antigravity', 'gemini']);
   for (const agent of RECORD_AGENTS) {
     const id = 'a:' + agent + ':' + SID;
     const w = fakeWatch({ hub: [sessionOf(agent)], records: [recordOf(agent)], answers: [answer([{ at: 2, text: 'Newer, ' + agent + '.' }, { at: 1, text: 'Older.' }])], stats: [{ size: 100, mtimeMs: 5000 }] });
