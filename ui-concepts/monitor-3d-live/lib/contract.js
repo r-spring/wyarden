@@ -52,7 +52,10 @@ $entry = $env:WYARDEN_ACL_ENTRY
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
 $folder = $env:WYARDEN_ACL_MODE -eq 'folder'
 $acl = if ($folder) { [IO.Directory]::GetAccessControl($entry) } else { [IO.File]::GetAccessControl($entry) }
-if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { exit 1 }
+$owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+# An elevated process (Run as administrator, or UAC turned off) makes its files owned by the Administrators group.
+$elevated = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($owner -ne $sid.Value -and !($elevated -and $owner -eq 'S-1-5-32-544')) { exit 1 }
 if ($env:WYARDEN_ACL_MODE -eq 'protect') {
   $acl.SetAccessRuleProtection($true, $false)
   foreach ($rule in $acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])) {
