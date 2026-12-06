@@ -1,4 +1,4 @@
-// lib/session-facts.js: a session's model and effort from each tool's own record, and nothing else from it.
+// lib/session-facts.js: a session's model, effort and context size from each tool's own record, and nothing else from it.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');

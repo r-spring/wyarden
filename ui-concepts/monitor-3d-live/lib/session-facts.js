@@ -1,4 +1,4 @@
-/* Wyarden 3D monitor: a session's model and effort, read from the tool's own record of it.
+/* Wyarden 3D monitor: a session's model, effort and context size, read from the tool's own record of it.
  *
  * Each tool writes them into its record. Seen on this machine on 30 November 2026:
  *   Claude Code 2.1.332: every reply in its transcript, {type: "assistant", effort, message: {model}}.
@@ -7,7 +7,8 @@
  *   Antigravity: every model call's {model} in its transcript; the level is part of the model's name.
  *
  * The newest wins: the last WINDOW bytes are read, and when they hold none (one long turn), the first WINDOW.
- * Only the two fields leave this file, and only in the shape of a name; nothing else of a record is kept.
+ * Only the model and effort leave this file, and only in the shape of a name, with the context's token counts (CONTEXT below);
+ * nothing else of a record is kept.
  * The path is the caller's (the hub's session file entry, or lib/thinking-records.js recordOf); it is checked
  * as lib/thinking.js checks one before the disk is touched. readFacts never rejects: {} is "nothing found".
  *
@@ -111,7 +112,7 @@ async function readFacts(file, agent) {
     if (!st.isFile()) return {};
     // The context is in the record's last lines, as a model name is (Grok Build's, in updates.jsonl, not its summary).
     const tail = (await readRange(file, Math.max(0, st.size - WINDOW), Math.min(WINDOW, st.size))).toString('utf8');
-    const context = newestContext(tail, CONTEXT[agent]) || {};
+    const context = (CONTEXT[agent] && newestContext(tail, CONTEXT[agent])) || {};   // a provider with no picker says no context
     if (agent === 'grok') {
       const summary = path.join(path.dirname(file), GROK_SUMMARY), sst = await fs.promises.stat(summary).catch(() => null);
       return Object.assign(sst && sst.isFile() && sst.size <= WINDOW ? clean(pick(JSON.parse(await fs.promises.readFile(summary, 'utf8')))) : {}, context);

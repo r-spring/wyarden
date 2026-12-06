@@ -1413,7 +1413,7 @@ describe('the looks in a headless browser', () => {
       buttons: [...document.querySelectorAll('#look-panel button[data-look]')].map(b => ({ id: b.dataset.look, text: b.querySelector('.look-label').textContent, tag: (b.querySelector('.look-tag') || {}).textContent || '', stub: b.dataset.stub === 'true', pressed: b.getAttribute('aria-pressed'), label: b.getAttribute('aria-label') || '', disabled: b.disabled })),
       groups: [...document.querySelectorAll('#look-panel .look-group')].map(g => ({ name: g.getAttribute('aria-label'), role: g.getAttribute('role'), shown: g.querySelector('.group-name').textContent, ids: [...g.querySelectorAll('button[data-look]')].map(b => b.dataset.look) })),
       elsewhere: document.querySelectorAll('button[data-look]').length - document.querySelectorAll('#look-panel button[data-look]').length,
-      editing: document.querySelectorAll('select, input:not([type=color]), textarea, form, [contenteditable]').length,
+      editing: document.querySelectorAll('select, input:not([type=color]):not(#find-input), textarea, form, [contenteditable]').length,
       prev: document.getElementById('look-prev').getAttribute('aria-label'), next: document.getElementById('look-next').getAttribute('aria-label'),
       nameTag: document.getElementById('look-name').tagName, expanded: document.getElementById('look-name').getAttribute('aria-expanded'), hidden: document.getElementById('look-panel').hidden
     })`);
@@ -1431,7 +1431,7 @@ describe('the looks in a headless browser', () => {
       assert.equal(b.pressed, String(b.id === 'nexus'), b.id);
     }
     assert.equal(page.elsewhere, 0, 'no look button outside the list');
-    assert.equal(page.editing, 0, 'no select, textarea, form or contenteditable, and no input but the colour pickers under the gear');
+    assert.equal(page.editing, 0, 'no select, textarea, form or contenteditable, and no input but the colour pickers under the gear and the find box');
     assert.deepEqual([page.prev, page.next, page.nameTag, page.expanded, page.hidden], ['Previous look', 'Next look', 'BUTTON', 'false', true]);
     await noErrors('at load');
   });
