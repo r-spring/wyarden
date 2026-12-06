@@ -771,7 +771,8 @@ function createHubCore(options = {}) {
     return {
       epoch, upMs: now() - started, role: info.role, windows: windows.size, workspaces: workspaces.size,
       sessions: { known: sessions.size, shown, hidden, elsewhere }, events: Object.assign({}, counts), sources,
-      tails: info.tails, lastHookAt, hookAt: Object.assign({}, hookAt), unheard, off: info.off.slice(), seq
+      tails: info.tails, lastHookAt, hookAt: Object.assign({}, hookAt), unheard, off: info.off.slice(), seq,
+      ...(info.build ? { build: info.build } : {})
     };
   };
 

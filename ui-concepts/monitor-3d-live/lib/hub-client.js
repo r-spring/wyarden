@@ -18,8 +18,13 @@ const TIMINGS = {
   blockedMs: 10000,                  // another program holds the port: try again this often
   helloMs: 5000,                     // a 200 with no hello line in this time is not our hub
   workerCloseMs: 2000,               // a worker that does not close in this time is terminated
-  requestMs: 5000                    // update, resolve and status
+  requestMs: 5000,                   // update, resolve and status
+  // A hub that hands over to a newer window: that window attaches again after takeoverMs and starts the new hub;
+  // every other window waits handoverMs, so an older one does not start the old hub again first.
+  takeoverMs: 150, handoverMs: 1500
 };
+const MAX_HANDOVERS = 3;             // asked for in HANDOVER_SPAN_MS; past that, the window stays a client of the older hub
+const HANDOVER_SPAN_MS = 10 * 60 * 1000;
 const MAX_LINE = 64 * 1024 * 1024;
 const STATES = ['connecting', 'up', 'blocked', 'stopped'];
 const className = error => (error && error.constructor && error.constructor.name) || typeof error;
@@ -31,6 +36,8 @@ function createHubClient(options = {}) {
   const hubOptions = Object.assign({}, options.hubOptions);   // passed to the hub this host starts (tests)
   const win = Object.assign({ id: '', app: '', name: '', pid: process.pid, folders: [] }, options.window);
   let scope = options.scope === undefined ? null : options.scope;
+  const build = typeof options.build === 'string' ? options.build : contract.BUILD;      // this extension's version (tests give their own)
+  let handovers = [], takingOver = false;      // when this window asked hubs to hand over; whether the last one said yes
 
   let state = null, stopped = false, started = false;
   let req = null, retryTimer = null, helloTimer = null;
@@ -76,7 +83,7 @@ function createHubClient(options = {}) {
   function startLocalHub(hub) {
     if (starting || stopped) return;
     starting = true;
-    const data = Object.assign({}, hubOptions, { wyardenHub: true, home: options.home, hub });
+    const data = Object.assign({}, hubOptions, { wyardenHub: true, home: options.home, hub, build });
     let w;
     try {
       const { Worker } = require('node:worker_threads');
@@ -117,7 +124,10 @@ function createHubClient(options = {}) {
     starting = true;
     let startHub;
     try { ({ startHub } = require('./hub-server.js')); } catch (error) { starting = false; log('error', 'the hub cannot load: ' + className(error)); later(attach, timings.blockedMs); return; }
-    startHub(Object.assign({}, hubOptions, { home: options.home, hub, log: (level, message) => log(level, 'hub: ' + message) })).then(h => {
+    let mine = null;
+    const handedOver = () => { if (localHub === mine) { localHub = null; client.role = 'client'; } };
+    startHub(Object.assign({}, hubOptions, { home: options.home, hub, build, onHandover: handedOver, log: (level, message) => log(level, 'hub: ' + message) })).then(h => {
+      mine = h;
       starting = false;
       if (stopped) { h.close(); return; }
       localHub = h; client.role = 'hub';
@@ -213,9 +223,11 @@ function createHubClient(options = {}) {
             gotHello = true; failures = 0; attachVersion = sent;
             if (helloTimer) { clearTimeout(helloTimer); helloTimer = null; }
             setState('up');
-            emit({ type: 'hello', v: 1, epoch: message.epoch, pid: message.pid });
+            emit({ type: 'hello', v: 1, epoch: message.epoch, pid: message.pid, build: message.build });
             // Changes made while the attach was on its way go out now, in order.
             if (version !== attachVersion) send({ folders: win.folders, scope }, false);
+            // A hub from an older build (after an update, in a window not yet reloaded) hands over to this one.
+            if (contract.newerBuild(build, message.build)) askHandover(message.build);
             continue;
           }
           if (!message || typeof message !== 'object' || typeof message.type !== 'string') continue;
@@ -223,6 +235,8 @@ function createHubClient(options = {}) {
             r.destroy(); lost('bye');
             // A hub with no room for this window says so: asking again at once would only be refused again, several times a second.
             if (message.why === 'too-many-windows') later(attach, timings.blockedMs);
+            // The window the hub handed over to starts the new hub; the others give it the time to.
+            else if (message.why === 'handover') { later(attach, takingOver ? timings.takeoverMs : timings.handoverMs); takingOver = false; }
             return;
           }
           emit(message);
@@ -266,6 +280,18 @@ function createHubClient(options = {}) {
       r.on('timeout', () => r.destroy());
       r.on('error', error => { log('warn', path + ' failed: ' + (error.code || className(error))); finish(null); });
       r.end(body);
+    });
+  }
+  /** Ask an older hub to hand over: a few times in ten minutes at most, so two windows can never pass it back and forth for long. */
+  function askHandover(hubBuild) {
+    const t = Date.now();
+    handovers = handovers.filter(at => t - at < HANDOVER_SPAN_MS);
+    if (handovers.length >= MAX_HANDOVERS || takingOver) return;
+    handovers.push(t);
+    takingOver = true;                 // set first: the hub's bye can arrive before its answer
+    request('POST', '/v1/handover', { build }).then(answer => {
+      if (answer && answer.ok === true) log('info', 'the hub, build ' + hubBuild + ', hands over to this window, build ' + build);
+      else takingOver = false;
     });
   }
   function send(change, remember) {

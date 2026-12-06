@@ -90,6 +90,27 @@ test('the first client becomes the hub, the second attaches as a client, and the
   await a.stop();                                         // a second stop is harmless
 });
 
+test('a window with a newer build takes the hub over from an older one, and the older window attaches to it', async t => {
+  const s = await setup(t);
+  const a = s.make('A', [ONE], { build: '1.0.9' });
+  a.start();
+  await until(() => a.state === 'up' && a.role === 'hub', 5000, 'A the hub');
+  const b = s.make('B', [TWO], { build: '1.0.10' });
+  b.start();
+  await until(() => b.role === 'hub' && b.state === 'up', 5000, 'B to take over');
+  await until(() => a.role === 'client' && a.state === 'up', 5000, 'A to attach to B\'s hub');
+  assert.equal((await a.status()).build, '1.0.10');
+  assert.deepEqual(b.messages.filter(m => m.type === 'hello').map(m => m.build), ['1.0.9', '1.0.10'], 'a hello from each hub, with its build');
+  await until(() => keysOf(b).join() === [kOne, kTwo].sort().join(), 3000, 'both folders in the new hub\'s list');
+  // A window of the same build, or an older one, asks nothing.
+  const c = s.make('C', [ONE], { build: '1.0.9' });
+  c.start();
+  await until(() => c.state === 'up', 5000, 'C up');
+  await delay(300);
+  assert.deepEqual([a.role, b.role, c.role], ['client', 'hub', 'client']);
+  assert.equal(b.messages.filter(m => m.type === 'hello').length, 2, 'B stayed on its own hub');
+});
+
 test('a port held by a foreign HTTP server that answers 200 with junk gives blocked', async t => {
   const s = await setup(t);
   const foreign = http.createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<html>junk</html>'); });

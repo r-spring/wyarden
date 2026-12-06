@@ -462,8 +462,21 @@ function safeName(value) {
   return fits ? text : 'unnamed-' + short(value, 6);
 }
 
+/* ---------- the build ---------- */
+
+/** This extension's version. The hub says it in its hello; a window with a newer one asks the hub to hand over. */
+const BUILD = (() => { try { return String(require('../package.json').version || ''); } catch { return ''; } })();
+/** True when build `a` is newer than build `b` ("0.6.10" is newer than "0.6.9"); false when either is not three numbers. */
+function newerBuild(a, b) {
+  const parts = v => (typeof v === 'string' && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(v) ? v.split('.').map(Number) : null);
+  const x = parts(a), y = parts(b);
+  if (!x || !y) return false;
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+
 module.exports = {
-  VERSION, MARK, AGENTS, ALL, ELSEWHERE, LIMITS,
+  VERSION, MARK, AGENTS, ALL, ELSEWHERE, LIMITS, BUILD, newerBuild,
   monitorHome, hubFile, readHubFile, ensureHubFile, validHub, token,
   checkedEntry, protectMonitorFile,
   hookPath, hookUrl, isHookUrl,

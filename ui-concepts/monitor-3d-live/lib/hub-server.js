@@ -124,9 +124,10 @@ function startHub(options = {}) {
     }
     if (!normaliser && !off.includes('createNormaliser')) off.push('createNormaliser');
     const epoch = crypto.randomBytes(4).toString('hex');
+    const build = typeof options.build === 'string' ? options.build : contract.BUILD;      // the extension's version (tests give their own)
     const core = createHubCore({ normaliser: normaliser || undefined, now: Date.now, schedule, log, epoch, rootInfo: contract.rootInfo,
       lingerMs: options.lingerMs, silentMs: options.silentMs, goneAfter: options.goneAfter });
-    core.setInfo({ role: options.role === 'worker' ? 'worker' : 'thread', off });
+    core.setInfo({ role: options.role === 'worker' ? 'worker' : 'thread', off, build });
 
     // A signed header is good once, and only near its own time: a header another program recorded is no use later.
     const seen = new Map();          // nonce -> when it was used, oldest first
@@ -141,6 +142,7 @@ function startHub(options = {}) {
     const sockets = new Set();
     const tails = new Map();         // session key -> tail
     let flushQueued = false, closing = false, discoveryTimer = null, tailTimer = null;
+    let api = null, byeWhy;          // what startHub gives back, once it listens; why the windows are told bye
     let wsCancel = null, lastWsFlush = 0;
 
     /* ---------- messages to windows: batched per turn of the event loop ---------- */
@@ -459,7 +461,7 @@ function startHub(options = {}) {
         req.socket.setNoDelay(true);
         req.socket.setTimeout(0);
         // The proof answers this request's nonce: only a holder of the control token can make it.
-        res.write(JSON.stringify({ type: 'hello', v: 1, epoch, pid: process.pid, proof: contract.hubProof(hub.control, nonce) }) + '\n');
+        res.write(JSON.stringify({ type: 'hello', v: 1, epoch, pid: process.pid, build, proof: contract.hubProof(hub.control, nonce) }) + '\n');
         const id = contract.safeId(win.id) || 'w-' + crypto.randomBytes(4).toString('hex');
         const old = conns.get(id);
         const conn = { id, res, pending: [], progressAt: Date.now(), actions: win.actions === true };
@@ -570,6 +572,16 @@ function startHub(options = {}) {
           });
         }
         if (req.method === 'POST' && pathname === '/v1/resolve') return control(req, res, nonce, body => core.resolve(body.target, body.window));
+        // A window with a newer build: this hub closes, after its answer has gone, and that window starts the hub.
+        if (req.method === 'POST' && pathname === '/v1/handover') {
+          return control(req, res, nonce, body => {
+            if (closing || !api || !contract.newerBuild(body.build, build)) return { ok: false };
+            log('info', 'a window with build ' + body.build + ' takes over the hub from build ' + build);
+            byeWhy = 'handover';
+            res.once('finish', () => api.close().then(() => { if (typeof options.onHandover === 'function') options.onHandover(); }));
+            return { ok: true };
+          });
+        }
         if (req.method === 'GET' && pathname === '/v1/status') return json(res, 200, core.status(), nonce);
         return notFound(res);
       } catch (error) {
@@ -614,8 +626,8 @@ function startHub(options = {}) {
       server.on('error', error => log('error', 'the listener failed: ' + className(error)));
       log('info', 'the hub listens on port ' + port + (off.length ? '; off: ' + off.join(', ') : ''));
       let closed = null;
-      resolve({
-        port, core, epoch, address: { address: address.address, family: address.family, port: address.port },
+      resolve(api = {
+        port, core, epoch, build, address: { address: address.address, family: address.family, port: address.port },
         settings: { headersTimeout: server.headersTimeout, requestTimeout: server.requestTimeout, keepAliveTimeout: server.keepAliveTimeout, maxConnections: server.maxConnections },
         /** Stop timers and tails, say bye on every window's line, and free the port. */
         close() {
@@ -632,7 +644,7 @@ function startHub(options = {}) {
               conns.delete(conn.id);
               try {
                 const rest = conn.pending.map(m => JSON.stringify(m) + '\n').join('');
-                conn.res.end(rest + JSON.stringify({ type: 'bye' }) + '\n');
+                conn.res.end(rest + JSON.stringify(byeWhy ? { type: 'bye', why: byeWhy } : { type: 'bye' }) + '\n');
               } catch { /* gone already */ }
             }
             for (const socket of sockets) socket.end();
@@ -660,8 +672,9 @@ function runWorker(workerThreads) {
   });
   startHub({
     home: workerData.home, hub: workerData.hub, role: 'worker', timings: workerData.timings, limits: workerData.limits,
-    userHome: workerData.userHome, env: workerData.env, lingerMs: workerData.lingerMs,
-    log: (level, message) => post({ type: 'log', level, message })
+    userHome: workerData.userHome, env: workerData.env, lingerMs: workerData.lingerMs, build: workerData.build,
+    log: (level, message) => post({ type: 'log', level, message }),
+    onHandover: () => { closing = true; finish(); }          // the hub closed for a newer window's: this worker ends
   }).then(started => {
     hub = started;
     if (closing) { hub.close().then(finish, finish); return; }
