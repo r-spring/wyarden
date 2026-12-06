@@ -49,7 +49,7 @@ Replace the whole stub by this, and leave out `stub`. Keep the first and last li
 | `muted` | Quiet text; a caption's second line. |
 | `accent` | A pressed button, the focus ring, the selected row. |
 | `cls: { agent, subagent, tool, resource, mcp }` | A class's colour: its shapes, its floor, its calls. |
-| `provider: { claude, codex, grok, antigravity }` (optional) | With it, an agent and its subagents take their provider's colour and the legend lists the four. Without it they take `cls.agent` and `cls.subagent`. |
+| `provider: { claude, codex, grok, antigravity, gemini }` (optional) | With it, an agent and its subagents take their provider's colour and the legend lists the five. Without it they take `cls.agent` and `cls.subagent`. |
 | `floor: { agent, mcp, tool, resource }` (optional) | Another colour for a floor than its class's. |
 | `state: { needs, failed, working, unclear, idle, done }` | The colour of each state's mark. A mark is all a state ever colours. |
 | `clash` | The arc between two sessions that wrote one file. |

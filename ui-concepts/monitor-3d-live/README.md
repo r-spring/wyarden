@@ -1,6 +1,6 @@
 # Wyarden 3D Monitor
 
-**See your coding agents at work.** Wyarden draws live Claude Code, Codex, Grok Build and Antigravity sessions as a 3D scene across your open editor windows. Follow calls to tools, files, folders, addresses and MCP servers, then jump from an agent to the editor window where it is working.
+**See your coding agents at work.** Wyarden draws live Claude Code, Codex, Grok Build, Antigravity and Gemini CLI sessions as a 3D scene across your open editor windows. Follow calls to tools, files, folders, addresses and MCP servers, then jump from an agent to the editor window where it is working.
 
 ![Four synthetic sessions in Wyarden’s NEXUS view, with call lines from agents to tools and files](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-overview.webp)
 

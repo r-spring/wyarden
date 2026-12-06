@@ -25,6 +25,7 @@
 - macOS, experimental: the monitor finds idle Codex, Grok Build and Antigravity sessions on a Mac too, as it does on Linux, from the process list and the session files each process holds open. It has not been tried on a real Mac yet. Tests run on macOS as well, but a failure there does not stop a release yet.
 - After an update, the first window you reload takes the hub over from a window that still runs the older version, so you no longer have to reload every window for the new hub. This works from 0.6.10 on: a 0.6.9 hub stays until its own window reloads.
 - With your system set to reduce motion, the **Motion** button reads **Motion off**, with the reason in its tooltip. Before, its longer label cut the look’s name short in a narrow tab.
+- Gemini CLI is a fifth provider. A session shows while its record in `~/.gemini/tmp` changes, with its conversation, commands, thinking, model and edits. **Set Up Collectors…** adds command hooks to `~/.gemini/settings.json` for its calls and turns; they never approve or deny a call, and Gemini CLI runs them only in folders it trusts. Antigravity’s files are not touched.
 
 ## 0.6.9
 

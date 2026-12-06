@@ -5,7 +5,7 @@
 <h1 align="center">Wyarden 3D Monitor</h1>
 
 <p align="center"><strong>See your coding agents at work.</strong></p>
-<p align="center">Follow Claude Code, Codex, Grok Build and Antigravity across your open editor windows.</p>
+<p align="center">Follow Claude Code, Codex, Grok Build, Antigravity and Gemini CLI across your open editor windows.</p>
 
 <p align="center">
   <strong><a href="https://marketplace.visualstudio.com/items?itemName=r-spring.wyarden-monitor-3d">Install in VS Code</a></strong> ·
