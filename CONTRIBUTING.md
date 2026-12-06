@@ -17,11 +17,15 @@ npm install --no-save --ignore-scripts --prefix "$types" @types/node@22.20.7
 npx --yes -p typescript@5.9.3 tsc -p ui-concepts/monitor-3d-live/jsconfig.json --typeRoots "$types/node_modules/@types"
 ```
 
-The **Tests** workflow runs the same tests on Linux and Windows for every push and pull request. [Tests workflow](https://github.com/r-spring/wyarden/actions/workflows/test.yml)
+The **Tests** workflow runs the same tests on Linux, Windows and macOS for every push and pull request. A failure on macOS does not fail the workflow yet: macOS support is experimental. [Tests workflow](https://github.com/r-spring/wyarden/actions/workflows/test.yml)
 
 Use synthetic session events in tests and examples. If you test manually, install the built VSIX in a separate editor profile and use a disposable local workspace. Describe the host, provider, and exact steps in the pull request.
 
 Keep the per-session data filters and loopback-only hub intact. Preserve attribution in adapted files. Discuss bigger runtime or privacy changes in an issue before implementing them. [Issues](https://github.com/r-spring/wyarden/issues) · [Code of conduct](https://github.com/r-spring/wyarden/blob/main/CODE_OF_CONDUCT.md) · [Private security reporting](https://github.com/r-spring/wyarden/security/advisories/new)
+
+## Looks and themes
+
+The 20 looks and 21 themes are frozen: add no look or theme until the owner lifts the freeze (decided December 2026). Every new kind of node, state or mark has to be drawn by every look, and `test/looks.test.js` checks each one, so the looks are the costliest part of a change to the scene. Which looks to retire is the owner's choice: Wyarden has no telemetry to say which ones are used.
 
 ## Release a build
 
