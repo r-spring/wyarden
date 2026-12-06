@@ -1145,6 +1145,30 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(h.errors, []);
   });
 
+  it('29. a replay tab shows the whole session, steps back to nothing and forward again, and says nothing to the host', T, async () => {
+    const fx = require('./fixtures/replay-record.js'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wym-replay-'));
+    try {
+      const { file, session } = fx.write(dir);
+      const read = await require('../lib/replay.js').readReplay(file, session);
+      await h.open({ replay: { title: 'Fix the invented bug', events: read.events, cut: false, kind: 'dark' } });
+      await sleep(400);
+      const n = read.events.length;
+      const at = () => h.eval(`({ sessions: Monitor3D.model.sessions.size, tools: [...Monitor3D.model.nodes.values()].filter(x => x.cls === 'tool').length,
+        slider: document.getElementById('replay-at').value, max: document.getElementById('replay-at').max, readout: document.getElementById('replay-time').textContent,
+        note: document.querySelector('.replay-note').textContent, offer: !document.getElementById('demo-offer').hidden, posted: window.__posted.length })`);
+      const whole = await at();
+      assert.deepEqual([whole.sessions, whole.slider, whole.max, whole.offer, whole.posted], [1, String(n), String(n), false, 0], JSON.stringify(whole));
+      assert.ok(whole.tools >= 2 && whole.note.includes('Fix the invented bug') && whole.readout.endsWith(n + ' of ' + n), JSON.stringify(whole));
+      await h.eval('WyReplay.seek(0)');
+      await sleep(200);
+      assert.equal((await at()).sessions, 0, 'back to the start: nothing yet');
+      await h.eval(`WyReplay.seek(${n})`);
+      await sleep(200);
+      assert.equal((await at()).sessions, 1, 'and forward again');
+      assert.deepEqual(h.errors, []);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it('screenshots of NEXUS in both its themes at 1280 x 720, with 4 agents and three workspace chips', T, async () => {
     const wanted = process.env.WYARDEN_PAGE_SHOTS, dir = wanted ? path.resolve(wanted) : fs.mkdtempSync(path.join(os.tmpdir(), 'wym-shots-'));
     fs.mkdirSync(dir, { recursive: true });

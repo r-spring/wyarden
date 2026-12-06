@@ -192,6 +192,9 @@ function activate(context) {
   const open = () => { void refreshCollectors(); return view.show(); };
   context.subscriptions.push(vscode.commands.registerCommand('wyardenMonitor.open', open));
   context.subscriptions.push(vscode.commands.registerCommand('wyardenMonitor.demo', () => view.showDemo()));
+  context.subscriptions.push(vscode.commands.registerCommand('wyardenMonitor.replay', () => view.pickReplay().catch(error => {
+    void vscode.window.showWarningMessage('3D Monitor: the replay could not be opened (' + error.message + ').');
+  })));
   context.subscriptions.push(vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, {
     async deserializeWebviewPanel(panel) { void refreshCollectors(); view.restore(panel); }
   }));

@@ -69,8 +69,9 @@ const str = v => (typeof v === 'string' && v ? v : undefined);
 /**
  * One record, followed. `agent` is the subagent whose record it is: its lines are a subagent's, and its payloads
  * carry `agent_id`. `from` starts at that byte with no replay: the record is new, or was read up to there.
+ * `cap` is the most bytes one poll reads before it jumps: READ_CAP, but lib/replay.js reads a whole record in one poll.
  */
-function followFile(file, { session, cwd, lookback = 262144, replay = 150, agent, from } = {}) {
+function followFile(file, { session, cwd, lookback = 262144, replay = 150, agent, from, cap = READ_CAP } = {}) {
   const back = Math.max(0, Math.min(Number.isFinite(lookback) ? Math.floor(lookback) : 262144, READ_CAP));
   const replayMax = Number.isInteger(replay) && replay >= 0 ? replay : 150;
   const given = Number.isSafeInteger(from) && from >= 0;
@@ -274,7 +275,7 @@ function followFile(file, { session, cwd, lookback = 262144, replay = 150, agent
       if (first) return restart(size);
       if (size === pos) return [];
       if (size < pos) return restart(size); // shrank: rewritten, so read again from its end
-      if (size - pos > READ_CAP) { tail.jumps++; return restart(size); }
+      if (size - pos > cap) { tail.jumps++; return restart(size); }
       const buf = readRange(pos, size - pos);
       pos += buf.length;
       return follow(takeLines(buf));
@@ -435,4 +436,4 @@ function createTail(file, options = {}) {
   return main;
 }
 
-module.exports = { createTail, READ_CAP, MAX_OPEN };
+module.exports = { createTail, followFile, READ_CAP, MAX_OPEN };

@@ -22,6 +22,7 @@ const C = require('./contract.js');
 const actions = require('./actions.js');
 const { callRequest, readCall, subagentRecord } = require('./call-details.js');
 const { readFileHistory } = require('./file-history.js');
+const replay = require('./replay.js');
 const { readSession } = require('./session-content.js');
 const thinking = require('./thinking.js');
 const { checkThinking, createWatch } = require('./thinking-watch.js');
@@ -29,6 +30,7 @@ const { checkThinking, createWatch } = require('./thinking-watch.js');
 const LEGACY_VIEW_TYPE = 'wyardenMonitor.view';
 const VIEW_TYPE = 'wyardenMonitor.window';
 const DEMO_TYPE = 'wyardenMonitor.demo';
+const REPLAY_TYPE = 'wyardenMonitor.replay';
 const SCOPE_KEY = 'wyardenMonitor.scope';
 const HUB_STATES = ['connecting', 'up', 'blocked', 'stopped'];
 const THEMES_SETTING = 'wyardenMonitor.themes';
@@ -192,12 +194,21 @@ class MonitorView {
     panel.onDidChangeViewState(() => { if (!panel.visible) this.pause(); });
     panel.onDidDispose(() => { if (this.panel === panel) { this.panel = undefined; this.pause(); } });
   }
+  /** The page: the live monitor's; with demo true, the demo's; with { replay }, a replay's (media/replay-host.js), its events in the page as data. */
   html(webview, demo = false) {
     const media = this.vscode.Uri.joinPath(this.context.extensionUri, 'media');
     const template = fs.readFileSync(path.join(this.context.extensionPath, 'media', 'page.html'), 'utf8');
     const nonce = crypto.randomBytes(18).toString('base64url'), base = webview.asWebviewUri(media).toString().replace(/\/+$/, '');
     const page = fillTemplate(template, { csp: policy(nonce), nonce, base });
     if (!demo) return page;
+    if (demo && typeof demo === 'object' && demo.replay) {
+      const script = '<script nonce="' + nonce + '" src="' + base + '/page.js"></script>';
+      if (!page.includes(script)) throw new Error('the replay page cannot be made');
+      // A data block is not run. Every "<" is written as <, so no text in it can end the block.
+      const data = JSON.stringify(demo.replay).replace(/</g, '\\u003c');
+      return page.replace(script, '<script type="application/json" id="replay-data">' + data + '</script>\n' +
+        '<script nonce="' + nonce + '" src="' + base + '/replay-host.js"></script>\n' + script);
+    }
     // The demo plays its story through demo-host.js, which stands where the extension stands, ahead of page.js.
     // lib/inspection.js, the inspector's own presentation rules, is CommonJS: it is wrapped, not changed.
     const inspection = fs.readFileSync(path.join(this.context.extensionPath, 'lib', 'inspection.js'), 'utf8');
@@ -216,6 +227,35 @@ class MonitorView {
     this.demoPanel = panel;
     panel.webview.html = this.html(panel.webview, true);
     panel.onDidDispose(() => { if (this.demoPanel === panel) this.demoPanel = undefined; });
+  }
+  /**
+   * Replay a Recent Session…: the Claude Code sessions that have ended, newest first, from their records on disk
+   * (lib/replay.js). The one chosen opens in a tab of its own, which answers itself as the demo's does.
+   */
+  async pickReplay() {
+    const vscode = this.vscode, recent = await replay.listRecent();
+    if (!recent.length) { void vscode.window.showInformationMessage('3D Monitor: no ended Claude Code session was found to replay.'); return; }
+    const time = at => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const items = recent.map(r => ({ label: r.title || r.folder || 'Claude Code session', description: [r.title && r.folder, 'ended ' + time(r.at)].filter(Boolean).join(' · '), entry: r }));
+    const pick = await vscode.window.showQuickPick(items, { title: 'Replay a recent session', placeHolder: 'Claude Code sessions that have ended, newest first', matchOnDescription: true });
+    if (!pick) return;
+    let read;
+    try { read = await replay.readReplay(pick.entry.file, pick.entry.session); } catch (error) {
+      void vscode.window.showWarningMessage('3D Monitor: the session could not be read (' + error.message + ').');
+      return;
+    }
+    if (!read.events.length) { void vscode.window.showInformationMessage('3D Monitor: that session made no tool calls to replay.'); return; }
+    this.showReplay(pick.label, read);
+  }
+  /** A replay in a tab of its own: nothing it says reaches this extension or the hub, and nothing is posted to it. */
+  showReplay(title, read) {
+    const kind = this.vscode.window.activeColorTheme.kind, K = this.vscode.ColorThemeKind;
+    const config = this.vscode.workspace && typeof this.vscode.workspace.getConfiguration === 'function' ? this.vscode.workspace.getConfiguration() : null;
+    const panel = this.vscode.window.createWebviewPanel(REPLAY_TYPE, '3D Monitor: Replay · ' + C.cleanText(title, 40), this.vscode.ViewColumn.Active, this.options());
+    panel.webview.html = this.html(panel.webview, { replay: {
+      title: C.cleanText(title, 80), events: read.events, cut: read.cut,
+      kind: kind === K.Light || kind === K.HighContrastLight ? 'light' : 'dark', themes: config ? config.get(THEMES_SETTING, null) : null
+    } });
   }
   /** No page is there to draw: ask the hub for nothing. */
   pause() {

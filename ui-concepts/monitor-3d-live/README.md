@@ -7,7 +7,7 @@
 ## Get started
 
 1. In VS Code or VSCodium, open the project folder where your agent is working. Add a sibling Git worktree as a separate workspace folder if the agent runs there.
-2. Click **3D Monitor** in the status bar or press **F1** and run **Wyarden 3D Monitor: Open**. Pick a workspace chip or **All**. To see it at work before your own agents run, run **Wyarden 3D Monitor: Show Demo**.
+2. Click **3D Monitor** in the status bar or press **F1** and run **Wyarden 3D Monitor: Open**. Pick a workspace chip or **All**. To see it at work before your own agents run, run **Wyarden 3D Monitor: Show Demo**. To look back at a Claude Code session that has ended, run **Wyarden 3D Monitor: Replay a Recent Session…**.
 3. Ask the agent to read a project file. For direct tool events, run **Wyarden 3D Monitor: Set Up Collectors…**, review the preview, and restart the provider. In Codex, open `/hooks` and review and approve the Wyarden entries.
 
 Wyarden supports Windows and Linux with VS Code 1.88 or later, VSCodium, and equivalent Code – OSS builds. macOS support is experimental. After updating, reload each editor window when its active work is finished. Check provider setup and approval under **Wyarden 3D Monitor: Status**. [Illustrated setup and troubleshooting](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md)

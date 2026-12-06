@@ -1189,7 +1189,7 @@
     setText(box, text);
     box.hidden = !text;
     // With no session anywhere, the demo is one click away (not inside the demo itself).
-    $('demo-offer').hidden = !(state.snapshots && state.scope === 'all' && !model.sessions.size && !model.overflow.size) || document.documentElement.dataset.demo === 'on';
+    $('demo-offer').hidden = !(state.snapshots && state.scope === 'all' && !model.sessions.size && !model.overflow.size) || document.documentElement.dataset.demo === 'on' || document.documentElement.dataset.replay === 'on';
   }
   $('demo-offer').addEventListener('click', () => feed.post({ type: 'demo' }));
 

@@ -125,6 +125,13 @@ canvas#scene:focus-visible { outline-offset: -3px; }
 .demo-banner { position: absolute; left: 8px; bottom: 8px; z-index: 15; max-width: calc(100% - 16px); margin: 0; padding: 3px 8px; border: 1px dashed var(--accent);
   border-radius: var(--radius, 3px); background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--ink); font-size: 11px; pointer-events: none; }
 .demo-offer { position: absolute; left: 50%; top: calc(42% + 28px); transform: translateX(-50%); }
+/* A replay (replay-host.js): what it is, and the bar that steps through it, along the scene's foot. */
+.replay-bar { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 15; padding: 4px 8px; border: 1px dashed var(--accent); border-radius: var(--radius, 3px);
+  background: color-mix(in srgb, var(--panel) 92%, transparent); color: var(--ink); font-size: 11px; }
+.replay-note { margin: 0 0 4px; }
+.replay-controls { display: flex; align-items: center; gap: 8px; }
+.replay-controls input[type=range] { flex: 1; min-width: 60px; accent-color: var(--accent); }
+.replay-controls output { white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* Find a node by name (Ctrl+F or /): over the scene's top left corner, so opening it never changes the scene's size. */
 .find { position: absolute; z-index: 20; top: 8px; left: 8px; width: min(360px, calc(100% - 16px)); padding: 6px; background: var(--panel);
   border: 1px solid var(--line); border-radius: var(--radius, 3px); box-shadow: 0 8px 22px #0006; }

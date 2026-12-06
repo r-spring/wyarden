@@ -70,6 +70,11 @@
         "icon": "$(play-circle)"
       },
       {
+        "command": "wyardenMonitor.replay",
+        "title": "Wyarden 3D Monitor: Replay a Recent Session…",
+        "icon": "$(history)"
+      },
+      {
         "command": "wyardenMonitor.chooseWorkspace",
         "title": "Wyarden 3D Monitor: Choose Workspace",
         "icon": "$(folder-opened)"
@@ -127,9 +132,14 @@
           "group": "1_monitor@2"
         },
         {
-          "command": "wyardenMonitor.chooseWorkspace",
+          "command": "wyardenMonitor.replay",
           "when": "view == wyardenMonitor.actions",
           "group": "1_monitor@3"
+        },
+        {
+          "command": "wyardenMonitor.chooseWorkspace",
+          "when": "view == wyardenMonitor.actions",
+          "group": "1_monitor@4"
         },
         {
           "command": "wyardenMonitor.setupCollectors",
