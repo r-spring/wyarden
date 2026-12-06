@@ -15,7 +15,7 @@
   const MIN_HIT = 8;           // px: a node smaller than this can still be clicked
   const MAX_GROWTH = .8;       // the most a resource grows: 1.8 times, which still fits its slot
   const CAMERA = { yaw: -0.42, pitch: 0.36, distance: 1800, target: [375, 250, 0] };
-  /* A look's space (below, "a look's space"): the most its scenery may hold, the box of a space with nothing in it,
+  /* A look's space (engine-space.js, "a look's space"): the most its scenery may hold, the box of a space with nothing in it,
      the name of the space a look without one has, and the longest words a space may put on the page. */
   const SCENERY = Object.freeze({ segments: 3000, corners: 1600, dots: 600, texts: 40, labels: 48, items: 40 });
   const EMPTY_BOX = Object.freeze({ min: Object.freeze([-300, -60, -300]), max: Object.freeze([300, 160, 300]) });
