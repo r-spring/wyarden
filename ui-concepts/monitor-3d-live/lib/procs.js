@@ -3,7 +3,8 @@
  * To show a session's terminal or chat panel, the extension must know whether the session's
  * process runs under one of this window's terminals, or under this window's extension host. That
  * is a question about the process's ancestors: its parent, grandparent and so on. This file
- * answers it, on Windows from one run of Windows PowerShell, on Linux from `/proc`.
+ * answers it, on Windows from one run of Windows PowerShell, on Linux from `/proc`, on macOS from
+ * one run of `ps`.
  *
  * The answer decides whether a command runs, so the error to avoid is a stranger taken for a
  * parent. A process id is reused once its process ends: a child whose parent has ended still names
@@ -22,7 +23,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFile } = require('node:child_process');
+const { execFile, spawnSync } = require('node:child_process');
 
 /** A session's process sits 3 to 10 levels under its extension host; 16 leaves room and stays cheap. */
 const MAX_DEPTH = 16;
@@ -40,7 +41,7 @@ function startValue(v) {
   if (typeof v === 'string' && /^\d{1,40}$/.test(v)) { const n = BigInt(v); return n > 0n ? n : undefined; }
   return undefined;
 }
-/** True only when both times are known and the parent's is the later. Equal is not later: Linux counts in 10 ms ticks. */
+/** True only when both times are known and the parent's is the later. Equal is not later: Linux counts in 10 ms ticks, macOS's `ps` in whole seconds. */
 function startedAfter(parentStart, childStart) {
   const p = startValue(parentStart), c = startValue(childStart);
   return p !== undefined && c !== undefined && p > c;
@@ -108,15 +109,15 @@ function parseWindows(text) {
   return table;
 }
 
-function runPowerShell() {
+/** The output of a call ({file, args, options}), run to its end. */
+function runFile({ file, args, options }) {
   return new Promise((resolve, reject) => {
-    const { file, args, options } = powershellCall();
     const child = execFile(file, args, options, (error, stdout) => (error ? reject(error) : resolve(stdout)));
-    // PowerShell is given no input; closing it means it never waits for any.
+    // The program is given no input; closing it means it never waits for any.
     if (child.stdin) child.stdin.end();
   });
 }
-const readWindows = async () => parseWindows(await runPowerShell());
+const readWindows = async () => parseWindows(await runFile(powershellCall()));
 
 /* ---------- Linux: /proc ---------- */
 
@@ -166,7 +167,48 @@ function readLinux(pid, read = readText) {
   return table;
 }
 
-/* ---------- Linux: the sessions whose own files a tool's process holds open ---------- */
+/* ---------- macOS: one run of ps ---------- */
+
+/**
+ * How macOS's `ps` and `lsof` are started: by their full paths (every Mac has both there), never by bare
+ * name and never through a shell, with the Windows query's time and output limits. LC_ALL=C fixes the
+ * words of `lstart`; TZ=UTC makes it UTC, so a clock change cannot put a child before its parent.
+ * `-ww`: no width limit. Without it ps cuts its last column at 79 characters when it writes to no terminal.
+ */
+const macOptions = env => ({ shell: false, windowsHide: true, timeout: 15000, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8', env: { ...env, LC_ALL: 'C', TZ: 'UTC' } });
+const psCall = (env = process.env) => ({ file: '/bin/ps', args: ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'comm='], options: macOptions(env) });
+/** `-nP`: no name lookups for addresses and ports; `-w`: no warnings; `-Fpfn`: one field a line, of the pid, descriptor and name. */
+const lsofCall = (pids, env = process.env) => ({ file: '/usr/sbin/lsof', args: ['-nP', '-w', '-Fpfn', '-p', pids.join(',')], options: macOptions(env) });
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** pid, parent, `lstart` ("Sun Nov 29 14:20:57 2026": the day of the month may be padded with a space), then the rest of the line. */
+const PS_LINE = /^\s*(\d{1,10})\s+(\d{1,10})\s+[A-Z][a-z]{2}\s+([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})\s+(\d{4})\s+(\S.*?)\s*$/;
+
+/**
+ * The table from `psCall`'s output: pid -> { parent, start?, comm }. `start` is the `lstart` as milliseconds
+ * since 1970 UTC, in whole seconds, as a string of digits; a date that does not exist (or is not after 1970)
+ * leaves it out. `comm` is the rest of the line: on macOS the program as it was started, often its full
+ * path, which may hold spaces. A line of any other shape is skipped.
+ */
+function parsePs(text) {
+  const table = new Map();
+  for (const line of String(text == null ? '' : text).split(/\r?\n/)) {
+    const m = PS_LINE.exec(line);
+    if (!m) continue;
+    const [month, day, hour, minute, second, year] = [MONTHS.indexOf(m[3]), ...m.slice(4, 9).map(Number)];
+    const ms = Date.UTC(year, month, day, hour, minute, second);
+    // Date.UTC rolls 31 February over into March: a date that comes back different did not exist.
+    const real = month >= 0 && hour < 24 && minute < 60 && second < 60 && new Date(ms).getUTCDate() === day && new Date(ms).getUTCMonth() === month;
+    const row = { parent: Number(m[2]) };
+    if (real && ms > 0) row.start = String(ms);
+    row.comm = m[9];
+    table.set(Number(m[1]), row);
+  }
+  return table;
+}
+const readMac = async () => parsePs(await runFile(psCall()));
+
+/* ---------- Linux and macOS: the sessions whose own files a tool's process holds open ---------- */
 
 /**
  * Codex, Grok Build and Antigravity keep no file that names a session's process, as Claude Code does. Each
@@ -193,19 +235,89 @@ const HELD = {
   antigravity: { comm: c => c === 'agy', id: f => between(f, '/conversations/', '.db') || between(f, '/presence/', '.lock') }
 };
 const toolOf = comm => Object.keys(HELD).find(agent => HELD[agent].comm(comm));
+/** Adds the session `file` names to `out`, unless another process of that tool came first with it. Pids come lowest first. */
+function take(out, seen, agent, pid, cwd, file) {
+  const session = HELD[agent].id(file);
+  if (!session || seen.has(agent + ':' + session)) return;
+  seen.add(agent + ':' + session);
+  out.push({ agent, session, pid, cwd });
+}
+/** The program's name from macOS ps's `comm`: the last step of its path. ps shows "(name)" for a process whose arguments it cannot read. */
+const programOf = comm => { const base = path.posix.basename(String(comm || '')); return /^\(.+\)$/.test(base) ? base.slice(1, -1) : base; };
+
 /**
- * [{agent, session, pid, cwd}] for each session a Codex, Grok Build or Antigravity process holds a file of,
- * one entry a session (its lowest process id); [] with no /proc. `cwd` is the process's own folder, or
- * undefined. Only names are read (comm, and where cwd and each open file point): no file is opened.
- * About 10 ms on a desktop with 500 processes.
- * shortcut: Linux only, so on Windows these sessions are known only from their hooks and their terminals are not found; upgrade with a handle query there.
+ * pid -> { cwd?, files } from `lsofCall`'s output. A `p<pid>` line starts a process, an `f<descriptor>` line
+ * a file of it, and the `n<name>` line after that names the file, to the end of the line (a name may hold
+ * spaces). Only files on a numbered descriptor are kept, as /proc/<pid>/fd holds them: not the program
+ * (`txt`) and the like; `cwd` is the process's own folder. Any other line, and a name with no process or
+ * descriptor before it, is skipped.
  */
-function heldSessions(procDir = '/proc') {
-  let pids;
-  try { pids = fs.readdirSync(procDir).filter(n => /^[1-9]\d*$/.test(n)).map(Number).sort((x, y) => x - y); } catch { return []; }
+function parseLsof(text) {
+  const open = new Map();
+  let proc = null, fd = null;
+  for (const raw of String(text == null ? '' : text).split('\n')) {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw, value = line.slice(1);
+    if (line[0] === 'p') {
+      const pid = /^\d{1,10}$/.test(value) ? Number(value) : 0;
+      if (isPid(pid) && !open.has(pid)) open.set(pid, { files: [] });
+      proc = isPid(pid) ? open.get(pid) : null;
+      fd = null;
+    } else if (line[0] === 'f') fd = proc ? value : null;
+    else if (line[0] === 'n' && proc && fd !== null && value) {
+      if (fd === 'cwd') proc.cwd ??= value;
+      else if (/^\d+$/.test(fd)) proc.files.push(value);
+      fd = null;
+    }
+  }
+  return open;
+}
+
+/**
+ * A call's output, waited for; null when it did not start, ran past its time or wrote too much. lsof ends
+ * with 1 when a process it was asked about has ended, and still lists the others' files, so 1 is taken too.
+ */
+function runSync({ file, args, options }) {
+  const r = spawnSync(file, args, { ...options, stdio: ['ignore', 'pipe', 'ignore'] });
+  return r.error || r.signal || (r.status !== 0 && r.status !== 1) ? null : r.stdout;
+}
+
+/** heldSessions on macOS: one `ps` for the tools' processes, then, only while one runs, one `lsof` for their open files. */
+function heldMac(run) {
+  const table = parsePs(run(psCall()));
+  const agents = new Map();
+  for (const [pid, row] of table) { const agent = isPid(pid) ? toolOf(programOf(row.comm)) : undefined; if (agent) agents.set(pid, agent); }
+  if (!agents.size) return [];
+  const pids = [...agents.keys()].sort((x, y) => x - y);
+  const open = parseLsof(run(lsofCall(pids)));
   const out = [], seen = new Set();
   for (const pid of pids) {
-    const dir = path.posix.join(procDir, String(pid));
+    const proc = open.get(pid);                                            // none: ended, or another user's
+    if (proc) for (const file of proc.files) take(out, seen, agents.get(pid), pid, proc.cwd, file);
+  }
+  return out;
+}
+
+/**
+ * [{agent, session, pid, cwd}] for each session a Codex, Grok Build or Antigravity process holds a file of,
+ * one entry a session (its lowest process id); [] when the list cannot be read. `cwd` is the process's own
+ * folder, or undefined. Only names are read (the program's, and where cwd and each open file point): no
+ * file is opened. On Linux from `procDir` (default /proc), about 10 ms on a desktop with 500 processes. On
+ * macOS, when no `procDir` is given, from one `ps` and, only while such a process runs, one `lsof`, both
+ * waited for: not yet timed on a Mac. `options` are for tests: `platform` (default: this system's) and
+ * `run(call)`, which gives a call's output (or null) in place of running it.
+ * shortcut: Linux and macOS only, so on Windows these sessions are known only from their hooks and their terminals are not found; upgrade with a handle query there.
+ */
+function heldSessions(procDir, options) {
+  const o = options && typeof options === 'object' ? options : {};
+  if (procDir === undefined && (o.platform === undefined ? process.platform : o.platform) === 'darwin') {
+    try { return heldMac(typeof o.run === 'function' ? o.run : runSync); } catch { return []; }
+  }
+  const root = procDir === undefined ? '/proc' : procDir;
+  let pids;
+  try { pids = fs.readdirSync(root).filter(n => /^[1-9]\d*$/.test(n)).map(Number).sort((x, y) => x - y); } catch { return []; }
+  const out = [], seen = new Set();
+  for (const pid of pids) {
+    const dir = path.posix.join(root, String(pid));
     const comm = readText(dir + '/comm');
     const agent = comm ? toolOf(comm.trim()) : undefined;
     if (!agent) continue;
@@ -215,16 +327,13 @@ function heldSessions(procDir = '/proc') {
     for (const fd of fds) {
       let file;
       try { file = fs.readlinkSync(dir + '/fd/' + fd); } catch { continue; }   // closed during the scan
-      const session = HELD[agent].id(file);
-      if (!session || seen.has(agent + ':' + session)) continue;
-      seen.add(agent + ':' + session);
-      out.push({ agent, session, pid, cwd });
+      take(out, seen, agent, pid, cwd, file);
     }
   }
   return out;
 }
 /** The process that holds a file of session `id` of that tool open, or undefined. */
-const holder = (agent, id, procDir) => heldSessions(procDir).find(s => s.agent === agent && s.session === id)?.pid;
+const holder = (agent, id, procDir, options) => heldSessions(procDir, options).find(s => s.agent === agent && s.session === id)?.pid;
 
 /* ---------- the one call the extension makes ---------- */
 
@@ -234,7 +343,8 @@ const unknown = pid => ({ chain: isPid(pid) ? [pid] : [], known: false });
  * { chain, known, start?, unit? }: see the file's opening comment and `walk`.
  * `start` is the start time of `pid` itself as a string of digits: on Windows its FILETIME in UTC
  * (`unit: 'filetime'`), on Linux field 22 of its own `/proc/<pid>/stat`, clock ticks since boot
- * (`unit: 'ticks'`). Both keys are left out together when the start is not known, and a start of 0
+ * (`unit: 'ticks'`), on macOS its `lstart` from `ps` as milliseconds since 1970 UTC, in whole seconds
+ * (`unit: 'lstart-ms'`). Both keys are left out together when the start is not known, and a start of 0
  * is not known. `options` are for tests: `platform` (default: this system's) and `readTable(pid)`,
  * which gives the table (or a promise of it) in place of the system's own process list.
  */
@@ -243,15 +353,15 @@ async function ancestors(pid, options) {
   try {
     const o = options && typeof options === 'object' ? options : {};
     const platform = o.platform === undefined ? process.platform : o.platform;
-    if (platform !== 'win32' && platform !== 'linux') return unknown(pid);
-    const read = typeof o.readTable === 'function' ? o.readTable : platform === 'win32' ? readWindows : readLinux;
+    if (platform !== 'win32' && platform !== 'linux' && platform !== 'darwin') return unknown(pid);
+    const read = typeof o.readTable === 'function' ? o.readTable : platform === 'win32' ? readWindows : platform === 'darwin' ? readMac : readLinux;
     const table = await read(pid);
     if (!(table instanceof Map) || table.size === 0) return unknown(pid);
     const result = { chain: walk(pid, table), known: true };
     const row = rowOf(table, pid), start = row ? startValue(row.start) : undefined;
     if (start !== undefined) {
       result.start = start.toString();
-      result.unit = platform === 'win32' ? 'filetime' : 'ticks';
+      result.unit = platform === 'win32' ? 'filetime' : platform === 'darwin' ? 'lstart-ms' : 'ticks';
     }
     return result;
   } catch {
@@ -259,5 +369,5 @@ async function ancestors(pid, options) {
   }
 }
 
-// The last four are exported for the tests only; the extension calls `ancestors` and `holder`, the hub `heldSessions`.
-module.exports = { ancestors, holder, heldSessions, walk, MAX_DEPTH, parseWindows, parseStat, readLinux, powershellCall };
+// From `walk` on they are exported for the tests only; the extension calls `ancestors` and `holder`, the hub `heldSessions`.
+module.exports = { ancestors, holder, heldSessions, walk, MAX_DEPTH, parseWindows, parseStat, readLinux, powershellCall, parsePs, parseLsof, psCall, lsofCall };
