@@ -7,18 +7,22 @@ const { isDeepStrictEqual } = require('node:util');
 const contract = require('../contract.js');
 const { MAX_BYTES, detectStyle, serialize, rollUp } = require('../install.js');
 const { EVENTS: COMMAND_EVENTS, tagHookPayload, hookAcknowledgement } = require('../hook-bridge.js');
-const { shellPaths, commandLine } = require('../shell-paths.js');
+const { shellPaths, commandLine, onDisk } = require('../shell-paths.js');
+const { argPaths, NAMED } = require('../arg-paths.js');
 
 const provider = 'antigravity';
 const FILE = 'hooks.json';
 const GROUP = 'wyarden-monitor-antigravity';
 const EVENTS = COMMAND_EVENTS.antigravity;
 const TOOL_EVENTS = new Set(['PreToolUse', 'PostToolUse']);
-const TOOL_CLASSES = new Map([['call_mcp_tool', 'mcp'], ['run_command', 'execute'], ['read_url_content', 'fetch']]);
+const TOOL_CLASSES = new Map([['call_mcp_tool', 'mcp'], ['run_command', 'execute'], ['read_url_content', 'fetch'],
+  ['invoke_subagent', 'agent'], ['ask_question', 'ask']]);
+/* The CLI (agy 1.5) names its file tools read_file, edit_file and write_file, each with `Path`; the other names are the IDE's. */
 const TARGETS = new Map([
   ['read_file', ['file', 'read', 'Path']],
   ['view_file', ['file', 'read', 'AbsolutePath']],
   ['write_file', ['file', 'write', 'Path']],
+  ['edit_file', ['file', 'write', 'Path']],
   ['write_to_file', ['file', 'write', 'TargetFile']],
   ['replace_file_content', ['file', 'write', 'TargetFile']],
   ['multi_replace_file_content', ['file', 'write', 'TargetFile']],
@@ -64,10 +68,15 @@ function resource(kind, op, value, root, cwd, server) {
 function touches(name, args, fields, root, cwd) {
   const input = name === 'call_mcp_tool' ? args.Arguments : eagerMcp(name) ? args : null;
   if (isObject(input)) {
+    // Of the other arguments, only one that is the whole path of a file or folder on this machine's disk (lib/arg-paths.js).
+    const others = !root ? [] : argPaths(input, NAMED).flatMap(hit => {
+      const kept = contract.keptPath(root, cwd, hit.path);
+      return kept == null ? [] : [{ kind: hit.kind, op: 'unknown', path: kept }];
+    });
     return [resource('file', 'unknown', input.path, root, cwd),
       resource('file', 'unknown', input.file_path, root, cwd),
       resource('url', 'unknown', input.url),
-      resource('mcp-resource', 'unknown', input.uri, root, cwd, fields.server)].filter(Boolean);
+      resource('mcp-resource', 'unknown', input.uri, root, cwd, fields.server)].filter(Boolean).concat(others);
   }
   if (name === 'run_command') {
     // The command's text is not kept: only the files and folders it names that are on disk (lib/shell-paths.js).
@@ -82,6 +91,8 @@ function touches(name, args, fields, root, cwd) {
   if (!target) return [];
   const [kind, op, field] = target;
   const touch = resource(kind, op, args[field], root, cwd);
+  // A search of one file is a search of that file, not of a folder: what is on disk says which.
+  if (touch && name === 'grep_search' && validPath(args[field]) && onDisk(args[field]) === 'file') touch.kind = 'file';
   return touch ? [touch] : [];
 }
 

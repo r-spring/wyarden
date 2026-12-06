@@ -17,14 +17,17 @@
 const crypto = require('node:crypto');
 const contract = require('./contract.js');
 const { createProviderRouter } = require('./provider-router.js');
-const { shellPaths } = require('./shell-paths.js');
+const { shellPaths, onDisk } = require('./shell-paths.js');
+const { argPaths } = require('./arg-paths.js');
 
 /* The only ways a string from a payload reaches an event: safeId (ids), safeName (names),
    keptPath (paths), cleanUrl (addresses), the scheme pattern below, and comparison with the fixed
    words of this file (event names, classes, notification types). A value cut to 80 characters is
    not safe by itself: a path or a command line fits in 80 characters.
    A shell command's text is never kept. Of its words, only those that name a file or folder on this
-   machine's disk become paths (shell-paths.js), and they go through keptPath like any other. */
+   machine's disk become paths (shell-paths.js), and they go through keptPath like any other.
+   The same holds for the arguments of a tool this file has no table for: one that is, whole, the path
+   of a file or folder on this machine's disk becomes a path (arg-paths.js), and nothing else of them. */
 const { cleanUrl, keptPath, inputHash, isAbsolute, isSessionId, safeId, safeName } = contract;
 
 const MAX_SESSIONS = 200;
@@ -53,8 +56,8 @@ const NOTICE_WHY = new Map([
   ['permission_prompt', 'permission'], ['idle_prompt', 'idle'],
   ['elicitation_dialog', 'question'], ['agent_needs_input', 'question']
 ]);
-/* The argument names that may name a resource in an MCP call (02 section 12). Nothing else of an
-   MCP call's input is ever read. */
+/* The argument names that name a resource in an MCP call (02 section 12). Of its other arguments,
+   only one that is the path of something on this machine's disk is kept (arg-paths.js). */
 const MCP_TARGETS = ['path', 'file_path', 'url', 'uri'];
 
 /* ---------- reading a payload safely ---------- */
@@ -351,7 +354,11 @@ function createNormaliser(options) {
           // A repeated start names the same parent; it must not claim a second Agent call.
           let parent = s.subs.get(by);
           if (parent === undefined) {
-            parent = parentOf(s);
+            // A subagent's own record names the Agent call that started it (transcript.js). That one, when it is known
+            // here; when it is not (it began before what was read), no call is guessed in its place.
+            const named = fromTranscript ? safeId(own(wy, 'parent')) : '';
+            const call = named ? s.calls.get(named) : undefined;
+            parent = named ? (call && call.info.cls === 'agent' ? named : '') : parentOf(s);
             if (parent) s.calls.get(parent).claimed = true;
             s.subs.set(by, parent);
             if (s.subs.size > MAX_CALLS) s.subs.delete(s.subs.keys().next().value);
@@ -379,8 +386,9 @@ function createNormaliser(options) {
     return latest;
   }
 
-  /* The resources a call names, from the fields 02 section 12 lists and no other; for a shell call, the
-     files and folders its command names that are on disk. */
+  /* The resources a call names, from the fields 02 section 12 lists; for a shell call, the files and
+     folders its command names that are on disk; for a tool with no table here, the arguments that are
+     the path of something on disk. */
   function touches(info, input, s) {
     const out = [], cwd = s.cwd, root = s.root;
     // A path outside the root keeps its base name and, when it can be kept exactly, its whole path (contract.outsideForm).
@@ -407,6 +415,33 @@ function createNormaliser(options) {
         if (kept != null) out.push({ kind: hit.kind, op: hit.op, path: typeof kept === 'string' ? kept : outside(kept) });
       }
     };
+    /** A path a call names, written whole: a relative one is taken from the folder the call runs in. */
+    const whole = raw => (isAbsolute(raw) ? raw : contract.flavour(root.root).join(cwd || root.root, raw));
+    /* A search names a folder, or one file (Grep on a file). What is on disk says which; it is a folder
+       when nothing is there to ask. */
+    const search = raw => {
+      const given = target(raw);
+      if (given && root && onDisk(whole(given)) === 'file') file(given, 'search'); else dir(given);
+    };
+    /* What a Glob pattern names before its first wildcard, when that is on disk: "src/lib/*.js" is a
+       search of src/lib, not of the whole folder the call runs in. Else the folder the call names. */
+    const globbed = (pattern, base) => {
+      const p = target(pattern), from = target(base);
+      if (!p || !root) return from;
+      const star = p.search(/[*?[\]{}]/);
+      const lead = star < 0 ? p : p.slice(0, Math.max(p.lastIndexOf('/', star), p.lastIndexOf('\\', star), 0));
+      if (!lead) return from;
+      const at = isAbsolute(lead) ? lead : contract.flavour(root.root).join(from ? whole(from) : cwd || root.root, lead);
+      return onDisk(at) ? at : from;
+    };
+    /* The arguments of a tool with no table here: one that is the path of something on disk (arg-paths.js). */
+    const named = skip => {
+      if (!root) return;
+      for (const hit of argPaths(input, skip)) {
+        const kept = keptPath(root, cwd, hit.path, home);
+        if (kept != null) out.push({ kind: hit.kind, op: 'unknown', path: typeof kept === 'string' ? kept : outside(kept) });
+      }
+    };
     if (info.mcp) {
       for (const k of MCP_TARGETS) {
         const raw = target(own(input, k));
@@ -417,13 +452,15 @@ function createNormaliser(options) {
           if (scheme && !isAbsolute(raw)) out.push({ kind: 'mcp-resource', op: 'unknown', server: info.server, scheme });
         }
       }
+      named(MCP_TARGETS);
       return out;
     }
     switch (info.full) {
       case 'Read': file(own(input, 'file_path'), 'read'); break;
       case 'Write': case 'Edit': case 'MultiEdit': file(own(input, 'file_path'), 'write'); break;
       case 'NotebookEdit': file(own(input, 'notebook_path'), 'write'); break;
-      case 'Grep': case 'Glob': dir(own(input, 'path')); break;
+      case 'Grep': search(own(input, 'path')); break;
+      case 'Glob': search(globbed(own(input, 'pattern'), own(input, 'path'))); break;
       case 'Bash': shell(own(input, 'command'), 'posix'); break;
       case 'PowerShell': shell(own(input, 'command'), 'powershell'); break;
       case 'WebFetch': url(own(input, 'url'), 'read'); break;
@@ -436,7 +473,7 @@ function createNormaliser(options) {
         out.push(touch);
         break;
       }
-      default: break;
+      default: named([]); break;
     }
     return out;
   }

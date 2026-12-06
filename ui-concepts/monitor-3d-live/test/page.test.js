@@ -463,7 +463,7 @@ describe('the live page in a headless browser', () => {
     assert.ok(agent, 'an agent to click');
     await h.click(agent.x, agent.y);
     await sleep(200);
-    assert.equal(await h.eval('document.querySelectorAll("input, textarea, form, [contenteditable]").length'), 0);
+    assert.equal(await h.eval('document.querySelectorAll("input:not([type=color]), textarea, form, [contenteditable]").length'), 0, 'nothing to type in: the only inputs are the colour pickers under the gear');
     assert.deepEqual(await h.eval("[...document.querySelectorAll('#inspector button')].map(button => button.textContent)"),
       ['Conversation', 'Terminal', 'Tool activity']);
     // The inspector has no "In VS Code" section (the owner, 30 November 2026: it can go for good).

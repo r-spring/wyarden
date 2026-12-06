@@ -1057,3 +1057,22 @@ test('Model and effort: a session\'s record names them once in session.info, aga
   const agent = h.core.models.get('all').nodes.get('a:claude:m1');
   assert.deepEqual([agent.model, agent.effort], ['claude-opus-5-5', 'max']);
 });
+
+test('Instruction files: each one a session\'s record names is a file the session read, said once; one outside the root keeps its name and whole path', () => {
+  const h = harness();
+  h.win('X', [P], kP);
+  h.core.setLiveSessions([{ agent: 'claude', session: 'i1', key: 'claude:i1', cwd: P, pid: 11, transcript: '/home/example/i1.jsonl' }]);
+  h.clear();
+  assert.equal(h.core.setInstructions('claude:i1', [{ path: P + '/CLAUDE.md', at: T0 - 5000 }, { path: '/etc/example/AGENTS.md' }, { path: 7 }, null], T0 + 100), true);
+  const touches = () => h.records('X').filter(e => e.ev === 'resource.touch').map(e => [e.kind, e.op, e.path, e.call, e.src, e.grade, e.at]);
+  assert.deepEqual(touches(), [
+    ['file', 'read', 'CLAUDE.md', undefined, 'claude:record', 'derived', T0 - 5000],
+    ['file', 'read', { outside: true, name: 'AGENTS.md', path: '/etc/example/AGENTS.md' }, undefined, 'claude:record', 'derived', undefined]
+  ]);
+  h.clear();
+  h.core.setInstructions('claude:i1', [{ path: P + '/CLAUDE.md' }, { path: P + '/sub/CLAUDE.md' }], T0 + 200);
+  h.core.setInstructions('claude:nobody', [{ path: P + '/CLAUDE.md' }], T0 + 200);
+  assert.deepEqual(touches().map(x => x[2]), ['sub/CLAUDE.md'], 'a file already said, or no such session: nothing');
+  const files = [...h.core.models.get('all').nodes.values()].filter(n => n.cls === 'resource' && n.owner === 'claude:i1');
+  assert.equal(files.reduce((sum, n) => sum + n.reads, 0), 3, 'each is a file of the session in the model, with one read');
+});

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { readFacts, WINDOW } = require('../lib/session-facts.js');
+const { readFacts, readInstructions, WINDOW } = require('../lib/session-facts.js');
 
 const lines = records => records.map(r => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n') + '\n';
 
@@ -31,6 +31,47 @@ test('each tool\'s newest model and effort; a cut line, a made-up model and a st
     assert.deepEqual(await readFacts(long, 'codex'), { model: 'gpt-6.2-astra', effort: 'low' });
     for (const [file, agent] of [[path.join(dir, 'missing.jsonl'), 'claude'], [claude, 'other'], ['relative.jsonl', 'claude'], [dir, 'codex'], [7, 'claude']]) {
       assert.deepEqual(await readFacts(file, agent), {}, String(file) + ' ' + agent);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the instruction files a record names: their paths and nothing else, the start once and then only what is new; Grok\'s list beside its record', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wyf-'));
+  try {
+    const put = (name, text) => { const f = path.join(dir, name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+    const A = path.join(dir, 'proj', 'CLAUDE.md'), B = path.join(dir, 'home', 'CLAUDE.md'), D = path.join(dir, 'proj', 'sub', 'CLAUDE.md'), E = path.join(dir, 'proj', 'late', 'AGENTS.md');
+    const at = Date.parse('2026-01-02T03:04:05.000Z');
+    const row = (files, extra) => Object.assign({ type: 'attachment', sessionId: 's', timestamp: '2026-01-02T03:04:05.000Z',
+      attachment: { type: 'instructions', reason: 'session_start', files: files.map(p => ({ path: p, type: 'Project', content: 'SECRET RULES' })) } }, extra);
+    const file = put('c.jsonl', lines([
+      row([A, B]),
+      { type: 'user', message: { content: 'a mention is not a list: {"type":"instructions","files":[{"path":"' + D.replace(/\\/g, '/') + '"}]}' } },
+      row([D], { isSidechain: true }),
+      { type: 'attachment', attachment: { type: 'instructions', files: [{ path: 'relative/CLAUDE.md' }, { path: 7 }, null] } }
+    ]));
+    const state = {};
+    const first = await readInstructions(file, 'claude', state);
+    assert.deepEqual(first, [{ path: A, at }, { path: B, at }], 'a subagent\'s row, a mention in a text, and a path that is not absolute give none');
+    assert.ok(!JSON.stringify(first).includes('SECRET'), 'no content');
+    assert.deepEqual(await readInstructions(file, 'claude', state), [], 'nothing new');
+    const next = JSON.stringify(row([D]));
+    fs.appendFileSync(file, next.slice(0, 40));
+    assert.deepEqual(await readInstructions(file, 'claude', state), [], 'a line still being written waits for its end');
+    fs.appendFileSync(file, next.slice(40) + '\n');
+    assert.deepEqual(await readInstructions(file, 'claude', state), [{ path: D, at }]);
+    // More than one look's worth was added: the part jumped over is not read, the newest part is.
+    fs.appendFileSync(file, lines([{ type: 'x', pad: 'y'.repeat(4 * 1024 * 1024 + 10) }, row([E])]));
+    assert.deepEqual(await readInstructions(file, 'claude', state), [{ path: E, at }]);
+    // A long record seen for the first time: its start (the first three are there), then its end.
+    assert.deepEqual((await readInstructions(file, 'claude', {})).map(x => x.path), [A, B, D, E]);
+
+    const grok = put('g/updates.jsonl', '{}\n');
+    put('g/prompt_context.json', JSON.stringify({ agents_md_files: [{ file_path: A, file_name: 'CLAUDE.md', content: 'SECRET RULES', source: 'project' }, { file_path: 'AGENTS.md' }] }));
+    const seen = {};
+    assert.deepEqual(await readInstructions(grok, 'grok', seen), [{ path: A }]);
+    assert.deepEqual(await readInstructions(grok, 'grok', seen), [], 'an unchanged list is not read again');
+    for (const [f, agent, st] of [[file, 'codex', {}], [file, 'antigravity', {}], [path.join(dir, 'missing.jsonl'), 'claude', {}], [file, 'claude', null], ['relative.jsonl', 'claude', {}]]) {
+      assert.deepEqual(await readInstructions(f, agent, st), [], String(f) + ' ' + agent);
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

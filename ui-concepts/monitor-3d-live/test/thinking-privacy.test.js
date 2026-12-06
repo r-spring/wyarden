@@ -315,7 +315,7 @@ test('B through the real hub, two windows on the session\'s folder and one on al
   assertNoMark(loaded.serialize(), 'A\'s second snapshot, loaded back');
 
   // What the hub holds: every model, and its record of the session.
-  assert.deepEqual([...s.h.core.models.keys()].sort(), ['all', contract.wsKey(OTHER), kP].sort());
+  assert.deepEqual([...s.h.core.models.keys()].sort(), ['all', 'elsewhere', contract.wsKey(OTHER), kP].sort());      // 'elsewhere': the sessions no window owns, a model the hub always keeps
   for (const [scope, model] of s.h.core.models) {
     assertNoMark(model.serialize(), 'the hub\'s model for ' + scope);
     assertNoThinkingKey(model.serialize(), 'the hub\'s model for ' + scope);

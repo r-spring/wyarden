@@ -1,7 +1,7 @@
 'use strict';
 
 const { readRecords, scanRecords, commandText, shellOutput } = require('./call-details.js');
-const { displayText, textBlocks, shellTools, toolKey } = require('./inspection.js');
+const { displayText, fileChanges, textBlocks, shellTools, toolKey } = require('./inspection.js');
 const { claudeSessionRow } = require('./thinking-formats.js');
 const { safeId, safeName } = require('./contract.js');
 /* One read is one window of the record (lib/call-details.js readRecords), so its bytes bound what it gives; this only stops a
@@ -94,7 +94,9 @@ async function readSession(file, { agent, session, sub, inline, from, end }, sig
       for (const block of Array.isArray(row.message?.content) ? row.message.content : []) {
         if (row.type === 'assistant' && block?.type === 'tool_use') {
           const args = block.input;
-          addTool(block.id, block.name, args?.file_path ?? args?.query ?? args?.url ?? args?.description);
+          // What the call was about, under whichever name its tool gives it: a search's pattern, a notebook, a skill.
+          addTool(block.id, block.name, args?.file_path ?? args?.notebook_path ?? args?.query ?? args?.url ?? args?.description ??
+            args?.pattern ?? args?.path ?? args?.skill);
           if (shellTools.has(toolKey(block.name))) addCommand(block.id, commandText(args?.command));
         } else if (row.type === 'user' && block?.type === 'tool_result') {
           finishTool(block.tool_use_id);
@@ -123,7 +125,11 @@ async function readSession(file, { agent, session, sub, inline, from, end }, sig
           if (sub) addTool(item.id, 'CommandExecution', undefined, completed);
         }
         if (item?.type === 'WebSearch') addTool(item.id, 'WebSearch', item.query, completed);
-        if (item?.type === 'FileChange') addTool(item.id, 'FileChange', item.changes?.[0]?.path, completed);
+        // Later records (0.172): a web search is an Extension item, an image looked at is an ImageView, and a file
+        // change's `changes` is a table from each path to its change.
+        if (item?.type === 'Extension' && /^web\./.test(item.kind)) addTool(item.id, 'WebSearch', item.query ?? item.action?.query, completed);
+        if (item?.type === 'ImageView') addTool(item.id, 'ImageView', item.path, completed);
+        if (item?.type === 'FileChange') addTool(item.id, 'FileChange', fileChanges(item.changes)[0]?.[0], completed);
         if (item?.type === 'McpToolCall') addTool(item.id, item.tool, item.arguments?.url ?? item.arguments?.path, completed);
       }
     } else if (agent === 'grok') {
@@ -133,6 +139,12 @@ async function readSession(file, { agent, session, sub, inline, from, end }, sig
         addMessage(u.sessionUpdate.startsWith('user') ? 'user' : 'assistant', u.content?.text, row.params._meta?.promptId, true);
       } else if (u?.sessionUpdate === 'tool_call' || u?.sessionUpdate === 'tool_call_update') {
         if (messages.length) messages[messages.length - 1].chunk = false;
+        // The call under its tool's own name (an MCP call is wrapped, and names its tool inside) and the title Grok gave it.
+        // The name comes with the call's first lines only; a later line must not take the title away.
+        const named = u._meta?.['x.ai/tool']?.name, inner = u.rawInput?.tool_name;
+        const name = named === 'use_tool' && typeof inner === 'string' ? inner : named;
+        const had = tools.get(safeId(u.toolCallId));
+        if (typeof name === 'string' && (!had || (!had.title && u.title))) addTool(u.toolCallId, name, u.title ?? had?.title);
         if (u.kind === 'execute' || commands.has(u.toolCallId)) {
           addCommand(u.toolCallId, commandText(u.rawInput?.command), shellOutput(u.rawOutput) ?? u.rawOutput);
         }
@@ -145,7 +157,11 @@ async function readSession(file, { agent, session, sub, inline, from, end }, sig
         row.tool_calls.forEach((tool, index) => {
           const id = 'step-' + (row.step_index + 1 + index);
           if (tool?.name === 'run_command') addCommand(id, commandText(tool.args?.CommandLine));
-          else addTool(id, tool?.name, tool?.args?.Path ?? tool?.args?.TargetFile ?? tool?.args?.query ?? tool?.args?.Url);
+          else {
+            const a = tool?.args;
+            addTool(id, tool?.name, a?.Path ?? a?.TargetFile ?? a?.AbsolutePath ?? a?.DirectoryPath ?? a?.SearchPath ?? a?.SearchDirectory ??
+              a?.query ?? a?.Query ?? a?.Url ?? a?.toolSummary);
+          }
         });
       } else if (row.type === 'GENERIC' && row.source === 'MODEL' && commands.has('step-' + row.step_index)) {
         addCommand('step-' + row.step_index, undefined, row.content ?? row.error);

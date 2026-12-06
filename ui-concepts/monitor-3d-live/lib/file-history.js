@@ -3,8 +3,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const C = require('./contract.js');
-const { isLocal, scanRecords } = require('./call-details.js');
-const { displayText, fileDiff, replacements, textBlocks } = require('./inspection.js');
+const { isLocal, scanRecords, claudeSubagentFolders, commandText } = require('./call-details.js');
+const { displayText, fileDiff, replacements, textBlocks, toolKey } = require('./inspection.js');
+const { shellPaths, commandLine } = require('./shell-paths.js');
 
 const timestamp = value => {
   const ms = typeof value === 'string' ? Date.parse(value) : value;
@@ -44,16 +45,35 @@ function fileMatch({ root, realRoot, file, cwd, outside }) {
   };
 }
 
+/**
+ * A shell command that changes the file, as an entry of its history, or null. What a command did to a file is not in
+ * the record, so the command's own text stands where the diff would. This is a reading of that text
+ * (lib/shell-paths.js): the command must name the file, and write to or remove what it names. `cwd` is the folder
+ * the command ran in, `shell` its kind when the record says.
+ */
+function commandEdit(state, command, cwd, shell) {
+  const shown = commandText(command), line = Array.isArray(command) ? commandLine(command) : command;
+  if (typeof shown !== 'string' || typeof line !== 'string' || !state.mentions(line) || state.commands.left-- <= 0) return null;
+  const from = C.isAbsolute(cwd) ? cwd : state.cwd;
+  const changes = shellPaths(line, { cwd: from, root: state.root, shell })
+    .some(hit => hit.kind === 'file' && hit.op === 'write' && state.matches(hit.path, from));
+  return changes ? [{ label: 'Changed by a command', diff: shown }] : null;
+}
+
 const claudeTools = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
+const claudeShells = new Map([['bash', 'posix'], ['powershell', 'powershell']]);
 function claudeEdits(row, state) {
   if ((row.sessionId ?? row.session_id) !== state.session || !Array.isArray(row.message?.content)) return;
   const blocks = row.message.content;
   if (row.type === 'assistant') {
     for (const block of blocks) {
       const input = block?.input;
-      if (block?.type === 'tool_use' && claudeTools.has(block.name) && typeof block.id === 'string' &&
-          state.matches(input?.file_path ?? input?.notebook_path, row.cwd)) {
+      if (block?.type !== 'tool_use' || typeof block.id !== 'string') continue;
+      if (claudeTools.has(block.name) && state.matches(input?.file_path ?? input?.notebook_path, row.cwd)) {
         state.pending.set(block.id, { input, name: block.name, at: row.timestamp });
+      } else if (claudeShells.has(toolKey(block.name))) {
+        const command = commandEdit(state, input?.command, row.cwd, claudeShells.get(toolKey(block.name)));
+        if (command) state.pending.set(block.id, { command, at: row.timestamp });
       }
     }
   } else if (row.type === 'user') {
@@ -63,6 +83,7 @@ function claudeEdits(row, state) {
       const id = block.tool_use_id, started = state.pending.get(id);
       state.pending.delete(id);
       if (block.is_error === true || typeof id !== 'string') continue;
+      if (started?.command) { state.keep(id, started.command, row.timestamp ?? started.at); continue; }
       if (native?.filePath && !state.matches(native.filePath, row.cwd)) continue;
       if (!started && !(state.matches(native?.filePath, row.cwd) && Array.isArray(native?.structuredPatch))) continue;
       const input = started?.input;
@@ -122,6 +143,9 @@ function codexEdits(row, state) {
     if (event.type === 'item_completed' && item?.type === 'FileChange' &&
         (item.status === undefined || item.status === 'completed')) {
       state.keep(item.id, codexChanges(item.changes, state), row.timestamp, true);
+    } else if (event.type === 'item_completed' && item?.type === 'CommandExecution' &&
+        (item.status === undefined || item.status === 'completed')) {
+      state.keep(item.id, commandEdit(state, item.command, item.cwd), row.timestamp);
     } else if (event.type === 'patch_apply_begin') {
       const edits = codexChanges(event.changes, state);
       if (edits.length) state.pending.set(event.call_id, edits);
@@ -162,13 +186,15 @@ function grokEdits(row, state) {
     edits.push({ label: typeof input.content === 'string' ? 'Written' : 'Edited',
       diff: replacementDiff(input) || changedText(undefined, input.content) });
   }
+  if (!edits.length && update.kind === 'execute' && !state.pending.has(id)) edits = commandEdit(state, input?.command) || [];
   const at = row.timestamp ?? row.params?._meta?.agentTimestampMs;
   if (update.status === 'completed') state.keep(id, edits.length ? edits : state.pending.get(id), at, edits.length > 0);
   if (update.status === 'completed' || update.status === 'failed') state.pending.delete(id);
   else if (edits.length) state.pending.set(id, edits);
 }
 
-const antigravityTools = new Set(['write_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content']);
+/* The CLI (agy 1.5) edits with edit_file and writes with write_file; the other names are the IDE's. */
+const antigravityTools = new Set(['write_file', 'edit_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content']);
 function antigravityEdits(row, state) {
   if (row.type === 'PLANNER_RESPONSE' && Number.isSafeInteger(row.step_index) && Array.isArray(row.tool_calls)) {
     row.tool_calls.forEach((tool, index) => {
@@ -176,6 +202,9 @@ function antigravityEdits(row, state) {
       if (antigravityTools.has(tool?.name) && state.matches(input?.TargetFile ?? input?.Path)) {
         state.pending.set(row.step_index + index + 1, [{ label: tool.name.startsWith('write_') ? 'Written' : 'Edited',
           diff: replacementDiff(input) || changedText(undefined, input.CodeContent ?? input.Content) }]);
+      } else if (tool?.name === 'run_command') {
+        const command = commandEdit(state, input?.CommandLine, input?.Cwd);
+        if (command) state.pending.set(row.step_index + index + 1, command);
       }
     });
   } else if (row.type === 'GENERIC' && row.source === 'MODEL') {
@@ -187,11 +216,13 @@ function antigravityEdits(row, state) {
 // These markers let us pass over attachments, reasoning and chat text before JSON parsing.
 const readers = {
   claude: { read: claudeEdits, marker: /"(?:tool_use|tool_result)"/ },
-  codex: { read: codexEdits, marker: /"(?:session_meta|turn_context|FileChange|patch_apply_begin|patch_apply_end|apply_patch|custom_tool_call_output)"/ },
+  codex: { read: codexEdits, marker: /"(?:session_meta|turn_context|FileChange|CommandExecution|patch_apply_begin|patch_apply_end|apply_patch|custom_tool_call_output)"/ },
   grok: { read: grokEdits, marker: /"tool_call(?:_update)?"/ },
   antigravity: { read: antigravityEdits, marker: /"(?:PLANNER_RESPONSE|GENERIC)"/ }
 };
 const MAX_EDITS = 100;
+const MAX_SUBAGENT_RECORDS = 1000;   // subagent and workflow agent records of one session that are read for a file's edits
+const MAX_COMMANDS = 200;            // shell commands naming the file whose words are looked up on disk, in one reading
 const MAX_DIFF = 16000;
 const MAX_PENDING_BYTES = 8 * 1024 * 1024;
 const shortChanges = changes => changes.slice(-10).map(({ label, diff }) => {
@@ -232,8 +263,13 @@ async function readFileHistory(record, target, signal) {
     edits.set(id, { at: timestamp(at), native, changes: shortChanges(changes) });
     if (edits.size > MAX_EDITS) edits.delete(edits.keys().next().value);
   };
+  // A command is read only when its text holds the file's name (the longest part of it that has no space, since a
+  // shell may write a space escaped), and no more than MAX_COMMANDS of them in one reading.
+  const word = C.flavour(target.file).basename(target.file).split(/\s+/).sort((a, b) => b.length - a.length)[0].toLowerCase();
+  const mentions = text => !!word && text.toLowerCase().includes(word);
+  const commands = { left: MAX_COMMANDS };
   const read = async file => {
-    const state = { session: target.session, cwd: target.cwd, matches, keep, pending: pendingEdits() };
+    const state = { session: target.session, cwd: target.cwd, root: target.root, matches, mentions, commands, keep, pending: pendingEdits() };
     for await (const row of scanRecords(file, line => reader.marker.test(line), signal)) reader.read(row, state);
   };
   await read(real);
@@ -242,10 +278,15 @@ async function readFileHistory(record, target, signal) {
     // Subagent records belong to this transcript. Do not follow links into another session's folder.
     const actual = await fs.promises.realpath(folder).catch(() => '');
     if (isLocal(actual) && C.relativeIn(folder, actual) === '.') {
-      const children = await fs.promises.readdir(actual, { withFileTypes: true });
-      for (const child of children) if (child.isFile() && /^agent-[A-Za-z0-9_-]+\.jsonl$/.test(child.name)) {
-        signal?.throwIfAborted();
-        await read(path.join(actual, child.name));
+      // A workflow's agents keep their records one folder down (subagents/workflows/<run>): their edits count too.
+      let files = 0;
+      for (const sub of await claudeSubagentFolders(actual)) {
+        const children = await fs.promises.readdir(sub, { withFileTypes: true }).catch(() => []);
+        for (const child of children) if (child.isFile() && /^agent-[A-Za-z0-9_-]+\.jsonl$/.test(child.name)) {
+          if (++files > MAX_SUBAGENT_RECORDS) break;
+          signal?.throwIfAborted();
+          await read(path.join(sub, child.name));
+        }
       }
     }
   }

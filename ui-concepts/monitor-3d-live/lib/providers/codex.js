@@ -7,6 +7,7 @@ const contract = require('../contract.js');
 const { EVENTS, configDirs, planConfig, status } = require('./codex-config.js');
 const { liveCodexSessions } = require('./codex-app-server.js');
 const { shellPaths, commandLine } = require('../shell-paths.js');
+const { mcpTouches } = require('../arg-paths.js');
 
 const provider = 'codex';
 const MAX_SESSIONS = 200;
@@ -133,6 +134,12 @@ function createAdapter(options = {}) {
           for (const hit of shellPaths(commandLine(own(input, 'command')), { cwd: eventCwd, root: root.root })) {
             const path = contract.keptPath(root, eventCwd, hit.path);
             if (path) emit('resource.touch', { call, kind: hit.kind, op: hit.op, path, ...(by && { by }) }, 'derived');
+          }
+        }
+        // An MCP call's arguments are not kept either: only the files, folders and addresses they name (lib/arg-paths.js).
+        if (info.server && root && eventCwd) {
+          for (const touch of mcpTouches(input, { root, cwd: eventCwd, server: info.server })) {
+            emit('resource.touch', { call, ...touch, ...(by && { by }) }, 'derived');
           }
         }
       } else {

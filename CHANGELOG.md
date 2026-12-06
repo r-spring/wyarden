@@ -1,10 +1,26 @@
 # Wyarden changelog
 
+## 0.6.10
+
+- A file’s edit history lists the shell commands that wrote, moved or removed the file, labelled **Changed by a command**, with the command in place of a diff. Before, a file changed only through a shell said **No edits were recorded**.
+- A tool shows the files and folders its arguments name, whatever the argument is called. This covers MCP tools and any tool the monitor has no list for, from every provider. Codex and Grok Build MCP calls show their files and addresses for the first time. An argument is kept only when it is, whole, the path of a file or folder on this machine’s disk. No other argument text is kept.
+- A search of one file shows that file, not a folder. A file pattern such as `src/**/*.js` shows the folder it starts in. Grok Build’s web fetch shows its address.
+- Antigravity’s command-line edits (`edit_file`) are shown as file changes: in the scene, in the file’s edit history and in the call’s details. Its subagent and question calls have their own class.
+- Codex: a file change shows its diff in the call’s details again. Later Codex versions record changes in a new form, and the details were empty. Web searches and viewed images are in **Tool activity**, with details.
+- Claude Code: an agent started by a workflow has its conversation, tool activity and thinking, and its edits are in a file’s history. Before, its record was not found.
+- Grok Build’s calls are listed in **Tool activity** under their own names. More Claude Code and Antigravity calls have a title, such as a search’s pattern.
+- Claude Code without collectors: a subagent’s calls, tools and files are shown, as **derived** activity. Wyarden reads each subagent’s own record beside the session’s transcript, a workflow’s agents included. Before, such a session showed only its own calls.
+- The instruction files a session loaded, such as `CLAUDE.md`, `AGENTS.md` or a memory file, are shown as files it read, for Claude Code and Grok Build. No tool call reads them, so they were missing. Only their paths are kept. Codex and Antigravity do not record which files they loaded.
+- A shell command’s files show up when the command holds a path in a variable. This covers a name the command sets itself (a text, a list, `Join-Path`), the name of a loop (`foreach`, `for … in`), what a pipe hands to `ForEach-Object`, and the home, temporary and app-data folders. A name set by an earlier command, or worked out while the command runs, is still skipped.
+- A session’s model and effort are read as soon as the monitor opens. Before, they could take ten seconds to appear.
+
 ## 0.6.9
 
 - A new look, **LCARS**. Each session is a panel in a frame of bands and elbows. Its agent is the block in the corner, in its provider’s colour, and its subagents are the blocks up the side. Tools and resources stand in grids that grow upward. The MCP servers are dials on a rail below, and a call to one runs to it in square lines. **Wide panels** gives the columns more room, and **One panel** shows the selected session alone.
 - A new theme, **LCARS**: orange, peach, lilac and periwinkle blocks on black, in condensed capitals. It changes the page round the scene as well as the colours. The bar becomes a band of blocks with an elbow at its left, a rail runs under the workspace chips and down the side panel, and each toggle has a lamp that lights when it is on. Every look can wear it, and each agent keeps its provider’s colour. The frame powers up when you choose the theme. Turn **Motion** on for blinking lamps, a light that runs along the rail and a readout in the corner of the scene.
 - In a narrow tab the bar keeps to one line in every look. Before, **Motion** broke over two lines in most looks, which made the scene shorter and left no room for the title.
+- Every conversation message, shell command, tool call, thought and file edit in the inspector shows when it happened. Work that is happening now says **Running now** with how long it has run, and an agent shows what it is doing and since when. The new gear in the top right corner, next to **Motion**, opens the settings: time and age, time only, age only or off; a 24-hour or 12-hour clock; seconds; and local time or UTC. The settings are kept in your editor settings under **Wyarden 3D Monitor › Timestamps**.
+- **Edit colours** in the settings panel gives you a colour picker for each colour of the theme on screen: the page, the classes, the providers and the states. A colour shows in the scene while you choose it and is kept in your editor settings. **Reset colours…** restores the theme’s own colours, and **Open settings file…** opens the theme in your settings file for the colours that have no picker. **All settings…** opens every Wyarden 3D Monitor setting in your editor.
 - A file or folder an agent uses outside its session’s folder keeps its whole path (`~/…` under your home folder). Each one has its own node, its edit history and diffs, and opens with **Ctrl+Enter**. Before, only the name was kept, so files with the same name shared one node that had no history. The local hub now holds these paths.
 - A tool call older than the last 4 MiB of a long session shows its input and result. The inspector reads the whole record for it instead of showing **Input not recorded**.
 - **Conversation**, **Terminal** and **Tool activity** have **Load earlier**, which reads the part of the session before the one shown, as far back as its start.
@@ -13,8 +29,6 @@
 
 ## 0.6.8
 
-- Every conversation message, shell command, tool call, thought and file edit in the inspector shows when it happened. Work that is happening now says **Running now** with how long it has run, and an agent shows what it is doing and since when. The new gear in the top right corner, next to **Motion**, opens the settings: time and age, time only, age only or off; a 24-hour or 12-hour clock; seconds; and local time or UTC. The settings are kept in your editor settings under **Wyarden 3D Monitor › Timestamps**.
-- **Edit colours** in the settings panel gives you a colour picker for each colour of the theme on screen: the page, the classes, the providers and the states. A colour shows in the scene while you choose it and is kept in your editor settings. **Reset colours…** restores the theme’s own colours, and **Open settings file…** opens the theme in your settings file for the colours that have no picker. **All settings…** opens every Wyarden 3D Monitor setting in your editor.
 - On Windows, the Claude Code collector starts Node.js directly with an argument list. The earlier command line failed on every event where Claude Code runs hooks through Git Bash, so the monitor received no Claude Code events. Run **Set Up Collectors…** again to replace it, then start a fresh Claude Code session.
 
 ## 0.6.7
