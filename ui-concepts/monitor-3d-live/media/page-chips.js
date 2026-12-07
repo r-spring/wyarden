@@ -563,9 +563,11 @@
       P.setFilters?.({ collapseSubagents: b.dataset.filterSubagents === 'collapse' });
     });
 
-    document.addEventListener('pointerdown', e => {
-      if (!filterPanel.hidden && !filterPanel.contains(e.target) && !filterToggle.contains(e.target)) closeFilters(false);
-    }, true);
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('pointerdown', e => {
+        if (!filterPanel.hidden && !filterPanel.contains?.(e.target) && !filterToggle.contains?.(e.target)) closeFilters(false);
+      }, true);
+    }
     filterPanel.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFilters(true); }
     });
