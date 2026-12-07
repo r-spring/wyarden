@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: where Codex, Grok Build, Antigravity and Gemini CLI keep their own record of one session.
  *
  * When the owner selects a Codex, Grok Build, Antigravity or Gemini CLI agent, the window's extension host reads that

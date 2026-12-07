@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 const fs = require('node:fs');
@@ -280,6 +281,7 @@ function createAdapter(_options = {}) {
   };
 }
 
+/** @param {{ home?: string, env?: NodeJS.ProcessEnv }} [options] */
 function configDirs({ home, env = process.env } = {}) {
   return [path.join(home || (process.platform === 'win32' ? env.USERPROFILE : env.HOME) || os.homedir(), '.gemini', 'config')];
 }
@@ -399,6 +401,7 @@ function configChange(dir, mode, wanted) {
   return c;
 }
 
+/** @param {any} _hub @param {{ dirs?: Iterable<string>, mode?: string, commandFor?: (agent: string, event: string) => string }} [options] */
 function planConfig(_hub, { dirs = configDirs(), mode = 'add', commandFor } = {}) {
   if (mode !== 'add' && mode !== 'remove') throw new TypeError('invalid Antigravity configuration mode');
   // Without Node the bridge has no current command; removal still finds an earlier one.

@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 /**
  * The editor's opt-in alerts: an agent waiting for its owner (permission or question), two sessions that wrote
