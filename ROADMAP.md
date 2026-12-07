@@ -1,42 +1,52 @@
-# Wyarden 3D Monitor roadmap
+# Wyarden 3D Monitor roadmap (post-`1.0.0`)
 
-This roadmap tracks the engineering work and release gates between the `0.6.x` line and `1.0`. Items marked done reflect code and tests in this repository; unchecked items are external verification steps, owner decisions, or release-time actions that have not happened yet.
+This roadmap plans the optimization, architecture, and feature work following the `v1.0.0` release. Items checked off under **Shipped in `1.0.0`** are already released; unchecked items below are planned for the `1.1.x` through `2.0` releases.
 
-Wyarden keeps zero runtime npm dependencies, keeps all session data local to the editor and loopback hub, and keeps the 17 looks and 21 themes frozen until the owner decides otherwise.
+## Core invariants carried forward
 
-## Near-Term (`0.7.x`)
+- **Zero runtime npm dependencies:** All extension, hub, webview, and tooling code uses Node.js built-ins and the stable VS Code API only.
+- **Strict loopback-only privacy boundary:** The hub binds to `127.0.0.1` and never stores prompts, command text, or arbitrary tool arguments — only clean identifiers, validated disk paths, scrubbed URLs, timings, and token counts.
+- **Supported platforms:** Windows and Linux are officially supported; macOS remains unsupported / best-effort only (non-blocking in CI).
+- **Curated look roster:** The 17 looks and 21 colour themes stay frozen unless explicitly reopened by the owner.
 
-- [x] **Gemini CLI token usage & trusted-folder live-check flag** — `CONTEXT` token extraction for Gemini CLI records in `lib/session-facts.js`, plus `--dir <trusted-folder>` in `ui-concepts/monitor-3d-live/tools/live-check.js` so Gemini CLI hooks can be tested inside a folder Gemini CLI already trusts.
-- [x] **macOS discovery & process-inspection hardening** — hardened `lsof` parsing, canonical path matching, and process discovery in `lib/procs.js` and `lib/discover.js` with unit coverage.
-- [x] **Multi-provider session replay** — `Wyarden 3D Monitor: Replay a Recent Session…` covers Claude Code (merging sibling and workflow subagent transcripts chronologically), Codex, Grok Build, Antigravity, and Gemini CLI through the hub's normaliser under the same privacy rules as the live monitor.
-- [x] **Context-window fullness across providers** — reads token usage across all five providers and falls back to documented model context windows when a provider does not report a limit.
-- [x] **Live Gemini CLI verification pass** — ran `node ui-concepts/monitor-3d-live/tools/live-check.js --run --dir <trusted-folder> gemini` against live Gemini CLI (`0.62.0`) and confirmed **PASS** (`All 4 passed` across Claude Code, Codex, Grok Build, and Gemini CLI). Gemini CLI graduated from experimental.
+---
 
-## Mid-Term (`0.8.x`)
+## Phase 1 — `1.1.x`: Performance, Architecture & CI Optimization
 
-- [x] **Subagent parity across providers** — subagent lifecycle tracking and record inspection across Antigravity, Grok Build, and Gemini CLI alongside Claude Code and Codex.
-- [x] **Expanded opt-in alerts** — added `Context nears limit (85 %)`, `Repeated tool failures`, and `Long task finishes (2 min+)` alongside `Agent waits for you` and `Two agents write one file`. All five alerts remain off by default.
-- [x] **Zero-build type checking across `lib/`** — `// @ts-check` coverage across all 34 non-VS-Code modules under `ui-concepts/monitor-3d-live/lib/` in `ui-concepts/monitor-3d-live/jsconfig.json`, checked with external TypeScript and `@types/node` and zero runtime npm dependencies.
-- [x] **Static website demo exporter** — `ui-concepts/monitor-3d-live/tools/export-demo.js` (`--check` and `--out <dir>`) validates `media/` and builds a deterministic, self-contained static demo bundle for `wyarden.com`.
-- [x] **Read-only look & theme curation report** — `ui-concepts/monitor-3d-live/tools/audit-looks.js` (Markdown and `--json`) reports size, feature hooks, mesh complexity, and theme pairings for every shipped look without modifying files.
-- [x] **Look roster curation** *(owner decision)* — finalized the `1.0` roster at 17 looks by retiring `glasshouse-original` (Glass Tower), `battle-neon` (Arena), and `abacus` (Abacus), preserving all 21 colour themes as standalone themes in `media/themes.js` and migrating retired saved look IDs cleanly (`tools/audit-looks.js` verifies the roster).
+- [ ] **Event-driven transcript watching** — replace continuous 250 ms idle tail polling in `lib/hub-server.js` and `lib/transcript.js` with `fs.watch` (with a low-frequency fallback timer for platforms or filesystems where file notifications lag) to cut background wakeups and reduce event latency.
+- [ ] **Change-stamped session-facts reads** — track `(size, mtimeMs)` stamps in `lib/hub-server.js` and `lib/session-facts.js` so idle sessions skip redundant 512 KiB tail reads during the 10 s `FACTS_EVERY_MS` refresh cycle.
+- [ ] **Renderer layer caching & viewport culling** — cache static backdrops and floors onto `OffscreenCanvas` and skip off-screen node/edge geometry draws in `media/engine-draw.js`, `media/engine-nodes.js`, and `media/engine-space.js` to keep dense 10+ session / 500+ node scenes smooth.
+- [ ] **Split oversized modules by responsibility** — break up the largest files (`lib/replay.js` at ~64 KB, `lib/hub-core.js` at ~52 KB, `media/model.js` at ~47 KB, `media/page.js` at ~46 KB) into focused modules with unchanged behaviour and full `// @ts-check` coverage.
+- [ ] **Faster quality gate & modern GitHub Actions** — parallelize headless browser look verification in `test/looks.test.js` to cut the ~3 min `tools/check-all.js` runtime, and update `actions/checkout` / `actions/setup-node` in `.github/workflows/*.yml` off Node 20 deprecation warnings.
+- [ ] **Zero-dependency benchmark harness (`tools/bench.js`)** — measure hub event throughput, memory footprint under 12 sessions / 500 nodes, multi-MiB replay parse time, and canvas frame draw cost on every optimization pass.
 
-## Long-Term (`0.9.x → 1.0`)
+## Phase 2 — `1.2.x`: Type Safety, Replay & Triage UX
 
-- [x] **Linked Git worktree grouping** — sessions running in a linked Git worktree group under their parent repository's workspace chip when that repository is open in a window.
-- [x] **Jump-to-session terminal matching** — improved terminal/chat matching and enriched `showSessionCommand` payload when double-clicking or pressing **Ctrl+Enter** on an agent.
-- [x] **Provider extensibility guide** — `ui-concepts/monitor-3d-live/PROVIDERS.md` documents the adapter contract, privacy rules, collector hooks, and tests needed to add a new coding-agent provider.
-- [x] **Remote-host clarity** — remote editor hosts (`WSL`, `SSH`, `Container`, and other remote authorities) show a clear remote-host badge in the monitor bar and in **Status**.
+- [ ] **Extend `// @ts-check` to extension host, tools, and webview** — add dev-only ambient `.d.ts` typedefs (excluded from the VSIX allow-list in `tools/pack.js`) so `extension.js`, `tools/export-demo.js`, `tools/audit-looks.js`, and core `media/model.js` / `media/engine*.js` / `media/page*.js` modules type-check in `jsconfig.json` with zero build step.
+- [ ] **Replay timeline markers** — render clickable markers on the replay scrubber bar for tool failures, permission/question waits, file clashes, and subagent bursts so long sessions can be triaged in one click.
+- [ ] **Privacy-redacted replay export & import (`.wyarden-replay.json`)** — export and reload replays using only already-scrubbed hub events (never raw transcripts, prompts, command text, or secrets) for sharing bug reports and post-mortems.
+- [ ] **Scene filter & focus bar** — add quick scene filters alongside **Ctrl+F** (**Active only**, **Waiting / Failed**, **Provider** filter, and **Subagents** collapse/expand) to cut visual clutter during multi-agent runs.
+- [ ] **Session summary card & clash timeline** — show a concise summary card per session (duration, turns, tool count, failure rate, top touched files, subagent count, context peak) and an ordered multi-writer file timeline when inspecting clash arcs.
+- [ ] **Pinned sessions** — allow pinning chosen sessions in fixed column/slot order so busy background agents do not shift the session being watched.
 
-## Not planned for `1.0`
+## Phase 3 — `1.3.x → 2.0`: Visual Signal, Ecosystem & Multi-Host Scale
 
-- **Official macOS support** — Wyarden officially supports Windows and Linux only. The owner has no Mac hardware, so macOS is not a `1.0` release gate. Existing macOS process-discovery code and the non-blocking macOS job in `.github/workflows/test.yml` remain best-effort only.
+- [ ] **In-scene context-fullness indicator** — show a subtle context-pressure gauge directly on agent nodes when context usage reaches `≥ 75 %` across the curated 17-look roster.
+- [ ] **Additional local coding-agent providers** — onboard new local providers strictly from verified local records and hooks per [PROVIDERS.md](ui-concepts/monitor-3d-live/PROVIDERS.md) (starting with GitHub Copilot CLI, followed by OpenCode, Cursor Agent, or Aider as their hook/record formats stabilize), falling back cleanly to `cls.agent` / `cls.subagent` colours without touching the 17 looks.
+- [ ] **Cross-host summary awareness** — surface an opt-in summary across local and remote (`WSL`, `SSH`, `Container`) editor hosts while keeping each host's hub strictly bound to its own loopback interface.
+- [ ] **Quiet status-bar alert counters** — extend the status bar alongside the waiting bell with compact opt-in indicators for consecutive tool failures and high-context sessions (all alerts remaining off by default).
+- [ ] **Renderer ceiling evaluation (`tools/bench.js`)** — use benchmark measurements from Phase 1 to decide whether Canvas2D with `OffscreenCanvas` caching meets `2.0` targets or whether an optional accelerated backend is warranted.
 
-## `1.0` Release Gate Checklist
+---
 
-Every item below must be completed before bumping `package.json` to `1.0.0` and tagging `v1.0.0`:
+## Shipped in `1.0.0` (Completed Archive)
 
-- [x] **Gemini CLI live check** — `node ui-concepts/monitor-3d-live/tools/live-check.js --run --dir <trusted-folder> gemini` reported **PASS** against a real Gemini CLI session and experimental notices were removed.
-- [x] **Owner look-roster decision** — retired `glasshouse-original`, `battle-neon`, and `abacus` as looks while keeping all 21 colour themes (`17` looks and `21` themes under the freeze, verified via `node ui-concepts/monitor-3d-live/tools/audit-looks.js`).
-- [ ] **Website demo sync** — `public/` rebuilt for `v1.0.0` via `node docs/publishing/site/build.js`; awaiting owner's `pwsh docs/publishing/site/deploy.ps1` (YubiKey PIN + touch) to publish to `wyarden.com`.
-- [x] **`v1.0.0` release & store publish prep** — bumped `ui-concepts/monitor-3d-live/package.json` to `1.0.0`, updated `CHANGELOG.md` and `docs/wyarden-guide.md`, passed full `tools/check-all.js` and `live-check.js --run`, and pushed `main` to trigger `.github/workflows/release.yml` (GitHub Release, Open VSX, and VS Code Marketplace).
+Released on GitHub Releases (`v1.0.0`), Open VSX, VS Code Marketplace, and `wyarden.com`:
+
+- [x] **All five providers verified live** — Claude Code, Codex, Grok Build, Antigravity, and Gemini CLI (graduated from experimental via `tools/live-check.js --run --dir <trusted-folder>`).
+- [x] **Multi-provider & subagent replay** — `Replay a Recent Session…` covers all five providers and merges Claude Code sibling/workflow subagent transcripts chronologically under live privacy rules.
+- [x] **Context-window fullness & subagent parity** — token/context extraction across all five providers with documented model window fallback, plus subagent lifecycle and record inspection for Gemini CLI, Antigravity, and Grok Build.
+- [x] **Five opt-in alerts (default off)** — `waiting`, `clash`, `context` (`≥ 85 %` with `< 70 %` hysteresis), `failures` (`≥ 3` consecutive), and `done` (`≥ 2 min` idle turn).
+- [x] **Git worktree grouping, terminal fallback & remote clarity** — linked worktrees group under their open parent repo chip; double-click / **Ctrl+Enter** matches provider+cwd terminals and enriches `showSessionCommand`; remote windows display `WSL` / `SSH` / `Container` / `Codespaces` / `Tunnel` host badges.
+- [x] **Curated `17`-look / `21`-theme roster & redesigned icon** — Glass Tower, Arena, and Abacus retired as looks with palettes preserved as standalone themes and clean saved-look fallback; Escher Nexus icon and matching 24×24 SVG shipped.
+- [x] **Type safety, quality gate & demo tooling** — 38 modules (`35` `lib/` + `3` `tools/`) checked with `// @ts-check`, one-command `tools/check-all.js`, `tools/export-demo.js`, `tools/audit-looks.js`, `PROVIDERS.md`, `RUNBOOK.md`, and `docs/MILESTONES.md`.
