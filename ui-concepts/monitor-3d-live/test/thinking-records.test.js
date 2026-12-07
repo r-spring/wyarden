@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { recordOf, AGENTS, MAX_CODEX_FOLDERS, MAX_GROK_PARENTS } = require('../lib/thinking-records.js');
+const { recordOf, subagentRecordOf, AGENTS, MAX_CODEX_FOLDERS, MAX_GROK_PARENTS } = require('../lib/thinking-records.js');
 
 const ID = '11111111-2222-4333-8444-555555555555';
 const OTHER = '99999999-8888-4777-8666-555555555555';
@@ -477,4 +477,92 @@ test('never throws or rejects, logs nothing, and no error text comes out: option
   answers.forEach((r, i) => assert.equal(r, null, 'answer ' + i));
   assert.deepEqual(said, [], 'nothing was logged');
   for (const agent of AGENTS) assert.equal((await recordOf(agent, ID, { home, env: {} })).format, agent, 'and with the disk back, each is found');
+});
+
+/* ---------- subagentRecordOf ---------- */
+
+const SUB_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+
+test('subagentRecordOf: Gemini CLI finds chats/<parentId>/<subId>.jsonl, supports prefix match, honours cap and GEMINI_CLI_HOME', async t => {
+  const home = tmp(t);
+  const exact = write(path.join(chats(home, 'project-b'), ID, SUB_ID + '.jsonl'));
+  const prefixFile = write(path.join(chats(home, 'project-a'), ID.slice(0, 8), SUB_ID + '.jsonl'));
+  // Exact <parentId> match wins over prefix match in an earlier project.
+  const exactRes = await traced(() => subagentRecordOf('gemini', ID, SUB_ID, { home, env: {} }));
+  assert.deepEqual(exactRes.result, { file: exact, format: 'gemini' });
+  assert.ok(!exactRes.calls.some(c => c.name.includes('open') || c.name.includes('readFile')), 'no file is opened');
+
+  // With cap 1 only project-a is checked, finding the prefix match.
+  assert.deepEqual(await subagentRecordOf('gemini', ID, SUB_ID, { home, env: {}, maxGeminiProjects: 1 }),
+    { file: prefixFile, format: 'gemini' });
+
+  // Short parent prefix matches full folder name too.
+  const shortParent = '77777777';
+  const fullFolder = write(path.join(chats(home, 'project-a'), '77777777-8888-4999-8000-111111111111', SUB_ID + '.jsonl'));
+  assert.deepEqual(await subagentRecordOf('gemini', shortParent, SUB_ID, { home, env: {} }),
+    { file: fullFolder, format: 'gemini' });
+
+  // GEMINI_CLI_HOME takes precedence over home.
+  const altHome = tmp(t);
+  const altFile = write(path.join(chats(altHome, 'project-z'), ID, SUB_ID + '.jsonl'));
+  assert.deepEqual(await subagentRecordOf('gemini', ID, SUB_ID, { home, env: { GEMINI_CLI_HOME: altHome } }),
+    { file: altFile, format: 'gemini' });
+});
+
+test('subagentRecordOf: Gemini CLI refuses symlink escapes at project, parent folder, and file levels', async t => {
+  const home = tmp(t);
+  const outside = path.join(tmp(t), 'outside');
+  write(path.join(outside, SUB_ID + '.jsonl'));
+  const chatsDir = mkdir(chats(home, 'project-a'));
+  if (!linkDir(outside, path.join(chatsDir, ID))) { t.skip(NO_LINK); return; }
+  assert.equal(await subagentRecordOf('gemini', ID, SUB_ID, { home, env: {} }), null, 'linked parent folder refused');
+  wrap(t, 'lstat', () => fs.promises.stat);
+  assert.equal(await subagentRecordOf('gemini', ID, SUB_ID, { home, env: {} }), null, 'realpath containment still refuses');
+});
+
+test('subagentRecordOf: Antigravity, Grok Build, and Codex delegate safely and refuse same-id or symlink escapes', async t => {
+  const home = tmp(t);
+  const agyChild = write(path.join(logs(home, 'antigravity-cli', SUB_ID), 'transcript_full.jsonl'));
+  const grokChild = write(path.join(home, '.grok', 'sessions', 'proj', SUB_ID, 'updates.jsonl'));
+  const codexChild = write(path.join(home, '.codex', 'sessions', '2026', '11', '28', rollout(SUB_ID)));
+
+  assert.deepEqual(await subagentRecordOf('antigravity', ID, SUB_ID, { home, env: {} }), { file: agyChild, format: 'antigravity' });
+  assert.deepEqual(await subagentRecordOf('grok', ID, SUB_ID, { home, env: {} }), { file: grokChild, format: 'grok' });
+  assert.deepEqual(await subagentRecordOf('codex', ID, SUB_ID, { home, env: {} }), { file: codexChild, format: 'codex' });
+
+  // Symlink escape under Antigravity brain and Grok sessions refused.
+  const escapeSub = 'cccccccc-dddd-4eee-8fff-111111111111';
+  const outside = path.join(tmp(t), 'outside');
+  write(path.join(outside, '.system_generated', 'logs', 'transcript_full.jsonl'));
+  write(path.join(outside, 'updates.jsonl'));
+  const agyBrain = path.join(home, '.gemini', 'antigravity-cli', 'brain');
+  const grokProj = path.join(home, '.grok', 'sessions', 'proj');
+  if (!linkDir(outside, path.join(agyBrain, escapeSub)) || !linkDir(outside, path.join(grokProj, escapeSub))) {
+    t.skip(NO_LINK);
+    return;
+  }
+  assert.equal(await subagentRecordOf('antigravity', ID, escapeSub, { home, env: {} }), null);
+  assert.equal(await subagentRecordOf('grok', ID, escapeSub, { home, env: {} }), null);
+});
+
+test('subagentRecordOf: refuses path traversal, invalid ids, same parent/sub, unknown agents with zero disk calls', async t => {
+  const home = tmp(t);
+  write(path.join(chats(home, 'p'), ID, SUB_ID + '.jsonl'));
+  const badIds = ['..', '.', '../escape', 'a/b', 'a\\b', 'a:b', 'a.b', 'a b', 'x'.repeat(129), '', null, undefined, 42];
+  const { result, calls } = await traced(async () => {
+    const out = [];
+    for (const agent of AGENTS) {
+      out.push(await subagentRecordOf(agent, ID, ID, { home, env: {} }));
+      for (const bad of badIds) {
+        out.push(await subagentRecordOf(agent, bad, SUB_ID, { home, env: {} }));
+        out.push(await subagentRecordOf(agent, ID, bad, { home, env: {} }));
+      }
+    }
+    for (const badAgent of ['claude', 'unknown', '', null, undefined]) {
+      out.push(await subagentRecordOf(badAgent, ID, SUB_ID, { home, env: {} }));
+    }
+    return out;
+  });
+  assert.deepEqual(calls, [], 'no fs call on refused inputs');
+  result.forEach((r, i) => assert.equal(r, null, 'refusal case ' + i));
 });

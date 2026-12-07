@@ -34,8 +34,35 @@ const TARGETS = new Map([
 ]);
 const index = value => Number.isSafeInteger(value) && value >= 0;
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const own = (value, key) => isObject(value) && Object.hasOwn(value, key) ? value[key] : undefined;
 const validPath = value => contract.isAbsolute(value) && value === contract.cleanText(value, contract.MAX_PATH);
 const eagerMcp = name => name.startsWith('mcp_');
+
+function childSubagentId(payload, call, parentSession) {
+  const containers = [
+    payload,
+    own(payload, 'toolOutput'),
+    own(payload, 'toolResponse'),
+    own(payload, 'toolResult'),
+    own(payload, 'tool_response'),
+    own(call, 'output'),
+    own(call, 'result')
+  ];
+  for (const box of containers) {
+    if (!isObject(box)) continue;
+    const raw = box === payload
+      ? (own(box, 'subagentConversationId') ?? own(box, 'subagentId'))
+      : (own(box, 'conversationId') ?? own(box, 'subagentConversationId') ?? own(box, 'subagentId'));
+    if (contract.isSessionId(raw) && raw !== parentSession) return contract.safeId(raw);
+  }
+  return '';
+}
+
+function subagentTypeOf(args, payload) {
+  const raw = own(args, 'Role') ?? own(args, 'TypeName') ?? own(args, 'role') ?? own(args, 'type') ??
+    own(payload, 'role') ?? own(payload, 'subagentRole') ?? own(payload, 'subagentType') ?? own(payload, 'agentType');
+  return typeof raw === 'string' && raw ? contract.safeName(raw) : '';
+}
 
 function workspaceOf(payload) {
   const roots = payload.workspacePaths.filter(validPath);
@@ -106,7 +133,11 @@ function createAdapter(_options = {}) {
         Array.isArray(payload.workspacePaths) && EVENTS.includes(payload.hookEventName);
     },
     normalise(payload, { t, source, rootInfo }) {
-      const event = payload.hookEventName, session = payload.conversationId;
+      const event = payload.hookEventName;
+      const rawParent = own(payload, 'parentConversationId');
+      const parentSession = contract.isSessionId(rawParent) && rawParent !== payload.conversationId ? rawParent : '';
+      const session = parentSession || payload.conversationId;
+      const childBy = parentSession ? contract.safeId(payload.conversationId) : '';
       const key = provider + ':' + session;
       const toolEvent = TOOL_EVENTS.has(event), stop = event === 'Stop';
       const invocation = event === 'PreInvocation' || event === 'PostInvocation';
@@ -127,6 +158,50 @@ function createAdapter(_options = {}) {
       sessions.set(key, state);
       if (sessions.size > 500) sessions.delete(sessions.keys().next().value);
 
+      if (childBy) {
+        if (event === 'SessionStart') {
+          const type = subagentTypeOf(null, payload);
+          events.push({ ...base, ev: 'subagent.start', sub: childBy, ...(type && { type }) });
+        } else if (stop && payload.fullyIdle) {
+          const type = subagentTypeOf(null, payload);
+          events.push({ ...base, ev: 'subagent.stop', sub: childBy, ...(type && { type }) });
+        } else if (toolEvent) {
+          const id = 'step-' + payload.stepIdx;
+          const callKey = childBy + ':' + id;
+          const start = event === 'PreToolUse';
+          const args = call.args || {};
+          const open = state.calls.get(callKey);
+          const named = toolFields(toolName, args);
+          const fields = open?.fields || named;
+          const tool = { ...base, ...fields, call: id, by: childBy,
+            ev: (fields.server ? 'mcp.' : 'tool.') + (start ? 'start' : 'end') };
+          if (fields.server) tool.grade = 'derived';
+          if (state.turn) tool.turn = state.turn;
+          if (start) {
+            const op = TARGETS.get(call.name)?.[1];
+            const type = TOOL_CLASSES.get(toolName) || (op === 'write' ? 'edit' : op);
+            if (!fields.server) tool.class = eagerMcp(toolName) ? 'mcp' : type || 'other';
+            if (!open) state.calls.set(callKey, { t, fields });
+            if (state.calls.size > 256) state.calls.delete(state.calls.keys().next().value);
+          } else {
+            tool.ok = !payload.error;
+            if (!tool.ok) tool.error = 'tool_error';
+            if (open && t >= open.t) {
+              open.ms ??= t - open.t;
+              tool.ms = open.ms;
+              tool.msGrade = 'derived';
+            }
+          }
+          events.push(tool);
+          if (start || !open) {
+            for (const touch of touches(toolName, args, fields, root, cwd)) {
+              events.push({ ...base, ...touch, ev: 'resource.touch', call: id, by: childBy, grade: 'derived', src: 'args:' + toolName });
+            }
+          }
+        }
+        return { agent: provider, session, key, cwd, root, source, events };
+      }
+
       if (event === 'SessionStart') {
         const model = contract.safeName(payload.modelName);
         events.push({ ...base, ev: 'session.start', ...(model && { model }) });
@@ -146,15 +221,22 @@ function createAdapter(_options = {}) {
         const open = state.calls.get(id);
         const named = toolFields(toolName, args);
         const fields = open?.fields || named;
+        const isAgentTool = !fields.server && TOOL_CLASSES.get(toolName) === 'agent';
         const tool = { ...base, ...fields, call: id,
           ev: (fields.server ? 'mcp.' : 'tool.') + (start ? 'start' : 'end') };
         if (fields.server) tool.grade = 'derived';
         if (state.turn) tool.turn = state.turn;
+        let subId = '';
+        let subType = '';
         if (start) {
           const op = TARGETS.get(call.name)?.[1];
           const type = TOOL_CLASSES.get(toolName) || (op === 'write' ? 'edit' : op);
           if (!fields.server) tool.class = eagerMcp(toolName) ? 'mcp' : type || 'other';
-          if (!open) state.calls.set(id, { t, fields });
+          if (isAgentTool) {
+            subType = subagentTypeOf(args, payload);
+            subId = childSubagentId(payload, call, session);
+          }
+          if (!open) state.calls.set(id, { t, fields, ...(subType && { subType }), ...(subId && { sub: subId, subStarted: true }) });
           if (state.calls.size > 256) state.calls.delete(state.calls.keys().next().value);
         } else {
           tool.ok = !payload.error;
@@ -164,8 +246,25 @@ function createAdapter(_options = {}) {
             tool.ms = open.ms;
             tool.msGrade = 'derived';
           }
+          if (isAgentTool || open?.sub || open?.subType) {
+            subId = childSubagentId(payload, call, session) || open?.sub || '';
+            subType = open?.subType || subagentTypeOf(args, payload);
+          }
         }
         events.push(tool);
+        if (start && isAgentTool && subId) {
+          events.push({ ...base, ev: 'subagent.start', grade: 'derived', sub: subId, parentCall: id,
+            ...(state.turn && { turn: state.turn }), ...(subType && { type: subType }) });
+        } else if (!start && subId) {
+          if (!open?.subStarted && !payload.error) {
+            events.push({ ...base, ev: 'subagent.start', grade: 'derived', sub: subId, parentCall: id,
+              ...(state.turn && { turn: state.turn }), ...(subType && { type: subType }) });
+          } else if (open?.subStarted && payload.error) {
+            events.push({ ...base, ev: 'subagent.stop', grade: 'derived', sub: subId,
+              ...(state.turn && { turn: state.turn }), ...(subType && { type: subType }),
+              ...(Number.isFinite(tool.ms) && { ms: tool.ms }) });
+          }
+        }
         if (start || !open) {
           for (const touch of touches(toolName, args, fields, root, cwd)) {
             events.push({ ...base, ...touch, ev: 'resource.touch', call: id, grade: 'derived', src: 'args:' + toolName });

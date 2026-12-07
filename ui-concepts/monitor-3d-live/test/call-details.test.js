@@ -7,8 +7,13 @@ const { existsSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { readCall, scanRecords } = require('../lib/call-details.js');
+const { readCall, scanRecords, subagentRecord } = require('../lib/call-details.js');
 const { readFileHistory } = require('../lib/file-history.js');
+const { readSession } = require('../lib/session-content.js');
+const { createNormaliser } = require('../lib/normalise.js');
+const antigravityProvider = require('../lib/providers/antigravity.js');
+const geminiProvider = require('../lib/providers/gemini.js');
+const contract = require('../lib/contract.js');
 const { MonitorView } = require('../lib/view.js');
 const M = require('../media/model.js');
 const { findBrowser, Harness, sleep } = require('./page-harness.js');
@@ -554,4 +559,322 @@ test('the inspector shows commands, file changes, searches, questions and conver
   assert.doesNotMatch(await inspector(), /UTC|exec-[\da-f-]+|toolu_example_/);
   assert.doesNotMatch(JSON.stringify(await h.eval('window.__states')), /hello from Bash|literal output|The sampling report is ready|another edit/);
   assert.deepEqual(h.errors, []);
+});
+
+test('subagentRecord resolves Gemini CLI, Antigravity, and Grok Build subagents and reads their conversation, terminal, and tools', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wyarden-subparity-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const writeJsonl = async (file, rows) => {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, jsonl(rows));
+    return file;
+  };
+
+  // --- Gemini CLI: beside parentFile (<chats>/<parentId>/<subId>.jsonl and <chats>/<subId>.jsonl) + fallback ---
+  const gemParent = '11111111-2222-4333-8444-555555555555';
+  const gemSub = 'gem-sub-0001';
+  const gemFlatSub = 'gem-sub-flat';
+  const gemChats = path.join(root, '.gemini', 'tmp', 'proj-alpha', 'chats');
+  const gemParentFile = await writeJsonl(path.join(gemChats, 'session-2026-12-01T10-00-11111111.jsonl'), [
+    { id: 'p1', type: 'user', content: [{ text: 'Parent task' }] }
+  ]);
+  const gemSubFile = await writeJsonl(path.join(gemChats, gemParent, gemSub + '.jsonl'), [
+    { id: 'm1', type: 'user', timestamp: '2026-12-01T10:01:00Z', content: [{ text: 'Inspect Gemini child files.' }] },
+    { id: 'm2', type: 'gemini', timestamp: '2026-12-01T10:01:05Z', content: [{ text: 'Found two files.' }], toolCalls: [
+      { id: 'gem-sh-1', name: 'run_shell_command', args: { command: 'echo gem-child-out', description: 'List' }, status: 'success', resultDisplay: 'gem-child-out\n' },
+      { id: 'gem-rd-1', name: 'read_file', args: { file_path: '/example/child.txt' }, status: 'success', resultDisplay: 'child contents' }
+    ] }
+  ]);
+  const gemFlatFile = await writeJsonl(path.join(gemChats, gemFlatSub + '.jsonl'), [
+    { id: 'f1', type: 'gemini', content: [{ text: 'Flat sibling subagent.' }] }
+  ]);
+
+  const gemDirect = await subagentRecord(gemParentFile, 'gemini', gemSub, { parentSession: gemParent, home: root, env: {} });
+  assert.deepEqual(gemDirect, { file: gemSubFile, session: gemSub, sub: gemSub, format: 'gemini' });
+  const gemFlat = await subagentRecord(gemParentFile, 'gemini', gemFlatSub, { parentSession: gemParent, home: root, env: {} });
+  assert.deepEqual(gemFlat, { file: gemFlatFile, session: gemFlatSub, sub: gemFlatSub, format: 'gemini' });
+  const gemFallback = await subagentRecord({ agent: 'gemini', session: gemParent, sub: gemSub }, undefined, undefined, { home: root, env: {} });
+  assert.deepEqual(gemFallback, { file: gemSubFile, session: gemSub, sub: gemSub, format: 'gemini' });
+
+  const gemContent = await readSession(gemDirect.file, { agent: 'gemini', session: gemDirect.session });
+  assert.deepEqual(gemContent.messages.map(m => m.text), ['Found two files.', 'Inspect Gemini child files.']);
+  assert.deepEqual(gemContent.commands.map(c => [c.command, c.output]), [['echo gem-child-out', 'gem-child-out\n']]);
+  assert.deepEqual(gemContent.tools.map(x => [x.call, x.tool]), [['gem-rd-1', 'read_file']]);
+  const gemCall = await readCall(gemDirect.file, { agent: 'gemini', session: gemDirect.session, sub: gemDirect.sub, call: 'gem-rd-1' });
+  assert.equal(gemCall.output, 'child contents');
+  assert.match(gemCall.input, /child\.txt/);
+
+  // --- Antigravity: sibling under same brain root + fallback ---
+  const agyParent = '22222222-3333-4444-8555-666666666666';
+  const agySub = '33333333-4444-4555-8666-777777777777';
+  const agyBrain = path.join(root, '.gemini', 'antigravity-cli', 'brain');
+  const agyParentFile = await writeJsonl(path.join(agyBrain, agyParent, '.system_generated', 'logs', 'transcript_full.jsonl'), [
+    { type: 'USER_INPUT', step_index: 0, content: 'Parent prompt' }
+  ]);
+  await writeJsonl(path.join(agyBrain, agySub, '.system_generated', 'logs', 'transcript.jsonl'), [
+    { type: 'USER_INPUT', step_index: 0, content: 'Truncated copy' }
+  ]);
+  const agySubFile = await writeJsonl(path.join(agyBrain, agySub, '.system_generated', 'logs', 'transcript_full.jsonl'), [
+    { type: 'USER_INPUT', step_index: 0, created_at: '2026-12-01T10:02:00Z', content: 'Audit Antigravity child.' },
+    { type: 'PLANNER_RESPONSE', step_index: 1, created_at: '2026-12-01T10:02:05Z', content: 'Audit complete.', tool_calls: [
+      { name: 'run_command', args: { CommandLine: 'echo agy-child-out', Description: 'Check' } },
+      { name: 'read_file', args: { Path: '/example/agy.txt' } }
+    ] },
+    { type: 'GENERIC', source: 'MODEL', step_index: 2, content: 'agy-child-out\n' },
+    { type: 'GENERIC', source: 'MODEL', step_index: 3, content: 'agy file body' }
+  ]);
+
+  const agySibling = await subagentRecord(agyParentFile, 'antigravity', agySub, { home: root, env: {} });
+  assert.deepEqual(agySibling, { file: agySubFile, session: agySub, sub: agySub, format: 'antigravity' });
+  const agyFallback = await subagentRecord(null, 'antigravity', agySub, { parentSession: agyParent, home: root, env: {} });
+  assert.deepEqual(agyFallback, { file: agySubFile, session: agySub, sub: agySub, format: 'antigravity' });
+
+  const agyContent = await readSession(agySibling.file, { agent: 'antigravity', session: agySibling.session });
+  assert.deepEqual(agyContent.messages.map(m => m.text), ['Audit complete.', 'Audit Antigravity child.']);
+  assert.deepEqual(agyContent.commands.map(c => [c.command, c.output]), [['echo agy-child-out', 'agy-child-out\n']]);
+  assert.deepEqual(agyContent.tools.map(x => [x.call, x.tool]), [['step-3', 'read_file']]);
+  const agyCall = await readCall(agySibling.file, { agent: 'antigravity', session: agySibling.session, sub: agySibling.sub, call: 'step-3' });
+  assert.equal(agyCall.output, 'agy file body');
+  assert.match(agyCall.input, /agy\.txt/);
+
+  // --- Grok Build: sibling under same sessions root + fallback ---
+  const grokParent = '44444444-5555-4666-8777-888888888888';
+  const grokSub = '55555555-6666-4777-8888-999999999999';
+  const grokSessions = path.join(root, '.grok', 'sessions');
+  const grokParentFile = await writeJsonl(path.join(grokSessions, 'proj-a', grokParent, 'updates.jsonl'), [
+    { method: 'session/update', params: { sessionId: grokParent, update: { sessionUpdate: 'user_message_chunk', content: { text: 'Parent Grok' } } } }
+  ]);
+  const grokSubFile = await writeJsonl(path.join(grokSessions, 'proj-a', grokSub, 'updates.jsonl'), [
+    { method: 'session/update', params: { sessionId: grokSub, _meta: { promptId: 'p1', agentTimestampMs: 1700000001000 },
+      update: { sessionUpdate: 'user_message_chunk', content: { text: 'Inspect Grok child.' } } } },
+    { method: 'session/update', params: { sessionId: grokSub, _meta: { promptId: 'p1', agentTimestampMs: 1700000002000 },
+      update: { sessionUpdate: 'agent_message_chunk', content: { text: 'Grok child ready.' } } } },
+    { method: 'session/update', params: { sessionId: grokSub, update: {
+      sessionUpdate: 'tool_call', toolCallId: 'grok-sh-1', kind: 'execute', _meta: { 'x.ai/tool': { name: 'run_terminal_command' } },
+      title: 'Run check', rawInput: { command: 'echo grok-child-out' }
+    } } },
+    { method: 'session/update', params: { sessionId: grokSub, update: {
+      sessionUpdate: 'tool_call_update', toolCallId: 'grok-sh-1', rawOutput: { stdout: 'grok-child-out\n' }
+    } } }
+  ]);
+
+  const grokSibling = await subagentRecord(grokParentFile, 'grok', grokSub, { home: root, env: {} });
+  assert.deepEqual(grokSibling, { file: grokSubFile, session: grokSub, sub: grokSub, format: 'grok' });
+  const grokFallback = await subagentRecord({ agent: 'grok', session: grokParent, sub: grokSub }, undefined, undefined, { home: root, env: {} });
+  assert.deepEqual(grokFallback, { file: grokSubFile, session: grokSub, sub: grokSub, format: 'grok' });
+
+  const grokContent = await readSession(grokSibling.file, { agent: 'grok', session: grokSibling.session });
+  assert.deepEqual(grokContent.messages.map(m => m.text), ['Grok child ready.', 'Inspect Grok child.']);
+  assert.deepEqual(grokContent.commands.map(c => [c.command, c.output]), [['echo grok-child-out', 'grok-child-out\n']]);
+  const grokCall = await readCall(grokSibling.file, { agent: 'grok', session: grokSibling.session, sub: grokSibling.sub, call: 'grok-sh-1' });
+  assert.equal(grokCall.input, 'echo grok-child-out');
+  assert.equal(grokCall.output, 'grok-child-out\n');
+});
+
+test('subagentRecord refuses path traversal, invalid ids, same parent/sub, non-local paths, and symlink escapes', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'wyarden-subsec-'));
+  const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'wyarden-subout-'));
+  t.after(() => Promise.all([
+    fs.rm(root, { recursive: true, force: true }),
+    fs.rm(outside, { recursive: true, force: true })
+  ]));
+
+  const parentId = '11111111-2222-4333-8444-555555555555';
+  const escapeSub = '99999999-8888-4777-8666-555555555555';
+  const gemChats = path.join(root, '.gemini', 'tmp', 'proj', 'chats');
+  const gemParentFile = path.join(gemChats, 'session-2026-12-01T10-00-11111111.jsonl');
+  const agyBrain = path.join(root, '.gemini', 'antigravity-cli', 'brain');
+  const agyParentFile = path.join(agyBrain, parentId, '.system_generated', 'logs', 'transcript_full.jsonl');
+  const grokSessions = path.join(root, '.grok', 'sessions');
+  const grokParentFile = path.join(grokSessions, 'proj', parentId, 'updates.jsonl');
+  for (const f of [gemParentFile, agyParentFile, grokParentFile]) {
+    await fs.mkdir(path.dirname(f), { recursive: true });
+    await fs.writeFile(f, '{}\n');
+  }
+
+  for (const bad of ['../escape', '..', '.', 'a/b', 'a\\b', 'bad.id', 'bad id', '', null, undefined]) {
+    for (const [agent, pFile] of [['gemini', gemParentFile], ['antigravity', agyParentFile], ['grok', grokParentFile]]) {
+      assert.equal(await subagentRecord(pFile, agent, bad, { parentSession: parentId, home: root, env: {} }), null, agent + ' bad sub ' + bad);
+      assert.equal(await subagentRecord(pFile, agent, escapeSub, { parentSession: bad, home: root, env: {} }), null, agent + ' bad parent ' + bad);
+    }
+  }
+  assert.equal(await subagentRecord(gemParentFile, 'gemini', parentId, { parentSession: parentId, home: root, env: {} }), null);
+  assert.equal(await subagentRecord(agyParentFile, 'antigravity', parentId, { home: root, env: {} }), null);
+  assert.equal(await subagentRecord(grokParentFile, 'grok', parentId, { home: root, env: {} }), null);
+  assert.equal(await subagentRecord('\\\\server\\share\\session.jsonl', 'gemini', escapeSub, { home: root, env: {} }), null);
+  assert.equal(await subagentRecord('relative/session.jsonl', 'gemini', escapeSub, { home: root, env: {} }), null);
+
+  // Symlink / junction escape attempts.
+  await fs.mkdir(path.join(outside, '.system_generated', 'logs'), { recursive: true });
+  await fs.writeFile(path.join(outside, '.system_generated', 'logs', 'transcript_full.jsonl'), '{}\n');
+  await fs.writeFile(path.join(outside, 'updates.jsonl'), '{}\n');
+  await fs.writeFile(path.join(outside, escapeSub + '.jsonl'), '{}\n');
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  let linked = true;
+  try {
+    await fs.symlink(outside, path.join(gemChats, parentId), linkType);
+    await fs.symlink(outside, path.join(agyBrain, escapeSub), linkType);
+    await fs.symlink(outside, path.join(grokSessions, 'proj', escapeSub), linkType);
+  } catch { linked = false; }
+  if (linked) {
+    assert.equal(await subagentRecord(gemParentFile, 'gemini', escapeSub, { parentSession: parentId, home: root, env: {} }), null);
+    assert.equal(await subagentRecord(agyParentFile, 'antigravity', escapeSub, { parentSession: parentId, home: root, env: {} }), null);
+    assert.equal(await subagentRecord(grokParentFile, 'grok', escapeSub, { parentSession: parentId, home: root, env: {} }), null);
+  }
+});
+
+test('Antigravity invoke_subagent and parentConversationId emit clean subagent events without leaking prompts', () => {
+  const WORK = 'C:\\fixture\\workspace';
+  const PARENT = '33c64cec-7651-4f4c-87a0-66883b3b263a';
+  const CHILD = '99c64cec-7651-4f4c-87a0-66883b3b263b';
+  const CHILD2 = '88c64cec-7651-4f4c-87a0-66883b3b263c';
+  const SECRET = 'SUPER_SECRET_SUBAGENT_PROMPT_9911';
+  const rootOf = cwd => ({ root: cwd, real: cwd, ws: contract.wsKey(cwd), name: contract.flavour(cwd).basename(cwd) });
+  const monitor = createNormaliser({ adapters: [antigravityProvider.createAdapter()], rootInfo: rootOf });
+  const model = M.create();
+  const base = (hookEventName, extra = {}) => ({
+    hookEventName, conversationId: PARENT, workspacePaths: [WORK], cwd: WORK,
+    lastUserInput: SECRET, ...extra
+  });
+  const feed = (payload, t) => {
+    const out = monitor.feed(payload, { t, route: 'antigravity', source: 'hook' });
+    assert.ok(out, 'router accepted ' + payload.hookEventName);
+    for (const e of out.events) model.apply(e);
+    return out;
+  };
+
+  feed(base('SessionStart', { modelName: 'fixture-model' }), 1000);
+  const pre = feed(base('PreToolUse', {
+    stepIdx: 4,
+    toolCall: { name: 'invoke_subagent', args: { Role: 'Codebase Researcher', TypeName: 'research', Prompt: SECRET } }
+  }), 1010);
+  assert.deepEqual(pre.events.map(e => [e.ev, e.class]), [['tool.start', 'agent']]);
+
+  const post = feed(base('PostToolUse', {
+    stepIdx: 4,
+    toolCall: { name: 'invoke_subagent' },
+    toolOutput: { conversationId: CHILD, text: SECRET }
+  }), 1020);
+  assert.deepEqual(post.events.map(e => [e.ev, e.sub, e.type, e.parentCall]), [
+    ['tool.end', undefined, undefined, undefined],
+    ['subagent.start', CHILD, 'Codebase Researcher', 'step-4']
+  ]);
+
+  // toolResponse.conversationId with unsafe role (path) hashes role safely; invalid child id emits no subagent event.
+  const post2 = feed(base('PostToolUse', {
+    stepIdx: 5,
+    toolCall: { name: 'invoke_subagent', args: { Role: 'C:\\secret\\' + SECRET, Prompt: SECRET } },
+    toolResponse: { conversationId: CHILD2 }
+  }), 1025);
+  const sub2 = post2.events.find(e => e.ev === 'subagent.start');
+  assert.equal(sub2.sub, CHILD2);
+  assert.match(sub2.type, /^unnamed-[0-9a-f]{6}$/);
+
+  const badChild = feed(base('PostToolUse', {
+    stepIdx: 6,
+    toolCall: { name: 'invoke_subagent' },
+    subagentConversationId: '../escape'
+  }), 1028);
+  assert.equal(badChild.events.some(e => e.ev.startsWith('subagent.')), false);
+
+  // Child conversation hooks carrying parentConversationId route under parent session.
+  const childStart = feed(base('SessionStart', { conversationId: CHILD, parentConversationId: PARENT, role: 'Auditor' }), 1030);
+  assert.equal(childStart.session, PARENT);
+  assert.deepEqual(childStart.events.map(e => [e.ev, e.sub, e.type]), [['subagent.start', CHILD, 'Auditor']]);
+
+  const childTool = feed(base('PreToolUse', {
+    conversationId: CHILD, parentConversationId: PARENT, stepIdx: 1,
+    toolCall: { name: 'read_file', args: { Path: WORK + '\\a.txt' } }
+  }), 1035);
+  assert.equal(childTool.events[0].by, CHILD);
+
+  const childStop = feed(base('Stop', {
+    conversationId: CHILD, parentConversationId: PARENT, executionNum: 0, fullyIdle: true, terminationReason: 'model_stop'
+  }), 1050);
+  assert.equal(childStop.session, PARENT);
+  assert.deepEqual(childStop.events.map(e => [e.ev, e.sub]), [['subagent.stop', CHILD]]);
+  assert.equal(model.nodes.get('s:antigravity:' + PARENT + ':' + CHILD).status, 'done');
+
+  const dumped = JSON.stringify([pre, post, post2, badChild, childStart, childTool, childStop]);
+  assert.ok(!dumped.includes(SECRET), 'prompt or private output must never leak');
+});
+
+test('Gemini CLI invoke_agent and subagent_id emit clean subagent.start and subagent.stop without leaking prompts', () => {
+  const WORK = 'C:\\fixture\\birds';
+  const SID = '5e0c1d2a-3b4c-4d5e-8f60-718293a4b5c6';
+  const SUB = 'sub-gemini-42';
+  const SECRET = 'SECRET_GEMINI_SUBAGENT_PROMPT_8822';
+  const START = 1800000000000;
+  const iso = ms => new Date(ms).toISOString();
+  const rootOf = cwd => ({ root: cwd, real: cwd, ws: contract.wsKey(cwd), name: contract.flavour(cwd).basename(cwd) });
+  const monitor = createNormaliser({ adapters: [geminiProvider.createAdapter()], rootInfo: rootOf });
+  const model = M.create();
+  const feed = (event, fields, at) => {
+    const out = monitor.feed({
+      session_id: SID, transcript_path: 'C:\\private\\session.jsonl', cwd: WORK,
+      hook_event_name: event, timestamp: iso(at), ...fields
+    }, { t: at, route: 'gemini', source: 'hook' });
+    assert.ok(out, 'router accepted ' + event);
+    for (const e of out.events) model.apply(e);
+    return out;
+  };
+
+  feed('SessionStart', { source: 'startup' }, START);
+  feed('BeforeAgent', { prompt: SECRET }, START + 10);
+
+  // invoke_agent with explicit agent_id and agent_name
+  const before = feed('BeforeTool', {
+    tool_name: 'invoke_agent',
+    tool_input: { agent_id: SUB, agent_name: 'Code Auditor', prompt: SECRET }
+  }, START + 20);
+  const startEv = before.events.find(e => e.ev === 'subagent.start');
+  assert.equal(startEv.sub, SUB);
+  assert.equal(startEv.type, 'Code Auditor');
+  assert.equal(startEv.parentCall, before.events[0].call);
+  assert.equal(model.nodes.get('s:gemini:' + SID + ':' + SUB).status, 'working');
+
+  const after = feed('AfterTool', {
+    tool_name: 'invoke_agent',
+    tool_input: { agent_id: SUB, agent_name: 'Code Auditor', prompt: SECRET },
+    tool_response: { llmContent: SECRET }
+  }, START + 95);
+  const stopEv = after.events.find(e => e.ev === 'subagent.stop');
+  assert.deepEqual([stopEv.sub, stopEv.type, stopEv.ms], [SUB, 'Code Auditor', 75]);
+  assert.equal(model.nodes.get('s:gemini:' + SID + ':' + SUB).status, 'done');
+
+  // invoke_agent with no id falls back to callId, unsafe name is hashed, and no prompt leaks.
+  const fallbackBefore = feed('BeforeTool', {
+    tool_name: 'invoke_agent',
+    tool_input: { name: 'C:\\private\\' + SECRET, prompt: SECRET }
+  }, START + 100);
+  const fbStart = fallbackBefore.events.find(e => e.ev === 'subagent.start');
+  assert.equal(fbStart.sub, fallbackBefore.events[0].call);
+  assert.match(fbStart.type, /^unnamed-[0-9a-f]{6}$/);
+
+  const fallbackAfter = feed('AfterTool', {
+    tool_name: 'invoke_agent',
+    tool_input: { name: 'C:\\private\\' + SECRET, prompt: SECRET },
+    tool_response: {}
+  }, START + 140);
+  const fbStop = fallbackAfter.events.find(e => e.ev === 'subagent.stop');
+  assert.equal(fbStop.sub, fbStart.sub);
+  assert.equal(fbStop.ms, 40);
+
+  // Payload carrying subagent_id on a tool also emits subagent.start / subagent.stop cleanly.
+  const taggedBefore = feed('BeforeTool', {
+    subagent_id: 'sub-tagged-7',
+    tool_name: 'read_file',
+    tool_input: { file_path: WORK + '\\notes.md' }
+  }, START + 150);
+  assert.equal(taggedBefore.events.find(e => e.ev === 'subagent.start').sub, 'sub-tagged-7');
+  const taggedAfter = feed('AfterTool', {
+    subagent_id: 'sub-tagged-7',
+    tool_name: 'read_file',
+    tool_input: { file_path: WORK + '\\notes.md' },
+    tool_response: {}
+  }, START + 170);
+  assert.equal(taggedAfter.events.find(e => e.ev === 'subagent.stop').sub, 'sub-tagged-7');
+
+  const dumped = JSON.stringify([before, after, fallbackBefore, fallbackAfter, taggedBefore, taggedAfter]);
+  assert.ok(!dumped.includes(SECRET), 'prompt or response text must never leak');
 });

@@ -5,6 +5,7 @@ const { createReadStream } = require('node:fs');
 const path = require('node:path');
 const C = require('./contract.js');
 const { LIMITS, readRange } = require('./thinking.js');
+const thinkingRecords = require('./thinking-records.js');
 const { claudeSessionRow } = require('./thinking-formats.js');
 const { displayText, presentation, shellTools, toolKey } = require('./inspection.js');
 
@@ -239,38 +240,203 @@ async function claudeSubagentFolders(subagents) {
   return folders;
 }
 
-async function subagentRecord({ agent, session, sub }, parentFile, record) {
-  if (!C.isSessionId(session) || !C.isSessionId(sub) || sub === session) return null;
-  if (agent === 'claude' && isLocal(parentFile)) {
-    const dir = await fs.realpath(path.dirname(parentFile));
-    if (!isLocal(dir)) return null;
-    for (const folder of await claudeSubagentFolders(path.join(dir, session, 'subagents'))) {
-      const file = path.join(folder, 'agent-' + sub + '.jsonl');
-      const actual = await fs.realpath(file).catch(() => '');
-      if (isLocal(actual) && C.relativeIn(file, actual) === '.' && (await fs.stat(actual)).isFile()) {
-        return { file: actual, session, sub };
+const ANTIGRAVITY_FILES = ['transcript_full.jsonl', 'transcript.jsonl'];
+
+async function within(root, file) {
+  try {
+    const realRoot = await fs.realpath(root);
+    const realFile = await fs.realpath(file);
+    if (!isLocal(realRoot) || !isLocal(realFile)) return false;
+    const rel = C.relativeIn(realRoot, realFile);
+    return rel !== null && rel !== '.';
+  } catch {
+    return false;
+  }
+}
+
+async function fileAt(root, from, parts) {
+  if (!isLocal(root) || !isLocal(from)) return null;
+  let at = from;
+  for (let i = 0; i < parts.length; i++) {
+    at = path.join(at, parts[i]);
+    if (at.length > C.MAX_PATH) return null;
+    let st;
+    try { st = await fs.lstat(at); } catch { return null; }
+    if (!st || typeof st !== 'object') return null;
+    const last = i === parts.length - 1;
+    if (!(last ? st.isFile() : st.isDirectory())) return null;
+  }
+  return (await within(root, at)) ? at : null;
+}
+
+async function resolvedFile(file) {
+  if (!isLocal(file)) return null;
+  try {
+    const st = await fs.lstat(file);
+    if (!st?.isFile()) return null;
+    const actual = await fs.realpath(file);
+    if (!isLocal(actual)) return null;
+    return C.relativeIn(file, actual) === '.' ? file : actual;
+  } catch {
+    return null;
+  }
+}
+
+async function subagentRecord(first, second, third, fourth) {
+  try {
+    let agent, session, sub, parentFile, record, options;
+    if (first && typeof first === 'object' && !Array.isArray(first)) {
+      ({ agent, session, sub } = first);
+      parentFile = second;
+      if (typeof third === 'function') {
+        record = third;
+        options = fourth && typeof fourth === 'object' ? fourth : {};
+      } else {
+        const opt = third && typeof third === 'object' ? third : fourth;
+        options = opt && typeof opt === 'object' ? opt : {};
+        record = typeof options.record === 'function' ? options.record : undefined;
+      }
+    } else {
+      parentFile = first;
+      agent = second;
+      sub = third;
+      options = fourth && typeof fourth === 'object' ? fourth : {};
+      session = options.parentSession ?? options.session ?? options.parentId;
+      record = typeof options.record === 'function' ? options.record : undefined;
+    }
+
+    if (!C.isSessionId(sub)) return null;
+    if (session !== undefined && session !== null && session !== '') {
+      if (!C.isSessionId(session) || sub === session) return null;
+    } else {
+      session = undefined;
+    }
+
+    if (agent === 'claude') {
+      if (!session || !isLocal(parentFile)) return null;
+      const dir = await fs.realpath(path.dirname(parentFile));
+      if (!isLocal(dir)) return null;
+      for (const folder of await claudeSubagentFolders(path.join(dir, session, 'subagents'))) {
+        const file = path.join(folder, 'agent-' + sub + '.jsonl');
+        const actual = await fs.realpath(file).catch(() => '');
+        if (isLocal(actual) && C.relativeIn(file, actual) === '.' && (await fs.stat(actual)).isFile()) {
+          return { file: actual, session, sub };
+        }
+      }
+      const parent = path.join(dir, path.basename(parentFile));
+      if (C.relativeIn(parent, await fs.realpath(parent).catch(() => '')) === '.') {
+        return { file: parent, session, sub, inline: true };
+      }
+    } else if (agent === 'codex') {
+      if (!session || typeof record !== 'function') return null;
+      const found = await record(agent, sub);
+      if (found?.format !== agent || !isLocal(found.file) || C.relativeIn(found.file, await fs.realpath(found.file)) !== '.') return null;
+      const stat = await fs.stat(found.file);
+      if (!stat.isFile() || !stat.size) return null;
+      // WARNING: read at most 256 KiB for the first metadata line. A larger or incomplete header is unavailable.
+      const header = await readRange(found.file, 0, Math.min(stat.size, 256 * 1024));
+      const newline = header.indexOf(10);
+      if (newline < 0) return null;
+      let row;
+      try { row = JSON.parse(header.subarray(0, newline).toString('utf8')); } catch { return null; }
+      if (row?.type === 'session_meta' && row.payload?.id === sub && row.payload.source?.subagent?.thread_spawn?.parent_thread_id === session) {
+        return { file: found.file, session: sub, sub, format: agent };
+      }
+    } else if (agent === 'gemini') {
+      const fileName = sub + '.jsonl';
+      if (isLocal(parentFile)) {
+        const chatsDir = path.dirname(parentFile);
+        let found = null;
+        if (session) {
+          found = await fileAt(chatsDir, chatsDir, [session, fileName]);
+          if (!found && session.length > 8) found = await fileAt(chatsDir, chatsDir, [session.slice(0, 8), fileName]);
+        }
+        if (!found && path.basename(parentFile) !== fileName) {
+          found = await fileAt(chatsDir, chatsDir, [fileName]);
+        }
+        const safe = found && await resolvedFile(found);
+        if (safe) return { file: safe, session: sub, sub, format: agent };
+      }
+      if (session) {
+        const fallback = await thinkingRecords.subagentRecordOf(agent, session, sub, options);
+        const safe = fallback?.format === agent && await resolvedFile(fallback.file);
+        if (safe) return { file: safe, session: sub, sub, format: agent };
+      }
+    } else if (agent === 'antigravity') {
+      let inferredParent;
+      if (isLocal(parentFile)) {
+        const logsDir = path.dirname(parentFile);
+        const sysDir = path.dirname(logsDir);
+        const convDir = path.dirname(sysDir);
+        const brainRoot = path.dirname(convDir);
+        if (path.basename(logsDir) === 'logs' && path.basename(sysDir) === '.system_generated' && path.basename(brainRoot) === 'brain') {
+          inferredParent = path.basename(convDir);
+          if (sub === inferredParent) return null;
+          for (const name of ANTIGRAVITY_FILES) {
+            const found = await fileAt(brainRoot, brainRoot, [sub, '.system_generated', 'logs', name]);
+            const safe = found && await resolvedFile(found);
+            if (safe) return { file: safe, session: sub, sub, format: agent };
+          }
+        }
+      }
+      const parentId = session || (C.isSessionId(inferredParent) ? inferredParent : undefined);
+      if (parentId && parentId !== sub) {
+        const fallback = await thinkingRecords.subagentRecordOf(agent, parentId, sub, options);
+        const safe = fallback?.format === agent && await resolvedFile(fallback.file);
+        if (safe) return { file: safe, session: sub, sub, format: agent };
+      }
+      if (typeof record === 'function') {
+        const found = await record(agent, sub);
+        if (found?.format === agent && isLocal(found.file)) {
+          const safe = await resolvedFile(found.file);
+          if (safe && C.relativeIn(found.file, await fs.realpath(found.file)) === '.') {
+            return { file: safe, session: sub, sub, format: agent };
+          }
+        }
+      }
+    } else if (agent === 'grok') {
+      let inferredParent;
+      if (isLocal(parentFile)) {
+        const convDir = path.dirname(parentFile);
+        const projectDir = path.dirname(convDir);
+        const sessionsRoot = path.dirname(projectDir);
+        if (path.basename(parentFile) === 'updates.jsonl' && path.basename(sessionsRoot) === 'sessions') {
+          inferredParent = path.basename(convDir);
+          if (sub === inferredParent) return null;
+          const projectName = path.basename(projectDir);
+          let found = await fileAt(sessionsRoot, sessionsRoot, [projectName, sub, 'updates.jsonl']);
+          if (!found) {
+            const entries = await fs.readdir(sessionsRoot, { withFileTypes: true }).catch(() => []);
+            const projects = entries.filter(e => e && typeof e.name === 'string' && e.isDirectory() && e.name !== projectName).map(e => e.name).sort();
+            const cap = Math.min(projects.length, thinkingRecords.MAX_GROK_PARENTS);
+            for (let i = 0; i < cap && !found; i++) {
+              found = await fileAt(sessionsRoot, sessionsRoot, [projects[i], sub, 'updates.jsonl']);
+            }
+          }
+          const safe = found && await resolvedFile(found);
+          if (safe) return { file: safe, session: sub, sub, format: agent };
+        }
+      }
+      const parentId = session || (C.isSessionId(inferredParent) ? inferredParent : undefined);
+      if (parentId && parentId !== sub) {
+        const fallback = await thinkingRecords.subagentRecordOf(agent, parentId, sub, options);
+        const safe = fallback?.format === agent && await resolvedFile(fallback.file);
+        if (safe) return { file: safe, session: sub, sub, format: agent };
+      }
+      if (typeof record === 'function') {
+        const found = await record(agent, sub);
+        if (found?.format === agent && isLocal(found.file)) {
+          const safe = await resolvedFile(found.file);
+          if (safe && C.relativeIn(found.file, await fs.realpath(found.file)) === '.') {
+            return { file: safe, session: sub, sub, format: agent };
+          }
+        }
       }
     }
-    const parent = path.join(dir, path.basename(parentFile));
-    if (C.relativeIn(parent, await fs.realpath(parent).catch(() => '')) === '.') {
-      return { file: parent, session, sub, inline: true };
-    }
-  } else if (agent === 'codex') {
-    const found = await record(agent, sub);
-    if (found?.format !== agent || !isLocal(found.file) || C.relativeIn(found.file, await fs.realpath(found.file)) !== '.') return null;
-    const stat = await fs.stat(found.file);
-    if (!stat.isFile() || !stat.size) return null;
-    // WARNING: read at most 256 KiB for the first metadata line. A larger or incomplete header is unavailable.
-    const header = await readRange(found.file, 0, Math.min(stat.size, 256 * 1024));
-    const newline = header.indexOf(10);
-    if (newline < 0) return null;
-    let row;
-    try { row = JSON.parse(header.subarray(0, newline).toString('utf8')); } catch { return null; }
-    if (row?.type === 'session_meta' && row.payload?.id === sub && row.payload.source?.subagent?.thread_spawn?.parent_thread_id === session) {
-      return { file: found.file, session: sub, sub, format: agent };
-    }
+    return null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 async function readCall(file, { agent, session, call, sub, inline, tool, finished }, signal) {

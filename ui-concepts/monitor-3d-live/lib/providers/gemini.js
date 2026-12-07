@@ -133,6 +133,7 @@ function createAdapter(options = {}) {
     const closeCalls = () => {
       for (const [call, open] of s.calls) {
         emit(open.info.server ? 'mcp.end' : 'tool.end', { call, ...fieldsOf(open.info), ok: null }, 'derived');
+        if (open.sub) emit('subagent.stop', { sub: open.sub, type: open.subType || 'subagent' }, 'derived');
       }
       s.calls.clear();
     };
@@ -178,10 +179,24 @@ function createAdapter(options = {}) {
       const name = payload.tool_name, input = payload.tool_input;
       const info = describe(name, own(payload, 'mcp_context'));
       const hash = contract.inputHash(name, input, salt);
+      const subagentOf = callId => {
+        const payloadSub = own(payload, 'subagent_id') ?? own(payload, 'agent_id');
+        if (name !== 'invoke_agent' && !hasText(payloadSub)) return null;
+        const inputSub = own(input, 'agent_id') ?? own(input, 'subagent_id');
+        const response = own(payload, 'tool_response');
+        const responseSub = own(response, 'agent_id') ?? own(response, 'subagent_id');
+        const rawSub = hasText(inputSub) ? inputSub : hasText(payloadSub) ? payloadSub : hasText(responseSub) ? responseSub : '';
+        const sub = rawSub && rawSub !== session ? contract.safeId(rawSub) : callId;
+        const rawName = own(input, 'agent_name') ?? own(input, 'name') ?? own(payload, 'agent_name') ?? own(payload, 'agent_type');
+        const type = (hasText(rawName) ? contract.safeName(rawName) : '') || 'subagent';
+        return { sub, type };
+      };
       if (event === 'BeforeTool') {
         const call = nextId('call');
-        remember(s.calls, call, { t, at, hash, name, info }, MAX_CALLS);
+        const subInfo = subagentOf(call);
+        remember(s.calls, call, { t, at, hash, name, info, ...(subInfo && { sub: subInfo.sub, subType: subInfo.type }) }, MAX_CALLS);
         emit(info.server ? 'mcp.start' : 'tool.start', { call, ...fieldsOf(info), hash });
+        if (subInfo) emit('subagent.start', { sub: subInfo.sub, type: subInfo.type, parentCall: call }, 'derived');
         for (const touch of touches(name, input, info, root, cwd)) emit('resource.touch', { call, ...touch }, 'derived');
       } else {
         let call = null, exact = true;
@@ -198,6 +213,15 @@ function createAdapter(options = {}) {
           call, ...fieldsOf(open ? open.info : info), ok: !failed, ...(failed && { error: 'tool_error' }),
           ...(Number.isFinite(ms) && ms >= 0 && { ms, msGrade: 'derived' })
         }, exact && open ? 'exact' : 'derived');
+        const subInfo = subagentOf(call);
+        if (open?.sub || subInfo) {
+          const sub = open?.sub || subInfo.sub;
+          const type = open?.subType || subInfo.type;
+          emit('subagent.stop', {
+            sub, type,
+            ...(Number.isFinite(ms) && ms >= 0 && { ms })
+          }, 'derived');
+        }
         // A call whose start was not seen (the hub started after it): what it names, from its end.
         if (!open) for (const touch of touches(name, input, info, root, cwd)) emit('resource.touch', { call, ...touch }, 'derived');
       }

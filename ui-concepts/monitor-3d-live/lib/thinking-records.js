@@ -43,7 +43,7 @@
  * is that id. The name holds only the id's start and no file is opened here, so the answer is the newest record (by
  * name, which starts with its creation time) whose name ends in exactly those characters, in any project folder. Two
  * sessions whose ids start alike would share it; a session resumed later keeps its first file. A subagent's record,
- * chats/<parent id>/<id>.jsonl, is not looked for. The Gemini home is $GEMINI_CLI_HOME/.gemini, else <home>/.gemini,
+ * chats/<parent id>/<id>.jsonl, is looked for by subagentRecordOf (not recordOf). The Gemini home is $GEMINI_CLI_HOME/.gemini, else <home>/.gemini,
  * as in lib/providers/gemini-config.js. It is the folder Antigravity uses too, but nothing of Antigravity's is in tmp.
  *
  * The rules:
@@ -263,6 +263,42 @@ async function geminiRecord(gemini, id, cap) {
   return best ? fileAt(tmp, tmp, [best.project, 'chats', best.name]) : null;
 }
 
+/** Gemini CLI subagent: each project's chats/<parentId>/<subId>.jsonl (exact parent folder first, then prefix match). */
+async function geminiSubagentRecord(gemini, parentId, subId, cap) {
+  const tmp = path.join(gemini, 'tmp');
+  let entries;
+  try { entries = await fs.promises.readdir(tmp, { withFileTypes: true }); } catch { return null; }
+  if (!Array.isArray(entries)) return null;
+  const projects = [];
+  for (const e of entries) if (e && typeof e.name === 'string' && e.isDirectory()) projects.push(e.name);
+  projects.sort();
+  const n = Math.min(projects.length, cap);
+  const fileName = subId + '.jsonl';
+  for (let i = 0; i < n; i++) {
+    const file = await fileAt(tmp, tmp, [projects[i], 'chats', parentId, fileName]);
+    if (file) return file;
+  }
+  const prefix = parentId.slice(0, 8);
+  for (let i = 0; i < n; i++) {
+    let dirs;
+    try { dirs = await fs.promises.readdir(path.join(tmp, projects[i], 'chats'), { withFileTypes: true }); } catch { continue; }
+    if (!Array.isArray(dirs)) continue;
+    const matched = [];
+    for (const e of dirs) {
+      if (!e || typeof e.name !== 'string' || !e.isDirectory() || !C.isSessionId(e.name)) continue;
+      if (e.name.startsWith(parentId) || (e.name.length >= 8 && parentId.startsWith(e.name)) || (prefix.length === 8 && e.name === prefix)) {
+        matched.push(e.name);
+      }
+    }
+    matched.sort();
+    for (const folder of matched) {
+      const file = await fileAt(tmp, tmp, [projects[i], 'chats', folder, fileName]);
+      if (file) return file;
+    }
+  }
+  return null;
+}
+
 /**
  * async recordOf(agent, sessionId, options?) -> { file, format } or null
  *   agent      'codex' | 'grok' | 'antigravity' | 'gemini'  (anything else: null)
@@ -292,4 +328,29 @@ async function recordOf(agent, sessionId, options) {
   }
 }
 
-module.exports = { recordOf, AGENTS, MAX_CODEX_FOLDERS, MAX_GROK_PARENTS, MAX_GEMINI_PROJECTS };
+/**
+ * async subagentRecordOf(agent, parentId, subId, options?) -> { file, format } or null
+ *   agent      'codex' | 'grok' | 'antigravity' | 'gemini'  (anything else: null)
+ *   parentId   parent session id; must pass contract.isSessionId
+ *   subId      subagent session/conversation id; must pass contract.isSessionId and differ from parentId
+ *   options    same as recordOf
+ * Never throws and never rejects. Reads folder listings and file metadata only; never a record's content.
+ */
+async function subagentRecordOf(agent, parentId, subId, options) {
+  try {
+    if (typeof agent !== 'string' || !AGENTS.includes(agent) ||
+        !C.isSessionId(parentId) || !C.isSessionId(subId) || subId === parentId) return null;
+    if (agent !== 'gemini') return await recordOf(agent, subId, options);
+    const o = options && typeof options === 'object' ? options : {};
+    const env = o.env && typeof o.env === 'object' ? o.env : process.env;
+    const home = o.home !== undefined ? o.home : os.homedir();
+    const dir = toolHome('gemini', env, home);
+    if (!dir) return null;
+    const file = await geminiSubagentRecord(dir, parentId, subId, capOf(o.maxGeminiProjects, MAX_GEMINI_PROJECTS));
+    return typeof file === 'string' && file ? { file, format: 'gemini' } : null;
+  } catch {
+    return null;                                     // nothing of the error leaves this file
+  }
+}
+
+module.exports = { recordOf, subagentRecordOf, AGENTS, MAX_CODEX_FOLDERS, MAX_GROK_PARENTS, MAX_GEMINI_PROJECTS };
