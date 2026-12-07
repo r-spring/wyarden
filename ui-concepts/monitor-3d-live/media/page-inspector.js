@@ -5,18 +5,473 @@
  * Split from page.js, which calls MonitorPageInspector once, where this section stood, with P, what the page's parts share;
  * it gives back what the page and the other parts call. Nothing here runs before that call.
  */
-window.MonitorPageInspector = function (P) {
+(function (root) {
   'use strict';
-  const E = window.MonitorEngine, M = window.MonitorModel, N = window.MonitorNav;
-  const K = window.MonitorLookRegistry;      // looks.js: the list of looks, what a look may set on the page, the switchers
+  const inNode = typeof module !== 'undefined' && module.exports;
+  const nodeE = inNode ? require('./engine.js') : null;
+  const nodeM = inNode ? require('./model.js') : null;
+  const nodeN = inNode ? require('./nav.js') : null;
+  const nodeK = inNode ? require('./looks.js') : null;
+
+  const validTime = t => typeof t === 'number' && Number.isFinite(t) && Math.abs(t) <= 8.64e15;
+  const nonNegInt = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
+  const posInt = v => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : null);
+  const firstValidTime = (...vals) => { for (const v of vals) if (validTime(v)) return v; return null; };
+  const firstNonNegInt = (...vals) => { for (const v of vals) { const n = nonNegInt(v); if (n !== null) return n; } return null; };
+  const firstPosInt = (...vals) => { for (const v of vals) { const n = posInt(v); if (n !== null) return n; } return null; };
+  const iterValues = col => (!col ? [] : typeof col.values === 'function' ? col.values() : Array.isArray(col) ? col : typeof col === 'object' ? Object.values(col) : []);
+  const iterEntries = col => (!col ? [] : typeof col.entries === 'function' ? col.entries() : Array.isArray(col) ? col.entries() : typeof col === 'object' ? Object.entries(col) : []);
+  const mapGet = (col, key) => (!col || !key ? undefined : typeof col.get === 'function' ? col.get(key) : typeof col === 'object' && Object.prototype.hasOwnProperty.call(col, key) ? col[key] : undefined);
+
+  function formatTokens(n) {
+    if (!Number.isFinite(n) || n <= 0) return '';
+    if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
+    if (n >= 1000) return Math.round(n / 1000) + 'k';
+    return String(Math.round(n));
+  }
+
+  function formatSpan(ms) {
+    const N = root.MonitorNav || nodeN;
+    if (N && typeof N.span === 'function') return N.span(ms);
+    if (!(ms >= 0) || !Number.isFinite(ms)) return '';
+    if (ms < 1000) return Math.round(ms) + ' ms';
+    const s = Math.floor(ms / 1000);
+    if (ms < 10000) return (ms / 1000).toFixed(1) + ' s';
+    if (s < 60) return s + ' s';
+    if (s < 3600) return Math.floor(s / 60) + ' min' + (s % 60 ? ' ' + (s % 60) + ' s' : '');
+    if (s < 172800) return Math.floor(s / 3600) + ' h' + (Math.floor(s / 60) % 60 ? ' ' + (Math.floor(s / 60) % 60) + ' min' : '');
+    return Math.floor(s / 86400) + ' d';
+  }
+
+  function sessionKeyOf(node, model) {
+    if (!node || typeof node !== 'object') return '';
+    if (typeof node.owner === 'string' && node.owner) return node.owner;
+    if (typeof node.kind === 'string' && node.kind && typeof node.session === 'string' && node.session) {
+      return node.kind + ':' + node.session;
+    }
+    if (typeof node.id === 'string' && node.id.startsWith('a:')) return node.id.slice(2);
+    for (const s of iterValues(model?.sessions)) {
+      if (s && s.agentId === node.id) return s.key || '';
+    }
+    return '';
+  }
+
+  const isFileNode = r => !!r && r.cls === 'resource' && (r.file === true || (r.kind === 'file' && !String(r.label || r.group || '').endsWith('/')));
+
+  function earliestActivity(session, content) {
+    let best = null;
+    const consider = t => { if (validTime(t) && (best === null || t < best)) best = t; };
+    for (const c of iterValues(session?.calls)) consider(c?.t);
+    for (const c of Array.isArray(session?.history) ? session.history : []) {
+      consider(validTime(c?.t) && Number.isFinite(c?.ms) && c.ms >= 0 ? c.t - c.ms : c?.t);
+    }
+    for (const m of Array.isArray(content?.messages) ? content.messages : []) consider(m?.at);
+    for (const c of Array.isArray(content?.commands) ? content.commands : []) consider(c?.at);
+    for (const t of Array.isArray(content?.tools) ? content.tools : []) consider(t?.at);
+    return best;
+  }
+
+  function countTurns(node, session, facts, content, calls) {
+    const explicit = firstNonNegInt(facts?.turns, facts?.turnCount, content?.turns, content?.turnCount,
+      node?.turns, node?.turnCount, session?.turns, session?.turnCount);
+    if (explicit !== null) return explicit;
+    if (Array.isArray(content?.messages) && content.messages.length) {
+      const userCount = content.messages.filter(m => m && m.role === 'user').length;
+      if (userCount > 0) return userCount;
+      if (content.messages.some(m => m && (m.role === 'assistant' || typeof m.text === 'string'))) return 1;
+    }
+    if (typeof node?.turn === 'string' && node.turn.trim()) {
+      const match = /^(?:[a-z]{1,4}-?)?(\d{1,3})$/i.exec(node.turn.trim());
+      return match ? Number(match[1]) : 1;
+    }
+    if (session?.turnOpen || node?.outcome || calls > 0) return 1;
+    return 0;
+  }
+
+  function countSessionCalls(node, session, content) {
+    const explicit = nonNegInt(node?.calls);
+    if (explicit !== null) return explicit;
+    if (session) {
+      const ids = new Set();
+      let extra = 0;
+      for (const [id] of iterEntries(session.calls)) if (id) ids.add(id); else extra++;
+      for (const c of Array.isArray(session.history) ? session.history : []) {
+        if (c?.call) ids.add(c.call); else extra++;
+      }
+      return ids.size + extra;
+    }
+    if (content) {
+      const ids = new Set();
+      let extra = 0;
+      for (const item of [...(Array.isArray(content.tools) ? content.tools : []), ...(Array.isArray(content.commands) ? content.commands : [])]) {
+        if (item?.call) ids.add(item.call); else extra++;
+      }
+      return ids.size + extra;
+    }
+    return 0;
+  }
+
+  function countFailedCalls(node, session, content) {
+    const explicit = nonNegInt(node?.failed);
+    if (explicit !== null) return explicit;
+    if (Array.isArray(session?.failures)) return session.failures.length;
+    if (Array.isArray(session?.history)) return session.history.filter(c => c && c.ok === false).length;
+    if (Array.isArray(content?.tools)) {
+      return content.tools.filter(t => t && (t.ok === false || t.failed === true || (typeof t.state === 'string' && t.state.startsWith('failed')))).length;
+    }
+    return 0;
+  }
+
+  function countSubagents(node, model, session, sessionKey, facts) {
+    if (node?.cls === 'subagent') return 0;
+    const seen = new Set();
+    for (const id of session?.nodes || []) {
+      const n = mapGet(model?.nodes, id);
+      if (n && n.cls === 'subagent') seen.add(id);
+    }
+    for (const n of iterValues(model?.nodes)) {
+      if (n && n.cls === 'subagent' && (!sessionKey || n.owner === sessionKey)) seen.add(n.id);
+    }
+    if (seen.size > 0) return seen.size;
+    return firstNonNegInt(facts?.subagents, node?.subagents) ?? 0;
+  }
+
+  function collectTopFiles(node, model, sessionKey, limit = 5) {
+    const byKey = new Map();
+    const countedNodeIds = new Set();
+    const upsert = (key, id, path, initReads, initWrites, initTouches, last) => {
+      if (!path || path.endsWith('/')) return null;
+      let entry = byKey.get(key);
+      if (!entry) {
+        const name = path.slice(path.lastIndexOf('/') + 1) || path;
+        entry = { id: id || '', path, name, touches: 0, reads: 0, writes: 0, last: 0 };
+        byKey.set(key, entry);
+      }
+      if (!entry.id && id) entry.id = id;
+      entry.reads += initReads;
+      entry.writes += initWrites;
+      entry.touches += initTouches;
+      if (validTime(last) && last > entry.last) entry.last = last;
+      return entry;
+    };
+
+    for (const r of iterValues(model?.nodes)) {
+      if (!isFileNode(r)) continue;
+      if (sessionKey && r.owner && r.owner !== sessionKey) continue;
+      if (sessionKey && !r.owner && node?.id && !String(r.id || '').includes(sessionKey)) continue;
+      const path = String(r.group || r.label || r.path || '');
+      const reads = nonNegInt(r.reads) || 0, writes = nonNegInt(r.writes) || 0;
+      const searches = nonNegInt(r.searches) || 0, unknowns = nonNegInt(r.unknowns) || 0;
+      const touches = posInt(r.touches) ?? (reads + writes + searches + unknowns);
+      if (touches <= 0) continue;
+      const entry = upsert(r.id || path, r.id, path, reads, writes, touches, r.last);
+      if (entry && r.short) entry.name = String(r.short);
+      if (r.id) countedNodeIds.add(r.id);
+    }
+
+    for (const link of iterValues(model?.links)) {
+      if (!link || typeof link !== 'object') continue;
+      const fromNode = mapGet(model?.nodes, link.from);
+      const linkSession = link.session || fromNode?.owner || '';
+      if (sessionKey && linkSession && linkSession !== sessionKey) continue;
+      if (sessionKey && !linkSession && link.from !== node?.id) continue;
+      const target = mapGet(model?.nodes, link.to);
+      if (target) {
+        if (!isFileNode(target) || countedNodeIds.has(target.id)) continue;
+      } else {
+        if (link.kind && link.kind !== 'touch') continue;
+        if (link.kind !== 'touch' && link.op !== 'read' && link.op !== 'write' && link.op !== 'edit') continue;
+      }
+      const path = String(target?.group || target?.label || link.path || link.what || link.to || '');
+      if (!path || path.endsWith('/')) continue;
+      const op = link.op === 'edit' ? 'write' : link.op;
+      const reads = op === 'read' ? 1 : 0, writes = op === 'write' ? 1 : 0;
+      upsert(target?.id || path, target?.id || '', path, reads, writes, 1, link.t);
+    }
+
+    return [...byKey.values()]
+      .filter(f => f.touches > 0)
+      .sort((a, b) => b.touches - a.touches || b.writes - a.writes || b.last - a.last || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+      .slice(0, limit)
+      .map(({ id, path, name, touches, reads, writes }) => ({ id, path, name, touches, reads, writes }));
+  }
+
+  /** Compute a local summary of an agent/session node from the already-loaded model, facts, and content. */
+  function summarizeSession(node, model, facts, content) {
+    if (!node || typeof node !== 'object') {
+      return { durationMs: null, durationText: '', startedAt: null, endedAt: null, ended: false,
+        turns: 0, calls: 0, openCalls: 0, failedCalls: 0, failureRate: 0, subagents: 0,
+        context: null, contextMax: null, contextPeak: null, contextRate: null, topFiles: [] };
+    }
+    const sessionKey = sessionKeyOf(node, model);
+    const session = sessionKey ? mapGet(model?.sessions, sessionKey) || null : null;
+
+    const startedAt = firstValidTime(node.startedAt, node.started, session?.startedAt, session?.started,
+      facts?.startedAt, facts?.started, node.first, earliestActivity(session, content), node.since);
+    const explicitEnd = firstValidTime(node.endedAt, node.ended,
+      session?.ended && session?.endedAt > 0 ? session.endedAt : undefined, facts?.endedAt, facts?.ended);
+    const ended = !!(session?.ended || node.status === 'done' || explicitEnd !== null);
+    let endAt = null;
+    if (ended) {
+      endAt = explicitEnd ?? firstValidTime(node.last, model?.now, node.since);
+    } else {
+      const modelNow = validTime(model?.now) ? model.now : null;
+      const nodeLast = validTime(node.last) ? node.last : null;
+      endAt = firstValidTime(facts?.now, content?.now);
+      if (endAt === null && startedAt !== null) {
+        if (modelNow !== null && modelNow > startedAt) endAt = modelNow;
+        else if (nodeLast !== null && nodeLast > startedAt) endAt = nodeLast;
+        else if (startedAt < 1e12 && modelNow !== null) endAt = modelNow;
+        else endAt = Date.now();
+      }
+    }
+    const endedAt = ended ? endAt : null;
+    const durationMs = startedAt !== null && endAt !== null ? Math.max(0, endAt - startedAt) : null;
+    const durationText = durationMs !== null ? formatSpan(durationMs) : '';
+
+    const openCalls = nonNegInt(node.open) ?? (session?.calls && typeof session.calls.size === 'number' ? session.calls.size : 0);
+    const calls = countSessionCalls(node, session, content);
+    const failedCalls = countFailedCalls(node, session, content);
+    const failureRate = calls > 0 ? Math.min(100, Math.round((failedCalls / calls) * 100)) : failedCalls > 0 ? 100 : 0;
+    const turns = countTurns(node, session, facts, content, calls);
+    const subagents = countSubagents(node, model, session, sessionKey, facts);
+
+    const context = firstPosInt(facts?.context, node.context, content?.context);
+    const contextMax = firstPosInt(facts?.contextMax, node.contextMax, content?.contextMax);
+    const explicitPeak = firstPosInt(facts?.contextPeak, node.contextPeak, session?.contextPeak, content?.contextPeak) ?? 0;
+    const contextPeak = Math.max(explicitPeak, context || 0) || null;
+    const contextRate = context !== null && contextMax !== null && contextMax > 0
+      ? Math.round((context / contextMax) * 100)
+      : null;
+
+    const topFiles = collectTopFiles(node, model, sessionKey);
+    return { durationMs, durationText, startedAt, endedAt, ended, turns, calls, openCalls, failedCalls, failureRate,
+      subagents, context, contextMax, contextPeak, contextRate, topFiles };
+  }
+
+  function sessionMeta(sessionKey, model) {
+    const N = root.MonitorNav || nodeN;
+    const session = sessionKey ? mapGet(model?.sessions, sessionKey) || null : null;
+    const agent = session?.agentId ? mapGet(model?.nodes, session.agentId) : mapGet(model?.nodes, 'a:' + sessionKey);
+    const agentId = agent?.id || session?.agentId || (sessionKey ? 'a:' + sessionKey : '');
+    const provider = agent?.kind || session?.kind || (sessionKey.includes(':') ? sessionKey.split(':')[0] : '');
+    const providerName = N && typeof N.providerName === 'function' ? N.providerName(provider) : (provider || 'agent');
+    const title = typeof agent?.title === 'string' ? agent.title.trim() : '';
+    const rootName = typeof agent?.root === 'string' ? agent.root.trim() : '';
+    const space = typeof agent?.space === 'string' ? agent.space.trim() : '';
+    const label = title || rootName || space || (typeof agent?.label === 'string' ? agent.label.trim() : '') || sessionKey;
+    const ws = typeof agent?.ws === 'string' ? agent.ws : '';
+    return { session, agent, agentId, provider, providerName, label, ws };
+  }
+
+  /** List sessions that wrote/touched a clashing file in chronological order for one-click jump. */
+  function clashTimeline(fileNode, model) {
+    if (!fileNode || typeof fileNode !== 'object' || !model || typeof model !== 'object') return [];
+    if (fileNode.cls && fileNode.cls !== 'resource') return [];
+    if (fileNode.cls === 'resource' && fileNode.kind && fileNode.kind !== 'file') return [];
+    const filePath = String(fileNode.group || fileNode.label || fileNode.path || '');
+    if (!filePath || (filePath.endsWith('/') && fileNode.file !== true)) return [];
+
+    const ownerMeta = fileNode.owner ? sessionMeta(fileNode.owner, model) : { ws: '' };
+    const ownerWs = ownerMeta.ws;
+    const writerNodes = new Map();
+    const writerSessions = new Set();
+    const explicitEvents = [];
+    let hasExplicitClash = false;
+
+    const addWriterNode = r => {
+      if (!r || typeof r !== 'object') return;
+      if (r.id) writerNodes.set(r.id, r);
+      if (r.owner) writerSessions.add(r.owner);
+    };
+
+    for (const arc of iterValues(model.arcs)) {
+      if (!arc || (arc.a !== fileNode.id && arc.b !== fileNode.id)) continue;
+      hasExplicitClash = true;
+      addWriterNode(mapGet(model.nodes, arc.a));
+      addWriterNode(mapGet(model.nodes, arc.b));
+    }
+
+    const expectedWriterKey = (fileNode.outside ? '(outside)' : ownerWs) + '|' + filePath;
+    for (const [key, who] of iterEntries(model.writers)) {
+      if (!who) continue;
+      let holdsNode = false;
+      for (const [, resId] of iterEntries(who)) if (resId === fileNode.id) { holdsNode = true; break; }
+      if (!holdsNode && key !== expectedWriterKey) continue;
+      const entries = [...iterEntries(who)];
+      if (entries.length < 2 && !holdsNode) continue;
+      for (const [sKey, resId] of entries) {
+        if (sKey) writerSessions.add(sKey);
+        addWriterNode(mapGet(model.nodes, resId));
+      }
+    }
+
+    if (!(fileNode.outside && !fileNode.whole)) {
+      for (const r of iterValues(model.nodes)) {
+        if (!isFileNode(r)) continue;
+        if (String(r.group || r.label || r.path || '') !== filePath) continue;
+        if (Boolean(r.outside) !== Boolean(fileNode.outside)) continue;
+        if (fileNode.outside && (!fileNode.whole || !r.whole)) continue;
+        if (!fileNode.outside) {
+          const rWs = r.owner ? sessionMeta(r.owner, model).ws : '';
+          if (ownerWs !== rWs) continue;
+        }
+        const wrote = (nonNegInt(r.writes) || 0) > 0 || (Array.isArray(r.access) && r.access.some(a => a && (a.op === 'write' || a.op === 'edit')));
+        if (wrote) addWriterNode(r);
+      }
+    }
+
+    const ingestClashSource = (source, attached) => {
+      for (const c of iterValues(source)) {
+        if (!c || typeof c !== 'object') continue;
+        const cPath = String(c.path || c.file || '');
+        const matches = attached || c.fileId === fileNode.id || c.nodeId === fileNode.id ||
+          (typeof c.id === 'string' && fileNode.id && c.id.includes(fileNode.id)) ||
+          (cPath && cPath === filePath);
+        if (!matches) continue;
+        hasExplicitClash = true;
+        if (Array.isArray(c.sessions)) {
+          for (const sKey of c.sessions) {
+            if (typeof sKey !== 'string' || !sKey) continue;
+            writerSessions.add(sKey);
+            const rId = 'r:' + sKey + ':' + (fileNode.outside ? 'outside:' : 'file:') + filePath;
+            addWriterNode(mapGet(model.nodes, rId));
+          }
+        }
+        if (Array.isArray(c.writers)) ingestClashSource(c.writers, true);
+        const sKey = c.sessionKey || c.session || (typeof c.agentId === 'string' && c.agentId.startsWith('a:') ? c.agentId.slice(2) : '');
+        if (sKey || c.agentId || c.label) {
+          if (sKey) writerSessions.add(sKey);
+          explicitEvents.push({
+            sessionKey: sKey || c.agentId || '',
+            agentId: c.agentId || '',
+            resourceId: c.resourceId || '',
+            label: c.label || '',
+            provider: c.provider || c.agent || '',
+            op: c.op || 'write',
+            tool: c.tool || '',
+            at: firstValidTime(c.at, c.t, c.timestamp),
+            call: c.call || ''
+          });
+        }
+      }
+    };
+    ingestClashSource(fileNode.clashes, true);
+    ingestClashSource(model.clashes, false);
+
+    const linkEvents = [];
+    const linkSessions = new Set();
+    for (const link of iterValues(model.links)) {
+      if (!link || typeof link !== 'object') continue;
+      const op = typeof link.op === 'string' ? link.op : '';
+      const direct = link.to === fileNode.id;
+      const samePath = !(fileNode.outside && !fileNode.whole) && (link.path === filePath || link.what === filePath);
+      if (!direct && !writerNodes.has(link.to) && !(samePath && (op === 'write' || op === 'edit'))) continue;
+      const fromNode = mapGet(model.nodes, link.from);
+      const sKey = link.session || fromNode?.owner || (typeof link.from === 'string' && link.from.startsWith('a:') ? link.from.slice(2) : link.from || '');
+      if (!sKey) continue;
+      if (op === 'write' || op === 'edit' || direct) linkSessions.add(sKey);
+      if (op === 'write' || op === 'edit' || (direct && !op)) {
+        linkEvents.push({
+          sessionKey: sKey,
+          resourceId: link.to || '',
+          op: op || 'write',
+          tool: link.what && link.what !== filePath ? link.what : (link.tool || ''),
+          at: firstValidTime(link.at, link.t),
+          call: link.call || '',
+          callerId: link.from || ''
+        });
+      }
+    }
+
+    const allSessions = new Set([...writerSessions, ...(linkSessions.size >= 2 ? linkSessions : [])]);
+    for (const ev of explicitEvents) if (ev.sessionKey) allSessions.add(ev.sessionKey);
+    if (linkSessions.size >= 2) {
+      for (const sKey of linkSessions) writerSessions.add(sKey);
+    }
+    if (!hasExplicitClash && allSessions.size < 2) return [];
+
+    const raw = [];
+    const seenKeys = new Set();
+    const sessionsWithRows = new Set();
+    const pushRow = row => {
+      const key = row.sessionKey || row.agentId || row.label;
+      if (!key) return;
+      const meta = sessionMeta(row.sessionKey, model);
+      const dedupeKey = [key, row.call || '', row.op || 'write', row.at ?? ''].join('|');
+      if (row.call && seenKeys.has(dedupeKey)) return;
+      if (row.call) seenKeys.add(dedupeKey);
+      sessionsWithRows.add(key);
+      raw.push({
+        sessionKey: row.sessionKey || meta.session?.key || '',
+        agentId: row.agentId || meta.agentId,
+        resourceId: row.resourceId || '',
+        label: row.label || meta.label,
+        provider: row.provider || meta.provider,
+        providerName: meta.providerName,
+        op: row.op || 'write',
+        tool: row.tool || '',
+        at: validTime(row.at) ? row.at : null,
+        path: filePath,
+        callerId: row.callerId || meta.agentId
+      });
+    };
+
+    for (const r of writerNodes.values()) {
+      const sKey = r.owner || '';
+      const writes = (Array.isArray(r.access) ? r.access : []).filter(a => a && (a.op === 'write' || a.op === 'edit'));
+      if (writes.length) {
+        for (const a of writes) {
+          pushRow({ sessionKey: sKey, resourceId: r.id, op: a.op, tool: a.tool || '', at: a.t, call: a.call || '', callerId: a.by || '' });
+        }
+      } else if (sKey) {
+        pushRow({ sessionKey: sKey, resourceId: r.id, op: 'write', at: validTime(r.last) ? r.last : null });
+      }
+    }
+
+    for (const ev of linkEvents) {
+      if (!allSessions.has(ev.sessionKey)) continue;
+      pushRow(ev);
+    }
+    for (const ev of explicitEvents) pushRow(ev);
+
+    for (const sKey of allSessions) {
+      if (sessionsWithRows.has(sKey)) continue;
+      const meta = sessionMeta(sKey, model);
+      pushRow({ sessionKey: sKey, op: 'write', at: validTime(meta.agent?.last) ? meta.agent.last : null });
+    }
+
+    return raw
+      .map((entry, idx) => ({ entry, idx }))
+      .sort((a, b) => {
+        const atA = a.entry.at, atB = b.entry.at;
+        if (atA !== null && atB !== null && atA !== atB) return atA - atB;
+        if (atA !== null && atB === null) return -1;
+        if (atA === null && atB !== null) return 1;
+        if (a.entry.sessionKey !== b.entry.sessionKey) return a.entry.sessionKey < b.entry.sessionKey ? -1 : 1;
+        return a.idx - b.idx;
+      })
+      .map(x => x.entry);
+  }
+
+function MonitorPageInspector(P) {
+  'use strict';
+  const E = root.MonitorEngine || nodeE, M = root.MonitorModel || nodeM, N = root.MonitorNav || nodeN;
+  const K = root.MonitorLookRegistry || nodeK;      // looks.js: the list of looks, what a look may set on the page, the switchers
   const { $, el, plural, setText, state, feed, view, collectorStep } = P;
   const callReadout = { context: '', choice: '', key: '', request: 0, pending: false, details: {} };
   const fileReadout = { context: '', revision: 0, request: 0, panel: null };
+  const contextPeaks = new Map();
   const SESSION_PAGE = 30;                 // show older recorded entries on request, keeping live redraws small
   /* `content` is the newest part of the session's record, which the host keeps current. `earlier` is the parts before it,
      read one at a time when the owner asks: {messages, commands, tools, more}, where `more` says the record has yet another. */
   const sessionReadout = { context: '', mode: 'conversation', content: null, loading: true, visible: SESSION_PAGE, panel: null,
     earlier: null, olderPending: false, lists: null, step: '' };
+
+  function styled(node, props) {
+    if (node && node.style && props) Object.assign(node.style, props);
+    return node;
+  }
 
   /* ---------- the inspector ---------- */
 
@@ -343,6 +798,165 @@ window.MonitorPageInspector = function (P) {
     line.append(stamp(n.since, NOW_WORDS[n.status] ? { live: NOW_WORDS[n.status] } : { prefix: name.charAt(0).toUpperCase() + name.slice(1) }));
     return line;
   }
+  function formatContextText(summary) {
+    if (!summary.context && !summary.contextMax) return '—';
+    const used = formatTokens(summary.context);
+    const max = formatTokens(summary.contextMax);
+    let text = used && max
+      ? used + ' / ' + max + (summary.contextRate !== null ? ' (' + summary.contextRate + '%)' : '')
+      : used ? used + ' tokens' : 'limit ' + max;
+    if (summary.contextPeak && (!summary.context || summary.contextPeak > summary.context)) {
+      text += ' · peak ' + formatTokens(summary.contextPeak);
+    }
+    return text;
+  }
+
+  function renderSessionSummary(n) {
+    const peakKey = JSON.stringify([state.scope, n.id]);
+    const currentCtx = Number.isSafeInteger(n.context) && n.context > 0 ? n.context : 0;
+    const prevPeak = contextPeaks.get(peakKey) || 0;
+    const peak = Math.max(prevPeak, currentCtx);
+    if (peak > prevPeak) {
+      if (contextPeaks.size >= 200) contextPeaks.delete(contextPeaks.keys().next().value);
+      contextPeaks.set(peakKey, peak);
+    }
+    const modelNow = P.model?.now;
+    const liveNow = validTime(modelNow) && Math.abs(Date.now() - modelNow) < 24 * 3600 * 1000 ? Date.now() : undefined;
+    const facts = {
+      ...(currentCtx > 0 && { context: currentCtx }),
+      ...(Number.isSafeInteger(n.contextMax) && n.contextMax > 0 && { contextMax: n.contextMax }),
+      ...(peak > 0 && { contextPeak: peak }),
+      ...(liveNow !== undefined && { now: liveNow })
+    };
+    const lists = sessionLists();
+    const content = sessionReadout.content
+      ? Object.assign({}, sessionReadout.content, { messages: lists.messages, commands: lists.commands, tools: lists.tools })
+      : null;
+    const summary = summarizeSession(n, P.model, facts, content);
+
+    const box = styled(el('section', 'inspector-summary'), {
+      marginTop: '8px', padding: '7px 8px', border: '1px solid var(--line)',
+      borderRadius: 'var(--radius, 3px)', background: 'color-mix(in srgb, var(--panel) 92%, var(--ink))',
+      display: 'flex', flexDirection: 'column', gap: '6px', minWidth: '0'
+    });
+    box.setAttribute('aria-label', 'Session summary');
+
+    const grid = styled(el('div', 'summary-grid'), {
+      display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))', gap: '5px 8px', minWidth: '0'
+    });
+    const failedText = summary.failedCalls + (summary.calls > 0 ? ' (' + summary.failureRate + '%)' : '');
+    const callsText = summary.calls + (summary.openCalls > 0 ? ' (' + summary.openCalls + ' open)' : '');
+    const items = [
+      ['duration', 'Duration', summary.durationText || '—', false],
+      ['turns', 'Turns', String(summary.turns), false],
+      ['calls', 'Calls', callsText, false],
+      ['failed', 'Failed', failedText, summary.failedCalls > 0],
+      ['subagents', 'Subagents', String(summary.subagents), false],
+      ['context', 'Context', formatContextText(summary), summary.contextRate !== null && summary.contextRate >= 85]
+    ];
+    for (const [stat, label, value, warn] of items) {
+      const cell = styled(el('div', 'summary-item'), { display: 'flex', flexDirection: 'column', gap: '1px', minWidth: '0' });
+      cell.dataset.stat = stat;
+      const lbl = styled(el('span', 'summary-label', label), {
+        fontSize: '10px', lineHeight: '1.2', color: 'var(--muted)', textTransform: 'uppercase',
+        letterSpacing: '.04em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+      });
+      const val = styled(el('span', 'summary-value', value), {
+        fontSize: '11px', lineHeight: '1.35', fontWeight: '600',
+        color: warn ? 'var(--needs)' : 'var(--ink)', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere'
+      });
+      cell.append(lbl, val);
+      grid.append(cell);
+    }
+    box.append(grid);
+
+    if (summary.topFiles.length) {
+      const filesWrap = styled(el('div', 'summary-files'), {
+        display: 'flex', flexDirection: 'column', gap: '3px', paddingTop: '5px',
+        borderTop: '1px solid var(--line)', minWidth: '0'
+      });
+      filesWrap.append(styled(el('span', 'summary-label', 'Top files'), {
+        fontSize: '10px', lineHeight: '1.2', color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.04em'
+      }));
+      const list = styled(el('ul', 'summary-file-list'), {
+        display: 'flex', flexWrap: 'wrap', gap: '4px', margin: '0', padding: '0', listStyle: 'none', minWidth: '0'
+      });
+      for (const file of summary.topFiles.slice(0, 3)) {
+        const chip = styled(el('li', 'summary-file'), {
+          display: 'inline-flex', alignItems: 'center', gap: '4px', maxWidth: '100%', padding: '1px 6px',
+          border: '1px solid var(--line)', borderRadius: 'var(--radius, 3px)', fontSize: '11px',
+          lineHeight: '1.35', color: 'var(--text)'
+        });
+        chip.title = file.path + ' (' + file.reads + ' read, ' + file.writes + ' write)';
+        chip.append(
+          styled(el('span', 'summary-file-name', file.name), {
+            minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+          }),
+          styled(el('span', 'summary-file-count', '×' + file.touches), {
+            flex: 'none', color: 'var(--muted)', fontVariantNumeric: 'tabular-nums'
+          })
+        );
+        list.append(chip);
+      }
+      filesWrap.append(list);
+      box.append(filesWrap);
+    }
+    return box;
+  }
+
+  function renderClashTimeline(entries) {
+    const panel = styled(el('section', 'clash-timeline'), { marginTop: '10px', minWidth: '0' });
+    panel.setAttribute('aria-label', 'Clash timeline');
+    panel.append(el('h3', '', 'Clash timeline'));
+    const list = styled(el('ol', 'clash-list'), {
+      display: 'flex', flexDirection: 'column', gap: '4px', margin: '4px 0 0', padding: '0', listStyle: 'none', minWidth: '0'
+    });
+    entries.forEach((entry, idx) => {
+      const li = styled(el('li', 'clash-item'), { minWidth: '0' });
+      const who = entry.providerName && !entry.label.toLowerCase().startsWith(entry.providerName.toLowerCase())
+        ? entry.providerName + ' · ' + entry.label
+        : (entry.label || entry.providerName || entry.sessionKey);
+      const button = styled(el('button', 'clash-jump'), {
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+        width: '100%', minHeight: '24px', padding: '3px 8px', fontSize: '11px', textAlign: 'left'
+      });
+      button.type = 'button';
+      button.dataset.inspectorControl = 'clash-' + idx;
+      if (entry.agentId) button.dataset.sessionTarget = entry.agentId;
+      const canSelect = !!entry.agentId && (!P.model?.nodes || (typeof P.model.nodes.has === 'function' ? P.model.nodes.has(entry.agentId) : !!mapGet(P.model.nodes, entry.agentId)));
+      button.disabled = !canSelect;
+      button.title = canSelect
+        ? 'Select ' + who + (entry.tool ? ' (' + entry.tool + ')' : '')
+        : 'Session is no longer in the scene';
+      button.addEventListener('click', () => {
+        if (!canSelect || typeof P.select !== 'function') return;
+        if (view && view.isolated != null && typeof P.setIsolated === 'function') {
+          const target = mapGet(P.model?.nodes, entry.agentId);
+          if (target && target.col !== view.isolated) P.setIsolated(false);
+        }
+        P.select(entry.agentId, 'scene');
+      });
+      const whoSpan = styled(el('span', 'clash-who', who), {
+        minWidth: '0', flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+      });
+      const metaSpan = styled(el('span', 'clash-meta'), {
+        flex: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px',
+        fontSize: '10px', opacity: '0.82', fontVariantNumeric: 'tabular-nums'
+      });
+      metaSpan.append(styled(el('span', 'clash-op', entry.op), {
+        textTransform: 'uppercase', letterSpacing: '.04em', fontWeight: '600'
+      }));
+      if (N.validTime(entry.at)) {
+        metaSpan.append(styled(stamp(entry.at), { color: 'inherit', fontSize: 'inherit' }));
+      }
+      button.append(whoSpan, metaSpan);
+      li.append(button);
+      list.append(li);
+    });
+    panel.append(list);
+    return panel;
+  }
+
   function drawInspector() {
     const box = $('inspector'), n = P.model.nodes.get(state.selected);
     followFile(n?.cls === 'resource' && n.file ? n : null);
@@ -369,13 +983,27 @@ window.MonitorPageInspector = function (P) {
     head.append(icon(v.mesh, v.color, 34), names);
     if (n.cls === 'resource' && n.file) {
       followCall(null, []);
-      if (box.lastChild === fileReadout.panel) box.firstChild.replaceWith(head);
-      else box.replaceChildren(head, fileReadout.panel);
+      const clashes = clashTimeline(n, P.model);
+      const clashPanel = clashes.length ? renderClashTimeline(clashes) : null;
+      const parts = clashPanel ? [head, clashPanel, fileReadout.panel] : [head, fileReadout.panel];
+      if (box.lastChild === fileReadout.panel && box.children.length === parts.length) {
+        box.firstChild.replaceWith(head);
+        if (clashPanel && box.children[1]) box.children[1].replaceWith(clashPanel);
+      } else {
+        box.replaceChildren(...parts);
+      }
+      if (focused) [...box.querySelectorAll('[data-inspector-control]')].find(el => el.dataset.inspectorControl === focused)?.focus({ preventScroll: true });
       return;
     }
     const body = isSession(n) ? renderSession(n, d) : renderOperation(n, d);
-    if (box.lastChild === body) box.firstChild.replaceWith(head);
-    else box.replaceChildren(head, body);
+    const summaryPanel = n.cls === 'agent' ? renderSessionSummary(n) : null;
+    const parts = summaryPanel ? [head, summaryPanel, body] : [head, body];
+    if (box.lastChild === body && box.children.length === parts.length) {
+      box.firstChild.replaceWith(head);
+      if (summaryPanel && box.children[1]) box.children[1].replaceWith(summaryPanel);
+    } else {
+      box.replaceChildren(...parts);
+    }
     if (focused) [...box.querySelectorAll('[data-inspector-control]')].find(el => el.dataset.inspectorControl === focused)?.focus({ preventScroll: true });
   }
 
@@ -546,5 +1174,9 @@ window.MonitorPageInspector = function (P) {
     } catch (error) { /* not counted with its message: feed.lastError and the console must never hold any of it */ }
   };
 
-  return { renderInspector, followThinking, buildThinking, icon, badge, backed, tick, toolName };
-};
+  return { renderInspector, followThinking, buildThinking, icon, badge, backed, tick, toolName, summarizeSession, clashTimeline };
+}
+  MonitorPageInspector.summarizeSession = summarizeSession;
+  MonitorPageInspector.clashTimeline = clashTimeline;
+  if (inNode) module.exports = MonitorPageInspector; else root.MonitorPageInspector = MonitorPageInspector;
+})(typeof window === 'undefined' ? globalThis : window);
