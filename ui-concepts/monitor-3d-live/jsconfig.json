@@ -11,7 +11,11 @@
       "node"
     ]
   },
+  "include": [
+    "types/**/*.d.ts"
+  ],
   "files": [
+    "extension.js",
     "lib/actions.js",
     "lib/alerts.js",
     "lib/arg-paths.js",
@@ -49,8 +53,14 @@
     "lib/thinking.js",
     "lib/transcript.js",
     "lib/view.js",
+    "media/host-feed.js",
+    "media/layout.js",
+    "media/model.js",
+    "media/nav.js",
+    "tools/audit-looks.js",
     "tools/bench.js",
     "tools/check-all.js",
+    "tools/export-demo.js",
     "tools/live-check.js",
     "tools/pack.js"
   ]

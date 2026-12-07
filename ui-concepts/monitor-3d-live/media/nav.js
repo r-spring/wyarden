@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: everything about a node that is not drawing.
  *
  * - the reading order and the keyboard moves from node to node;
@@ -27,7 +28,10 @@
   const own = (object, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(object, key);
   /** A provider's name as the scene writes it ("Claude"); an unknown one as it came. */
   const providerName = kind => (E && E.PROVIDERS && own(E.PROVIDERS, kind) ? E.PROVIDERS[kind] : String(kind || 'agent'));
-  /** The provider of an agent or a subagent: its own, else its session's (a snapshot from before subagents carried one). */
+  /** The provider of an agent or a subagent: its own, else its session's (a snapshot from before subagents carried one).
+   * @param {any} n
+   * @param {any} [model]
+   */
   const providerOf = (n, model) => (typeof n.kind === 'string' && n.cls !== 'resource' && n.kind ? n.kind : ((model && model.sessions.get(n.owner)) || {}).kind || '');
   const text = value => (typeof value === 'string' ? value.trim() : '');
   /** An agent's heading: its provider and its folder ("Claude site-docs"). */
@@ -59,6 +63,10 @@
    * Where a key takes the selection. Left and Right walk along a floor, Up and Down change floor
    * inside a column (the MCP floor is the dock, and `memo` remembers which column to come back to),
    * Page Up and Page Down step through everything, Home and End jump to the ends.
+   * @param {any} model
+   * @param {string} id
+   * @param {string} key
+   * @param {any} [memo]
    */
   function move(model, id, key, memo) {
     const all = order(model);
@@ -90,8 +98,12 @@
 
   /* ---------- the screen reader description ---------- */
 
-  /** One line of text that says what a node is, its state in words, and its counts. An agent's first
-      sentence says, in this order: its provider, its tab's title in quotes, its workspace, its state. */
+  /**
+   * One line of text that says what a node is, its state in words, and its counts. An agent's first
+   * sentence says, in this order: its provider, its tab's title in quotes, its workspace, its state.
+   * @param {any} n
+   * @param {any} [model]
+   */
   function line(n, model) {
     const state = stateOf(n).name;
     if (n.cls === 'agent') {
@@ -154,6 +166,8 @@
    * A file, directory or URL group is opened. An agent is shown (its terminal or chat panel), and a subagent
    * shows the agent of its own session: the host knows a session by its agent node, not by a subagent.
    * A subagent whose session or agent node is not in the model asks for nothing.
+   * @param {any} n
+   * @param {any} [model]
    */
   function act(n, model) {
     if (opens(n)) return { action: 'open', class: n.cls, id: n.id };
@@ -231,9 +245,16 @@
     }
   }
 
-  /** Everything the inspector shows for a node: facts as label and value, and lists. */
+  /**
+   * Everything the inspector shows for a node: facts as label and value, and lists.
+   * @param {any} n
+   * @param {any} model
+   * @param {boolean} [expanded]
+   */
   function describe(n, model, expanded = false) {
-    const state = stateOf(n), out = {
+    const state = stateOf(n);
+    /** @type {{ cls: string, className: string, kindName: string, title: string, status: string, stateName: string, stateLine: string, facts: Array<[string, string]>, lists: Array<{ title: string, items: any[] }> }} */
+    const out = {
       cls: n.cls, className: M.CLASS_NAME[n.cls], kindName: kindName(n), title: n.label, status: n.status, stateName: state.name,
       stateLine: n.cls === 'stack' ? '' : state.name + (n.grade ? ' (' + n.grade + ')' : ''),
       facts: [], lists: []
@@ -325,9 +346,16 @@
     seconds: Object.freeze([true, false]),
     timeZone: Object.freeze(['local', 'utc'])
   });
-  const TIME_DEFAULTS = Object.freeze(Object.fromEntries(Object.entries(TIME_CHOICES).map(([key, list]) => [key, list[0]])));
-  /** The settings: each value that is one of its choices, else that setting's default. */
+  const TIME_DEFAULTS = /** @type {Readonly<{ style: string, clock: string, seconds: boolean, timeZone: string }>} */ (
+    Object.freeze(Object.fromEntries(Object.entries(TIME_CHOICES).map(([key, list]) => [key, list[0]])))
+  );
+  /**
+   * The settings: each value that is one of its choices, else that setting's default.
+   * @param {any} [value]
+   * @returns {{ style: string, clock: string, seconds: boolean, timeZone: string }}
+   */
   function timeSettings(value) {
+    /** @type {{ style: string, clock: string, seconds: boolean, timeZone: string, [key: string]: any }} */
     const out = Object.assign({}, TIME_DEFAULTS);
     if (value && typeof value === 'object') for (const key of Object.keys(TIME_CHOICES)) if (own(value, key) && TIME_CHOICES[key].includes(value[key])) out[key] = value[key];
     return out;
@@ -381,6 +409,10 @@
    *   end     when it ended, or `ms`, how long it took;
    *   prefix  a word before it ("Idle").
    * '' when the owner turned timestamps off and nothing is happening now.
+   * @param {number} at
+   * @param {{ style: string, clock: string, seconds: boolean, timeZone: string }} s
+   * @param {number} now
+   * @param {{ live?: string, end?: number, ms?: number, prefix?: string }} [options]
    */
   function when(at, s, now, { live, end, ms, prefix } = {}) {
     const style = s.style;

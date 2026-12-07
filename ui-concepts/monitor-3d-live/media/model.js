@@ -1,3 +1,4 @@
+// @ts-check
 /* Monitor 3D, working mock-up: the live model.
  *
  * It is fed one event at a time, in the vocabulary of docs/monitor-3d/02-live-signals.md section 11,
@@ -91,7 +92,11 @@
     if (e.ev === 'turn.end' && !OUTCOMES.includes(e.outcome)) fail('turn.end: unknown outcome "' + e.outcome + '"');
   }
 
-  /** Files have their own address, directory searches keep a trailing slash, and URLs share a host. */
+  /**
+   * Files have their own address, directory searches keep a trailing slash, and URLs share a host.
+   * @param {any} e
+   * @returns {{ kind: string, key: string, member: string, outside?: boolean, whole?: boolean }}
+   */
   function groupOf(e) {
     if (e.kind === 'file' || e.kind === 'dir') {
       if (typeof e.path !== 'string') {
@@ -116,20 +121,31 @@
 
   class Model {
     constructor() {
+      /** @type {Map<string, any>} */
       this.nodes = new Map();       // id -> node
+      /** @type {Map<string, { col: number, floor: string, slots: Array<string | null>, folded: string[], dropped: number }>} */
       this.cells = new Map();       // "col|floor" -> { col, floor, slots[9], folded[], dropped }
+      /** @type {Array<string | null>} */
       this.columns = [];            // column index -> session key, or null for a gap
+      /** @type {Map<string, any>} */
       this.sessions = new Map();    // session key -> session record
+      /** @type {Map<string, { start?: any, info?: any, wait?: any }>} */
       this.overflow = new Map();    // session with no column to stand in -> what it said that it will show when it stands
+      /** @type {Map<string, any>} */
       this.links = new Map();       // link id -> open call, or a touch made by an open call
+      /** @type {Map<string, any>} */
       this.arcs = new Map();        // clash arcs between two agents' copies of one written file
+      /** @type {Map<string, Map<string, string>>} */
       this.writers = new Map();     // "ws|path" -> Map(session key -> resource node id)
+      /** @type {any[]} */
       this.closed = [];             // calls that ended since the view last asked
+      /** @type {Set<string>} */
       this.changed = new Set();     // node ids touched since the view last asked
       this.structure = false;       // true when a node appeared, left, folded or unfolded
       this.rev = 0;
       this.now = 0;
       this.counts = { events: 0, rejected: 0 };
+      /** @type {{ events: number, arcs: number, calls?: number }} */
       this.leftOut = { events: 0, arcs: 0 };
     }
 
@@ -169,9 +185,13 @@
       }
       return best;
     }
-    /** Give a new node a slot. Nothing that already stands moves: the node takes the lowest free
-        slot, or the slot of the idle node that has been quiet longest (which folds into the stack),
-        or it is born folded when every slot is busy. */
+    /**
+     * Give a new node a slot. Nothing that already stands moves: the node takes the lowest free
+     * slot, or the slot of the idle node that has been quiet longest (which folds into the stack),
+     * or it is born folded when every slot is busy.
+     * @param {any} node
+     * @returns {any}
+     */
     addNode(node) {
       if (!CLASSES.includes(node.cls)) fail('unknown node class "' + node.cls + '"');
       if (this.nodes.has(node.id)) fail('node "' + node.id + '" exists already');
@@ -272,6 +292,7 @@
     }
     /** A session left out sends nothing more while it waits for its owner, so its start, its names and an open wait are kept for drop(). */
     keep(key, e) {
+      /** @type {{ start?: any, info?: any, wait?: any }} */
       const kept = this.overflow.get(key) || {};
       if (e.ev === 'session.start') kept.start = e;
       else if (e.ev === 'session.info') kept.info = Object.assign({}, kept.info, e);
@@ -621,6 +642,7 @@
 
     columnsInUse() { const out = []; this.columns.forEach((key, col) => { if (key != null) out.push(col); }); return out; }
     standing() { const out = []; for (const n of this.nodes.values()) if (!n.folded) out.push(n); return out; }
+    /** @param {number} [spread] */
     positions(spread) { const out = new Map(); for (const n of this.nodes.values()) if (!n.folded) out.set(n.id, L.position(n, spread, this)); return out; }
     classCounts() {
       const out = { agent: 0, subagent: 0, tool: 0, resource: 0, mcp: 0 };
@@ -726,7 +748,11 @@
       }
     }
   }
-  /** A model that carries on from a serialize() text. Every node counts as changed, so the view redraws all of it. */
+  /**
+   * A model that carries on from a serialize() text. Every node counts as changed, so the view redraws all of it.
+   * @param {string} text
+   * @returns {Model}
+   */
   function load(text) {
     const data = JSON.parse(text, (key, value) => {
       if (value && typeof value === 'object' && !Array.isArray(value)) {

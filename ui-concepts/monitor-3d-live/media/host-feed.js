@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor: the seam between the extension host and the page.
  *
  * The mock-up's page took its events from a simulator through one function, subscribe(onEvent).
@@ -26,17 +27,47 @@
   'use strict';
   const VERSION = 1;
 
+  /**
+   * @param {{ postMessage: (message: any) => any }} api
+   * @param {{ window?: any }} [options]
+   */
   function create(api, options) {
     if (!api || typeof api.postMessage !== 'function') throw new Error('host feed: the VS Code API is required');
+    /** @type {any} */
     const target = (options && options.window) || root;
+    /** @type {Set<(event: any, scope: string) => void>} */
     const listeners = new Set();
     let started = false, listening = false;
 
     const feed = {
-      onSnapshot: null, onDrop: null, onWorkspaces: null, onHub: null, onKind: null, onThemes: null, onThinking: null,
-      onCallDetails: null, onSessionContent: null, onSessionOlder: null, onFileHistory: null, onSettings: null,
+      /** @type {((state: string, scope: string, record: any) => void) | null} */
+      onSnapshot: null,
+      /** @type {((key: string, why: any, scope: string) => void) | null} */
+      onDrop: null,
+      /** @type {((message: any) => void) | null} */
+      onWorkspaces: null,
+      /** @type {((message: any) => void) | null} */
+      onHub: null,
+      /** @type {((kind: 'dark' | 'light') => void) | null} */
+      onKind: null,
+      /** @type {((setting: any) => void) | null} */
+      onThemes: null,
+      /** @type {((message: any) => void) | null} */
+      onThinking: null,
+      /** @type {((message: any) => void) | null} */
+      onCallDetails: null,
+      /** @type {((message: any) => void) | null} */
+      onSessionContent: null,
+      /** @type {((message: any) => void) | null} */
+      onSessionOlder: null,
+      /** @type {((message: any) => void) | null} */
+      onFileHistory: null,
+      /** @type {((timestamps: any, alerts?: any) => void) | null} */
+      onSettings: null,
       errors: 0, lastError: '', received: 0, ignored: 0,
+      /** @param {(event: any, scope: string) => void} onEvent */
       subscribe(onEvent) { listeners.add(onEvent); return () => listeners.delete(onEvent); },
+      /** @param {Record<string, any>} message */
       post(message) { api.postMessage(Object.assign({}, message, { v: VERSION })); },
       start() {
         listen();

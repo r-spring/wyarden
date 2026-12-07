@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: the extension.
  *
  * In every window it does three small things:
@@ -43,8 +44,10 @@ function windowName() {
   return C.windowName(vscode.workspace.name) || (folders()[0] && folders()[0].name) || 'no folder';
 }
 
+/** @param {import('vscode').ExtensionContext} context */
 function activate(context) {
   const out = vscode.window.createOutputChannel('Wyarden 3D Monitor');
+  /** @param {string} level @param {string} [message] */
   const log = (level, message) => out.appendLine(new Date().toISOString().slice(11, 19) + ' ' + (message === undefined ? level : level + ': ' + message));
   context.subscriptions.push(out);
 
@@ -58,9 +61,11 @@ function activate(context) {
   });
   const bridge = collectors.bridgeFor(C.monitorHome());
   const providerIds = Object.keys(collectors.providers);
+  /** @type {Record<string, any>} */
   let collectorsNow = {};
   let collectorProbe;
   // What the hub heard from each provider's collector: its last event, and how many of its sessions worked unheard.
+  /** @type {{ at: number, hookAt: Record<string, number>, unheard: Record<string, number> }} */
   let heard = { at: 0, hookAt: {}, unheard: {} };
   const warnedSilent = new Set();
   let shownCollectors = '';
@@ -216,6 +221,7 @@ function activate(context) {
     const list = (view.workspaces && view.workspaces.list) || [], mine = [view.own(), ...folders().map(f => C.wsKey(f.path))];
     const counted = view.figures().counted;
     const live = w => (counted ? (w.sessions || 0) + ' live' + (w.needs ? ', ' + w.needs + ' waiting for you' : '') : '');
+    /** @type {Array<{ label: string, scope: string, description: string, detail?: string }>} */
     const items = [{ label: 'All', scope: C.ALL, description: 'every live session' }].concat(list.map(w => ({
       label: w.name, scope: w.key,
       description: [live(w), mine.includes(w.key) ? 'this window' : ''].filter(Boolean).join(' · '),
@@ -245,7 +251,10 @@ function activate(context) {
     await vscode.commands.executeCommand('vscode.diff', left, right, title + ': ' + change.file, { preview: index === 0 });
   }
   async function changeCollectors(kind) {
-    const plan = [], refused = [];
+    /** @type {Array<{ provider: string, change: any, blocked?: boolean }>} */
+    const plan = [];
+    /** @type {string[]} */
+    const refused = [];
     for (const provider of providerIds) {
       const spec = collectors.providers[provider];
       try {
@@ -309,7 +318,9 @@ function activate(context) {
     await collectorProbe;
     await refreshCollectors();
   }
+  /** @type {Promise<any> | undefined} */
   let changing;
+  /** @param {'add' | 'remove'} mode */
   const reviewCollectors = mode => {
     changing ??= changeCollectors(mode).catch(() => vscode.window.showErrorMessage('Wyarden 3D Monitor: collector setup or removal could not be completed.'))
       .finally(() => { changing = undefined; });

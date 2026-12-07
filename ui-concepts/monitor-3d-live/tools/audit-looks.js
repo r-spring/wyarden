@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 /* Wyarden 3D monitor: read-only look curation audit.
  *
  *   node tools/audit-looks.js           prints a Markdown maintenance report for all looks and themes
@@ -22,11 +23,15 @@ function countLines(text) {
   return normalized.replace(/\n$/, '').split('\n').length;
 }
 
-/** Measure vertex, line, and face counts across a look's 8 standard mesh keys. */
+/**
+ * Measure vertex, line, and face counts across a look's 8 standard mesh keys.
+ * @param {any} look
+ */
 function measureMeshComplexity(look) {
   let vertices = 0;
   let lines = 0;
   let faces = 0;
+  /** @type {Record<string, { vertices: number, lines: number, faces: number }>} */
   const byKey = {};
   for (const key of MESH_KEYS) {
     const mesh = look.mesh(key);
@@ -41,7 +46,10 @@ function measureMeshComplexity(look) {
   return { vertices, lines, faces, byKey };
 }
 
-/** Read-only audit of all looks in media/looks.js and themes in media/themes.js. */
+/**
+ * Read-only audit of all looks in media/looks.js and themes in media/themes.js.
+ * @param {{ root?: string, mediaDir?: string }} [options]
+ */
 function auditLooks(options = {}) {
   const root = options.root || ROOT;
   const mediaDir = options.mediaDir || path.join(root, 'media');
@@ -50,6 +58,7 @@ function auditLooks(options = {}) {
   const TH = require(path.join(mediaDir, 'themes.js'));
   const E = require(path.join(mediaDir, 'engine.js'));
 
+  /** @type {Record<string, any>} */
   const loaded = {};
   for (const entry of R.LIST) {
     loaded[entry.id] = require(path.join(mediaDir, 'look-' + entry.id + '.js'));
@@ -128,7 +137,10 @@ function auditLooks(options = {}) {
   return { summary, looks, themes };
 }
 
-/** Format an audit report as a Markdown document with summary totals and a look table. */
+/**
+ * Format an audit report as a Markdown document with summary totals and a look table.
+ * @param {ReturnType<typeof auditLooks>} report
+ */
 function formatMarkdown(report) {
   const s = report.summary;
   const standalone = report.themes.filter(t => t.standalone).map(t => '`' + t.id + '`');
@@ -170,6 +182,7 @@ function formatMarkdown(report) {
   return rows.join('\n');
 }
 
+/** @param {string[]} argv */
 function parseArgs(argv) {
   const opts = { json: false, help: false };
   for (const arg of argv) {

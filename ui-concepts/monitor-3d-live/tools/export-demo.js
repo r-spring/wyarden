@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 /* Wyarden 3D monitor: static website demo exporter and validator.
  *
  *   node tools/export-demo.js [--out <dir>] [--layout standalone|rt] [--dry-run]
@@ -50,7 +51,10 @@ function staticPolicy() {
   return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'";
 }
 
-/** Wrap CommonJS lib/inspection.js as an external browser script (matching public/monitor/rt/inspection.browser.js). */
+/**
+ * Wrap CommonJS lib/inspection.js as an external browser script (matching public/monitor/rt/inspection.browser.js).
+ * @param {{ root?: string, inspectionPath?: string, version?: string }} [options]
+ */
 function buildInspectionBrowser(options = {}) {
   const root = options.root || ROOT;
   const inspectionPath = options.inspectionPath || path.join(root, 'lib', 'inspection.js');
@@ -73,7 +77,10 @@ function buildInspectionBrowser(options = {}) {
     'return module.exports; })();\n';
 }
 
-/** Build the static demo index.html from media/page.html + external inspection.browser.js. */
+/**
+ * Build the static demo index.html from media/page.html + external inspection.browser.js.
+ * @param {{ root?: string, mediaDir?: string, inspectionPath?: string, version?: string, assetPrefix?: string }} [options]
+ */
 function buildDemoHtml(options = {}) {
   const root = options.root || ROOT;
   const mediaDir = options.mediaDir || path.join(root, 'media');
@@ -109,10 +116,15 @@ function buildDemoHtml(options = {}) {
   return { html, csp, inspectionBrowser };
 }
 
-/** Extract external <script src>, <link href>, and inline <script> bodies from generated HTML. */
+/**
+ * Extract external <script src>, <link href>, and inline <script> bodies from generated HTML.
+ * @param {string} html
+ */
 function extractReferences(html) {
   const clean = html.replace(/<!--[\s\S]*?-->/g, '');
+  /** @type {string[]} */
   const scripts = [];
+  /** @type {string[]} */
   const inlineScripts = [];
   const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
   let match;
@@ -123,6 +135,7 @@ function extractReferences(html) {
     if (srcMatch) scripts.push(srcMatch[1]);
     else inlineScripts.push(body);
   }
+  /** @type {string[]} */
   const links = [];
   const linkRe = /<link\b([^>]*)>/gi;
   while ((match = linkRe.exec(clean)) !== null) {
@@ -146,10 +159,14 @@ function loadLookIds(mediaDir) {
   return typeof registry.ids === 'function' ? registry.ids() : null;
 }
 
-/** Validate the demo page and media/ assets without writing any files. */
+/**
+ * Validate the demo page and media/ assets without writing any files.
+ * @param {{ root?: string, mediaDir?: string, inspectionPath?: string, version?: string }} [options]
+ */
 function checkDemo(options = {}) {
   const root = options.root || ROOT;
   const mediaDir = options.mediaDir || path.join(root, 'media');
+  /** @type {string[]} */
   const errors = [];
   let built;
   try {
@@ -265,7 +282,10 @@ function checkDemo(options = {}) {
   return { ok: errors.length === 0, errors, scripts, links, looks: lookIds || [], html, inspectionBrowser };
 }
 
-/** Collect all files for the demo bundle in memory (deterministic order & LF text). */
+/**
+ * Collect all files for the demo bundle in memory (deterministic order & LF text).
+ * @param {{ root?: string, mediaDir?: string, layout?: string, licensePath?: string, inspectionPath?: string, version?: string }} [options]
+ */
 function collectBundleFiles(options = {}) {
   const root = options.root || ROOT;
   const mediaDir = options.mediaDir || path.join(root, 'media');
@@ -294,6 +314,7 @@ function collectBundleFiles(options = {}) {
     relSet.add('replay-host.js');
   }
 
+  /** @type {Map<string, Buffer>} */
   const fileMap = new Map();
   if (layout === 'standalone') {
     fileMap.set('index.html', Buffer.from(check.html, 'utf8'));
@@ -311,6 +332,7 @@ function collectBundleFiles(options = {}) {
   }
 
   const sortedNames = [...fileMap.keys()].sort();
+  /** @type {Record<string, { bytes: number, sha256: string }>} */
   const manifestFiles = {};
   for (const name of sortedNames) {
     const buf = fileMap.get(name);
@@ -322,13 +344,22 @@ function collectBundleFiles(options = {}) {
   return { version: pkg.version, layout, files: fileMap, manifest, manifestJson };
 }
 
-/** Compare a bundle's file map against an existing target directory without modifying anything. */
+/**
+ * Compare a bundle's file map against an existing target directory without modifying anything.
+ * @param {string} outDir
+ * @param {Map<string, Buffer>} files
+ * @param {{ ignoreExtra?: string[] }} [options]
+ */
 function diffTarget(outDir, files, options = {}) {
   const ignoreExtra = new Set(options.ignoreExtra || []);
   const exists = fs.existsSync(outDir) && fs.statSync(outDir).isDirectory();
+  /** @type {string[]} */
   const added = [];
+  /** @type {string[]} */
   const changed = [];
+  /** @type {string[]} */
   const unchanged = [];
+  /** @type {string[]} */
   const extra = [];
 
   for (const name of [...files.keys()].sort()) {
@@ -370,7 +401,10 @@ function formatDiffSummary(diff) {
   return lines.join('\n');
 }
 
-/** Write the static demo bundle (and demo-manifest.json in standalone layout) into outDir, or preview with dryRun. */
+/**
+ * Write the static demo bundle (and demo-manifest.json in standalone layout) into outDir, or preview with dryRun.
+ * @param {{ outDir?: string, dryRun?: boolean, root?: string, mediaDir?: string, layout?: string, licensePath?: string, inspectionPath?: string, version?: string }} [options]
+ */
 function exportDemo(options = {}) {
   const outDir = path.resolve(options.outDir || DEFAULT_OUT);
   const dryRun = options.dryRun === true;
@@ -398,6 +432,7 @@ function exportDemo(options = {}) {
   return { outDir, version, layout, dryRun, fileCount: files.size, totalBytes, manifest, manifestPath, diff };
 }
 
+/** @param {string[]} argv */
 function parseArgs(argv) {
   const opts = { check: false, dryRun: false, layout: 'standalone', outDir: DEFAULT_OUT, help: false };
   for (let i = 0; i < argv.length; i++) {

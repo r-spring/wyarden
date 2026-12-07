@@ -1,3 +1,4 @@
+// @ts-check
 /* Monitor 3D mock-up: where things go.
  *
  * Y is the class (one fixed floor each), X and Z are ownership (one column per session, in order
@@ -30,9 +31,11 @@
   const AGENT_SLOT = 4;         // the centre of the agent floor belongs to the agent itself
   const DOCK = -1;              // the column index of the boundary dock, where MCP servers stand
 
+  /** @param {string} floor @param {number} [spread] */
   function floorY(floor, spread) {
     return FLOOR_LEVEL[floor] * FLOOR_GAP * (spread || 1);
   }
+  /** @param {number} col @param {any} [model] */
   function columnOrigin(col, model) {
     if (col === DOCK) return [-PITCH, 0];
     let extra = 0;
@@ -44,31 +47,56 @@
     }
     return [(col % COLUMNS_PER_ROW) * PITCH, Math.floor(col / COLUMNS_PER_ROW) * ROW_PITCH + extra];   // +Z is away from the camera
   }
+  /** @param {number} slot */
   function slotOffset(slot) {
     return [(slot % 3 - 1) * SLOT_PITCH, (Math.floor(slot / 3) - 1) * SLOT_PITCH];   // row 0 is at the front
   }
-  /** World position of a slot. `place` is anything with col, floor and slot. */
+  /**
+   * World position of a slot. `place` is anything with col, floor and slot.
+   * @param {{ col: number, floor: string, slot: number }} place
+   * @param {number} [spread]
+   * @param {any} [model]
+   * @param {number[]} [origin]
+   */
   function position(place, spread, model, origin = columnOrigin(place.col, model)) {
     const offset = slotOffset(place.slot);
     return [origin[0] + offset[0], floorY(place.floor, spread), origin[1] + offset[1]];
   }
-  /** The four corners of one column's tile on one floor. */
+  /**
+   * The four corners of one column's tile on one floor.
+   * @param {number} col
+   * @param {string} floor
+   * @param {number} [spread]
+   * @param {any} [model]
+   */
   function tile(col, floor, spread, model) {
     const origin = columnOrigin(col, model), y = floorY(floor, spread), h = CELL / 2;
     const back = h + Math.ceil(((model?.cells.get(col + '|' + floor)?.slots.length || SLOTS) - SLOTS) / 3) * SLOT_PITCH;
     return [[origin[0] - h, y, origin[1] - h], [origin[0] + h, y, origin[1] - h], [origin[0] + h, y, origin[1] + back], [origin[0] - h, y, origin[1] + back]];   // front left first
   }
-  /** Which floors a column has: the dock only carries the MCP floor, a session column the other three. */
+  /**
+   * Which floors a column has: the dock only carries the MCP floor, a session column the other three.
+   * @param {number} col
+   */
   function floorsOf(col) {
     return col === DOCK ? ['mcp'] : ['agent', 'tool', 'resource'];
   }
-  /** The slots a class may take in its cell, lowest first. */
+  /**
+   * The slots a class may take in its cell, lowest first.
+   * @param {string} cls
+   */
   function slotsFor(cls) {
     if (cls === 'agent') return [AGENT_SLOT];
     if (cls === 'subagent') return [0, 1, 2, 3, 5, 6, 7];
     return [0, 1, 2, 3, 4, 5, 6, 7];
   }
-  /** The box around the floors of the given columns, with the dock unless `withDock` is false. */
+  /**
+   * The box around the floors of the given columns, with the dock unless `withDock` is false.
+   * @param {number[]} [cols]
+   * @param {number} [spread]
+   * @param {boolean} [withDock]
+   * @param {any} [model]
+   */
   function bounds(cols, spread, withDock, model) {
     const all = (withDock === false ? [] : [DOCK]).concat(cols || []), h = CELL / 2;
     const min = [Infinity, 0, Infinity], max = [-Infinity, floorY('agent', spread) + 60, -Infinity];
