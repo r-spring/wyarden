@@ -46,11 +46,14 @@ const TIME_CHOICES = Object.freeze({ style: ['time-and-age', 'time', 'age', 'off
 /** The editor's alerts (lib/alerts.js): each setting under wyardenMonitor.alerts, on or off. */
 const ALERT_SETTING = 'wyardenMonitor.alerts';
 const ALERT_CHOICES = Object.freeze({ waiting: [true, false], clash: [true, false], context: [true, false], failures: [true, false], done: [true, false] });
+/** Remote / cross-host clarity settings under wyardenMonitor.remote. */
+const REMOTE_SETTING = 'wyardenMonitor.remote';
+const REMOTE_CHOICES = Object.freeze({ showHostSummary: [true, false] });
 const known = (choices, key, value) => Object.prototype.hasOwnProperty.call(choices, key) && choices[key].includes(value);
 /** A setting the page may change: { key, value } when both are known choices, else null. */
 function checkSetting(message) {
   const { key, value } = message;
-  return typeof key === 'string' && (known(TIME_CHOICES, key, value) || known(ALERT_CHOICES, key, value)) ? { key, value } : null;
+  return typeof key === 'string' && (known(TIME_CHOICES, key, value) || known(ALERT_CHOICES, key, value) || known(REMOTE_CHOICES, key, value)) ? { key, value } : null;
 }
 
 const plain = value => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -122,6 +125,7 @@ const REMOTE_LABELS = Object.freeze({
   tunnel: 'Tunnel'
 });
 const REMOTE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
+const HOST_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 /** Sanitize vscode.env.remoteName (alphanumeric/hyphen/underscore, max 24 chars); '' when local or invalid. */
 function cleanRemoteName(remoteName) {
   if (typeof remoteName !== 'string') return '';
@@ -136,6 +140,19 @@ function remoteLabel(remoteName) {
   const lower = clean.toLowerCase();
   if (Object.prototype.hasOwnProperty.call(REMOTE_LABELS, lower)) return REMOTE_LABELS[lower];
   return 'Remote (' + clean + ')';
+}
+/** Sanitize a host name (alphanumeric/dot/hyphen/underscore, max 64 chars); '' when missing or invalid. */
+function cleanHostName(host) {
+  if (typeof host !== 'string') return '';
+  const trimmed = host.trim();
+  if (!trimmed || !HOST_NAME.test(trimmed) || trimmed.includes('..')) return '';
+  return trimmed.slice(0, 64);
+}
+/** Sanitize compact platform/host info string (e.g. 'linux/x64'); '' when missing or unsafe. */
+function cleanHostInfo(info) {
+  if (typeof info !== 'string') return '';
+  const clean = C.cleanText(info, 48);
+  return /^[a-zA-Z0-9._/+ -]+$/.test(clean) ? clean : '';
 }
 
 class MonitorView {
@@ -156,6 +173,7 @@ class MonitorView {
     this.panel = undefined; this.ready = false;
     this.workspaces = undefined;          // the hub's last "workspaces" message
     this.hubState = 'connecting';
+    this.pendingScope = false;
     this.thinking = createWatch({
       resolve: target => this.deps.client.resolve(target),
       session: id => deps.session?.('claude:' + id),
@@ -434,8 +452,16 @@ class MonitorView {
     this.callRead?.abort();
     this.fileHistory?.abort();
     this.thinking.stop();
+    this.pendingScope = true;
     void this.context.workspaceState.update(SCOPE_KEY, scope);
     if (this.ready) this.deps.client.update({ scope });
+    this.deps.onScope?.(scope);
+  }
+  /** The workspace scope currently in effect for this window ('all', 'elsewhere', or a 12-hex workspace key). */
+  currentScope() {
+    const m = this.workspaces;
+    if (!this.pendingScope && m && validScope(m.scope)) return m.scope;
+    return this.wanted();
   }
 
   /* ---------- from the page ---------- */
@@ -463,7 +489,13 @@ class MonitorView {
       if (typeof message.theme === 'string' && THEME_ID.test(message.theme)) return this.changeThemes(() => this.resetTheme(message.theme));
     } else if (message.type === 'setting') {
       const request = checkSetting(message);
-      if (request) this.saveSetting(request).catch(error => {
+      if (request) this.saveSetting(request).then(() => {
+        if (request.key === 'showHostSummary') {
+          this.sendSettings();
+          this.sendHub();
+          this.deps.onSettingChange?.(request);
+        }
+      }).catch(error => {
         void this.vscode.window.showWarningMessage('3D Monitor: the setting could not be saved (' + error.message + ').');
       });
     } else if (message.type === 'settings-open') {
@@ -601,7 +633,11 @@ class MonitorView {
   fromHub(message) {
     if (!message || typeof message !== 'object') return;
     if (message.type === 'records') this.post({ type: 'records', scope: message.scope, records: message.records });
-    else if (message.type === 'workspaces') { this.workspaces = message; this.sendWorkspaces(); }
+    else if (message.type === 'workspaces') {
+      this.workspaces = message;
+      if (message.scope === null || message.scope === this.wanted()) this.pendingScope = false;
+      this.sendWorkspaces();
+    }
     else if (message.type === 'action') void this.fromPeer(message);
   }
   setHubState(state) {
@@ -641,11 +677,106 @@ class MonitorView {
       counted: !!m && (typeof m.watching === 'boolean' ? m.watching : this.ready)
     };
   }
+  /** Read a boolean setting under `section`, supporting mocks that ignore `getConfiguration(section)`. */
+  readBooleanSetting(section, key, fallback) {
+    const ws = this.vscode && this.vscode.workspace;
+    if (!ws || typeof ws.getConfiguration !== 'function') return fallback;
+    const sec = ws.getConfiguration(section);
+    const direct = sec && typeof sec.get === 'function' ? sec.get(key) : undefined;
+    if (typeof direct === 'boolean') return direct;
+    const root = ws.getConfiguration();
+    const full = root && typeof root.get === 'function' ? root.get(section + '.' + key) : undefined;
+    return typeof full === 'boolean' ? full : fallback;
+  }
+  /** Enabled alert flags read from wyardenMonitor.alerts.* (each defaults to false). */
+  alertPreferences() {
+    const on = key => this.readBooleanSetting(ALERT_SETTING, key, false);
+    return { waiting: on('waiting'), clash: on('clash'), context: on('context'), failures: on('failures'), done: on('done') };
+  }
+  /** Whether wyardenMonitor.remote.showHostSummary is enabled (defaults to true). */
+  showHostSummary() {
+    if (typeof this.deps?.showHostSummary === 'function') return this.deps.showHostSummary() !== false;
+    return this.readBooleanSetting(REMOTE_SETTING, 'showHostSummary', true);
+  }
+  /**
+   * Active opt-in alert counters (`failing`, `highContext`, `maxContextPct`) for the current workspace scope
+   * (or `scopeOverride` when supplied). Uses hub-computed `alertCounts` when present, falling back to
+   * filtering `failing` and `highContext` entries by `owners`.
+   * @param {string} [scopeOverride]
+   */
+  alertCounters(scopeOverride) {
+    const scope = validScope(scopeOverride) ? scopeOverride : this.currentScope();
+    const m = this.workspaces;
+    if (!m) return { scope, failing: 0, highContext: 0, maxContextPct: 0 };
+    const ac = m.alertCounts;
+    if (ac && typeof ac === 'object') {
+      const bucket = scope === C.ALL ? ac.all
+        : scope === C.ELSEWHERE ? ac.elsewhere
+        : (ac.byWorkspace && typeof ac.byWorkspace === 'object' ? ac.byWorkspace[scope] : null);
+      if (bucket && typeof bucket === 'object') {
+        return {
+          scope,
+          failing: count(bucket.failing) ? bucket.failing : 0,
+          highContext: count(bucket.highContext) ? bucket.highContext : 0,
+          maxContextPct: count(bucket.maxContextPct) ? bucket.maxContextPct : 0
+        };
+      }
+      if (scope !== C.ALL && scope !== C.ELSEWHERE && ac.byWorkspace && typeof ac.byWorkspace === 'object') {
+        return { scope, failing: 0, highContext: 0, maxContextPct: 0 };
+      }
+    }
+    const inScope = entry => {
+      if (!entry || typeof entry !== 'object') return false;
+      if (scope === C.ALL) return true;
+      const owners = Array.isArray(entry.owners) ? entry.owners : [];
+      if (scope === C.ELSEWHERE) return owners.length === 0;
+      return owners.includes(scope);
+    };
+    const failingList = Array.isArray(m.failing) ? m.failing.filter(inScope) : [];
+    const highList = Array.isArray(m.highContext) ? m.highContext.filter(inScope) : [];
+    let maxContextPct = 0;
+    for (const h of highList) {
+      const pct = Number.isFinite(h.pct) ? Math.round(h.pct)
+        : (Number.isFinite(h.context) && Number.isFinite(h.contextMax) && h.contextMax > 0 ? Math.round(h.context * 100 / h.contextMax) : 0);
+      if (pct > maxContextPct) maxContextPct = pct;
+    }
+    return { scope, failing: failingList.length, highContext: highList.length, maxContextPct };
+  }
+  /** Structured compact host summary details for Status, remote status tooltip, and the webview badge. */
+  hostSummary() {
+    const enabled = this.showHostSummary();
+    const remoteName = cleanRemoteName(this.deps?.remoteName);
+    const label = remoteName ? remoteLabel(remoteName) : '';
+    const hubHost = cleanHostName(this.deps?.hubHost);
+    const hostInfo = cleanHostInfo(this.deps?.hostInfo);
+    const role = this.deps?.client?.role === 'hub' ? 'hub' : 'client';
+    const f = this.figures();
+    return {
+      enabled,
+      hubHost,
+      remoteName,
+      label,
+      role,
+      workspaces: f.windows,
+      sessions: f.counted ? f.sessions : null,
+      hostInfo
+    };
+  }
   sendHub() {
     const message = { type: 'hub', state: this.hubState, role: this.deps.client.role || 'client', collectors: this.deps.collectors() };
     const remote = cleanRemoteName(this.deps.remoteName);
     const label = remote ? remoteLabel(remote) : '';
     if (label) message.hostEnv = { remote, label };
+    const summary = this.hostSummary();
+    if (summary.enabled && (summary.hubHost || summary.hostInfo)) {
+      /** @type {Record<string, any>} */
+      const hostSummary = { role: summary.role, workspaces: summary.workspaces };
+      if (summary.hubHost) hostSummary.hubHost = summary.hubHost;
+      if (summary.remoteName) hostSummary.remoteName = summary.remoteName;
+      if (summary.label) hostSummary.label = summary.label;
+      if (summary.hostInfo) hostSummary.hostInfo = summary.hostInfo;
+      message.hostSummary = hostSummary;
+    }
     this.post(message);
   }
   /** The editor's light or dark: until the owner picks a theme for a look, it picks among the look's three. */
@@ -658,7 +789,7 @@ class MonitorView {
     const config = this.vscode.workspace && typeof this.vscode.workspace.getConfiguration === 'function' ? this.vscode.workspace.getConfiguration() : null;
     this.post({ type: 'themes', themes: config ? config.get(THEMES_SETTING, null) : null });
   }
-  /** The owner's timestamp settings: each one that is a known choice. The page fills in the rest with its defaults. */
+  /** The owner's timestamp, alert, and remote clarity settings: each one that is a known choice. The page fills in the rest with its defaults. */
   sendSettings() {
     const config = this.vscode.workspace && typeof this.vscode.workspace.getConfiguration === 'function' ? this.vscode.workspace.getConfiguration() : null;
     const read = (setting, choices) => {
@@ -669,11 +800,17 @@ class MonitorView {
       }
       return out;
     };
-    this.post({ type: 'settings', timestamps: read(TIME_SETTING, TIME_CHOICES), alerts: read(ALERT_SETTING, ALERT_CHOICES) });
+    const remote = read(REMOTE_SETTING, REMOTE_CHOICES);
+    /** @type {Record<string, any>} */
+    const message = { type: 'settings', timestamps: read(TIME_SETTING, TIME_CHOICES), alerts: read(ALERT_SETTING, ALERT_CHOICES) };
+    if (Object.keys(remote).length) message.remote = remote;
+    this.post(message);
   }
   /** A choice made in the page's settings, kept in the user's settings. Changing it sends the settings back (extension.js). */
   async saveSetting({ key, value }) {
-    const setting = Object.prototype.hasOwnProperty.call(ALERT_CHOICES, key) ? ALERT_SETTING : TIME_SETTING;
+    const setting = Object.prototype.hasOwnProperty.call(ALERT_CHOICES, key) ? ALERT_SETTING
+      : Object.prototype.hasOwnProperty.call(REMOTE_CHOICES, key) ? REMOTE_SETTING
+      : TIME_SETTING;
     await this.vscode.workspace.getConfiguration().update(setting + '.' + key, value, this.vscode.ConfigurationTarget.Global);
   }
   /** "All settings…" in the page's settings: the editor's settings, at this extension's own. */
@@ -738,4 +875,9 @@ class MonitorView {
   }
 }
 
-module.exports = { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, SCOPE_KEY, THEMES_SETTING, RENAMED_THEMES, TIME_SETTING, TIME_CHOICES, ALERT_SETTING, ALERT_CHOICES, policy, fillTemplate, validScope, checkThemeEdit, checkThemeColours, checkSetting, remoteLabel };
+module.exports = {
+  MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, SCOPE_KEY, THEMES_SETTING, RENAMED_THEMES,
+  TIME_SETTING, TIME_CHOICES, ALERT_SETTING, ALERT_CHOICES, REMOTE_SETTING, REMOTE_CHOICES,
+  policy, fillTemplate, validScope, checkThemeEdit, checkThemeColours, checkSetting,
+  remoteLabel, cleanHostName, cleanHostInfo
+};

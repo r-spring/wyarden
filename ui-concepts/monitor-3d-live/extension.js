@@ -17,6 +17,7 @@
 const vscode = require('vscode');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const C = require('./lib/contract.js');
 const { createHubClient } = require('./lib/hub-client.js');
@@ -25,7 +26,7 @@ const install = require('./lib/install.js');
 const collectors = require('./lib/collectors.js');
 const procs = require('./lib/procs.js');
 const thinkingRecords = require('./lib/thinking-records.js');
-const { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, THEMES_SETTING, TIME_SETTING, ALERT_SETTING, remoteLabel } = require('./lib/view.js');
+const { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, THEMES_SETTING, TIME_SETTING, ALERT_SETTING, REMOTE_SETTING, remoteLabel } = require('./lib/view.js');
 const alerts = require('./lib/alerts.js');
 const actions = require('./lib/actions.js');
 
@@ -97,6 +98,10 @@ function activate(context) {
   const view = new MonitorView(vscode, context, {
     client, folders, collectors: () => collectorsNow,
     remoteName: typeof vscode.env.remoteName === 'string' ? vscode.env.remoteName : '',
+    hubHost: os.hostname(),
+    hostInfo: process.platform + '/' + process.arch,
+    onScope: () => showBar(),
+    onSettingChange: () => showBar(),
     log: message => log('view', message),
     // For a double-click on a session: its own file, then its process's ancestors, read only then.
     // Claude Code's own file names the process. The other tools have none: theirs is the process holding the session's file open.
@@ -128,7 +133,9 @@ function activate(context) {
   context.subscriptions.push(vscode.window.onDidChangeActiveColorTheme(() => view.sendLook()));
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(e => {
     if (e.affectsConfiguration(THEMES_SETTING)) view.sendThemes();
-    if (e.affectsConfiguration(TIME_SETTING) || e.affectsConfiguration(ALERT_SETTING)) view.sendSettings();
+    if (e.affectsConfiguration(TIME_SETTING) || e.affectsConfiguration(ALERT_SETTING) || e.affectsConfiguration(REMOTE_SETTING)) view.sendSettings();
+    if (e.affectsConfiguration(REMOTE_SETTING)) { view.sendHub(); showBar(); }
+    else if (e.affectsConfiguration(ALERT_SETTING)) showBar();
   }));
   void view.changeThemes(() => view.renameOldThemes());        // the owner's colours for a renamed theme move to its new id, once
 
@@ -155,14 +162,41 @@ function activate(context) {
   let barText = '';
   function showBar() {
     const f = view.figures();
+    const prefs = view.alertPreferences();
+    const counters = view.alertCounters();
     const envLabel = remoteLabel(vscode.env.remoteName);
+    const summary = view.hostSummary();
     // Sessions are counted only while a monitor is open somewhere: with none open the hub is not looking,
     // and "0 live sessions" would be a guess. So the count, and the bell, are shown only when it is a count.
-    bar.text = '$(pulse) 3D Monitor' + (f.counted && f.needs ? ' $(bell) ' + f.needs : '');
+    const counterParts = [];
+    if (prefs.failures && counters.failing > 0) counterParts.push('$(error) ' + counters.failing + ' fail');
+    if (prefs.context && counters.highContext > 0) {
+      const pct = counters.maxContextPct > 0 ? counters.maxContextPct + '%' : '';
+      counterParts.push('$(warning) ' + (counters.highContext === 1 && pct ? pct : pct ? counters.highContext + ' (' + pct + ')' : counters.highContext));
+    }
+    bar.text = '$(pulse) 3D Monitor' +
+      (f.counted && f.needs ? ' $(bell) ' + f.needs : '') +
+      (counterParts.length ? ' · ' + counterParts.join(' · ') : '');
+    const alertNotes = [];
+    if (prefs.failures && counters.failing > 0) {
+      alertNotes.push(counters.failing + ' failing ' + (counters.failing === 1 ? 'session' : 'sessions'));
+    }
+    if (prefs.context && counters.highContext > 0) {
+      alertNotes.push(counters.highContext + ' high-context ' + (counters.highContext === 1 ? 'session' : 'sessions') +
+        (counters.maxContextPct > 0 ? ' (up to ' + counters.maxContextPct + '%)' : ''));
+    }
     const baseText = view.hubState !== 'up' ? 'Wyarden 3D Monitor: the hub is ' + (view.hubState === 'blocked' ? 'blocked: another program holds its port' : 'starting')
       : 'Wyarden 3D Monitor: ' + f.windows + ' open workspace' + (f.windows === 1 ? '' : 's') +
-        (f.counted ? ', ' + f.sessions + ' live session' + (f.sessions === 1 ? '' : 's') : '') + '. Click to open.';
-    barText = envLabel ? '[' + envLabel + '] ' + baseText + ' — shows sessions on this remote host.' : baseText;
+        (f.counted ? ', ' + f.sessions + ' live session' + (f.sessions === 1 ? '' : 's') : '') +
+        (alertNotes.length ? '; ' + alertNotes.join(', ') : '') + '. Click to open.';
+    if (envLabel) {
+      const hostParts = summary.enabled
+        ? [summary.hubHost && 'host: ' + summary.hubHost, summary.remoteName && 'remote: ' + summary.remoteName, 'role: ' + summary.role, f.windows + ' workspace' + (f.windows === 1 ? '' : 's'), summary.hostInfo].filter(Boolean)
+        : [];
+      barText = '[' + envLabel + '] ' + baseText + ' — shows sessions on this remote host' + (hostParts.length ? ' (' + hostParts.join(', ') + ')' : '') + '.';
+    } else {
+      barText = baseText;
+    }
     const tip = new vscode.MarkdownString(barText + '\n\n---\n\n' + menu, true);
     tip.isTrusted = { enabledCommands: commands.map(c => c.command) };   // only these links run, not any command:
     bar.tooltip = tip;
@@ -175,12 +209,9 @@ function activate(context) {
   const nextAlerts = alerts.createAlerts();
   function tell(message) {
     // An editor without settings (as view.js allows): alerts are off.
-    const config = typeof vscode.workspace.getConfiguration === 'function' ? vscode.workspace.getConfiguration(ALERT_SETTING) : null;
-    const on = key => !!config && config.get(key, false) === true;
     const told = nextAlerts(message, {
       own: message.own || view.own(), hub: client.role === 'hub',
-      waiting: on('waiting'), clash: on('clash'),
-      context: on('context'), failures: on('failures'), done: on('done')
+      ...view.alertPreferences()
     });
     for (const alert of told) void show(alert);
   }
@@ -337,10 +368,22 @@ function activate(context) {
   context.subscriptions.push(vscode.commands.registerCommand('wyardenMonitor.status', async () => {
     const states = await refreshCollectors();
     const envLabel = remoteLabel(vscode.env.remoteName);
+    const summary = view.hostSummary();
     out.appendLine('');
     out.appendLine('Editor: ' + vscode.env.appName + ' ' + vscode.version + ' on ' + process.platform + (vscode.env.remoteName ? ' (remote: ' + vscode.env.remoteName + ')' : ''));
     if (envLabel) {
-      out.appendLine('Host environment: ' + envLabel + ' (' + vscode.env.remoteName.trim() + ') — this monitor observes sessions inside this remote host\'s loopback hub; local editor windows run their own hub.');
+      out.appendLine('Host environment: ' + envLabel + ' (' + vscode.env.remoteName.trim() + ')' + (summary.enabled ? ' — this monitor observes sessions inside this remote host\'s loopback hub; local editor windows run their own hub.' : ''));
+    }
+    if (summary.enabled) {
+      const hostParts = [
+        summary.hubHost && 'hubHost=' + summary.hubHost,
+        'remote=' + (summary.remoteName || 'local') + (summary.label ? ' (' + summary.label + ')' : ''),
+        'role=' + summary.role,
+        'workspaces=' + summary.workspaces,
+        summary.sessions !== null && 'sessions=' + summary.sessions,
+        summary.hostInfo && 'host=' + summary.hostInfo
+      ].filter(Boolean);
+      out.appendLine('Host summary: ' + hostParts.join(', '));
     }
     out.appendLine('Hub: ' + view.hubState + (client.role ? ', this window is the ' + client.role : '') + ', port ' + hub.port);
     for (const provider of providerIds) {

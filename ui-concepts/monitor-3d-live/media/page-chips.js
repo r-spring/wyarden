@@ -13,8 +13,14 @@
   const M = inNode ? require('./model.js') : root.MonitorModel;
 
   const VALID_STATUS = ['all', 'active', 'attention'];
-  const VALID_PROVIDERS = ['claude', 'codex', 'grok', 'antigravity', 'gemini'];
-  const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', gemini: 'Gemini' };
+  const VALID_PROVIDERS = ['claude', 'codex', 'grok', 'antigravity', 'gemini', 'copilot'];
+  const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', gemini: 'Gemini', copilot: 'Copilot CLI' };
+  function providerLabel(kind) {
+    const engine = !inNode && root.MonitorEngine && root.MonitorEngine.PROVIDERS ? root.MonitorEngine.PROVIDERS[kind] : null;
+    if (engine && typeof engine === 'object' && typeof engine.name === 'string' && engine.name) return engine.name;
+    if (kind === 'copilot' && typeof engine === 'string' && engine) return engine;
+    return PROVIDER_LABEL[kind] || kind || 'Agent';
+  }
 
   function normalizeFilters(raw) {
     const f = raw && typeof raw === 'object' ? raw : {};
@@ -293,7 +299,8 @@
        Omitted completely on local windows so the bar stays unchanged. */
     let envBadge = null;
     function renderEnvBadge() {
-      const raw = state.hub && state.hub.hostEnv && typeof state.hub.hostEnv.label === 'string' ? state.hub.hostEnv.label.trim() : '';
+      const hostEnv = state.hub && state.hub.hostEnv;
+      const raw = hostEnv && typeof hostEnv.label === 'string' ? hostEnv.label.trim() : '';
       const label = raw.slice(0, 40);
       if (!label) {
         if (envBadge) { envBadge.remove(); envBadge = null; }
@@ -309,8 +316,30 @@
       } else if (envBadge.parentElement !== chips) {
         chips.appendChild(envBadge);
       }
-      setText(envBadge, label);
-      const tip = 'Running in ' + label + ' — shows sessions on this remote host. Local editor windows use a separate hub.';
+      const summaryAllowed = !(state.remote && state.remote.showHostSummary === false) &&
+        state.showHostSummary !== false &&
+        !(state.hub && state.hub.showHostSummary === false);
+      const hs = summaryAllowed && state.hub && state.hub.hostSummary && typeof state.hub.hostSummary === 'object' ? state.hub.hostSummary : null;
+      const hubHost = hs && typeof hs.hubHost === 'string' ? hs.hubHost.trim().slice(0, 64) : '';
+      const remoteName = hs && typeof hs.remoteName === 'string' ? hs.remoteName.trim().slice(0, 24)
+        : (hostEnv && typeof hostEnv.remote === 'string' ? hostEnv.remote.trim().slice(0, 24) : '');
+      const role = hs && typeof hs.role === 'string' ? hs.role.trim().slice(0, 16) : '';
+      const wsCount = hs && state.workspaces && Array.isArray(state.workspaces.list)
+        ? state.workspaces.list.length
+        : (hs && typeof hs.workspaces === 'number' && Number.isFinite(hs.workspaces) && hs.workspaces >= 0 ? hs.workspaces : null);
+      const hostInfo = hs && typeof hs.hostInfo === 'string' ? hs.hostInfo.trim().slice(0, 48) : '';
+      const badgeText = hs && hubHost ? (label + ' · ' + hubHost).slice(0, 64) : label;
+      setText(envBadge, badgeText);
+      const baseTip = 'Running in ' + label + ' — shows sessions on this remote host. Local editor windows use a separate hub.';
+      const detailParts = [];
+      if (hs) {
+        if (hubHost) detailParts.push('host: ' + hubHost);
+        if (remoteName) detailParts.push('remote: ' + remoteName);
+        if (role) detailParts.push('role: ' + role);
+        if (wsCount !== null) detailParts.push(wsCount + ' ' + (wsCount === 1 ? 'workspace' : 'workspaces'));
+        if (hostInfo) detailParts.push(hostInfo);
+      }
+      const tip = detailParts.length ? baseTip + ' (' + detailParts.join(' · ') + ')' : baseTip;
       if (envBadge.title !== tip) envBadge.title = tip;
       if (envBadge.getAttribute('aria-label') !== tip) envBadge.setAttribute('aria-label', tip);
     }
@@ -400,7 +429,7 @@
     allProvBtn.type = 'button'; allProvBtn.dataset.filterProvider = 'all';
     providerWrap.append(allProvBtn);
     for (const kind of VALID_PROVIDERS) {
-      const b = el('button', '', PROVIDER_LABEL[kind]); b.type = 'button'; b.dataset.filterProvider = kind;
+      const b = el('button', '', providerLabel(kind)); b.type = 'button'; b.dataset.filterProvider = kind;
       providerWrap.append(b);
     }
     providerGroup.append(el('span', 'group-name', 'Providers'), providerWrap);
@@ -466,7 +495,7 @@
     }
     function sessionDisplayName(s, raw) {
       const a = raw.nodes.get(s.agentId);
-      const who = PROVIDER_LABEL[s.kind] || s.kind || 'Agent';
+      const who = s.kind ? providerLabel(s.kind) : 'Agent';
       const detail = (a && (a.title || a.space || a.root)) || s.session;
       return who + ' · ' + detail;
     }

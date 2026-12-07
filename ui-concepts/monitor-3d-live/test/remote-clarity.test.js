@@ -9,7 +9,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
-const { MonitorView, remoteLabel } = require('../lib/view.js');
+const { exec, execFile } = require('node:child_process');
+const Module = require('node:module');
+const { MonitorView, REMOTE_SETTING, checkSetting, remoteLabel, cleanHostName } = require('../lib/view.js');
+const C = require('../lib/contract.js');
 const { findBrowser, Harness, sleep } = require('./page-harness.js');
 const S = require('./fixtures/stream/streams.js');
 
@@ -290,6 +293,220 @@ describe('page-chips.js .env-badge DOM behavior (Node mock)', () => {
     api.renderEnvBadge();
     assert.equal(scopes.querySelectorAll('.env-badge').length, 0);
   });
+
+  it('shows compact hostSummary details in .env-badge when enabled and omits them when showHostSummary is false', () => {
+    const { scopes, state, api } = createMockDom();
+    state.workspaces = {
+      list: [
+        { key: 'aaaaaaaaaaaa', name: 'proj', apps: ['VS Code'], windows: 1, sessions: 1, needs: 0 },
+        { key: 'bbbbbbbbbbbb', name: 'docs', apps: ['VS Code'], windows: 1, sessions: 0, needs: 0 }
+      ],
+      scope: 'all', here: ['aaaaaaaaaaaa']
+    };
+    state.hub = {
+      type: 'hub', state: 'up', role: 'hub', collectors: {},
+      hostEnv: { remote: 'wsl', label: 'WSL' },
+      hostSummary: { hubHost: 'dev-box', remoteName: 'wsl', label: 'WSL', role: 'hub', workspaces: 2, hostInfo: 'linux/x64' }
+    };
+    api.renderEnvBadge();
+    const badge = scopes.querySelectorAll('.env-badge')[0];
+    assert.ok(badge);
+    assert.equal(badge.textContent, 'WSL · dev-box');
+    assert.ok(badge.title.includes('host: dev-box'));
+    assert.ok(badge.title.includes('remote: wsl'));
+    assert.ok(badge.title.includes('role: hub'));
+    assert.ok(badge.title.includes('2 workspaces'));
+    assert.ok(badge.title.includes('linux/x64'));
+
+    // Disabling via remote setting omits extra summary detail while keeping remote pill visible
+    state.remote = { showHostSummary: false };
+    api.renderEnvBadge();
+    assert.equal(badge.textContent, 'WSL');
+    assert.equal(badge.title, 'Running in WSL — shows sessions on this remote host. Local editor windows use a separate hub.');
+
+    // Re-enabling restores compact detail
+    state.remote = { showHostSummary: true };
+    api.renderEnvBadge();
+    assert.equal(badge.textContent, 'WSL · dev-box');
+  });
+});
+
+describe('wyardenMonitor.remote.showHostSummary across manifest, MonitorView, and extension Status/tooltip', () => {
+  it('defines wyardenMonitor.remote.showHostSummary (default true) in package.json and round-trips through MonitorView', async t => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    const prop = manifest.contributes.configuration.properties['wyardenMonitor.remote.showHostSummary'];
+    assert.ok(prop, 'manifest defines wyardenMonitor.remote.showHostSummary');
+    assert.equal(prop.type, 'boolean');
+    assert.equal(prop.default, true);
+    assert.equal(prop.scope, 'application');
+
+    assert.deepEqual(checkSetting({ key: 'showHostSummary', value: true }), { key: 'showHostSummary', value: true });
+    assert.deepEqual(checkSetting({ key: 'showHostSummary', value: false }), { key: 'showHostSummary', value: false });
+    assert.equal(checkSetting({ key: 'showHostSummary', value: 'yes' }), null);
+
+    // Unsafe host names are rejected cleanly
+    assert.equal(cleanHostName('dev-box_01.local'), 'dev-box_01.local');
+    for (const bad of ['', '   ', '../evil', '<script>', 'a b', 'host/path', 'a..b', null]) {
+      assert.equal(cleanHostName(bad), '', 'expected cleanHostName to reject ' + String(bad));
+    }
+
+    const store = new Map([[REMOTE_SETTING + '.showHostSummary', true]]);
+    const vscode = fakeVscode();
+    vscode.ConfigurationTarget = { Global: 1 };
+    vscode.workspace = {
+      getConfiguration: () => ({
+        get: k => store.get(k),
+        update: async (k, v) => { store.set(k, v); }
+      })
+    };
+    const context = fakeContext(t);
+    const client = { role: 'hub', updates: [], update(change) { client.updates.push(change); } };
+    const view = new MonitorView(vscode, context, {
+      client,
+      folders: () => [{ path: '/home/example/proj', name: 'proj' }],
+      collectors: () => ({}),
+      remoteName: 'ssh-remote',
+      hubHost: 'remote-box-01',
+      hostInfo: 'linux/x64',
+      log: () => {}
+    });
+    view.setHubState('up');
+    view.fromHub({ type: 'workspaces', list: [{ key: 'aaaaaaaaaaaa', name: 'proj', apps: ['Code'], windows: 1, sessions: 1, needs: 0 }], hidden: 0, scope: 'all', total: 1, totalNeeds: 0, watching: true });
+    view.show();
+    const panel = vscode.panels[0];
+    panel.handlers.message({ v: 1, type: 'ready' });
+
+    const settingsMsg = panel.posted.find(m => m.type === 'settings');
+    assert.deepEqual(settingsMsg.remote, { showHostSummary: true });
+    const hubMsgOn = [...panel.posted].reverse().find(m => m.type === 'hub');
+    assert.deepEqual(hubMsgOn.hostSummary, {
+      role: 'hub',
+      workspaces: 1,
+      hubHost: 'remote-box-01',
+      remoteName: 'ssh-remote',
+      label: 'SSH',
+      hostInfo: 'linux/x64'
+    });
+
+    // Updating showHostSummary to false via page setting message persists and omits hostSummary
+    panel.handlers.message({ v: 1, type: 'setting', key: 'showHostSummary', value: false });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(store.get(REMOTE_SETTING + '.showHostSummary'), false);
+    const settingsOff = [...panel.posted].reverse().find(m => m.type === 'settings');
+    assert.deepEqual(settingsOff.remote, { showHostSummary: false });
+    const hubMsgOff = [...panel.posted].reverse().find(m => m.type === 'hub');
+    assert.equal('hostSummary' in hubMsgOff, false, 'hostSummary omitted when showHostSummary is false');
+  });
+
+  it('surfaces or omits host summary details in Status command output and remote status bar tooltip', async t => {
+    const base = temp(t);
+    const home = path.join(base, 'home'), monitor = path.join(base, 'monitor'), project = path.join(base, 'proj');
+    fs.mkdirSync(home, { recursive: true });
+    fs.mkdirSync(project, { recursive: true });
+
+    const saved = {};
+    for (const [key, value] of Object.entries({
+      WYARDEN_MONITOR_HOME: monitor, USERPROFILE: home, HOME: home,
+      CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: path.join(home, 'codex'),
+      GROK_HOME: path.join(home, 'grok'), GEMINI_CLI_HOME: undefined
+    })) {
+      saved[key] = process.env[key];
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+
+    const configValues = new Map([['wyardenMonitor.remote.showHostSummary', true]]);
+    const configListeners = [];
+    const uri = (scheme, p) => ({ scheme, path: p, fsPath: p, toString: () => scheme + ':' + p });
+    const vscode = fakeVscode();
+    vscode.version = '1.99.0-test';
+    vscode.ExtensionMode = { Production: 1, Development: 2, Test: 3 };
+    vscode.StatusBarAlignment = { Left: 1, Right: 2 };
+    vscode.TreeItem = class { constructor(label) { this.label = label; } };
+    vscode.ThemeIcon = class { constructor(id) { this.id = id; } };
+    vscode.MarkdownString = class { constructor(value, supportThemeIcons) { this.value = value; this.supportThemeIcons = supportThemeIcons; } };
+    vscode.Uri = { ...vscode.Uri, file: p => uri('file', p), from: parts => uri(parts.scheme, parts.path) };
+    vscode.env = { appName: 'VS Code Remote', remoteName: 'wsl', openExternal: async () => true };
+    vscode.commands_ = new Map();
+    vscode.commands = {
+      ...vscode.commands,
+      registerCommand: (name, fn) => { vscode.commands_.set(name, fn); return { dispose() {} }; },
+      getCommands: async () => [...vscode.commands_.keys()]
+    };
+    vscode.bars = [];
+    vscode.output = [];
+    vscode.window = {
+      ...vscode.window,
+      createOutputChannel: () => ({ appendLine: line => vscode.output.push(line), show() {}, dispose() {} }),
+      createStatusBarItem: () => { const bar = { text: '', tooltip: null, command: '', shown: false, show() { bar.shown = true; }, dispose() {} }; vscode.bars.push(bar); return bar; },
+      registerWebviewPanelSerializer: () => ({ dispose() {} }),
+      registerTreeDataProvider: () => ({ dispose() {} }),
+      onDidChangeActiveColorTheme: () => ({ dispose() {} }),
+      showInformationMessage: async () => {},
+      showErrorMessage: async () => {}
+    };
+    vscode.workspace = {
+      name: 'proj',
+      workspaceFolders: [{ uri: uri('file', project), name: 'proj' }],
+      onDidChangeWorkspaceFolders: () => ({ dispose() {} }),
+      onDidChangeConfiguration: fn => { configListeners.push(fn); return { dispose() {} }; },
+      registerTextDocumentContentProvider: () => ({ dispose() {} }),
+      getConfiguration: section => ({
+        get: (key, fallback) => {
+          const full = section ? section + '.' + key : key;
+          return configValues.has(full) ? configValues.get(full) : fallback;
+        }
+      })
+    };
+
+    const realLoad = Module._load;
+    Module._load = function (request, ...rest) { return request === 'vscode' ? vscode : realLoad.call(this, request, ...rest); };
+    const subscriptions = [];
+    t.after(async () => {
+      for (const s of subscriptions.reverse()) { try { await s.dispose(); } catch { /* closing */ } }
+      Module._load = realLoad;
+      for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+      await sleep(300);
+    });
+
+    const state = new Map();
+    const rootDir = path.join(__dirname, '..');
+    delete require.cache[require.resolve('../extension.js')];
+    require('../extension.js').activate({
+      subscriptions,
+      extensionPath: rootDir,
+      extensionUri: vscode.Uri.file(rootDir),
+      extensionMode: vscode.ExtensionMode.Production,
+      workspaceState: { get: k => state.get(k), update: async (k, v) => { state.set(k, v); } }
+    });
+
+    const barTip = () => ((vscode.bars[0] && vscode.bars[0].tooltip && vscode.bars[0].tooltip.value) || '').split('\n\n---\n\n')[0];
+    for (let i = 0; i < 100 && !barTip().includes('1 open workspace'); i++) await sleep(25);
+    const tipOn = barTip();
+    assert.ok(tipOn.startsWith('[WSL] '), tipOn);
+    assert.ok(tipOn.includes('host: '), tipOn);
+    assert.ok(tipOn.includes('remote: wsl'), tipOn);
+    assert.ok(tipOn.includes('role: hub'), tipOn);
+    assert.ok(tipOn.includes('1 workspace'), tipOn);
+
+    await vscode.commands_.get('wyardenMonitor.status')();
+    const statusOn = vscode.output.join('\n');
+    assert.match(statusOn, /Host environment: WSL \(wsl\) —/);
+    assert.match(statusOn, /Host summary: hubHost=.*remote=wsl \(WSL\), role=hub, workspaces=1/);
+
+    // Disable showHostSummary and trigger configuration change
+    configValues.set('wyardenMonitor.remote.showHostSummary', false);
+    for (const fn of configListeners) fn({ affectsConfiguration: s => s === 'wyardenMonitor.remote' || s === 'wyardenMonitor.remote.showHostSummary' });
+
+    const tipOff = barTip();
+    assert.ok(tipOff.startsWith('[WSL] '), tipOff);
+    assert.equal(tipOff.includes('host: '), false, 'tooltip omits extra host summary when showHostSummary is false');
+
+    vscode.output.length = 0;
+    await vscode.commands_.get('wyardenMonitor.status')();
+    const statusOff = vscode.output.join('\n');
+    assert.match(statusOff, /Host environment: WSL \(wsl\)/);
+    assert.equal(statusOff.includes('Host summary:'), false, 'Status output omits Host summary when showHostSummary is false');
+  });
 });
 
 const browser = findBrowser();
@@ -354,6 +571,50 @@ describe('webview .env-badge in headless browser', () => {
     await h.deliver(S.hub('up', 'hub', { state: 'installed', folders: 1, installed: 1 }));
     await sleep(100);
     assert.equal(await h.eval('document.querySelectorAll(".env-badge").length'), 0, 'badge removed when local');
+    assert.deepEqual(h.errors, []);
+  });
+
+  it('renders compact hostSummary inside .env-badge when enabled and strips it when showHostSummary is false', T, async () => {
+    await h.open({ width: 800, height: 600 });
+    await h.deliver(S.workspaces({ scope: 'all' }));
+    const localHeight = await h.eval('document.querySelector(".scopes").getBoundingClientRect().height');
+
+    await h.deliver({
+      v: 1, type: 'hub', state: 'up', role: 'hub',
+      collectors: { claude: { state: 'installed', folders: 1, installed: 1 } },
+      hostEnv: { remote: 'wsl', label: 'WSL' },
+      hostSummary: { hubHost: 'dev-box', remoteName: 'wsl', label: 'WSL', role: 'hub', workspaces: 2, hostInfo: 'linux/x64' }
+    });
+    await sleep(200);
+    const onInfo = await h.eval(`(() => {
+      const b = document.querySelector('.env-badge');
+      const scopes = document.querySelector('.scopes');
+      return {
+        text: b && b.textContent,
+        title: b && b.title,
+        rectH: b && b.getBoundingClientRect().height,
+        scopesH: scopes.getBoundingClientRect().height,
+        overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        extraInputs: document.querySelectorAll('input:not([type=color]):not(#find-input)').length
+      };
+    })()`);
+    assert.equal(onInfo.text, 'WSL · dev-box');
+    assert.ok(onInfo.title.includes('host: dev-box') && onInfo.title.includes('remote: wsl') && onInfo.title.includes('role: hub'));
+    assert.ok(onInfo.rectH > 0 && onInfo.rectH <= 24);
+    assert.equal(onInfo.scopesH, localHeight);
+    assert.equal(onInfo.overflowX, false);
+    assert.equal(onInfo.extraInputs, 0);
+
+    // Host updates hub without hostSummary (showHostSummary = false) -> reverts cleanly to plain label & tip
+    await h.deliver({
+      v: 1, type: 'hub', state: 'up', role: 'hub',
+      collectors: { claude: { state: 'installed', folders: 1, installed: 1 } },
+      hostEnv: { remote: 'wsl', label: 'WSL' }
+    });
+    await sleep(150);
+    assert.equal(await h.eval('document.querySelector(".env-badge").textContent'), 'WSL');
+    assert.equal(await h.eval('document.querySelector(".env-badge").title'),
+      'Running in WSL — shows sessions on this remote host. Local editor windows use a separate hub.');
     assert.deepEqual(h.errors, []);
   });
 });

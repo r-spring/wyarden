@@ -237,6 +237,12 @@
           "scope": "application",
           "markdownDescription": "Tell me when an agent finishes a turn that ran for at least 2 minutes. A notification names the agent and the elapsed time, and **Show** goes to its session. Also set from the gear in the monitor."
         },
+        "wyardenMonitor.remote.showHostSummary": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "Show compact host summary details (hub host, remote authority, hub role, and workspace count) in **Wyarden 3D Monitor: Status**, the remote status bar tooltip, and the remote environment badge."
+        },
         "wyardenMonitor.themes": {
           "type": "object",
           "scope": "application",

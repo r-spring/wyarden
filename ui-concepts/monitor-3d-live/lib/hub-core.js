@@ -18,7 +18,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const contract = require('./contract.js');
-const { createAlertsState, initialAlertFields, DEFAULT_LONG_TURN_MS } = require('./hub-alerts-state.js');
+const { createAlertsState, initialAlertFields, DEFAULT_LONG_TURN_MS, FAIL_STREAK_MIN } = require('./hub-alerts-state.js');
 
 const { ALL, ELSEWHERE, LIMITS, VERSION } = contract;
 /** What follows its folder's name where a session with no owner is labelled: "notes · no window". */
@@ -559,22 +559,44 @@ function createHubCore(options = {}) {
     markWorkspaces();
   }
 
+  function emptyAlertBucket() { return { failing: 0, highContext: 0, maxContextPct: 0 }; }
+  function recordAlertBucket(bucket, isFailing, isHighContext, pct) {
+    if (isFailing) bucket.failing++;
+    if (isHighContext) {
+      bucket.highContext++;
+      if (pct > bucket.maxContextPct) bucket.maxContextPct = pct;
+    }
+  }
   function workspaceList() {
     const list = [];
-    let total = 0, totalNeeds = 0;
+    let total = 0, totalNeeds = 0, totalLongDone = 0;
     const per = new Map(), elsewhere = { sessions: 0, needs: 0 };
+    const alertAll = emptyAlertBucket(), alertElsewhere = emptyAlertBucket();
+    /** @type {Map<string, { failing: number, highContext: number, maxContextPct: number }>} */
+    const alertPer = new Map();
     const alertBuild = alerts.beginBuild();
     for (const s of sessions.values()) {
       if (s.ended) continue;
       const needs = alerts.needsOwner(s);
       total++; if (needs) totalNeeds++;
       alertBuild.visit(s, needs);
+      const isFailing = s.failStreak >= FAIL_STREAK_MIN;
+      const isHighContext = Boolean(s.highContext && s.context > 0 && s.contextMax > 0);
+      const ctxPct = isHighContext ? Math.round(s.context * 100 / s.contextMax) : 0;
+      if (s.lastLongDone) totalLongDone++;
+      recordAlertBucket(alertAll, isFailing, isHighContext, ctxPct);
       // No window has its folder open: counted in the total, and apart for the `elsewhere` chip.
-      if (!s.owners.length) { elsewhere.sessions++; if (needs) elsewhere.needs++; }
+      if (!s.owners.length) {
+        elsewhere.sessions++; if (needs) elsewhere.needs++;
+        recordAlertBucket(alertElsewhere, isFailing, isHighContext, ctxPct);
+      }
       for (const owner of s.owners) {
         const c = per.get(owner) || { sessions: 0, needs: 0 };
         c.sessions++; if (needs) c.needs++;
         per.set(owner, c);
+        let a = alertPer.get(owner);
+        if (!a) { a = emptyAlertBucket(); alertPer.set(owner, a); }
+        recordAlertBucket(a, isFailing, isHighContext, ctxPct);
       }
     }
     for (const ws of workspaces.values()) {
@@ -583,7 +605,19 @@ function createHubCore(options = {}) {
         folders: ws.folders.slice(0, 16).map(f => f.name) });
     }
     list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    return { list, total, totalNeeds, elsewhere, ...alertBuild.finish() };
+    const builtAlerts = alertBuild.finish();
+    /** @type {Record<string, { failing: number, highContext: number, maxContextPct: number }>} */
+    const byWorkspace = {};
+    for (const [key, a] of alertPer) {
+      if (a.failing || a.highContext) byWorkspace[key] = a;
+    }
+    const clashesCount = models.get(ALL)?.arcs?.size || builtAlerts.clashes.length;
+    const alertCounts = {
+      all: { ...alertAll, waiting: totalNeeds, clashes: clashesCount, longDone: totalLongDone },
+      elsewhere: alertElsewhere,
+      byWorkspace
+    };
+    return { list, total, totalNeeds, elsewhere, ...builtAlerts, alertCounts };
   }
   function sendWorkspaces(w, built) {
     // `watching` false: no window shows a scope, the hub has not looked, and the counts are not known.
@@ -592,7 +626,8 @@ function createHubCore(options = {}) {
     const message = { type: 'workspaces', list: built.list, hidden: 0, scope: w.scope,
       total: built.total, totalNeeds: built.totalNeeds, watching: core.needsDiscovery(), own: w.own || '', elsewhere: built.elsewhere,
       waiting: built.waiting, clashes: built.clashes,
-      highContext: built.highContext, failing: built.failing, longDone: built.longDone };
+      highContext: built.highContext, failing: built.failing, longDone: built.longDone,
+      alertCounts: built.alertCounts };
     const text = JSON.stringify(message);
     if (text === w.lastWorkspaces) return false;
     w.lastWorkspaces = text;
@@ -764,12 +799,19 @@ function createHubCore(options = {}) {
   core.status = function status() {
     // `shown`: the live sessions, each in some model. `elsewhere`: those of them no window owns. `hidden` stays for readers of an earlier status: none is.
     let shown = 0, elsewhere = 0;
+    let waitingCount = 0, failingCount = 0, highContextCount = 0, longDoneCount = 0;
     const hidden = 0, sources = { hook: 0, transcript: 0, sessionsFile: 0 };
     // `unheard`: per provider, the live sessions that worked in the last QUIET_MS and were read only from their
     // record, never from a collector. Counted once the hub has run that long, so a start-up replay counts for nothing.
     const t = now(), unheard = {};
     for (const s of sessions.values()) {
-      if (!s.ended) { shown++; if (!s.owners.length) elsewhere++; }
+      if (!s.ended) {
+        shown++; if (!s.owners.length) elsewhere++;
+        if (alerts.needsOwner(s)) waitingCount++;
+        if (s.failStreak >= FAIL_STREAK_MIN) failingCount++;
+        if (s.highContext && s.context > 0 && s.contextMax > 0) highContextCount++;
+        if (s.lastLongDone) longDoneCount++;
+      }
       if (!s.ended && !s.hookSeen && s.best === 'transcript' && t - started >= QUIET_MS && t - s.lastAt <= QUIET_MS) unheard[s.agent] = (unheard[s.agent] || 0) + 1;
       if (s.best === 'hook') sources.hook++; else if (s.best === 'transcript') sources.transcript++; else if (s.best === 'sessions-file') sources.sessionsFile++;
       else if (s.best === 'codex:app-server') sources.codexAppServer = (sources.codexAppServer || 0) + 1;
@@ -778,7 +820,9 @@ function createHubCore(options = {}) {
     }
     return {
       epoch, upMs: now() - started, role: info.role, windows: windows.size, workspaces: workspaces.size,
-      sessions: { known: sessions.size, shown, hidden, elsewhere }, events: Object.assign({}, counts), sources,
+      sessions: { known: sessions.size, shown, hidden, elsewhere },
+      alerts: { waiting: waitingCount, clashes: models.get(ALL)?.arcs?.size || 0, highContext: highContextCount, failing: failingCount, longDone: longDoneCount },
+      events: Object.assign({}, counts), sources,
       tails: info.tails, lastHookAt, hookAt: Object.assign({}, hookAt), unheard, off: info.off.slice(), seq,
       ...(info.build ? { build: info.build } : {})
     };
