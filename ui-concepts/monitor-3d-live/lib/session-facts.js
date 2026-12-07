@@ -32,13 +32,22 @@ const GROK_SUMMARY = 'summary.json';
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,63}$/;
 const EFFORT = /^[a-z]{1,12}$/;
 
+const geminiMessages = r => (r.$set && typeof r.$set === 'object' && Array.isArray(r.$set.messages) ? r.$set.messages : [r]);
+
 /** From one parsed record, {model, effort} when it is the kind that says them, else null. */
 const PICK = {
   claude: r => (r.type === 'assistant' && r.message && typeof r.message.model === 'string' ? { model: r.message.model, effort: r.effort } : null),
   codex: r => (r.type === 'turn_context' && r.payload ? { model: r.payload.model, effort: r.payload.effort } : null),
   antigravity: r => (typeof r.model === 'string' ? { model: r.model } : null),
   grok: r => ({ model: r.current_model_id, effort: r.reasoning_effort }),
-  gemini: r => (r.type === 'gemini' && typeof r.model === 'string' ? { model: r.model } : null)
+  gemini: r => {
+    const messages = geminiMessages(r);
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m && typeof m === 'object' && m.type === 'gemini' && typeof m.model === 'string' && MODEL.test(m.model)) return { model: m.model };
+    }
+    return null;
+  }
 };
 
 /**
@@ -48,16 +57,48 @@ const PICK = {
  *   Codex CLI 0.173: {type: "event_msg", payload: {type: "token_count", info: {last_token_usage: {total_tokens}, model_context_window}}}.
  *   Grok Build 1.0.104: an update's params._meta.totalTokens in updates.jsonl.
  *   Antigravity: each model call's {input_tokens, cache_read_tokens, output_tokens} in its transcript.
- * Only Codex says how large the context is. Numbers only leave this file.
+ *   Gemini CLI 0.62.0: a gemini message's tokens ({input, output, cached, thoughts, tool, total}), in a message line or $set.messages.
+ * Only Codex says how large the context is; for others, contextWindowFor supplies a known model's documented size. Numbers only leave this file.
  */
 const count = (...values) => { let sum = 0; for (const v of values) if (Number.isSafeInteger(v) && v >= 0) sum += v; return sum; };
+const TOKENS = n => Number.isSafeInteger(n) && n > 0 && n < 1e9;
 const CONTEXT = {
   claude: r => { const u = r.type === 'assistant' && r.message && r.message.usage; return u ? { context: count(u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens, u.output_tokens) } : null; },
   codex: r => { const i = r.type === 'event_msg' && r.payload && r.payload.type === 'token_count' && r.payload.info; return i && i.last_token_usage ? { context: i.last_token_usage.total_tokens, contextMax: i.model_context_window } : null; },
   grok: r => (r.params && r.params._meta && Number.isSafeInteger(r.params._meta.totalTokens) ? { context: r.params._meta.totalTokens } : null),
-  antigravity: r => (Number.isSafeInteger(r.input_tokens) ? { context: count(r.input_tokens, r.cache_read_tokens, r.output_tokens) } : null)
+  antigravity: r => (Number.isSafeInteger(r.input_tokens) ? { context: count(r.input_tokens, r.cache_read_tokens, r.output_tokens) } : null),
+  gemini: r => {
+    const messages = geminiMessages(r);
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (!m || typeof m !== 'object' || m.type !== 'gemini' || !m.tokens || typeof m.tokens !== 'object' || Array.isArray(m.tokens)) continue;
+      const t = m.tokens;
+      const context = Number.isSafeInteger(t.total) && t.total > 0 ? t.total : count(t.input, t.output, t.cached, t.thoughts, t.tool);
+      if (TOKENS(context)) return { context };
+    }
+    return null;
+  }
 };
-const TOKENS = n => Number.isSafeInteger(n) && n > 0 && n < 1e9;
+
+const CONTEXT_WINDOWS = [
+  [/\[1m\]|-1m(?:$|[^a-z0-9])/, 1000000],
+  [/^claude-(?:opus|sonnet|haiku|[345])(?:[-.]|$)/, 200000],
+  [/^gemini-(?:[234](?:[.-]|$)|pro(?:[-.]|$)|flash(?:[-.]|$))/, 1000000],
+  [/^grok-4(?:\.\d+)?-fast(?:[-.]|$)/, 2000000],
+  [/^grok-(?:code-fast|4)(?:[-.]|$)/, 256000],
+  [/^grok-3(?:[-.]|$)/, 131072],
+  [/^gpt-5(?:[-.]|$)/, 400000],
+  [/^gpt-4\.1(?:[-.]|$)/, 1047576],
+  [/^o[34](?:[-.]|$)/, 200000]
+];
+
+/** Documented context window (in tokens) for a known model name, or undefined when unknown. */
+function contextWindowFor(model) {
+  if (typeof model !== 'string' || !MODEL.test(model)) return undefined;
+  const lower = model.toLowerCase();
+  for (const [pattern, size] of CONTEXT_WINDOWS) if (pattern.test(lower)) return size;
+  return undefined;
+}
 /** The newest record in these lines that says how full the context is: {context, contextMax?}, or null. A reply with no tokens (Claude Code's own) is passed over. */
 function newestContext(text, pick) {
   const lines = text.split('\n');
@@ -106,7 +147,6 @@ function newest(text, pick) {
  *   file   the session's record: Claude's transcript, Codex's rollout, Grok's updates.jsonl, Antigravity's transcript,
  *          Gemini CLI's chats record
  *   agent  'claude' | 'codex' | 'grok' | 'antigravity' | 'gemini'
- * Gemini CLI has no CONTEXT picker: no record on this machine held a token count to read it from (6 December 2026).
  */
 async function readFacts(file, agent) {
   try {
@@ -117,12 +157,19 @@ async function readFacts(file, agent) {
     // The context is in the record's last lines, as a model name is (Grok Build's, in updates.jsonl, not its summary).
     const tail = (await readRange(file, Math.max(0, st.size - WINDOW), Math.min(WINDOW, st.size))).toString('utf8');
     const context = (CONTEXT[agent] && newestContext(tail, CONTEXT[agent])) || {};   // a provider with no picker says no context
+    let out;
     if (agent === 'grok') {
       const summary = path.join(path.dirname(file), GROK_SUMMARY), sst = await fs.promises.stat(summary).catch(() => null);
-      return Object.assign(sst && sst.isFile() && sst.size <= WINDOW ? clean(pick(JSON.parse(await fs.promises.readFile(summary, 'utf8')))) : {}, context);
+      out = Object.assign(sst && sst.isFile() && sst.size <= WINDOW ? clean(pick(JSON.parse(await fs.promises.readFile(summary, 'utf8')))) : {}, context);
+    } else {
+      const found = newest(tail, pick) || (st.size > WINDOW ? newest((await readRange(file, 0, WINDOW)).toString('utf8'), pick) : null);
+      out = Object.assign(found || {}, context);
     }
-    const found = newest(tail, pick) || (st.size > WINDOW ? newest((await readRange(file, 0, WINDOW)).toString('utf8'), pick) : null);
-    return Object.assign(found || {}, context);
+    if (out.context && !out.contextMax && out.model) {
+      const known = contextWindowFor(out.model);
+      if (TOKENS(known) && known >= out.context) out.contextMax = known;
+    }
+    return out;
   } catch {
     return {};                                       // missing, mid-write or unreadable: looked at again later
   }
@@ -209,4 +256,4 @@ async function readInstructions(file, agent, state) {
   return out;
 }
 
-module.exports = { readFacts, readInstructions, WINDOW };
+module.exports = { readFacts, readInstructions, contextWindowFor, WINDOW };

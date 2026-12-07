@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /* Wyarden 3D monitor: the live check before a release.
  *
- *   node tools/live-check.js                      every provider whose collector is set up on this machine
- *   node tools/live-check.js claude codex         only these (claude, codex, grok, antigravity, gemini)
- *   node tools/live-check.js --within 60          an event in the last 60 minutes counts (default 30)
- *   node tools/live-check.js --run                first runs one short task in each of Claude Code, Codex, Grok Build and Gemini CLI
+ *   node tools/live-check.js                         every provider whose collector is set up on this machine
+ *   node tools/live-check.js claude codex            only these (claude, codex, grok, antigravity, gemini)
+ *   node tools/live-check.js --within 60             an event in the last 60 minutes counts (default 30)
+ *   node tools/live-check.js --run                   first runs one short task in each of Claude Code, Codex, Grok Build and Gemini CLI
+ *   node tools/live-check.js --run --dir <folder>    runs --run inside an existing folder (e.g. one Gemini CLI trusts), leaving it intact
  *
  * The tests use recorded and invented events; only a real provider shows that its hooks still reach the hub.
  * Before a release, with the new build installed and the monitor open in an editor window, run one short
@@ -12,10 +13,11 @@
  * hub what each provider's collector last sent, and reads each provider's collector setup, and prints one line
  * for each provider. It exits with 1 when a provider checked has no recent event.
  *
- * --run does the sessions itself, where it can: in a new temporary folder that holds one README.md, it asks
- * `claude -p`, `codex exec` and `grok -p` to read that file and give its first line. Each uses a little of
- * that provider's quota. Antigravity has no such mode known here: start its session by hand. Without --run
- * it changes nothing and starts nothing.
+ * --run does the sessions itself, where it can: in a new temporary folder that holds one README.md (or in the
+ * existing folder named by --dir, creating a small disposable wyarden-live-check-README.md only when no README.md
+ * exists and removing only that file), it asks `claude -p`, `codex exec`, `grok -p` and `gemini -p` to read that
+ * file and give its first line. Each uses a little of that provider's quota. Antigravity has no such mode known
+ * here: start its session by hand. Without --run it changes nothing and starts nothing.
  */
 'use strict';
 const fs = require('node:fs');
@@ -26,44 +28,104 @@ const C = require('../lib/contract.js');
 const collectors = require('../lib/collectors.js');
 const { createHubClient } = require('../lib/hub-client.js');
 
-const PROMPT = 'Read README.md and reply with its first line only.';
+const promptFor = fileName => 'Read ' + fileName + ' and reply with its first line only.';
 // The temporary folder is no Git repository, which `codex exec` refuses without its flag. Grok Build's -p asks
 // before a tool runs; its PreToolUse hook has fired by then, and that event is what is checked.
-const RUNS = { claude: ['claude', ['-p', PROMPT]], codex: ['codex', ['exec', '--skip-git-repo-check', PROMPT]], grok: ['grok', ['-p', PROMPT]], gemini: ['gemini', ['-p', PROMPT]] };
+function runsFor(fileName) {
+  const prompt = promptFor(fileName);
+  return {
+    claude: ['claude', ['-p', prompt]],
+    codex: ['codex', ['exec', '--skip-git-repo-check', prompt]],
+    grok: ['grok', ['-p', prompt]],
+    gemini: ['gemini', ['-p', prompt]]
+  };
+}
+const RUNNABLE = new Set(Object.keys(runsFor('README.md')));
 
-/** One short task in each provider that has a non-interactive mode, in a new temporary folder. */
-function runTasks(providers) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wyarden-live-'));
-  fs.writeFileSync(path.join(dir, 'README.md'), 'Wyarden live check\n');
+/** Parse CLI arguments and validate --within, --dir and provider names. */
+function parseArgs(argv, known = Object.keys(collectors.providers)) {
+  let within = 30, run = false, dir = null, error = null;
+  const asked = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--within') {
+      within = i + 1 < argv.length ? Number(argv[++i]) : NaN;
+    } else if (argv[i] === '--run') {
+      run = true;
+    } else if (argv[i] === '--dir') {
+      if (i + 1 >= argv.length || !argv[i + 1]) { error = '--dir needs a folder path.'; break; }
+      dir = argv[++i];
+    } else if (argv[i].startsWith('--dir=')) {
+      dir = argv[i].slice('--dir='.length);
+      if (!dir) { error = '--dir needs a folder path.'; break; }
+    } else if (argv[i].startsWith('-')) {
+      error = 'Unknown option: ' + argv[i];
+      break;
+    } else {
+      asked.push(argv[i]);
+    }
+  }
+  const unknown = asked.filter(p => !known.includes(p));
+  if (!error && (!(Number.isFinite(within) && within > 0) || unknown.length)) {
+    error = 'Usage: node tools/live-check.js [' + known.join('|') + ' ...] [--within minutes] [--run] [--dir folder]' + (unknown.length ? '\nUnknown: ' + unknown.join(', ') : '');
+  }
+  if (!error && dir !== null) {
+    const resolved = path.resolve(dir);
+    let st = null;
+    try { st = fs.statSync(resolved); } catch { /* handled below */ }
+    if (!st || !st.isDirectory()) error = 'Not an existing folder: ' + dir;
+    else dir = resolved;
+  }
+  return { within, run, dir, asked, error };
+}
+
+/** Work folder for --run: a fresh temp folder when none was named, or the caller's existing folder left intact. */
+function prepareWorkDir(userDir) {
+  if (!userDir) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wyarden-live-'));
+    fs.writeFileSync(path.join(dir, 'README.md'), 'Wyarden live check\n');
+    return { dir, fileName: 'README.md', ownedDir: true, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  }
+  const readme = path.join(userDir, 'README.md');
+  let hasReadme = false;
+  try { hasReadme = fs.statSync(readme).isFile(); } catch { /* none */ }
+  if (hasReadme) return { dir: userDir, fileName: 'README.md', ownedDir: false, cleanup: () => {} };
+  const fileName = 'wyarden-live-check-README.md';
+  const target = path.join(userDir, fileName);
+  let created = false;
+  try {
+    fs.writeFileSync(target, 'Wyarden live check\n', { flag: 'wx' });
+    created = true;
+  } catch (err) {
+    if (!err || err.code !== 'EEXIST') throw err;
+  }
+  return { dir: userDir, fileName, ownedDir: false, cleanup: () => { if (created) fs.rmSync(target, { force: true }); } };
+}
+
+/** One short task in each provider that has a non-interactive mode, in a new temporary folder or --dir. */
+function runTasks(providers, { dir: userDir } = {}) {
+  const work = prepareWorkDir(userDir);
+  const runs = runsFor(work.fileName);
   try {
     for (const provider of providers) {
-      if (!RUNS[provider]) { console.log('  ' + collectors.providers[provider].label + ': start a short session by hand.'); continue; }
-      const [command, args] = RUNS[provider];
+      if (!runs[provider]) { console.log('  ' + collectors.providers[provider].label + ': start a short session by hand.'); continue; }
+      const [command, args] = runs[provider];
       // A .cmd shim on Windows needs the shell; the prompt is the only argument with spaces, and it is quoted.
       const win = process.platform === 'win32';
-      const options = { cwd: dir, stdio: 'ignore', timeout: 180000 };
+      const options = { cwd: work.dir, stdio: 'ignore', timeout: 180000 };
       const r = win ? spawnSync([command, ...args.map(a => (a.includes(' ') ? '"' + a + '"' : a))].join(' '), { ...options, shell: true }) : spawnSync(command, args, options);
       console.log('  ' + collectors.providers[provider].label + ': ' + (r.error ? 'did not start (' + (r.error.code || r.error.name) + ')' : r.status === 0 ? 'task ran' : 'task ended with ' + (r.status ?? r.signal)) +
-        // Gemini CLI runs hooks only in a folder it trusts, and this one is new: a FAIL below may mean only that.
-        (provider === 'gemini' ? ' (its hooks run only in a trusted folder: if it fails, run a short session by hand in one)' : ''));
+        // Gemini CLI runs hooks only in a folder it trusts: a FAIL below may mean only that.
+        (provider === 'gemini' ? (work.ownedDir
+          ? ' (its hooks run only in a trusted folder: if it fails, retry with --dir <trusted-folder> or run a short session by hand in one)'
+          : ' (its hooks run only in a trusted folder: ensure Gemini CLI trusts --dir)') : ''));
     }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { work.cleanup(); }
 }
 
 async function main(argv) {
-  let within = 30, run = false;
-  const asked = [];
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--within') within = Number(argv[++i]);
-    else if (argv[i] === '--run') run = true;
-    else asked.push(argv[i]);
-  }
   const known = Object.keys(collectors.providers);
-  const unknown = asked.filter(p => !known.includes(p));
-  if (!(within > 0) || unknown.length) {
-    console.error('Usage: node tools/live-check.js [' + known.join('|') + ' ...] [--within minutes] [--run]' + (unknown.length ? '\nUnknown: ' + unknown.join(', ') : ''));
-    return 2;
-  }
+  const { within, run, dir, asked, error } = parseArgs(argv, known);
+  if (error) { console.error(error); return 2; }
   const hub = C.readHubFile();
   if (!hub) { console.error('No hub file: open the monitor in an editor window first.'); return 2; }
   const client = createHubClient({ window: { id: 'live-check' } });
@@ -79,8 +141,8 @@ async function main(argv) {
   for (const p of Object.keys(setups)) if (!checking.includes(p)) console.log('  skip  ' + collectors.providers[p].label + ': collector ' + setups[p].state);
   const started = Date.now();
   if (run && checking.length) {
-    console.log('Running one short task in each:');
-    runTasks(checking);
+    console.log('Running one short task in each' + (dir ? ' (in ' + dir + ')' : '') + ':');
+    runTasks(checking, { dir });
     await new Promise(r => setTimeout(r, 3000));          // the last hook's way to the hub
     status = (await client.status()) || status;
   }
@@ -90,7 +152,7 @@ async function main(argv) {
   for (const provider of checking) {
     const label = collectors.providers[provider].label, setup = setups[provider];
     const at = status.hookAt && status.hookAt[provider];
-    const age = Number.isFinite(at) && !(run && RUNS[provider] && at < started) ? now - at : Infinity;   // with --run, from its task
+    const age = Number.isFinite(at) && !(run && RUNNABLE.has(provider) && at < started) ? now - at : Infinity;   // with --run, from its task
     checked++;
     const ok = age <= limit;
     if (!ok) failed++;
@@ -103,4 +165,8 @@ async function main(argv) {
   return failed ? 1 : 0;
 }
 
-main(process.argv.slice(2)).then(code => { process.exitCode = code; }, error => { console.error(error); process.exitCode = 2; });
+module.exports = { parseArgs, prepareWorkDir, runsFor, promptFor };
+
+if (require.main === module) {
+  main(process.argv.slice(2)).then(code => { process.exitCode = code; }, error => { console.error(error); process.exitCode = 2; });
+}

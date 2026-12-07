@@ -208,3 +208,57 @@ test('a session whose record was written lately is found, with the folder its pr
   assert.deepEqual(liveGeminiSessions({ home: temp(t), env: { GEMINI_CLI_HOME: home } }).map(s => s.session), [SID]);
   assert.deepEqual(liveGeminiSessions({ home: 'relative', env: {} }), []);
 });
+
+/* ---------- live-check --dir ergonomics ---------- */
+
+test('live-check --dir validates an existing folder and never deletes the user\'s directory or pre-existing files', t => {
+  const { parseArgs, prepareWorkDir, runsFor } = require('../tools/live-check.js');
+  const trusted = temp(t);
+  const file = path.join(trusted, 'existing.txt');
+  fs.writeFileSync(file, 'keep me\n');
+
+  const parsed = parseArgs(['--run', '--dir', trusted, '--within', '45', 'gemini']);
+  assert.deepEqual(parsed, { within: 45, run: true, dir: path.resolve(trusted), asked: ['gemini'], error: null });
+  assert.equal(parseArgs(['--dir=' + trusted]).dir, path.resolve(trusted));
+  assert.match(parseArgs(['--dir', path.join(trusted, 'missing')]).error, /Not an existing folder/);
+  assert.match(parseArgs(['--dir', file]).error, /Not an existing folder/);
+  assert.match(parseArgs(['--dir']).error, /--dir needs a folder path/);
+  assert.match(parseArgs(['--dir=']).error, /--dir needs a folder path/);
+  assert.match(parseArgs(['--bogus']).error, /Unknown option/);
+
+  // Empty trusted folder (no README.md): creates only wyarden-live-check-README.md and removes only that file.
+  const created = prepareWorkDir(trusted);
+  assert.equal(created.dir, trusted);
+  assert.equal(created.fileName, 'wyarden-live-check-README.md');
+  assert.equal(created.ownedDir, false);
+  const tempReadme = path.join(trusted, 'wyarden-live-check-README.md');
+  assert.ok(fs.existsSync(tempReadme));
+  assert.match(runsFor(created.fileName).gemini[1][1], /wyarden-live-check-README\.md/);
+  created.cleanup();
+  assert.ok(fs.existsSync(trusted), 'the user\'s folder is never removed');
+  assert.equal(fs.readFileSync(file, 'utf8'), 'keep me\n');
+  assert.ok(!fs.existsSync(tempReadme), 'only the file we created is removed');
+
+  // Pre-existing wyarden-live-check-README.md: never overwritten and never deleted.
+  fs.writeFileSync(tempReadme, 'user file\n');
+  const existingDisposable = prepareWorkDir(trusted);
+  assert.equal(fs.readFileSync(tempReadme, 'utf8'), 'user file\n');
+  existingDisposable.cleanup();
+  assert.equal(fs.readFileSync(tempReadme, 'utf8'), 'user file\n');
+
+  // Folder with an existing README.md: uses README.md without creating or removing anything.
+  const readme = path.join(trusted, 'README.md');
+  fs.writeFileSync(readme, 'Project readme\n');
+  const reused = prepareWorkDir(trusted);
+  assert.equal(reused.fileName, 'README.md');
+  assert.equal(reused.ownedDir, false);
+  reused.cleanup();
+  assert.equal(fs.readFileSync(readme, 'utf8'), 'Project readme\n');
+
+  // Without --dir: creates and removes its own temporary folder.
+  const fresh = prepareWorkDir(null);
+  assert.equal(fresh.ownedDir, true);
+  assert.ok(fs.existsSync(path.join(fresh.dir, 'README.md')));
+  fresh.cleanup();
+  assert.ok(!fs.existsSync(fresh.dir));
+});
