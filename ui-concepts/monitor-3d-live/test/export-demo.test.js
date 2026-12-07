@@ -34,6 +34,7 @@ describe('tools/export-demo.js', () => {
     assert.equal(res.ok, true, 'checkDemo errors: ' + res.errors.join('; '));
     assert.deepEqual(res.errors, []);
     assert.equal(res.looks.length, 20);
+    assert.ok(res.scripts.includes('inspection.browser.js'));
     assert.ok(res.scripts.includes('demo-scenario.js'));
     assert.ok(res.scripts.includes('demo-host.js'));
     assert.ok(res.scripts.includes('page.js'));
@@ -43,6 +44,7 @@ describe('tools/export-demo.js', () => {
     const cli = spawnSync(process.execPath, [EXPORT_TOOL, '--check'], { encoding: 'utf8', windowsHide: true });
     assert.equal(cli.status, 0, cli.stderr || cli.stdout);
     assert.match(cli.stdout, /Demo check OK/);
+    assert.match(cli.stdout, /0 inline scripts/);
   });
 
   it('checkDemo fails with clear diagnostics when a look file or referenced script is missing', t => {
@@ -75,23 +77,26 @@ describe('tools/export-demo.js', () => {
     assert.equal(html.includes('{{'), false, 'index.html must contain no unresolved {{...}} placeholders');
     assert.equal(html.includes('\r\n'), false, 'index.html must use LF line endings');
 
-    // Clean static CSP without unsafe-inline / unsafe-eval / nonce, with valid sha256 for inline WyInspection
+    // Clean static CSP without unsafe-inline / unsafe-eval / nonce / inline hashes, matching wyarden.com _headers
     const cspMatch = /<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"/i.exec(html);
     assert.ok(cspMatch, 'index.html must include Content-Security-Policy');
-    assert.equal(/'unsafe-inline'|'unsafe-eval'|nonce-/i.test(cspMatch[1]), false, 'CSP must not use unsafe-inline, unsafe-eval, or nonces');
+    assert.equal(/'unsafe-inline'|'unsafe-eval'|nonce-|'sha256-/i.test(cspMatch[1]), false, 'CSP must not use unsafe-inline, unsafe-eval, nonces, or inline hashes');
+    assert.match(cspMatch[1], /\bscript-src\s+'self'(?:;|$)/);
 
     const { scripts, links, inlineScripts } = exporter.extractReferences(html);
-    assert.equal(inlineScripts.length, 1, 'expected exactly one inline WyInspection script');
-    assert.ok(inlineScripts[0].includes('window.WyInspection'), 'inline script must define window.WyInspection');
-    const expectedHash = "'sha256-" + exporter.sha256Base64(inlineScripts[0]) + "'";
-    assert.ok(cspMatch[1].includes(expectedHash), 'CSP must authorize the exact inline script SHA-256');
+    assert.equal(inlineScripts.length, 0, 'expected zero inline scripts so wyarden.com _headers script-src self allows all scripts');
+    assert.ok(fs.existsSync(path.join(outDir, 'inspection.browser.js')), 'inspection.browser.js exported');
+    const inspectionSrc = fs.readFileSync(path.join(outDir, 'inspection.browser.js'), 'utf8');
+    assert.ok(inspectionSrc.includes('window.WyInspection'), 'inspection.browser.js must define window.WyInspection');
+    assert.equal(inspectionSrc.includes('\r\n'), false, 'inspection.browser.js must use LF line endings');
 
-    // Exact demo script load order matching lib/view.js showDemo()
+    // Exact demo script load order matching public/monitor/stage.html and lib/view.js showDemo()
+    const inspectionIdx = scripts.indexOf('inspection.browser.js');
     const scenarioIdx = scripts.indexOf('demo-scenario.js');
     const hostIdx = scripts.indexOf('demo-host.js');
     const pageIdx = scripts.indexOf('page.js');
-    assert.ok(scenarioIdx >= 0 && hostIdx === scenarioIdx + 1 && pageIdx === hostIdx + 1,
-      'expected demo-scenario.js -> demo-host.js -> page.js load order');
+    assert.ok(inspectionIdx >= 0 && scenarioIdx === inspectionIdx + 1 && hostIdx === scenarioIdx + 1 && pageIdx === hostIdx + 1,
+      'expected inspection.browser.js -> demo-scenario.js -> demo-host.js -> page.js load order');
 
     // Every referenced <script src> and <link href> exists in the output directory
     for (const ref of [...links, ...scripts]) {
@@ -148,6 +153,53 @@ describe('tools/export-demo.js', () => {
         name + ' differed between repeat runs'
       );
     }
+  });
+
+  it('supports --layout rt (matching public/monitor/rt/) and --dry-run diff summaries without writing', t => {
+    const parentDir = makeTempDir(t, 'wyarden-demo-rt-');
+    const nonexistent = path.join(parentDir, 'not-created');
+
+    // --dry-run on a nonexistent directory must not create it
+    const dryNew = exporter.exportDemo({ outDir: nonexistent, layout: 'rt', dryRun: true });
+    assert.equal(dryNew.dryRun, true);
+    assert.equal(dryNew.layout, 'rt');
+    assert.equal(dryNew.manifestPath, null);
+    assert.equal(fs.existsSync(nonexistent), false, '--dry-run must not create outDir');
+    assert.equal(dryNew.diff.exists, false);
+    assert.equal(dryNew.diff.added.length, dryNew.fileCount);
+
+    // Export rt layout into a temp dir: matches public/monitor/rt/ conventions
+    const rtDir = path.join(parentDir, 'rt');
+    const written = exporter.exportDemo({ outDir: rtDir, layout: 'rt' });
+    assert.equal(fs.existsSync(path.join(rtDir, 'index.html')), false, 'rt layout omits index.html');
+    assert.equal(fs.existsSync(path.join(rtDir, 'demo-manifest.json')), false, 'rt layout omits demo-manifest.json');
+    assert.ok(fs.existsSync(path.join(rtDir, 'inspection.browser.js')), 'rt layout includes inspection.browser.js');
+    assert.ok(fs.existsSync(path.join(rtDir, 'replay-host.js')), 'rt layout includes replay-host.js');
+    assert.ok(fs.existsSync(path.join(rtDir, 'LICENSE')), 'rt layout includes LICENSE');
+    assert.ok(fs.existsSync(path.join(rtDir, 'chrome-elbows.css')));
+    assert.ok(fs.existsSync(path.join(rtDir, 'look-elbows.js')));
+
+    // Simulate a stale target directory: 1 missing file, 1 modified file, 1 extra site file
+    fs.unlinkSync(path.join(rtDir, 'look-elbows.js'));
+    fs.writeFileSync(path.join(rtDir, 'style.css'), '/* modified */\n');
+    fs.writeFileSync(path.join(rtDir, 'sim-feed.js'), '/* site-owned */\n');
+
+    const cli = spawnSync(
+      process.execPath,
+      [EXPORT_TOOL, '--layout', 'rt', '--dry-run', '--out', rtDir],
+      { encoding: 'utf8', windowsHide: true }
+    );
+    assert.equal(cli.status, 0, cli.stderr || cli.stdout);
+    assert.match(cli.stdout, /Dry-run Wyarden 3D Monitor demo .* \[rt\]/);
+    assert.match(cli.stdout, /1 added, 1 changed, \d+ unchanged, 1 extra/);
+    assert.match(cli.stdout, /\+ added:\s+look-elbows\.js/);
+    assert.match(cli.stdout, /~ changed:\s+style\.css/);
+    assert.match(cli.stdout, /\? extra:\s+sim-feed\.js/);
+
+    // Verify --dry-run did not restore or overwrite anything on disk
+    assert.equal(fs.existsSync(path.join(rtDir, 'look-elbows.js')), false);
+    assert.equal(fs.readFileSync(path.join(rtDir, 'style.css'), 'utf8'), '/* modified */\n');
+    assert.equal(fs.existsSync(path.join(rtDir, 'sim-feed.js')), true);
   });
 });
 
