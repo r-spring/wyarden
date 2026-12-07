@@ -601,8 +601,10 @@ function plan(dirs, hub, { commandFor, argvFor } = {}) {
     const argv = argvFor?.(AGENT, event);
     return argv ? { command: argv[0], args: argv.slice(1) } : { command: commandFor(AGENT, event) };
   };
+  // 5 seconds, not 2: the bridge gives up by itself within about 0.75 s, but on a busy Windows machine starting Node can
+  // take 2 to 6.5 s when it starts alongside the user's other hooks, and Claude Code then shows a timeout on the tool call.
   const want = commandFor
-    ? event => ({ type: 'command', ...run(event), timeout: 2, onFailure: 'continue' })
+    ? event => ({ type: 'command', ...run(event), timeout: 5, onFailure: 'continue' })
     : () => entryFor(hub);
   return Array.from(dirs || [], dir => guarded(dir, () => addIn(dir, want, CLAUDE_TABLE)));
 }

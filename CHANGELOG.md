@@ -1,5 +1,9 @@
 # Wyarden changelog
 
+## Unreleased
+
+- Claude Code: the collector's hook now has 5 seconds instead of 2. On a busy Windows machine, starting Node alongside other hooks sometimes took longer than 2 seconds, and Claude Code then reported that a hook timed out. **Set Up Collectors…** updates the existing entries.
+
 ## 1.0.0
 
 - **Gemini CLI** graduated from experimental after passing live hook verification (`tools/live-check.js --run --dir <trusted-folder>`). Note that Gemini CLI only executes hooks in folders it trusts.

@@ -920,12 +920,27 @@ test('a Claude command line from an earlier set-up is replaced by a program and 
     const [again] = install.plan([dir], HUB, { commandFor, argvFor });
     assert.deepEqual([again.error, again.state, again.replaced, again.added], [null, 'stale', NAMES.length, 0]);
     assert.deepEqual(parse(again.after).hooks.Stop[0].hooks[1],
-      { type: 'command', command: node, args: [bridge, 'claude', 'Stop'], timeout: 2, onFailure: 'continue' });
+      { type: 'command', command: node, args: [bridge, 'claude', 'Stop'], timeout: 5, onFailure: 'continue' });
     put(dir, again.after);
     const [settled] = install.plan([dir], HUB, { commandFor, argvFor });
     assert.deepEqual([settled.state, settled.changed], ['installed', false]);
     const [gone] = install.planRemoval([dir]);
     assert.deepEqual([gone.error, gone.removed, gone.after], [null, NAMES.length, user]);
+  });
+});
+
+test('a Claude entry from 1.0.0, with a 2-second limit, is stale: set-up gives it the 5-second limit', () => {
+  withRoot(root => {
+    const dir = folder(root);
+    const node = 'C:\\Program Files\\nodejs\\node.exe', bridge = 'C:\\Users\\a b\\.wyarden-monitor\\collector-v2.js';
+    const commandFor = () => 'unused when argvFor gives a list';
+    const argvFor = (_p, event) => [node, bridge, 'claude', event];
+    const old = parse(install.plan([dir], HUB, { commandFor, argvFor })[0].after);
+    for (const groups of Object.values(old.hooks)) for (const g of groups) for (const h of g.hooks) h.timeout = 2;
+    put(dir, JSON.stringify(old, null, 2) + '\n');
+    const [again] = install.plan([dir], HUB, { commandFor, argvFor });
+    assert.deepEqual([again.error, again.state, again.replaced, again.added], [null, 'stale', NAMES.length, 0]);
+    assert.equal(parse(again.after).hooks.Stop[0].hooks[0].timeout, 5);
   });
 });
 
