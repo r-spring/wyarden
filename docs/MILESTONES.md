@@ -42,7 +42,7 @@ This document records the complete repository audit conducted on **2026-12-07** 
 
 These require external environments or owner decisions outside this offline worktree and are tracked here for the next release cycle:
 
-- **M6 — Promote Gemini CLI from experimental:** Run `node ui-concepts/monitor-3d-live/tools/live-check.js --run gemini` in a trusted Gemini CLI workspace on a machine with Gemini CLI installed and verify live hook delivery.
+- **M6 — Promote Gemini CLI from experimental (DONE):** Passed `node ui-concepts/monitor-3d-live/tools/live-check.js --run --dir <trusted-folder> gemini` (and all 4 CLI providers) against live Gemini CLI (`0.62.0`) hook delivery.
 - **M7 — macOS status:** macOS is not officially supported (owner has no Mac hardware); existing `procs`/`discover` hardening and non-blocking CI remain best-effort only.
 - **M8 — Expand `@ts-check` into `extension.js` & Webview `media/engine*.js`:** Add minimal JSDoc ambient typedefs for `vscode` API surfaces (`extension.js`) and shared browser globals (`media/model.js`, `media/engine*.js`) while preserving zero build steps.
 - **M9 — Multi-provider session replay:** Extend `lib/replay.js` beyond Claude Code to replay ended Codex, Grok Build, Antigravity, and Gemini CLI session records.

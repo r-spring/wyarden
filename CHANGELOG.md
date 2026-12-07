@@ -1,6 +1,8 @@
 # Wyarden changelog
 
-## Unreleased
+## 1.0.0
+
+- **Gemini CLI** graduated from experimental after passing live hook verification (`tools/live-check.js --run --dir <trusted-folder>`). Note that Gemini CLI only executes hooks in folders it trusts.
 
 - **Wyarden 3D Monitor: Replay a Recent Session…** now replays ended sessions from all five providers — Claude Code, Codex, Grok Build, Antigravity and Gemini CLI — under the same local privacy rules as the live monitor. Claude Code replays merge each session’s sibling and workflow subagent transcripts into the timeline in chronological order, so subagent work appears alongside the main agent instead of being left out.
 - Context-window fullness is shown across all five providers. Gemini CLI records now report token counts alongside Claude Code, Codex, Grok Build and Antigravity, and when a provider does not record its own context limit the monitor falls back to the model’s documented context window so the share used can still be shown.

@@ -159,7 +159,7 @@ Run before every release or any change touching `lib/contract.js`, `lib/hub-serv
    ```sh
    node ui-concepts/monitor-3d-live/tools/live-check.js --run
    ```
-   Confirm **PASS** for every installed provider (note: Gemini CLI requires a trusted folder and remains experimental until its live check passes; Antigravity sessions are started manually).
+   Confirm **PASS** for every installed provider (note: Gemini CLI requires `--dir <trusted-folder>` for hook execution; Antigravity sessions are started manually).
 5. Push to `main`. `.github/workflows/release.yml` automatically:
    - Runs `.github/workflows/test.yml` (Linux + Windows required; macOS advisory + `tsc` type check).
    - Builds the deterministic VSIX with `tools/pack.js`, generates `SHA256SUMS`, tags `v<version>`, and creates the GitHub Release.

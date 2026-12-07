@@ -48,11 +48,11 @@ cd wyarden
 node ui-concepts/monitor-3d-live/tools/pack.js
 ~~~
 
-The output names the `.vsix` in `ui-concepts/monitor-3d-live/dist/`. Use **Extensions: Install from VSIX…** to install it. To use the editor CLI, run the command for your editor from the repository root. These filenames match source version 0.6.10.
+The output names the `.vsix` in `ui-concepts/monitor-3d-live/dist/`. Use **Extensions: Install from VSIX…** to install it. To use the editor CLI, run the command for your editor from the repository root. These filenames match source version 1.0.0.
 
 ~~~sh
-code --install-extension ui-concepts/monitor-3d-live/dist/wyarden-monitor-3d-0.6.10.vsix
-codium --install-extension ui-concepts/monitor-3d-live/dist/wyarden-monitor-3d-0.6.10.vsix
+code --install-extension ui-concepts/monitor-3d-live/dist/wyarden-monitor-3d-1.0.0.vsix
+codium --install-extension ui-concepts/monitor-3d-live/dist/wyarden-monitor-3d-1.0.0.vsix
 ~~~
 
 ## 2. See your first session
@@ -121,7 +121,7 @@ Collectors give Wyarden direct events from providers. Claude Code can also suppl
 | Codex | Wyarden command hooks in the Codex profile’s `hooks.json`. | Restart Codex, open `/hooks`, review and approve the Wyarden entries, and start or resume your session. |
 | Grok Build | `hooks/wyarden-monitor.json` in the Grok profile. | Restart Grok Build and start a turn. Review the provider’s workspace trust prompt if it appears. |
 | Antigravity | A `wyarden-monitor-antigravity` group in `~/.gemini/config/hooks.json`. | Restart Antigravity and start a turn. Review the provider’s workspace trust prompt if it appears. |
-| Gemini CLI (experimental) | `wyarden-monitor` command hooks under `hooks` in `~/.gemini/settings.json`. | Restart Gemini CLI and start a turn. Gemini CLI runs hooks only in folders it trusts. Not yet tried with a live session. |
+| Gemini CLI | `wyarden-monitor` command hooks under `hooks` in `~/.gemini/settings.json`. | Restart Gemini CLI and start a turn. Gemini CLI runs hooks only in folders it trusts. |
 
 Collector commands require Node.js 18 or later on the editor’s PATH and Windows PowerShell on Windows. On Linux, Wyarden can discover idle Grok Build and Antigravity sessions (best-effort process-discovery code also exists for macOS, which is not officially supported and untested on real Mac hardware). On Linux it can also look up Codex threads when the editor runtime can read the local SQLite index.
 

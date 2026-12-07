@@ -10,7 +10,7 @@ Wyarden keeps zero runtime npm dependencies, keeps all session data local to the
 - [x] **macOS discovery & process-inspection hardening** — hardened `lsof` parsing, canonical path matching, and process discovery in `lib/procs.js` and `lib/discover.js` with unit coverage.
 - [x] **Multi-provider session replay** — `Wyarden 3D Monitor: Replay a Recent Session…` covers Claude Code (merging sibling and workflow subagent transcripts chronologically), Codex, Grok Build, Antigravity, and Gemini CLI through the hub's normaliser under the same privacy rules as the live monitor.
 - [x] **Context-window fullness across providers** — reads token usage across all five providers and falls back to documented model context windows when a provider does not report a limit.
-- [ ] **Live Gemini CLI verification pass** *(external gate)* — run `node ui-concepts/monitor-3d-live/tools/live-check.js --run --dir <trusted-folder> gemini` against a live Gemini CLI installation and confirm **PASS**. Gemini CLI remains marked **experimental** until this passes.
+- [x] **Live Gemini CLI verification pass** — ran `node ui-concepts/monitor-3d-live/tools/live-check.js --run --dir <trusted-folder> gemini` against live Gemini CLI (`0.62.0`) and confirmed **PASS** (`All 4 passed` across Claude Code, Codex, Grok Build, and Gemini CLI). Gemini CLI graduated from experimental.
 
 ## Mid-Term (`0.8.x`)
 
@@ -36,7 +36,7 @@ Wyarden keeps zero runtime npm dependencies, keeps all session data local to the
 
 Every item below must be completed before bumping `package.json` to `1.0.0` and tagging `v1.0.0`:
 
-- [ ] **Gemini CLI live check** — `node ui-concepts/monitor-3d-live/tools/live-check.js --run --dir <trusted-folder> gemini` reports **PASS** against a real Gemini CLI session and experimental notices are updated.
+- [x] **Gemini CLI live check** — `node ui-concepts/monitor-3d-live/tools/live-check.js --run --dir <trusted-folder> gemini` reported **PASS** against a real Gemini CLI session and experimental notices were removed.
 - [x] **Owner look-roster decision** — retired `glasshouse-original`, `battle-neon`, and `abacus` as looks while keeping all 21 colour themes (`17` looks and `21` themes under the freeze, verified via `node ui-concepts/monitor-3d-live/tools/audit-looks.js`).
-- [ ] **Website demo sync** — export the `1.0` bundle with `node ui-concepts/monitor-3d-live/tools/export-demo.js --out <dir>` and deploy it to `wyarden.com` using the external site deployment scripts.
-- [ ] **`v1.0.0` release & store publish** — owner bumps `ui-concepts/monitor-3d-live/package.json` to `1.0.0`, updates `CHANGELOG.md` and source-build docs, runs the full `live-check.js --run` pass, tags `v1.0.0`, and publishes to VS Code Marketplace and Open VSX.
+- [ ] **Website demo sync** — `public/` rebuilt for `v1.0.0` via `node docs/publishing/site/build.js`; awaiting owner's `pwsh docs/publishing/site/deploy.ps1` (YubiKey PIN + touch) to publish to `wyarden.com`.
+- [x] **`v1.0.0` release & store publish prep** — bumped `ui-concepts/monitor-3d-live/package.json` to `1.0.0`, updated `CHANGELOG.md` and `docs/wyarden-guide.md`, passed full `tools/check-all.js` and `live-check.js --run`, and pushed `main` to trigger `.github/workflows/release.yml` (GitHub Release, Open VSX, and VS Code Marketplace).
