@@ -575,11 +575,12 @@
     const camera = c => (c && Number.isFinite(c.yaw) && Number.isFinite(c.pitch) && Number.isFinite(c.distance) && Array.isArray(c.target) && c.target.length === 3 && c.target.every(Number.isFinite)
       ? Object.assign({ yaw: c.yaw, pitch: c.pitch, distance: c.distance, target: c.target.slice() }, Number.isFinite(c.lens) && c.lens > 0 ? { lens: c.lens } : {}) : null);
     const now = T.renamed;              // a look or theme saved under the id it had before (themes.js RENAMED) is read as its id now
-    if (isLook(now(s.look))) out.look = now(s.look);
+    const rawLook = now(s.look), resolvedLook = K.fallback(rawLook), retired = resolvedLook !== rawLook;
+    if (isLook(resolvedLook)) out.look = resolvedLook;
     // A theme by look: only for a look this page has, and a theme id of the right form (the owner's own come later).
     if (s.themes && typeof s.themes === 'object') for (const [look, theme] of Object.entries(s.themes)) if (isLook(now(look)) && typeof theme === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(theme)) out.themes[now(look)] = now(theme);
     if (s.kind === 'dark' || s.kind === 'light') out.kind = s.kind;
-    out.camera = camera(s.camera); out.savedCamera = camera(s.savedCamera);
+    if (!retired) { out.camera = camera(s.camera); out.savedCamera = camera(s.savedCamera); }
     out.isolated = Number.isInteger(s.isolated) ? s.isolated : null;
     out.isolatedKey = out.isolated != null && typeof s.isolatedKey === 'string' && s.isolatedKey.length <= 300 ? s.isolatedKey : '';
     out.spread = s.spread === true; out.motion = s.motion === true;

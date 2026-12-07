@@ -2,7 +2,7 @@
 
 This roadmap tracks the engineering work and release gates between the `0.6.x` line and `1.0`. Items marked done reflect code and tests in this repository; unchecked items are external verification steps, owner decisions, or release-time actions that have not happened yet.
 
-Wyarden keeps zero runtime npm dependencies, keeps all session data local to the editor and loopback hub, and keeps the 20 looks and 21 themes frozen until the owner decides otherwise.
+Wyarden keeps zero runtime npm dependencies, keeps all session data local to the editor and loopback hub, and keeps the 17 looks and 21 themes frozen until the owner decides otherwise.
 
 ## Near-Term (`0.7.x`)
 
@@ -19,7 +19,7 @@ Wyarden keeps zero runtime npm dependencies, keeps all session data local to the
 - [x] **Zero-build type checking across `lib/`** — `// @ts-check` coverage across all 34 non-VS-Code modules under `ui-concepts/monitor-3d-live/lib/` in `ui-concepts/monitor-3d-live/jsconfig.json`, checked with external TypeScript and `@types/node` and zero runtime npm dependencies.
 - [x] **Static website demo exporter** — `ui-concepts/monitor-3d-live/tools/export-demo.js` (`--check` and `--out <dir>`) validates `media/` and builds a deterministic, self-contained static demo bundle for `wyarden.com`.
 - [x] **Read-only look & theme curation report** — `ui-concepts/monitor-3d-live/tools/audit-looks.js` (Markdown and `--json`) reports size, feature hooks, mesh complexity, and theme pairings for every shipped look without modifying files.
-- [ ] **Look roster curation** *(owner decision)* — the 20 looks and 21 themes stay frozen; whether to keep or retire any looks remains the owner's choice (Wyarden collects no telemetry, and `tools/audit-looks.js` supplies objective maintenance data).
+- [x] **Look roster curation** *(owner decision)* — finalized the `1.0` roster at 17 looks by retiring `glasshouse-original` (Glass Tower), `battle-neon` (Arena), and `abacus` (Abacus), preserving all 21 colour themes as standalone themes in `media/themes.js` and migrating retired saved look IDs cleanly (`tools/audit-looks.js` verifies the roster).
 
 ## Long-Term (`0.9.x → 1.0`)
 
@@ -37,6 +37,6 @@ Wyarden keeps zero runtime npm dependencies, keeps all session data local to the
 Every item below must be completed before bumping `package.json` to `1.0.0` and tagging `v1.0.0`:
 
 - [ ] **Gemini CLI live check** — `node ui-concepts/monitor-3d-live/tools/live-check.js --run --dir <trusted-folder> gemini` reports **PASS** against a real Gemini CLI session and experimental notices are updated.
-- [ ] **Owner look-roster decision** — review `node ui-concepts/monitor-3d-live/tools/audit-looks.js` and decide whether the `1.0` look roster stays as-is or retires any looks under the freeze.
+- [x] **Owner look-roster decision** — retired `glasshouse-original`, `battle-neon`, and `abacus` as looks while keeping all 21 colour themes (`17` looks and `21` themes under the freeze, verified via `node ui-concepts/monitor-3d-live/tools/audit-looks.js`).
 - [ ] **Website demo sync** — export the `1.0` bundle with `node ui-concepts/monitor-3d-live/tools/export-demo.js --out <dir>` and deploy it to `wyarden.com` using the external site deployment scripts.
 - [ ] **`v1.0.0` release & store publish** — owner bumps `ui-concepts/monitor-3d-live/package.json` to `1.0.0`, updates `CHANGELOG.md` and source-build docs, runs the full `live-check.js --run` pass, tags `v1.0.0`, and publishes to VS Code Marketplace and Open VSX.

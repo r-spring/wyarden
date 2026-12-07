@@ -3,7 +3,7 @@
  *
  * A look is one file, look-<id>.js, which puts one object on `MonitorLooks`: where things stand and what shape they
  * are. Its colours are a theme (themes.js), which any other look can wear too; a look's id is also its own theme's id,
- * so a look file named for its colours (look-paper.js) holds the layout named here (Score). This file names the 20
+ * so a look file named for its colours (look-paper.js) holds the layout named here (Score). This file names the 17
  * ids, grouped by the kind of place each draws. A look that is not built yet is a stub: `stub(id)` gives the NEXUS look
  * under that id, marked `stub: true`, so the page loads and the switcher says "not built".
  *
@@ -17,28 +17,29 @@
   const GROUPS = ['Buildings', 'Boards and maps', 'Rings and webs', 'Instruments'];
   const LIST = [
     { id: 'nexus', name: 'NEXUS', group: GROUPS[0] },
-    { id: 'glasshouse-original', name: 'Glass Tower', group: GROUPS[0] },
     { id: 'skyline', name: 'Skyline', group: GROUPS[0] },
     { id: 'circuit-city', name: 'Circuit City', group: GROUPS[0] },
     { id: 'signal-house', name: 'Signal House', group: GROUPS[0] },
     { id: 'editor-theme', name: 'Board', group: GROUPS[1] },
     { id: 'control-room', name: 'Control Room', group: GROUPS[1] },
     { id: 'paper', name: 'Score', group: GROUPS[1] },
-    { id: 'battle-neon', name: 'Arena', group: GROUPS[1] },
     { id: 'signal-terrain', name: 'Signal Terrain', group: GROUPS[1] },
     { id: 'lattice', name: 'Lattice', group: GROUPS[2] },
     { id: 'orbital', name: 'Orbital', group: GROUPS[2] },
     { id: 'event-horizon', name: 'Event Horizon', group: GROUPS[2] },
     { id: 'synapse', name: 'Synapse', group: GROUPS[2] },
     { id: 'paper-dark', name: 'Star Chart', group: GROUPS[2] },
-    { id: 'abacus', name: 'Abacus', group: GROUPS[3] },
     { id: 'apiary', name: 'Apiary', group: GROUPS[3] },
     { id: 'loom', name: 'Loom', group: GROUPS[3] },
     { id: 'switchboard', name: 'Switchboard', group: GROUPS[3] },
     { id: 'elbows', name: 'Elbow Room', group: GROUPS[3] }
   ];
+  /** Looks retired from the roster (their palettes stay as standalone themes in themes.js), mapped to a kept replacement. */
+  const RETIRED = { 'glasshouse-original': 'nexus', 'battle-neon': 'control-room', abacus: 'loom' };
   const ids = () => LIST.map(entry => entry.id);
   const entry = id => LIST.find(e => e.id === id) || null;
+  /** The kept look id for a retired look, else `id` unchanged. */
+  const fallback = id => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(RETIRED, id) ? RETIRED[id] : id);
 
   /* What a look may set on the page besides its palette: `look.page = { key: 'a CSS value' }`.
      Each key is one CSS custom property that style.css uses with a fall-back, so a look that sets
@@ -302,6 +303,6 @@
     });
   }
 
-  const api = { GROUPS, LIST, PAGE, ids, entry, stub, reader, refresh, signature, applyPage, swatchBack, watchTheme, switcher, themeSwitcher };
+  const api = { GROUPS, LIST, RETIRED, PAGE, ids, entry, fallback, stub, reader, refresh, signature, applyPage, swatchBack, watchTheme, switcher, themeSwitcher };
   if (inNode) module.exports = api; else root.MonitorLookRegistry = api;
 })(typeof window === 'undefined' ? globalThis : window);

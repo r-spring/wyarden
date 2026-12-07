@@ -90,7 +90,7 @@ test('floor geometry follows live resource growth, camera changes and resizing w
 
 test('a custom space reuses projected geometry until its model or camera moves', () => {
   const model = M.create(), id = session(model, 'space-fixture');
-  const look = require('../media/look-glasshouse-original.js');
+  const look = require('../media/look-skyline.js');
   const { view, frame } = scene(model, look);
   const hull = () => view.hit.find(node => node.id === id).hull;
   const first = hull();

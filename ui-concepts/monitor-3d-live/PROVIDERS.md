@@ -86,18 +86,18 @@ Every provider PR must satisfy **all** of these checks before merge:
 
 ---
 
-## 4. Provider Colours and the Frozen 20 Looks
+## 4. Provider Colours and the Frozen 17 Looks
 
-The 20 shipped looks (`media/look-*.js`) are frozen. You do **not** need to edit any look file to add a new provider:
+The 17 shipped looks (`media/look-*.js`) are frozen. You do **not** need to edit any look file to add a new provider:
 
 - In `media/engine-nodes.js`, every agent and subagent resolves its colour as:
   ```js
   (pal.provider && Object.prototype.hasOwnProperty.call(pal.provider, kind) && pal.provider[kind]) || pal.cls[cls]
   ```
 - Any provider id absent from a theme's `palette.provider` map automatically degrades cleanly to `palette.cls.agent` (for top-level agents) and `palette.cls.subagent` (for subagents).
-- Look-specific provider accents (`media/look-battle-neon.js`, `media/look-elbows.js`, `media/look-editor-theme.js`) and the legend (`media/page.js`) guard `pal.provider[kind]` the same way and fall back to `pal.cls.agent` (or omit the extra accent stripe) when a provider has no dedicated swatch.
+- Look-specific provider accents (`media/look-elbows.js`, `media/look-editor-theme.js`) and the legend (`media/page.js`) guard `pal.provider[kind]` the same way and fall back to `pal.cls.agent` (or omit the extra accent stripe) when a provider has no dedicated swatch.
 - If you want the legend and inspector to show a friendly display label (instead of the raw lowercase id), add `'<id>': 'Display Name'` to `PROVIDERS` in `media/engine-geometry.js`.
-- Only add a new key to `GROUP_KEYS.provider` in `media/themes.js` and the shipped palettes if you are intentionally expanding the theme schema across the board and updating `test/looks.test.js` accordingly; otherwise leave `media/themes.js` and all 20 looks untouched so new providers inherit `cls.agent` / `cls.subagent` cleanly.
+- Only add a new key to `GROUP_KEYS.provider` in `media/themes.js` and the shipped palettes if you are intentionally expanding the theme schema across the board and updating `test/looks.test.js` accordingly; otherwise leave `media/themes.js` and all 17 looks untouched so new providers inherit `cls.agent` / `cls.subagent` cleanly.
 
 ---
 

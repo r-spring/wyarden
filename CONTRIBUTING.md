@@ -25,7 +25,7 @@ Keep the per-session data filters and loopback-only hub intact. Preserve attribu
 
 ## Looks and themes
 
-The 20 looks and 21 themes are frozen: add no look or theme until the owner lifts the freeze (decided December 2026). Every new kind of node, state or mark has to be drawn by every look, and `test/looks.test.js` checks each one, so the looks are the costliest part of a change to the scene. Which looks to retire is the owner's choice: Wyarden has no telemetry to say which ones are used. Run `node ui-concepts/monitor-3d-live/tools/audit-looks.js` (or with `--json`) for a read-only report of each look's size, feature hooks, mesh complexity and theme pairings; the freeze remains in place.
+The 17 looks and 21 themes are frozen: add no look or theme until the owner lifts the freeze (decided December 2026; the owner's `1.0` roster decision retired `glasshouse-original`, `battle-neon`, and `abacus` as looks while keeping all 21 colour themes). Every new kind of node, state or mark has to be drawn by every look, and `test/looks.test.js` checks each one, so the looks are the costliest part of a change to the scene. Run `node ui-concepts/monitor-3d-live/tools/audit-looks.js` (or with `--json`) for a read-only report of each look's size, feature hooks, mesh complexity and theme pairings; the freeze remains in place.
 
 ## Release a build
 

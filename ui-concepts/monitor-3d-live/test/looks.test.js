@@ -1,4 +1,4 @@
-// The looks (LOOKS.md): the list of 20, the switcher, and what every built look must keep to; and the themes (themes.js),
+// The looks (LOOKS.md): the list of 17, the switcher, and what every built look must keep to; and the themes (themes.js),
 // which any look can wear.
 //
 // A look that is still a stub is reported as a test marked "to do", so the suite passes while stubs
@@ -46,8 +46,8 @@ const STUBS_ALLOWED = true;
    "to do"; the run sets it to false at its end, and from then on a look without a space fails the suite. */
 const SPACES_PENDING = false;
 
-const IDS = ['nexus', 'glasshouse-original', 'skyline', 'circuit-city', 'signal-house', 'editor-theme', 'control-room', 'paper', 'battle-neon',
-  'signal-terrain', 'lattice', 'orbital', 'event-horizon', 'synapse', 'paper-dark', 'abacus', 'apiary', 'loom', 'switchboard', 'elbows'];
+const IDS = ['nexus', 'skyline', 'circuit-city', 'signal-house', 'editor-theme', 'control-room', 'paper',
+  'signal-terrain', 'lattice', 'orbital', 'event-horizon', 'synapse', 'paper-dark', 'apiary', 'loom', 'switchboard', 'elbows'];
 const LOOKS = {};
 for (const id of IDS) LOOKS[id] = require('../media/look-' + id + '.js');
 const BUILT = IDS.filter(id => !LOOKS[id].stub), STUBS = IDS.filter(id => LOOKS[id].stub);
@@ -146,7 +146,7 @@ const meshSignature = mesh => JSON.stringify([mesh.vertices.map(v => v.map(n => 
 
 /* ---------- the list ---------- */
 
-test('the 20 looks: the registry, the page\'s script tags and the look files name the same ids in the same order', () => {
+test('the 17 looks: the registry, the page\'s script tags and the look files name the same ids in the same order', () => {
   assert.deepEqual(R.ids(), IDS, 'media/looks.js');
   assert.equal(new Set(R.LIST.map(e => e.name)).size, IDS.length, 'no two looks share a name');
   // The groups are runs: the switcher shows each once, in the list's order.
@@ -164,6 +164,17 @@ test('the 20 looks: the registry, the page\'s script tags and the look files nam
   for (const id of IDS) assert.equal(LOOKS[id].id, id, 'media/look-' + id + '.js');
   assert.equal(R.entry('toString'), null);
   assert.throws(() => R.stub('no-such-look'), /not in the list/);
+  // Retired looks resolve to kept replacements, while kept or prototype keys pass through unchanged.
+  assert.deepEqual(R.RETIRED, { 'glasshouse-original': 'nexus', 'battle-neon': 'control-room', abacus: 'loom' });
+  for (const [oldId, keptId] of Object.entries(R.RETIRED)) {
+    assert.equal(R.entry(oldId), null, oldId + ' is retired');
+    assert.ok(R.entry(keptId), keptId + ' is a kept look');
+    assert.equal(R.fallback(oldId), keptId);
+  }
+  assert.equal(R.fallback('nexus'), 'nexus');
+  assert.equal(R.fallback('toString'), 'toString');
+  assert.equal(R.fallback('__proto__'), '__proto__');
+  assert.equal(R.fallback(null), null);
 });
 
 test('the host\'s HTML (lib/view.js) has a script tag with the page\'s nonce for every look', () => {
@@ -1099,9 +1110,11 @@ function coloursOf(look) {
 const drawnColours = drawn => [...drawn.strokes, ...drawn.texts, ...drawn.rects].map(d => d.color)
   .concat(drawn.gradients.flatMap(g => g.stops.map(stop => stop[1]))).filter(c => typeof c === 'string').map(c => c.toLowerCase());
 
-test('the themes: each look\'s own colours and Glasshouse, in the list\'s order, each named, light or dark, and all hex', () => {
+test('the themes: each look\'s own colours and the standalone themes, in the list\'s order, each named, light or dark, and all hex', () => {
+  assert.equal(THEMES.size, 21, 'all 21 shipped themes are preserved');
+  assert.deepEqual(Object.keys(TH.OWN).sort(), ['abacus', 'battle-neon', 'glasshouse', 'glasshouse-original'], 'the four standalone themes');
   assert.deepEqual([...THEMES.keys()], TH.ORDER, 'themes.js ORDER names every shipped theme once');
-  assert.deepEqual([...THEMES.keys()].sort(), IDS.concat('glasshouse').sort(), 'one theme for each look, and Glasshouse');
+  assert.deepEqual([...THEMES.keys()].sort(), IDS.concat(Object.keys(TH.OWN)).sort(), 'one theme for each look, and the standalone themes');
   const names = [...THEMES.values()].map(t => t.name);
   assert.equal(new Set(names).size, names.length, 'no two themes share a name: ' + names.join(', '));
   for (const t of THEMES.values()) {
@@ -1202,7 +1215,7 @@ test('a look wears the owner\'s pick for it, else the first of its three that su
   assert.equal(pick('nexus', 'no-such-theme', 'light'), 'glasshouse');
   assert.equal(pick('nexus', '__proto__', 'dark'), 'nexus');
   assert.equal(pick('editor-theme', undefined, 'light'), 'editor-theme', 'a theme that reads the editor suits either');
-  assert.equal(pick('battle-neon', undefined, 'light'), 'battle-neon', 'none of the three is light: the first');
+  assert.equal(pick('orbital', undefined, 'light'), 'orbital', 'none of the three is light: the first');
   for (const id of IDS) for (const kind of ['dark', 'light']) assert.ok(TH.presets(LOOKS[id], THEMES).includes(pick(id, undefined, kind)), id + ' ' + kind);
 });
 
@@ -1633,6 +1646,12 @@ describe('the looks in a headless browser', () => {
     for (const id of [IDS[IDS.length - 1], STUBS[0], BUILT[BUILT.length - 1]].filter(Boolean)) {
       await openScene(undefined, { v: 1, look: id });
       assert.deepEqual([(await h.eval(LOOK_STATE)).look, (await h.eval(LOOK_STATE)).tag], [id, STUBS.includes(id)], id + ' from the saved state');
+    }
+    // A retired look saved in state migrates cleanly to its kept replacement, while standalone retired themes stay selectable.
+    for (const [oldId, keptId] of Object.entries(R.RETIRED)) {
+      await openScene(undefined, { v: 1, look: oldId, themes: { [keptId]: oldId }, camera: { yaw: 1.2, pitch: 0.4, distance: 900, target: [10, 20, 30] } });
+      const migrated = await h.eval(LOOK_STATE);
+      assert.deepEqual([migrated.look, migrated.theme], [keptId, oldId], oldId + ' migrates to ' + keptId + ' with its standalone theme intact');
     }
     await noErrors('the theme switcher');
   });

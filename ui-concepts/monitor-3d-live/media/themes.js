@@ -4,7 +4,8 @@
  * Where the themes come from:
  *   - Each look file's palette is a theme, under the look's id and the name in `look.themeName`. On its own look it draws
  *     exactly what that look always drew.
- *   - OWN below: the shipped theme that no look wears first (Glasshouse, which was a look of its own until 0.5.0).
+ *   - OWN below: the shipped themes that no look wears first (Glasshouse, which was a look of its own until 0.5.0,
+ *     and Daylight, Battle neon and Abacus, whose looks were retired before 1.0).
  *   - The owner's setting `wyardenMonitor.themes` (withOwn): it changes a shipped theme, or adds one. The colour pickers
  *     under the gear ("Edit colours") write one colour at a time into it; "Open settings file…" beside them fills it
  *     with the current theme's colours and opens the settings file.
@@ -47,6 +48,47 @@
         floor: { agent: '#8a9aa0' },          // a quiet slate, so that no provider's colour runs into it
         state: { needs: '#b87700', failed: '#c8323f', working: '#12292e', unclear: '#6b7c7c', idle: '#6b7c7c', done: '#8d9d9a' },
         clash: '#c8323f'
+      }
+    },
+    // Daylight (formerly Glass Tower's palette): adapted from Entridir (GPL v3), commit 63197c31,
+    // nexus-3d/ui-concepts/nexus-worlds-29d4d1/modes-glass-synapse.js, world.js and worlds.css.
+    'glasshouse-original': {
+      name: 'Daylight', kind: 'light',
+      palette: {
+        bg: '#f1f4ee', panel: '#e7ede6', line: '#c7d9ce', ink: '#214c52', caption: '#214c52', muted: '#6d8987', accent: '#287c83',
+        cls: { agent: '#287c83', subagent: '#83a99a', tool: '#287c83', mcp: '#287c83', resource: '#83a99a' },
+        floor: { resource: '#c56e53', tool: '#558e86', mcp: '#567e89', agent: '#287984' },
+        state: { needs: '#b87700', failed: '#cb735c', working: '#214c52', unclear: '#6d8987', idle: '#6d8987', done: '#83a99a' },
+        clash: '#cb735c',
+        ground: { shape: 'straight', from: [.5, 0], to: [.5, 1], stops: [[0, '#f5f7f1'], [1, '#e5ede4']] },
+        decor: ['#83a49f', '#507b7c', '#4c9b91', '#87a5a2']
+      },
+      page: { titleColor: '#214c52' }
+    },
+    // Battle neon (formerly Arena's palette): adapted from the Entomatical repository (GPL v3, the same owner),
+    // media/board.css at commit 0a8c20c (lines 23-31, 297-348).
+    'battle-neon': {
+      name: 'Battle neon', kind: 'dark',
+      palette: {
+        bg: '#0b0b14', panel: '#0b0b14', line: '#ff6a00', ink: '#ff6a00', caption: '#ff6a00', muted: '#00b3ff', accent: '#00b3ff',
+        cls: { agent: '#ff6a00', subagent: '#00b3ff', tool: '#ff8a33', resource: '#0069a8', mcp: '#f14c4c' },
+        provider: { claude: '#ff6a00', codex: '#00b3ff', grok: '#39ff14', antigravity: '#ff2bd6', gemini: '#00ffd5' },
+        floor: { agent: '#c8c8d8' },
+        state: { needs: '#d18616', failed: '#f14c4c', working: '#3794ff', unclear: '#c8c8d8', idle: '#c8c8d8', done: '#89d185' },
+        clash: '#f14c4c'
+      },
+      page: { titleColor: '#ff6a00', titleShadow: '0 0 6px rgba(0, 179, 255, 0.8)' }
+    },
+    // Abacus (formerly the Abacus look's palette): original to Wyarden.
+    abacus: {
+      name: 'Abacus', kind: 'dark',
+      palette: {
+        bg: '#1a120c', panel: '#24180f', line: '#6b4a2e', ink: '#f3e6d0', caption: '#e7d3b0', muted: '#a08060', accent: '#e24b3a',
+        cls: { agent: '#f0d8a8', subagent: '#e7b15a', tool: '#d4533a', resource: '#7d9a78', mcp: '#c9843a' },
+        state: { needs: '#f0c14d', failed: '#ff5d6c', working: '#f7f1e4', unclear: '#8d7a68', idle: '#8d7a68', done: '#6e5a48' },
+        clash: '#ff5d6c',
+        ground: { shape: 'round', at: [.5, .58], stops: [[0, '#2a1c12'], [.72, '#1a120c'], [1, '#100c08']] },
+        decor: ['#3d2918', '#b08948', '#e7d7b8']
       }
     }
   };
