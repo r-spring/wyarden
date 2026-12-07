@@ -138,7 +138,7 @@ function followFile(file, { session, cwd, lookback = 262144, replay = 150, agent
     const content = r.message && typeof r.message === 'object' ? r.message.content : null;
     if (!Array.isArray(content)) return [];
     const base = { sid: str(r.sessionId) ?? str(r.session_id) ?? session, cwd: str(r.cwd) ?? cwd, at: timeOf(r.timestamp) };
-    /** @type {Array<{ kind: 'use', id: string, name: string, input: any, sid: any, cwd: any, at: number | undefined } | { kind: 'result', id: string, failed: boolean, sid: any, cwd: any, at: number | undefined }>} */
+    /** @type {Array<{ kind: 'use', id: any, name: any, input: any, sid: any, cwd: any, at: number | undefined } | { kind: 'result', id: any, failed: boolean, sid: any, cwd: any, at: number | undefined }>} */
     const items = [];
     for (const b of content) {
       if (!b || typeof b !== 'object') continue;

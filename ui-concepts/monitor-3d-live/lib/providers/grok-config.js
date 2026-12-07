@@ -54,10 +54,7 @@ function owned(text) {
     text === document(event => command(commands.get(event)), events);
 }
 
-/**
- * @param {any} hub
- * @param {{ dirs?: string[], mode?: string, commandFor?: any }} [options]
- */
+/** @param {any} hub @param {{ dirs?: string[], mode?: string, commandFor?: (agent: string, event: string) => string }} [options] */
 function planConfig(hub, { dirs = configDirs(), mode = 'add', commandFor } = {}) {
   if (mode !== 'add' && mode !== 'remove') throw new TypeError('Invalid Grok hook install mode');
   const url = hub && contract.hookUrl(hub, 'grok');

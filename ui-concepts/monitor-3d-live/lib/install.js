@@ -590,9 +590,9 @@ function planBridge(dir, file) {
 
 /**
  * What set-up would write in each folder. Nothing is written.
- * @param {Iterable<string>} dirs
+ * @param {any} dirs
  * @param {any} hub
- * @param {{ commandFor?: (agent: string, event: string) => string, argvFor?: (agent: string, event: string) => string[] }} [options]
+ * @param {{ commandFor?: (agent: string, event: string) => string, argvFor?: (agent: string, event: string) => string[] | null }} [options]
  */
 function plan(dirs, hub, { commandFor, argvFor } = {}) {
   checkHub(hub);

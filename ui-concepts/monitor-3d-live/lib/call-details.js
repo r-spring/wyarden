@@ -164,6 +164,11 @@ const NEWLINE = 0x0a;
  * @param {(line: string) => boolean} [match]
  * @param {{ end?: number, from?: number }} [range]
  */
+/**
+ * @param {string} file
+ * @param {(line: string) => boolean} [match]
+ * @param {{ end?: number, from?: number }} [range]
+ */
 async function readRecords(file, match = () => true, range = {}) {
   if (!isLocal(file) || !isLocal(await fs.realpath(file))) return null;
   const stat = await fs.stat(file);

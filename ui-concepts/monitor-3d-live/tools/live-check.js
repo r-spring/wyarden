@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+// @ts-check
 /* Wyarden 3D monitor: the live check before a release.
  *
  *   node tools/live-check.js                         every provider whose collector is set up on this machine
@@ -170,9 +170,11 @@ function runTasks(providers, { dir: userDir, geminiHome = geminiDir() } = {}) {
       const [command, args] = runs[provider];
       // A .cmd shim on Windows needs the shell; the prompt is the only argument with spaces, and it is quoted.
       const win = process.platform === 'win32';
+      /** @type {import('node:child_process').SpawnSyncOptions} */
       const options = { cwd: work.dir, stdio: 'ignore', timeout: 180000 };
       const r = win ? spawnSync([command, ...args.map(a => (a.includes(' ') ? '"' + a + '"' : a))].join(' '), { ...options, shell: true }) : spawnSync(command, args, options);
-      console.log('  ' + collectors.providers[provider].label + ': ' + (r.error ? 'did not start (' + (r.error.code || r.error.name) + ')' : r.status === 0 ? 'task ran' : 'task ended with ' + (r.status ?? r.signal)) +
+      const err = /** @type {NodeJS.ErrnoException | undefined} */ (r.error);
+      console.log('  ' + collectors.providers[provider].label + ': ' + (err ? 'did not start (' + (err.code || err.name) + ')' : r.status === 0 ? 'task ran' : 'task ended with ' + (r.status ?? r.signal)) +
         (provider === 'gemini' ? (geminiTrusted ? ' (trusted folder)' : ' (untrusted folder — hooks will not fire unless folder trust is disabled)') : ''));
     }
   } finally { work.cleanup(); }

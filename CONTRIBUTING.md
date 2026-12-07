@@ -1,8 +1,8 @@
 # Contributing to Wyarden
 
-For a change to the live monitor, work under `ui-concepts/monitor-3d-live/`. Its editor host is in `extension.js`, its local session and collector code is in `lib/`, and its webview code is in `media/`.
+For a change to the live monitor, work under `ui-concepts/monitor-3d-live/`. Its editor host is in `extension.js`, its local session and collector code is in `lib/`, and its webview code is in `media/`. For the complete architecture map, developer workflows, security checklist, and incident playbook, see [RUNBOOK.md](RUNBOOK.md) (and [docs/MILESTONES.md](docs/MILESTONES.md) for engineering milestones).
 
-Build and check the live monitor from the repository root with a current Node.js LTS. The packer has no npm dependencies.
+Build and check the live monitor from the repository root with a current Node.js LTS. The packer has no npm dependencies. For a single-command CI-parity gate (preflight, pinned `tsc`, tests with private temp dir on Windows, and VSIX + SHA-256), run `node ui-concepts/monitor-3d-live/tools/check-all.js` (or add `--fast` to skip headless-browser suites).
 
 ```sh
 node --test "ui-concepts/monitor-3d-live/test/*.test.js"

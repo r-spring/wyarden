@@ -160,7 +160,9 @@ function afterHeredocs(text, from, marks) {
 function lex(text, mode, nested) {
   const posix = mode === 'posix', n = text.length;
   const out = [], heredocs = [], brackets = [];
-  let word = /** @type {{ w: string, q: boolean, q0: boolean, dyn: boolean, lit: boolean, call: boolean } | null} */ (null), braces = 0, i = 0, called = false;
+  /** @type {{ w: string, q: boolean, q0: boolean, dyn: boolean, lit: boolean, call: boolean } | null} */
+  let word = null;
+  let braces = 0, i = 0, called = false;
   // `call`: PowerShell's `&` stands in front of it, so a quoted text there is a program to run.
   const open = () => {
     if (!word) { word = { w: '', q: false, q0: false, dyn: false, lit: false, call: called }; called = false; }

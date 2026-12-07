@@ -272,7 +272,7 @@ function createNormaliser(options) {
         events.push(e);
         // A repeated start keeps the first one's time and claim.
         if (!s.calls.has(call)) remember(s, call, { t, at, info, hash, claimed: false, end: null });
-        for (const touch of touches(info, isObj(input) ? input : {}, s)) {
+        for (const touch of /** @type {any[]} */ (touches(info, isObj(input) ? input : {}, s))) {
           const r = base('resource.touch', 'derived', fromTranscript ? src : 'args:' + info.full, true);
           r.call = call; r.kind = touch.kind; r.op = touch.op;
           if (touch.path !== undefined) r.path = touch.path;

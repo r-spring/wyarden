@@ -88,7 +88,7 @@ function wantedFor(commandFor) {
  * What set-up (`mode` "add") or removal would write in each folder's settings.json: install.js change records.
  * Nothing is written. Removal without a current command still finds every entry of ours.
  * @param {any} _hub
- * @param {{ dirs?: string[], mode?: string, commandFor?: any }} [options]
+ * @param {{ dirs?: string[], mode?: string, commandFor?: (agent: string, event: string) => string }} [options]
  */
 function planConfig(_hub, { dirs = configDirs(), mode = 'add', commandFor } = {}) {
   if (mode !== 'add' && mode !== 'remove') throw new TypeError('invalid Gemini CLI configuration mode');

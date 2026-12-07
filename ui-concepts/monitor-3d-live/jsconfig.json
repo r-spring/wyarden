@@ -1,17 +1,15 @@
 {
-  // Type checks with no build step. A development tool only: the packer ships an allow-list, so this file never
-  // reaches the VSIX. Run it as CONTRIBUTING.md says.
   "compilerOptions": {
     "allowJs": true,
-    // Only a file that starts with `// @ts-check` is checked. The files those require give their types but are
-    // not checked: with checkJs on, every file reached through `require` would be.
     "checkJs": false,
     "noEmit": true,
     "strict": false,
     "module": "commonjs",
     "target": "es2023",
     "resolveJsonModule": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ]
   },
   "files": [
     "lib/actions.js",
@@ -47,6 +45,10 @@
     "lib/thinking-records.js",
     "lib/thinking-watch.js",
     "lib/thinking.js",
-    "lib/transcript.js"
+    "lib/transcript.js",
+    "lib/view.js",
+    "tools/check-all.js",
+    "tools/live-check.js",
+    "tools/pack.js"
   ]
 }

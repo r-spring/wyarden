@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor: the floating editor window.
  *
  * One webview panel per window. This file builds its HTML from media/page.html, sets the content
@@ -222,7 +223,11 @@ class MonitorView {
     panel.onDidChangeViewState(() => { if (!panel.visible) this.pause(); });
     panel.onDidDispose(() => { if (this.panel === panel) { this.panel = undefined; this.pause(); } });
   }
-  /** The page: the live monitor's; with demo true, the demo's; with { replay }, a replay's (media/replay-host.js), its events in the page as data. */
+  /**
+   * The page: the live monitor's; with demo true, the demo's; with { replay }, a replay's (media/replay-host.js), its events in the page as data.
+   * @param {any} webview
+   * @param {boolean | { replay?: any }} [demo]
+   */
   html(webview, demo = false) {
     const media = this.vscode.Uri.joinPath(this.context.extensionUri, 'media');
     const template = fs.readFileSync(path.join(this.context.extensionPath, 'media', 'page.html'), 'utf8');
