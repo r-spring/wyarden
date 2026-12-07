@@ -76,6 +76,11 @@
         "icon": "$(history)"
       },
       {
+        "command": "wyardenMonitor.importReplay",
+        "title": "Wyarden 3D Monitor: Import Redacted Replay…",
+        "icon": "$(file-code)"
+      },
+      {
         "command": "wyardenMonitor.chooseWorkspace",
         "title": "Wyarden 3D Monitor: Choose Workspace",
         "icon": "$(folder-opened)"
@@ -138,9 +143,14 @@
           "group": "1_monitor@3"
         },
         {
-          "command": "wyardenMonitor.chooseWorkspace",
+          "command": "wyardenMonitor.importReplay",
           "when": "view == wyardenMonitor.actions",
           "group": "1_monitor@4"
+        },
+        {
+          "command": "wyardenMonitor.chooseWorkspace",
+          "when": "view == wyardenMonitor.actions",
+          "group": "1_monitor@5"
         },
         {
           "command": "wyardenMonitor.setupCollectors",

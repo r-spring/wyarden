@@ -24,6 +24,7 @@ const actions = require('./actions.js');
 const { callRequest, readCall, subagentRecord } = require('./call-details.js');
 const { readFileHistory } = require('./file-history.js');
 const replay = require('./replay.js');
+const replayExport = require('./replay-export.js');
 const { readSession } = require('./session-content.js');
 const thinking = require('./thinking.js');
 const { checkThinking, createWatch } = require('./thinking-watch.js');
@@ -297,17 +298,114 @@ class MonitorView {
       return;
     }
     if (!read.events.length) { void vscode.window.showInformationMessage('3D Monitor: that session made no tool calls to replay.'); return; }
-    this.showReplay(pick.label, read);
+    this.showReplay(pick.label, { ...read, agent: pick.entry.agent });
+  }
+  /** Import a redacted `.wyarden-replay.json` bundle from disk and open it in a replay tab. */
+  async importReplay() {
+    const vscode = this.vscode;
+    const picked = await vscode.window.showOpenDialog({
+      canSelectMany: false,
+      canSelectFiles: true,
+      canSelectFolders: false,
+      title: 'Import Redacted Wyarden Replay',
+      openLabel: 'Import Replay',
+      filters: { 'Wyarden Replay': ['json', 'wyarden-replay.json'] }
+    });
+    if (!Array.isArray(picked) || !picked.length) return;
+    const uri = picked[0];
+    const file = uri && typeof uri.fsPath === 'string' ? uri.fsPath : '';
+    if (!uri || (uri.scheme !== undefined && uri.scheme !== 'file') || !file || C.isNetworkPath(file) || !C.isLocalPath(file)) {
+      void vscode.window.showWarningMessage('3D Monitor: only local replay files can be imported.');
+      return;
+    }
+    let bundle;
+    try {
+      const st = await fs.promises.lstat(file);
+      if (!st.isFile()) throw new Error('not a regular file');
+      if (st.size > replayExport.MAX_BYTES) throw new Error('replay file exceeds 32 MiB limit');
+      const real = await fs.promises.realpath(file);
+      if (!C.isLocalPath(real)) throw new Error('not a local file');
+      const text = await fs.promises.readFile(real, 'utf8');
+      bundle = replayExport.parseReplayBundle(text);
+    } catch (error) {
+      void vscode.window.showWarningMessage('3D Monitor: that replay file could not be imported (' + (error instanceof Error ? error.message : String(error)) + ').');
+      return;
+    }
+    if (!bundle.events.length) {
+      void vscode.window.showInformationMessage('3D Monitor: that replay file contains no events.');
+      return;
+    }
+    const fallbackTitle = path.basename(file).replace(/\.wyarden-replay\.json$/i, '').replace(/\.json$/i, '') || 'Imported replay';
+    const title = bundle.title || fallbackTitle;
+    return this.showReplay(title, { events: bundle.events, cut: Boolean(bundle.cut), ...(bundle.agent ? { agent: bundle.agent } : {}) });
+  }
+  /** Export a sanitized replay bundle from a replay tab via the editor's save dialog. */
+  async exportReplay(defaults, message) {
+    const hasCustomBundle = message && message.bundle !== undefined;
+    if (hasCustomBundle) {
+      if (!message.bundle || typeof message.bundle !== 'object' || Array.isArray(message.bundle) || replayExport.hasForbiddenKeysDeep(message.bundle)) {
+        throw new Error('invalid replay bundle payload');
+      }
+    }
+    const src = hasCustomBundle ? message.bundle : null;
+    const rawEvents = src && Array.isArray(src.events) ? src.events : defaults.events;
+    const meta = {
+      title: typeof src?.title === 'string' ? src.title : defaults.title,
+      cut: typeof src?.cut === 'boolean' ? src.cut : defaults.cut,
+      ...(typeof src?.agent === 'string' ? { agent: src.agent } : defaults.agent ? { agent: defaults.agent } : {})
+    };
+    const bundle = replayExport.buildBundle(rawEvents, meta);
+    const filename = replayExport.defaultFilename(bundle);
+    const folders = typeof this.deps?.folders === 'function' ? this.deps.folders() : [];
+    const baseDir = Array.isArray(folders) && folders[0] && typeof folders[0].path === 'string' ? folders[0].path : '';
+    const uriHelper = this.vscode.Uri;
+    const defaultUri = uriHelper && typeof uriHelper.file === 'function'
+      ? uriHelper.file(baseDir ? path.join(baseDir, filename) : filename)
+      : undefined;
+    const target = await this.vscode.window.showSaveDialog({
+      ...(defaultUri ? { defaultUri } : {}),
+      saveLabel: 'Export Redacted Replay',
+      title: 'Export Redacted Wyarden Replay',
+      filters: { 'Wyarden Replay': ['wyarden-replay.json', 'json'] }
+    });
+    if (!target) return null;
+    if ((target.scheme !== undefined && target.scheme !== 'file') || typeof target.fsPath !== 'string' || !target.fsPath || C.isNetworkPath(target.fsPath)) {
+      throw new Error('only local replay files can be saved');
+    }
+    let existing = null;
+    try { existing = await fs.promises.lstat(target.fsPath); } catch (err) { if (/** @type {any} */ (err)?.code !== 'ENOENT') throw err; }
+    if (existing && !existing.isFile()) throw new Error('target is not a regular file');
+    await fs.promises.writeFile(target.fsPath, JSON.stringify(bundle, null, 2) + '\n', 'utf8');
+    if (typeof this.vscode.window.showInformationMessage === 'function') {
+      void this.vscode.window.showInformationMessage('3D Monitor: exported redacted replay (' + bundle.events.length + ' events).');
+    }
+    return target.fsPath;
   }
   /** A replay in a tab of its own: nothing it says reaches this extension or the hub, and nothing is posted to it. */
   showReplay(title, read) {
     const kind = this.vscode.window.activeColorTheme.kind, K = this.vscode.ColorThemeKind;
     const config = this.vscode.workspace && typeof this.vscode.workspace.getConfiguration === 'function' ? this.vscode.workspace.getConfiguration() : null;
     const panel = this.vscode.window.createWebviewPanel(REPLAY_TYPE, '3D Monitor: Replay · ' + C.cleanText(title, 40), this.vscode.ViewColumn.Active, this.options());
+    const cleanTitle = C.cleanText(title, 80);
+    const agent = typeof read?.agent === 'string' && C.AGENTS.includes(read.agent) ? read.agent : undefined;
+    const events = Array.isArray(read?.events) ? read.events : [];
+    const cut = Boolean(read?.cut);
     panel.webview.html = this.html(panel.webview, { replay: {
-      title: C.cleanText(title, 80), events: read.events, cut: read.cut,
+      title: cleanTitle, events, cut, ...(agent ? { agent } : {}),
       kind: kind === K.Light || kind === K.HighContrastLight ? 'light' : 'dark', themes: config ? config.get(THEMES_SETTING, null) : null
     } });
+    if (typeof panel.webview.onDidReceiveMessage === 'function') {
+      panel.webview.onDidReceiveMessage(message => {
+        if (!message || typeof message !== 'object') return;
+        if (message.v !== undefined && message.v !== C.VERSION) return;
+        if (message.type === 'exportReplay') {
+          void this.exportReplay({ title: cleanTitle, cut, agent, events }, message).catch(error => {
+            void this.vscode.window.showWarningMessage('3D Monitor: the replay could not be exported (' + (error instanceof Error ? error.message : String(error)) + ').');
+          });
+        }
+      });
+    }
+    return panel;
   }
   /** No page is there to draw: ask the hub for nothing. */
   pause() {
