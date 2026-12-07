@@ -33,7 +33,7 @@ describe('tools/export-demo.js', () => {
     const res = exporter.checkDemo();
     assert.equal(res.ok, true, 'checkDemo errors: ' + res.errors.join('; '));
     assert.deepEqual(res.errors, []);
-    assert.equal(res.looks.length, 20);
+    assert.equal(res.looks.length, 17);
     assert.ok(res.scripts.includes('inspection.browser.js'));
     assert.ok(res.scripts.includes('demo-scenario.js'));
     assert.ok(res.scripts.includes('demo-host.js'));
@@ -104,7 +104,7 @@ describe('tools/export-demo.js', () => {
       assert.ok(fs.existsSync(target), 'referenced file missing from export: ' + ref);
     }
 
-    // All 20 looks + chrome-elbows.css + static SVG/PNG assets are exported
+    // All 17 looks + chrome-elbows.css + static SVG/PNG assets are exported
     for (const id of looksRegistry.ids()) {
       assert.ok(scripts.includes('look-' + id + '.js'), 'index.html loads look-' + id + '.js');
       assert.ok(fs.existsSync(path.join(outDir, 'look-' + id + '.js')), 'look-' + id + '.js exported');
@@ -204,25 +204,27 @@ describe('tools/export-demo.js', () => {
 });
 
 describe('tools/audit-looks.js', () => {
-  it('audits all 20 looks and 21 themes accurately', () => {
+  it('audits all 17 looks and 21 themes accurately', () => {
     const report = auditor.auditLooks();
     assert.equal(report.summary.version, PKG.version);
-    assert.equal(report.summary.totalLooks, 20);
-    assert.equal(report.summary.builtLooks, 20);
+    assert.equal(report.summary.totalLooks, 17);
+    assert.equal(report.summary.builtLooks, 17);
     assert.equal(report.summary.stubLooks, 0);
     assert.equal(report.summary.totalThemes, 21);
-    assert.equal(report.summary.standaloneThemes, 1);
-    assert.equal(report.summary.customSpaceCount, 19);
+    assert.equal(report.summary.standaloneThemes, 4);
+    assert.equal(report.summary.customSpaceCount, 16);
     assert.ok(report.summary.totalLookBytes > 0);
     assert.ok(report.summary.totalLookKB > 0);
     assert.ok(report.summary.totalLookLines > 0);
     assert.ok(report.summary.totalMeshVertices > 0);
     assert.ok(report.summary.totalMeshLines > 0);
 
-    assert.equal(report.looks.length, 20);
+    assert.equal(report.looks.length, 17);
     assert.equal(report.themes.length, 21);
     const themeIds = new Set(report.themes.map(t => t.id));
-    assert.ok(themeIds.has('glasshouse'), 'standalone glasshouse theme must be present');
+    for (const standalone of ['glasshouse', 'glasshouse-original', 'battle-neon', 'abacus']) {
+      assert.ok(themeIds.has(standalone), 'standalone ' + standalone + ' theme must be present');
+    }
 
     for (const look of report.looks) {
       assert.ok(look.id && look.name);
@@ -248,9 +250,9 @@ describe('tools/audit-looks.js', () => {
     const report = auditor.auditLooks();
     const md = auditor.formatMarkdown(report);
     assert.ok(md.includes('# Wyarden 3D Monitor'));
-    assert.ok(md.includes('**Total looks:** 20'));
+    assert.ok(md.includes('**Total looks:** 17'));
     assert.ok(md.includes('**Total themes:** 21'));
-    assert.ok(md.includes('**Custom spaces:** 19 / 20'));
+    assert.ok(md.includes('**Custom spaces:** 16 / 17'));
     for (const id of looksRegistry.ids()) {
       assert.ok(md.includes('`' + id + '`'), 'Markdown report missing look ' + id);
     }
