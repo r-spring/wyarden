@@ -28,6 +28,24 @@ const DIGITS = /^\d+$/;
 const SAME_START = 10000n;
 /** A chain longer than this is not a process's ancestry (lib/procs.js stops at 16); the rest is not read. */
 const MAX_CHAIN = 64;
+/** Maximum characters kept for a session title passed to `showSessionCommand`. */
+const TITLE_MAX = 120;
+/** Unambiguous provider names in a terminal title, used only when no process-tree match exists. */
+const PROVIDER_TERMINAL_NAME = Object.freeze({
+  claude: /\bclaude\b/i,
+  codex: /\bcodex\b/i,
+  grok: /\bgrok\b/i,
+  antigravity: /\b(?:antigravity|agy)\b/i,
+  gemini: /\bgemini\b/i
+});
+/** Outcomes of `revealSession` where no process-tree proof placed the session elsewhere or declared it stale/headless. */
+const FALLBACK_OUTCOMES = new Set(['no-process', 'unknown', 'unshown']);
+
+/** Read one property once without letting a throwing getter fail the caller. */
+function readOnce(object, key) {
+  try { return object && typeof object === 'object' ? object[key] : undefined; }
+  catch { return undefined; }
+}
 
 /** A page message that asks for an action, or null when its shape is wrong. */
 function checkAct(message) {
@@ -209,19 +227,47 @@ async function focus(vscode, deps, request) {
   let kind, agent, session;
   try { kind = found.kind; agent = found.agent; session = found.session; } catch { kind = undefined; }
   if (kind !== 'session' || !C.AGENTS.includes(agent) || !C.isSessionId(session)) { info('this session is no longer live.'); return 'gone'; }
+  const rawCwd = readOnce(found, 'cwd');
+  const cwd = typeof rawCwd === 'string' && rawCwd.length <= C.MAX_PATH && C.isAbsolute(rawCwd) ? rawCwd : undefined;
+  const rawTitle = readOnce(found, 'title');
+  const cleanTitle = typeof rawTitle === 'string' ? C.cleanText(rawTitle, TITLE_MAX) : '';
+  const title = cleanTitle || undefined;
+  const rawHubPid = readOnce(found, 'pid');
+  const hubPid = Number.isInteger(rawHubPid) && rawHubPid > 0 ? rawHubPid : undefined;
+  const ownsWorkspace = readOnce(found, 'ownsWorkspace');
 
-  if (typeof found.ownsWorkspace === 'boolean') {
-    if (found.ownsWorkspace) {
+  if (typeof ownsWorkspace === 'boolean') {
+    if (ownsWorkspace) {
       if (!deps.workspaceOnly) {
-        const result = await revealSession(vscode, deps, agent, session, () => {}, async () => null);
+        /** @type {{ pid?: number, title?: string }} */
+        const detail = {};
+        const result = await revealSession(vscode, deps, agent, session, () => {}, async () => null, detail);
         if (result === 'terminal' || result === 'panel') return result;
+        if (FALLBACK_OUTCOMES.has(result)) {
+          const fallback = terminalByProvider(vscode, agent, cwd);
+          if (fallback) {
+            if (deps.claim && !await deps.claim()) return 'nothing';
+            await deps.focusWindow?.();
+            fallback.show();
+            return 'terminal';
+          }
+        }
         // Another extension of this window may know how to show it (a board that runs the session on a card).
         const command = await showCommand(vscode, deps);
         if (command) {
           if (deps.claim && !await deps.claim()) return 'nothing';
           await deps.focusWindow();
+          const showTitle = title || detail.title;
+          const showPid = result === 'stale' ? undefined : (detail.pid ?? hubPid);
+          const payload = {
+            agent,
+            session,
+            ...(cwd ? { cwd } : {}),
+            ...(showTitle ? { title: showTitle } : {}),
+            ...(showPid ? { pid: showPid } : {})
+          };
           let shown;
-          try { shown = await vscode.commands.executeCommand(command, { agent, session, ...(typeof found.cwd === 'string' && { cwd: found.cwd }) }); }
+          try { shown = await vscode.commands.executeCommand(command, payload); }
           catch { shown = false; }
           return shown === true ? 'panel' : 'workspace';   // the window is in front either way
         }
@@ -232,7 +278,7 @@ async function focus(vscode, deps, request) {
       const shown = await forward();
       if (shown) return shown;
     }
-    if (found.ownsWorkspace && (!deps.claim || await deps.claim())) {
+    if (ownsWorkspace && (!deps.claim || await deps.claim())) {
       await deps.focusWindow();
       return 'workspace';
     }
@@ -243,10 +289,24 @@ async function focus(vscode, deps, request) {
     }
     return 'elsewhere';
   }
-  return revealSession(vscode, deps, agent, session, info, forward);
+  const ownsHere = !!cwd && typeof deps.folders === 'function' && windowFolders(deps).some(folder => C.isInside(folder, cwd));
+  if (!ownsHere) return revealSession(vscode, deps, agent, session, info, forward);
+  let note = '';
+  const result = await revealSession(vscode, deps, agent, session, text => { note = text; }, forward);
+  if (FALLBACK_OUTCOMES.has(result)) {
+    const fallback = terminalByProvider(vscode, agent, cwd);
+    if (fallback) {
+      if (deps.claim && !await deps.claim()) return 'nothing';
+      await deps.focusWindow?.();
+      fallback.show();
+      return 'terminal';
+    }
+  }
+  if (note) info(note);
+  return result;
 }
 
-async function revealSession(vscode, deps, agent, session, info, forward) {
+async function revealSession(vscode, deps, agent, session, info, forward, detail = undefined) {
   // Codex's chat tab names its thread, so an open one is found without the process. Showing it starts nothing.
   const tab = agent === 'codex' ? codexTab(vscode, session) : null;
   if (tab) {
@@ -261,8 +321,19 @@ async function revealSession(vscode, deps, agent, session, info, forward) {
   let file;
   try {
     const entry = await deps.session(agent + ':' + session);
-    file = entry && typeof entry === 'object' ? { pid: entry.pid, entry: entry.entry, procStart: entry.procStart } : null;
+    if (entry && typeof entry === 'object') {
+      const pid = entry.pid, kind = entry.entry, procStart = entry.procStart;
+      const rawTitle = readOnce(entry, 'title');
+      const cleanTitle = typeof rawTitle === 'string' ? C.cleanText(rawTitle, TITLE_MAX) : '';
+      file = { pid, entry: kind, procStart, title: cleanTitle || undefined };
+    } else {
+      file = null;
+    }
   } catch { file = null; }
+  if (detail && file) {
+    if (Number.isInteger(file.pid) && file.pid > 0) detail.pid = file.pid;
+    if (file.title) detail.title = file.title;
+  }
   if (!file || !Number.isInteger(file.pid) || file.pid <= 0) {
     info('no running process is known for this session, so its terminal or chat panel cannot be found.');
     return 'no-process';
@@ -321,8 +392,8 @@ async function revealSession(vscode, deps, agent, session, info, forward) {
 
 /**
  * The command the owner named to show a session (the setting wyardenMonitor.showSessionCommand), when it has
- * a command's shape and this window has it; else ''. It is called with {agent, session, cwd?} and answers
- * true when it showed that session.
+ * a command's shape and this window has it; else ''. It is called with {agent, session, cwd?, title?, pid?}
+ * and answers true when it showed that session.
  */
 async function showCommand(vscode, deps) {
   let name;
@@ -403,6 +474,71 @@ async function terminalOf(vscode, holds) {
   finally { clearTimeout(timer); }
   const at = ids.findIndex(holds);
   return at < 0 ? null : terminals[at];
+}
+
+/** Absolute folder paths open in this window, safely copied from `deps.folders()`. */
+function windowFolders(deps) {
+  try {
+    const list = deps.folders?.();
+    return Array.isArray(list) ? list.filter(f => typeof f === 'string' && f.length <= C.MAX_PATH && C.isAbsolute(f)) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A terminal's starting folder from `creationOptions.cwd` (string or file Uri), or '' when absent or unusable. */
+function terminalCwd(terminal) {
+  try {
+    const opts = terminal && terminal.creationOptions;
+    if (!opts || typeof opts !== 'object') return '';
+    const raw = opts.cwd;
+    if (typeof raw === 'string') return C.isAbsolute(raw) && raw.length <= C.MAX_PATH && !C.isNetworkPath(raw) ? raw : '';
+    if (raw && typeof raw === 'object') {
+      const scheme = raw.scheme, fsPath = raw.fsPath;
+      if ((scheme === undefined || scheme === 'file') && typeof fsPath === 'string' &&
+          C.isAbsolute(fsPath) && fsPath.length <= C.MAX_PATH && !C.isNetworkPath(fsPath)) return fsPath;
+    }
+  } catch { /* a terminal whose options throw has no usable cwd */ }
+  return '';
+}
+
+/**
+ * Whether a terminal's starting folder (`termCwd`) matches a session's `cwd`: same normalised path,
+ * or `sessionCwd` inside `termCwd`. A filesystem root (`/`, `C:\`) only matches itself.
+ */
+function cwdMatches(termCwd, sessionCwd) {
+  if (!termCwd || !sessionCwd) return false;
+  const fits = (a, b) => (C.isFsRoot(a) ? C.relativeIn(a, b) === '.' : C.isInside(a, b));
+  if (fits(termCwd, sessionCwd)) return true;
+  if (C.flavour(termCwd) !== C.flavour(sessionCwd)) return false;
+  try {
+    const a = C.normPath(termCwd), b = C.normPath(sessionCwd);
+    return a === b || fits(a, b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Safe secondary terminal matcher for sessions without a process-tree match (e.g. Gemini CLI, or providers on
+ * Windows where open-file PID lookup is unavailable). Returns the terminal ONLY when exactly ONE terminal in
+ * this window has both a provider-identifying name and a `creationOptions.cwd` matching `cwd`.
+ */
+function terminalByProvider(vscode, agent, cwd) {
+  const pattern = Object.prototype.hasOwnProperty.call(PROVIDER_TERMINAL_NAME, agent) ? PROVIDER_TERMINAL_NAME[agent] : null;
+  if (!pattern || !cwd || !C.isAbsolute(cwd) || cwd.length > C.MAX_PATH || C.isNetworkPath(cwd)) return null;
+  const terminals = Array.isArray(vscode.window.terminals) ? vscode.window.terminals : [];
+  let match = null;
+  for (const terminal of terminals) {
+    if (!terminal || typeof terminal !== 'object') continue;
+    const name = readOnce(terminal, 'name');
+    if (typeof name !== 'string' || !name || name.length > 200 || !pattern.test(name)) continue;
+    const termCwd = terminalCwd(terminal);
+    if (!termCwd || !cwdMatches(termCwd, cwd)) continue;
+    if (match) return null;            // 2+ matching terminals: ambiguous — never guess
+    match = terminal;
+  }
+  return match;
 }
 
 module.exports = { checkAct, open, focus, ACTIONS, CLASSES, PANEL_COMMAND };
