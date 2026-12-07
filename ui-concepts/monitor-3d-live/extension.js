@@ -210,6 +210,9 @@ function activate(context) {
   context.subscriptions.push(vscode.commands.registerCommand('wyardenMonitor.replay', () => view.pickReplay().catch(error => {
     void vscode.window.showWarningMessage('3D Monitor: the replay could not be opened (' + error.message + ').');
   })));
+  context.subscriptions.push(vscode.commands.registerCommand('wyardenMonitor.importReplay', () => view.importReplay().catch(error => {
+    void vscode.window.showWarningMessage('3D Monitor: the replay bundle could not be imported (' + error.message + ').');
+  })));
   context.subscriptions.push(vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, {
     async deserializeWebviewPanel(panel) { void refreshCollectors(); view.restore(panel); }
   }));

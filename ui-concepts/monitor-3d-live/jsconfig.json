@@ -42,6 +42,7 @@
     "lib/providers/gemini.js",
     "lib/providers/grok-config.js",
     "lib/providers/grok.js",
+    "lib/replay-export.js",
     "lib/replay-providers.js",
     "lib/replay.js",
     "lib/session-content.js",
