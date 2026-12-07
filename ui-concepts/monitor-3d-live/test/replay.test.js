@@ -522,3 +522,16 @@ test('MonitorView.pickReplay shows provider labels, passes agent to readReplay, 
   assert.equal(panels.length, 1);
   assert.ok(panels[0].webview.html.includes('id="replay-data"'));
 });
+
+test('module boundary: replay-providers exposes all five providers and replay keeps its public API', () => {
+  const providers = require('../lib/replay-providers.js');
+  const { AGENTS } = require('../lib/contract.js');
+  assert.deepEqual(Object.keys(providers.PROVIDERS).sort(), [...AGENTS].sort());
+  for (const agent of AGENTS) {
+    assert.equal(typeof providers.PROVIDERS[agent].scan, 'function', agent + ' scan');
+    assert.equal(typeof providers.PROVIDERS[agent].read, 'function', agent + ' read');
+  }
+  assert.equal(typeof providers.describeEntries, 'function');
+  for (const fn of ['listRecent', 'readReplay', 'liveSessionKeys']) assert.equal(typeof replay[fn], 'function', fn);
+  for (const n of ['LIST_MAX', 'RECORD_CAP', 'EVENTS_MAX', 'MAX_SUBS']) assert.ok(Number.isSafeInteger(replay[n]) && replay[n] > 0, n);
+});

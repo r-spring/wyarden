@@ -18,6 +18,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const contract = require('./contract.js');
+const { createAlertsState, initialAlertFields, DEFAULT_LONG_TURN_MS } = require('./hub-alerts-state.js');
 
 const { ALL, ELSEWHERE, LIMITS, VERSION } = contract;
 /** What follows its folder's name where a session with no owner is labelled: "notes · no window". */
@@ -29,11 +30,6 @@ const MAX_TAILS = 24;
 const MAX_FOLDERS = 64;             // folders one window may name
 const RANK = { 'sessions-file': 1, 'codex:app-server': 1, 'gemini:record': 1, process: 1, transcript: 2, hook: 3 };
 const COUNTING = /^(session|turn|wait)\./;       // the events that can change a chip's counts
-const MAX_ALERTS = 12;                           // waiting sessions, clashes and opt-in alerts told to the windows, each
-const HIGH_CONTEXT_ON = 0.85;                    // context usage ratio that raises a high-context alert
-const HIGH_CONTEXT_OFF = 0.70;                   // ratio below which the high-context alert clears (hysteresis)
-const FAIL_STREAK_MIN = 3;                       // consecutive failed tool/MCP calls that raise a failures alert
-const DEFAULT_LONG_TURN_MS = 120000;             // minimum turn duration (2 min) for a long-task-finished alert
 const STATUSES = new Set(['busy', 'idle', 'waiting']);
 const TITLE_MAX = 120;              // a session's tab title, as the list gives it
 
@@ -118,6 +114,7 @@ function createHubCore(options = {}) {
     wsPending = true;
     try { core.onWorkspacesPending(); } catch (error) { log('warn', 'onWorkspacesPending failed: ' + className(error)); }
   };
+  const alerts = createAlertsState({ models, sessions, longTurnMs, markWorkspaces });
 
   /* ---------- sessions ---------- */
 
@@ -161,10 +158,8 @@ function createHubCore(options = {}) {
     const s = {
       key, agent, session, cwd: null, cwdNorm: null, root: null, pid: null, status: undefined, waitingFor: undefined,
       procStart: undefined, transcript: null, configDir: null, best: null, hookSeen: false, lastAt: t, owners: [], model: '', effort: '',
-      context: 0, contextMax: 0, highContext: false,
-      failStreak: 0, failStreakSince: 0, lastFailedTool: '',
-      /** @type {number | null} */ busySince: null,
-      /** @type {{ at: number, durationMs: number } | null} */ lastLongDone: null,
+      context: 0, contextMax: 0,
+      ...initialAlertFields(),
       in: new Set(), dupes: new Set(), ended: false, cancelDrop: null, misses: 0
     };
     sessions.set(key, s);
@@ -269,25 +264,9 @@ function createHubCore(options = {}) {
     if (e.ev === 'session.start' || e.ev === 'session.info') {
       for (const k of ['model', 'effort']) if (typeof e[k] === 'string' && e[k]) s[k] = e[k];
       for (const k of COUNTS) if (Number.isSafeInteger(e[k])) s[k] = e[k];
-      if (s.context > 0 && s.contextMax > 0) {
-        const ratio = s.context / s.contextMax;
-        if (ratio >= HIGH_CONTEXT_ON) s.highContext = true;
-        else if (ratio < HIGH_CONTEXT_OFF) s.highContext = false;
-      } else {
-        s.highContext = false;
-      }
+      alerts.updateHighContext(s);
     }
-    let failedToolName = '';
-    if ((e.ev === 'tool.end' || e.ev === 'mcp.end') && e.ok === false) {
-      if (e.ev === 'mcp.end') failedToolName = e.server ? e.server + ' / ' + (e.tool || '') : (e.tool || '');
-      else if (typeof e.tool === 'string' && e.tool) failedToolName = e.tool;
-      else {
-        const all = models.get(ALL);
-        const call = all && all.sessions.get(s.key)?.calls.get(e.call);
-        const node = call && all.nodes.get(call.target);
-        if (node && typeof node.tool === 'string') failedToolName = node.tool;
-      }
-    }
+    const failedToolName = alerts.resolveFailedTool(s, e);
     // It speaks again: the drop is called off. A new name is not speaking.
     if (s.ended && e.ev !== 'session.end' && e.ev !== 'session.info') {
       s.ended = false;
@@ -299,33 +278,7 @@ function createHubCore(options = {}) {
     // Every start the hub delivers names the workspace, the normaliser's too.
     if (e.ev === 'session.start') { s.space = spaceOf(s); e.space = s.space; }
     const delivered = deliver(s, e, scopesOf(s));
-    if (delivered) {
-      if (e.ev === 'tool.end' || e.ev === 'mcp.end') {
-        const wasFailing = s.failStreak >= FAIL_STREAK_MIN;
-        if (e.ok === false && e.interrupted !== true && e.error !== 'interrupted') {
-          if (s.failStreak === 0) s.failStreakSince = et;
-          s.failStreak++;
-          s.lastFailedTool = String(failedToolName).slice(0, 80);
-          if (s.failStreak >= FAIL_STREAK_MIN) markWorkspaces();
-        } else if (e.ok === true) {
-          s.failStreak = 0; s.failStreakSince = 0; s.lastFailedTool = '';
-          if (wasFailing) markWorkspaces();
-        }
-      } else if (e.ev === 'turn.start') {
-        s.lastLongDone = null;
-        if (s.busySince === null) s.busySince = et;
-      } else if (e.ev === 'turn.end') {
-        const since = s.busySince;
-        s.busySince = null;
-        if (since !== null && e.outcome === 'done' && !e.asks && et - since >= longTurnMs) {
-          s.lastLongDone = { at: et, durationMs: et - since };
-        }
-      } else if (e.ev === 'session.end') {
-        s.busySince = null; s.lastLongDone = null;
-        s.failStreak = 0; s.failStreakSince = 0; s.lastFailedTool = '';
-        s.highContext = false;
-      }
-    }
+    if (delivered) alerts.onDelivered(s, e, et, failedToolName);
     if (e.ev === 'session.end' && !s.ended) endSession(s, t);
   }
   const hubEvent = (s, t, ev, src, extra) => onEvent(s, envelope(s, t, ev, src, extra), t);
@@ -606,81 +559,16 @@ function createHubCore(options = {}) {
     markWorkspaces();
   }
 
-  /** Whether a session waits for its owner, read from an owner's model first: `all` can overflow at 12 columns. */
-  function needsOwner(s) {
-    for (const scope of [...s.owners, ALL]) {
-      const model = models.get(scope);
-      const node = model && model.nodes.get('a:' + s.key);
-      if (node) return node.status === 'needs';
-    }
-    return false;
-  }
-  /** A waiting session, for the windows' alerts: who, why, since when, and which windows own it. */
-  function waitingEntry(s) {
-    for (const scope of [...s.owners, ALL]) {
-      const node = models.get(scope)?.nodes.get('a:' + s.key);
-      if (!node) continue;
-      const wait = node.wait || {};
-      return { key: s.key, agent: s.agent, why: wait.why || 'question', tool: String(wait.tool || '').slice(0, 80), since: wait.since || 0,
-        title: String(node.title || '').slice(0, 80), folder: String(node.root || '').slice(0, 80), owners: s.owners.slice(0, 8) };
-    }
-    return null;
-  }
-  /** Clean display metadata shared by session-level alerts: tab title, folder name, and workspace owners. */
-  function sessionMeta(s) {
-    for (const scope of [...s.owners, ALL]) {
-      const node = models.get(scope)?.nodes.get('a:' + s.key);
-      if (node) return {
-        title: String(node.title || '').slice(0, 80),
-        folder: String(node.root || '').slice(0, 80),
-        owners: s.owners.slice(0, 8)
-      };
-    }
-    return {
-      title: String(s.title || '').slice(0, 80),
-      folder: String((s.root && s.root.name) || '').slice(0, 80),
-      owners: s.owners.slice(0, 8)
-    };
-  }
-  /** Two sessions that wrote one file, for the windows' alerts: from the `all` model's clash arcs, newest last. */
-  function clashList() {
-    const all = models.get(ALL), out = [];
-    for (const arc of all.arcs.values()) {
-      const a = all.nodes.get(arc.a), b = all.nodes.get(arc.b);
-      const keys = [a?.owner, b?.owner].filter(k => typeof k === 'string' && sessions.has(k));
-      if (keys.length !== 2) continue;
-      out.push({ id: arc.id.slice(0, 600), sessions: keys, path: String(arc.paths[0] || '').slice(0, 300),
-        owners: [...new Set(keys.flatMap(k => sessions.get(k).owners))].slice(0, 8) });
-    }
-    return out.slice(-MAX_ALERTS);
-  }
   function workspaceList() {
-    const list = [], waiting = [], highContext = [], failing = [], longDone = [];
+    const list = [];
     let total = 0, totalNeeds = 0;
     const per = new Map(), elsewhere = { sessions: 0, needs: 0 };
+    const alertBuild = alerts.beginBuild();
     for (const s of sessions.values()) {
       if (s.ended) continue;
-      const needs = needsOwner(s);
+      const needs = alerts.needsOwner(s);
       total++; if (needs) totalNeeds++;
-      if (needs && waiting.length < MAX_ALERTS) { const entry = waitingEntry(s); if (entry) waiting.push(entry); }
-      if (s.highContext && s.context > 0 && s.contextMax > 0 && highContext.length < MAX_ALERTS) {
-        highContext.push({
-          key: s.key, agent: s.agent, context: s.context, contextMax: s.contextMax,
-          pct: Math.round(s.context * 100 / s.contextMax), ...sessionMeta(s)
-        });
-      }
-      if (s.failStreak >= FAIL_STREAK_MIN && failing.length < MAX_ALERTS) {
-        failing.push({
-          key: s.key, agent: s.agent, count: s.failStreak, tool: s.lastFailedTool,
-          since: s.failStreakSince, ...sessionMeta(s)
-        });
-      }
-      if (s.lastLongDone && longDone.length < MAX_ALERTS) {
-        longDone.push({
-          key: s.key, agent: s.agent, at: s.lastLongDone.at, durationMs: s.lastLongDone.durationMs,
-          ...sessionMeta(s)
-        });
-      }
+      alertBuild.visit(s, needs);
       // No window has its folder open: counted in the total, and apart for the `elsewhere` chip.
       if (!s.owners.length) { elsewhere.sessions++; if (needs) elsewhere.needs++; }
       for (const owner of s.owners) {
@@ -695,7 +583,7 @@ function createHubCore(options = {}) {
         folders: ws.folders.slice(0, 16).map(f => f.name) });
     }
     list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    return { list, total, totalNeeds, elsewhere, waiting, clashes: clashList(), highContext, failing, longDone };
+    return { list, total, totalNeeds, elsewhere, ...alertBuild.finish() };
   }
   function sendWorkspaces(w, built) {
     // `watching` false: no window shows a scope, the hub has not looked, and the counts are not known.

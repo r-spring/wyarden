@@ -1221,3 +1221,19 @@ test('Worktree grouping: longest matching open folder wins on commonNorm and wor
   h.core.detach('Main');
   assert.deepEqual(h.core.session('claude:d1').owners, [kParent], 'falls back to containing ancestor folder of commonNorm');
 });
+
+test('module boundary: hub-alerts-state encapsulates alert tracking and hub-core preserves its public API', () => {
+  const alertsState = require('../lib/hub-alerts-state.js');
+  const hubCore = require('../lib/hub-core.js');
+  assert.equal(typeof alertsState.createAlertsState, 'function');
+  assert.equal(typeof alertsState.initialAlertFields, 'function');
+  assert.equal(alertsState.MAX_ALERTS, 12);
+  assert.equal(alertsState.HIGH_CONTEXT_ON, 0.85);
+  assert.equal(alertsState.HIGH_CONTEXT_OFF, 0.70);
+  assert.equal(alertsState.FAIL_STREAK_MIN, 3);
+  assert.equal(alertsState.DEFAULT_LONG_TURN_MS, 120000);
+  assert.equal(typeof hubCore.createHubCore, 'function');
+  assert.equal(hubCore.MAX_SESSIONS, 500);
+  assert.equal(hubCore.MAX_DUPES, 500);
+  assert.equal(hubCore.MAX_TAILS, 24);
+});
