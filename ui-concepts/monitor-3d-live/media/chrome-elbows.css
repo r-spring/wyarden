@@ -240,12 +240,19 @@
 /* A narrow tab: no room for the column. The band's blocks and the rails stay. */
 @media (max-width: 640px) {
   :where([data-chrome="elbows"]) { --eb-top: 4px; }
-  :where([data-chrome="elbows"]) .bar { padding-left: 8px; }
+  :where([data-chrome="elbows"]) .bar { padding-inline: 6px; column-gap: 2px; }
   :where([data-chrome="elbows"]) .bar::before, :where([data-chrome="elbows"]) .bar::after { content: none; }
-  /* Closer lettering in the band's blocks, so that the title keeps a place at the left, as it does in any other theme. */
-  :where([data-chrome="elbows"]) .bar .group button { letter-spacing: 0; }
-  :where([data-chrome="elbows"]) #motion { padding-right: 6px; }
-  :where([data-chrome="elbows"]) #settings { width: 30px; padding-right: 4px; }
+  /* Closer lettering and padding in the narrow band's blocks so wide system fonts on Linux never clip look/theme names or overflow at 560 px. */
+  :where([data-chrome="elbows"]) .bar .group { gap: 3px; }
+  :where([data-chrome="elbows"]) .bar .seg { gap: 1px; }
+  :where([data-chrome="elbows"]) .bar .group button { font-size: 11px; letter-spacing: 0; }
+  :where([data-chrome="elbows"]) #look-prev, :where([data-chrome="elbows"]) #look-next, :where([data-chrome="elbows"]) #theme-prev, :where([data-chrome="elbows"]) #theme-next { width: 20px; font-size: 15px; }
+  :where([data-chrome="elbows"]) #look-name { flex-basis: 128px; width: 128px; padding: 0 5px; gap: 3px; }
+  :where([data-chrome="elbows"]) #theme-name { flex-basis: 114px; width: 114px; padding: 0 5px; gap: 3px; }
+  :where([data-chrome="elbows"]) .filter-toggle { padding: 0 5px; gap: 3px; }
+  :where([data-chrome="elbows"]) #motion { font-size: 10.5px; padding: 0 5px 0 12px; box-shadow: inset 4px 0 0 var(--eb-slate), inset 7px 0 0 var(--bg); }
+  :where([data-chrome="elbows"]) #motion[aria-pressed="true"] { box-shadow: inset 4px 0 0 var(--ink), inset 7px 0 0 var(--bg); }
+  :where([data-chrome="elbows"]) #settings { width: 28px; padding-right: 4px; }
   :where([data-chrome="elbows"]) .scopes { padding-left: 8px; }
   :where([data-chrome="elbows"]) .scopes::before { background: linear-gradient(to right, var(--eb-frost) 0 44px, var(--bg) 0 48px, var(--eb-brass) 0 108px, var(--bg) 0 112px, var(--eb-steel) 0) left bottom / 100% var(--eb-rail) no-repeat; }
   :where([data-chrome="elbows"]) .scopes .group-name { position: static; width: auto; height: 24px; padding: 0 6px 0 10px; border-radius: 0; background: var(--eb-cut-tl), var(--eb-frost); line-height: 24px; transform: translateY(-2px); }
