@@ -1241,6 +1241,7 @@ const PROVIDERS = Object.freeze({
 module.exports = {
   PROVIDERS,
   describeEntries,
+  antigravityRowCwd,
   scanClaude,
   scanCodex,
   scanGrok,

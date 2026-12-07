@@ -671,3 +671,35 @@ test('heldSessions: each session a Codex, Grok Build or Antigravity process hold
   assert.equal(holder('claude', ID, proc), undefined);
   assert.deepEqual(heldSessions(path.join(proc, 'none')), []);
 });
+
+test('Windows: the Antigravity conversations whose presence lock is held, with the folder their transcript names', () => {
+  const os = require('node:os'), path = require('node:path');
+  const { heldSessions } = require('../lib/procs.js');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wy-held-'));
+  try {
+    const root = path.join(home, '.gemini', 'antigravity');
+    fs.mkdirSync(path.join(root, 'presence'), { recursive: true });
+    for (const id of ['open-1', 'closed-1', 'open-2']) fs.writeFileSync(path.join(root, 'presence', id + '.lock'), '');
+    fs.writeFileSync(path.join(root, 'presence', 'not a lock.txt'), '');
+    const work = path.join(home, 'work', 'repo');
+    const logs = path.join(root, 'brain', 'open-1', '.system_generated', 'logs');
+    fs.mkdirSync(logs, { recursive: true });
+    fs.writeFileSync(path.join(logs, 'transcript_full.jsonl'), [
+      JSON.stringify({ type: 'USER_INPUT', content: 'hello' }),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'read_file', args: { Path: path.join(work, 'README.md') } }] }),
+      '{"cut off'
+    ].join('\n'));
+    const looked = [];
+    const isHeld = file => { looked.push(path.basename(file)); return !file.includes('closed'); };
+    const found = heldSessions(undefined, { platform: 'win32', home, isHeld }).sort((a, b) => a.session.localeCompare(b.session));
+    assert.deepEqual(found, [
+      { agent: 'antigravity', session: 'open-1', held: true, cwd: work },
+      { agent: 'antigravity', session: 'open-2', held: true }
+    ], 'a free lock is a closed conversation; one with no transcript yet has no folder');
+    assert.deepEqual(looked.sort(), ['closed-1.lock', 'open-1.lock', 'open-2.lock']);
+    looked.length = 0;
+    heldSessions(undefined, { platform: 'win32', home, isHeld });
+    assert.deepEqual(looked.sort(), ['open-1.lock', 'open-2.lock'], 'a lock just found free is not read again at once');
+    assert.deepEqual(heldSessions(undefined, { platform: 'win32', home: path.join(home, 'none'), isHeld }), [], 'no Antigravity: none');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});

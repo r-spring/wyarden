@@ -619,6 +619,27 @@ test('a Grok Build or Antigravity session its hooks spoke for is not ended when 
   assert.deepEqual(h.records('A').filter(e => e.ev === 'session.end').map(e => e.src), ['hub:silent']);
 });
 
+test('an Antigravity conversation whose lock is held (Windows: no pid) stays while held and goes when let go', () => {
+  const h = harness();
+  h.win('A', [P], contract.ALL);
+  const held = [{ agent: 'antigravity', session: 'w1', cwd: P, held: true }];
+  h.core.setLiveSessions(held, h.clock.now(), 'antigravity');
+  assert.deepEqual(h.records('A').filter(e => e.ev === 'session.start').map(e => [e.session, e.src]), [['w1', 'process']]);
+  h.core.ingest({ agent: 'antigravity', session: 'w1', cwd: P, events: [{ ev: 'turn.start' }] });
+  h.clock.add(contract.LIMITS.silentMs * 2);
+  h.core.setLiveSessions(held, h.clock.now(), 'antigravity');
+  h.core.sweep(h.clock.now());
+  assert.equal(h.core.status().sessions.shown, 1, 'held, though its hooks are silent: it stays');
+  for (let i = 0; i < 3; i++) h.core.setLiveSessions([], h.clock.now(), 'antigravity');
+  assert.equal(h.records('A').filter(e => e.ev === 'session.end').length, 0, 'its hooks spoke: the silence rule decides again');
+  h.core.sweep(h.clock.now());
+  assert.deepEqual(h.records('A').filter(e => e.ev === 'session.end').map(e => e.src), ['hub:silent']);
+  // One no hook spoke for ends as soon as its lock is let go.
+  h.core.setLiveSessions([{ agent: 'antigravity', session: 'w2', cwd: P, held: true }], h.clock.now(), 'antigravity');
+  for (let i = 0; i < 3; i++) h.core.setLiveSessions([], h.clock.now(), 'antigravity');
+  assert.deepEqual(h.records('A').filter(e => e.ev === 'session.end' && e.session === 'w2').map(e => e.src), ['hub:gone']);
+});
+
 test('The 30-minute silence rule ends a session with no pid (hub:silent)', () => {
   const h = harness();
   h.win('A', [P], 'all');

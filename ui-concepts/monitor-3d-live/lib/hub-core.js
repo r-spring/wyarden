@@ -156,7 +156,8 @@ function createHubCore(options = {}) {
   function makeSession(agent, session, key, t) {
     while (sessions.size >= MAX_SESSIONS) evictOne();
     const s = {
-      key, agent, session, cwd: null, cwdNorm: null, root: null, pid: null, status: undefined, waitingFor: undefined,
+      // `held`: a lock of the session's is held, its process unknown (Antigravity on Windows): it stands for `pid`.
+      key, agent, session, cwd: null, cwdNorm: null, root: null, pid: null, held: false, status: undefined, waitingFor: undefined,
       procStart: undefined, transcript: null, configDir: null, best: null, hookSeen: false, lastAt: t, owners: [], model: '', effort: '',
       context: 0, contextMax: 0,
       ...initialAlertFields(),
@@ -356,6 +357,7 @@ function createHubCore(options = {}) {
       // The file keeps the cwd the session started in; a hook's is the one it works in now.
       if (!(s.hookSeen && s.cwd)) setCwd(s, item.cwd, item.root);
       if (Number.isInteger(item.pid) && item.pid > 0) s.pid = item.pid;
+      if (byProcess && item.held === true) s.held = true;
       if (typeof item.procStart === 'string' && /^\d{1,40}$/.test(item.procStart)) s.procStart = item.procStart;
       if (keptCwd(item.transcript)) s.transcript = item.transcript;
       if (keptCwd(item.configDir)) s.configDir = item.configDir;
@@ -390,10 +392,10 @@ function createHubCore(options = {}) {
         if (s.hookSeen || !Array.isArray(surveyed)) continue;
       } else if (byRecord) {
         if (s.hookSeen) continue;               // its collector's SessionEnd, or the silence rule, ends it
-      } else if (s.pid == null) continue;
+      } else if (s.pid == null && !s.held) continue;
       if (++s.misses < goneAfter) continue;
       // No process holds its file now. One its hooks have spoken for may only have closed the file: the silence rule decides again.
-      if (byProcess && s.hookSeen) { s.pid = null; continue; }
+      if (byProcess && s.hookSeen) { s.pid = null; s.held = false; continue; }
       hubEvent(s, t, 'session.end', 'hub:gone', { reason: 'gone' });
     }
   };
@@ -441,11 +443,11 @@ function createHubCore(options = {}) {
     }
     return true;
   };
-  /** The 30-minute silence rule, for sessions no process id watches. Run from the discovery timer. */
+  /** The 30-minute silence rule, for sessions no process id or held lock watches. Run from the discovery timer. */
   core.sweep = function sweep(time) {
     const t = Number.isFinite(time) ? time : now();
     for (const s of [...sessions.values()]) {
-      if (s.ended || s.pid != null || t - s.lastAt < silentMs) continue;
+      if (s.ended || s.pid != null || s.held || t - s.lastAt < silentMs) continue;
       hubEvent(s, t, 'session.end', 'hub:silent', { reason: 'silent' });
     }
   };
