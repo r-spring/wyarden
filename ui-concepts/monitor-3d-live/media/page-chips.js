@@ -83,6 +83,32 @@ window.MonitorPageChips = function (P) {
       if (chip.button.title !== title) chip.button.title = title;
     }
     rovingTabs();
+    renderEnvBadge();
+  }
+  /* Subtle pill beside the workspace chips when the extension runs on a remote host (WSL, SSH, Container, etc.).
+     Omitted completely on local windows so the bar stays unchanged. */
+  let envBadge = null;
+  function renderEnvBadge() {
+    const raw = state.hub && state.hub.hostEnv && typeof state.hub.hostEnv.label === 'string' ? state.hub.hostEnv.label.trim() : '';
+    const label = raw.slice(0, 40);
+    if (!label) {
+      if (envBadge) { envBadge.remove(); envBadge = null; }
+      return;
+    }
+    const parent = chips.parentElement;
+    if (!envBadge) {
+      envBadge = el('span', 'env-badge');
+      envBadge.setAttribute('role', 'note');
+    }
+    if (parent) {
+      if (envBadge.parentElement !== parent) parent.insertBefore(envBadge, chips.nextSibling);
+    } else if (envBadge.parentElement !== chips) {
+      chips.appendChild(envBadge);
+    }
+    setText(envBadge, label);
+    const tip = 'Running in ' + label + ' — shows sessions on this remote host. Local editor windows use a separate hub.';
+    if (envBadge.title !== tip) envBadge.title = tip;
+    if (envBadge.getAttribute('aria-label') !== tip) envBadge.setAttribute('aria-label', tip);
   }
   /** One tab stop for the whole toolbar: the chip shown, else the first. Arrow keys move between chips. */
   function rovingTabs() {
@@ -113,5 +139,5 @@ window.MonitorPageChips = function (P) {
     state.pendingTimer = null; state.pending = '';
   }
 
-  return { renderChips, clearPending, workspaceList };
+  return { renderChips, clearPending, workspaceList, renderEnvBadge };
 };

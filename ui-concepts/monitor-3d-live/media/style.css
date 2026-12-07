@@ -106,6 +106,10 @@ button:disabled { opacity: .5; cursor: default; }
 .chip-count { flex: none; min-width: 18px; padding: 0 5px; border-radius: 8px; background: color-mix(in srgb, var(--line) 45%, transparent); color: var(--ink); text-align: center; font-variant-numeric: tabular-nums; }
 .chip-needs { flex: none; color: var(--needs); font-weight: 600; white-space: nowrap; }
 .chip-note { flex: none; color: var(--muted); font-style: italic; white-space: nowrap; }
+/* Remote host indicator (WSL, SSH, Container, etc.): shown beside the workspace chips only in remote windows. */
+.env-badge { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid var(--line); border-radius: 10px;
+  background: color-mix(in srgb, var(--line) 22%, var(--panel)); color: var(--muted); font-size: 10px; font-weight: 600; line-height: 18px; letter-spacing: .04em;
+  white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; cursor: default; user-select: none; }
 
 .work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(305px, 35vw, 520px); }
 .side { background: var(--panel); min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }

@@ -111,6 +111,31 @@ function fillTemplate(template, values) {
 const validScope = scope => scope === C.ALL || scope === C.ELSEWHERE || (typeof scope === 'string' && /^[0-9a-f]{12}$/.test(scope));
 const count = value => Number.isSafeInteger(value) && value >= 0;
 
+const REMOTE_LABELS = Object.freeze({
+  wsl: 'WSL',
+  'ssh-remote': 'SSH',
+  'dev-container': 'Container',
+  'attached-container': 'Container',
+  codespaces: 'Codespaces',
+  tunnel: 'Tunnel'
+});
+const REMOTE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
+/** Sanitize vscode.env.remoteName (alphanumeric/hyphen/underscore, max 24 chars); '' when local or invalid. */
+function cleanRemoteName(remoteName) {
+  if (typeof remoteName !== 'string') return '';
+  const trimmed = remoteName.trim();
+  if (!trimmed || !REMOTE_NAME.test(trimmed)) return '';
+  return trimmed.slice(0, 24);
+}
+/** Concise human label for vscode.env.remoteName, or '' for a local editor window. */
+function remoteLabel(remoteName) {
+  const clean = cleanRemoteName(remoteName);
+  if (!clean) return '';
+  const lower = clean.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(REMOTE_LABELS, lower)) return REMOTE_LABELS[lower];
+  return 'Remote (' + clean + ')';
+}
+
 class MonitorView {
   /**
    * deps.client        the hub client of this window
@@ -514,7 +539,11 @@ class MonitorView {
     };
   }
   sendHub() {
-    this.post({ type: 'hub', state: this.hubState, role: this.deps.client.role || 'client', collectors: this.deps.collectors() });
+    const message = { type: 'hub', state: this.hubState, role: this.deps.client.role || 'client', collectors: this.deps.collectors() };
+    const remote = cleanRemoteName(this.deps.remoteName);
+    const label = remote ? remoteLabel(remote) : '';
+    if (label) message.hostEnv = { remote, label };
+    this.post(message);
   }
   /** The editor's light or dark: until the owner picks a theme for a look, it picks among the look's three. */
   sendLook() {
@@ -606,4 +635,4 @@ class MonitorView {
   }
 }
 
-module.exports = { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, SCOPE_KEY, THEMES_SETTING, RENAMED_THEMES, TIME_SETTING, TIME_CHOICES, ALERT_SETTING, ALERT_CHOICES, policy, fillTemplate, validScope, checkThemeEdit, checkThemeColours, checkSetting };
+module.exports = { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, SCOPE_KEY, THEMES_SETTING, RENAMED_THEMES, TIME_SETTING, TIME_CHOICES, ALERT_SETTING, ALERT_CHOICES, policy, fillTemplate, validScope, checkThemeEdit, checkThemeColours, checkSetting, remoteLabel };

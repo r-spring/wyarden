@@ -153,6 +153,7 @@
     const told = () => { const c = collectorState(selected?.kind); return (c?.state || '') + (c?.silent ? ' silent' : ''); };
     const last = told();
     state.hub = message;
+    renderEnvBadge();
     renderStatus();
     if (selected?.cls === 'agent' && told() !== last) renderInspector();
   };
@@ -319,7 +320,7 @@
 
   /* ---------- workspace chips: a filter on what is shown, chosen by the hub's next snapshot (page-chips.js) ---------- */
 
-  const { renderChips, clearPending, workspaceList } = Object.assign(P, window.MonitorPageChips(P));
+  const { renderChips, clearPending, workspaceList, renderEnvBadge } = Object.assign(P, window.MonitorPageChips(P));
 
   /* ---------- the status line and the empty scene: text only, from the host's messages ---------- */
 

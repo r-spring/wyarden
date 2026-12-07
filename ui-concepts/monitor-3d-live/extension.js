@@ -24,7 +24,7 @@ const install = require('./lib/install.js');
 const collectors = require('./lib/collectors.js');
 const procs = require('./lib/procs.js');
 const thinkingRecords = require('./lib/thinking-records.js');
-const { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, THEMES_SETTING, TIME_SETTING, ALERT_SETTING } = require('./lib/view.js');
+const { MonitorView, VIEW_TYPE, LEGACY_VIEW_TYPE, THEMES_SETTING, TIME_SETTING, ALERT_SETTING, remoteLabel } = require('./lib/view.js');
 const alerts = require('./lib/alerts.js');
 const actions = require('./lib/actions.js');
 
@@ -90,7 +90,9 @@ function activate(context) {
     if (answer === 'Open Status') await vscode.commands.executeCommand('wyardenMonitor.status');
   }
   const view = new MonitorView(vscode, context, {
-    client, folders, collectors: () => collectorsNow, log: message => log('view', message),
+    client, folders, collectors: () => collectorsNow,
+    remoteName: typeof vscode.env.remoteName === 'string' ? vscode.env.remoteName : '',
+    log: message => log('view', message),
     // For a double-click on a session: its own file, then its process's ancestors, read only then.
     // Claude Code's own file names the process. The other tools have none: theirs is the process holding the session's file open.
     session: key => {
@@ -148,12 +150,14 @@ function activate(context) {
   let barText = '';
   function showBar() {
     const f = view.figures();
+    const envLabel = remoteLabel(vscode.env.remoteName);
     // Sessions are counted only while a monitor is open somewhere: with none open the hub is not looking,
     // and "0 live sessions" would be a guess. So the count, and the bell, are shown only when it is a count.
     bar.text = '$(pulse) 3D Monitor' + (f.counted && f.needs ? ' $(bell) ' + f.needs : '');
-    barText = view.hubState !== 'up' ? 'Wyarden 3D Monitor: the hub is ' + (view.hubState === 'blocked' ? 'blocked: another program holds its port' : 'starting')
+    const baseText = view.hubState !== 'up' ? 'Wyarden 3D Monitor: the hub is ' + (view.hubState === 'blocked' ? 'blocked: another program holds its port' : 'starting')
       : 'Wyarden 3D Monitor: ' + f.windows + ' open workspace' + (f.windows === 1 ? '' : 's') +
         (f.counted ? ', ' + f.sessions + ' live session' + (f.sessions === 1 ? '' : 's') : '') + '. Click to open.';
+    barText = envLabel ? '[' + envLabel + '] ' + baseText + ' — shows sessions on this remote host.' : baseText;
     const tip = new vscode.MarkdownString(barText + '\n\n---\n\n' + menu, true);
     tip.isTrusted = { enabledCommands: commands.map(c => c.command) };   // only these links run, not any command:
     bar.tooltip = tip;
@@ -318,8 +322,12 @@ function activate(context) {
 
   context.subscriptions.push(vscode.commands.registerCommand('wyardenMonitor.status', async () => {
     const states = await refreshCollectors();
+    const envLabel = remoteLabel(vscode.env.remoteName);
     out.appendLine('');
     out.appendLine('Editor: ' + vscode.env.appName + ' ' + vscode.version + ' on ' + process.platform + (vscode.env.remoteName ? ' (remote: ' + vscode.env.remoteName + ')' : ''));
+    if (envLabel) {
+      out.appendLine('Host environment: ' + envLabel + ' (' + vscode.env.remoteName.trim() + ') — this monitor observes sessions inside this remote host\'s loopback hub; local editor windows run their own hub.');
+    }
     out.appendLine('Hub: ' + view.hubState + (client.role ? ', this window is the ' + client.role : '') + ', port ' + hub.port);
     for (const provider of providerIds) {
       const c = states[provider];
