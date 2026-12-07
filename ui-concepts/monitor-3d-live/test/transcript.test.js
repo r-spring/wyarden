@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { createTail, READ_CAP, MAX_OPEN } = require('../lib/transcript.js');
+const { createTail, followFile, READ_CAP, MAX_OPEN } = require('../lib/transcript.js');
 
 const FIX = path.join(__dirname, 'fixtures', 'transcript');
 const SID = '11111111-2222-4333-8444-555555555555';
@@ -488,4 +488,65 @@ test('close() frees what is held; a poll after it gives nothing', t => {
   assert.equal(tail.open, 0);
   append(file, result('toolu_1', false));
   assert.deepEqual(tail.poll(), []);
+});
+
+test('followFile stat check (size + mtimeMs): skips open when unchanged, handles coarse mtime on append/shrink, detects same-size rewrite, respects from, and leaks zero fds', t => {
+  const file = path.join(tmp(t), 'stat.jsonl');
+  const firstLine = use('toolu_A', 'Read');
+  fs.writeFileSync(file, firstLine);
+  const fixedSec = Math.floor(Date.now() / 1000) - 10;
+  fs.utimesSync(file, fixedSec, fixedSec);
+  const initialMtime = fs.statSync(file).mtimeMs;
+
+  const real = { open: fs.openSync, read: fs.readSync, close: fs.closeSync };
+  let opens = 0, closes = 0, failNextRead = false;
+  fs.openSync = (...a) => { opens++; return real.open(...a); };
+  fs.readSync = (...a) => { if (failNextRead) { failNextRead = false; const e = new Error('io'); e.code = 'EIO'; throw e; } return real.read(...a); };
+  fs.closeSync = (...a) => { closes++; return real.close(...a); };
+  t.after(() => { fs.openSync = real.open; fs.readSync = real.read; fs.closeSync = real.close; });
+
+  const tail = followFile(file, {});
+  assert.deepEqual(brief(tail.poll()), ['PreToolUse toolu_A Read']);
+  assert.equal(opens, 1); assert.equal(closes, 1);
+  for (let i = 0; i < 5; i++) assert.deepEqual(tail.poll(), []);
+  assert.equal(opens, 1, 'unchanged size and mtimeMs skip openSync');
+
+  // Coarse mtime resolution: append while mtimeMs stays identical.
+  append(file, result('toolu_A', false));
+  fs.utimesSync(file, fixedSec, fixedSec);
+  assert.equal(fs.statSync(file).mtimeMs, initialMtime);
+  assert.deepEqual(brief(tail.poll()), ['PostToolUse toolu_A Read']);
+  assert.equal(opens, 2); assert.equal(closes, 2);
+
+  // Coarse mtime resolution: shrink/truncate while mtimeMs stays identical.
+  const lineB = use('toolu_B', 'Glob');
+  fs.writeFileSync(file, lineB);
+  fs.utimesSync(file, fixedSec, fixedSec);
+  assert.equal(fs.statSync(file).mtimeMs, initialMtime);
+  assert.deepEqual(brief(tail.poll()), ['PreToolUse toolu_B Glob']);
+  assert.equal(opens, 3); assert.equal(closes, 3);
+
+  // Rewritten in-place to the exact same byte length with a newer mtimeMs.
+  const lineC = use('toolu_C', 'Glob');
+  assert.equal(Buffer.byteLength(lineC), Buffer.byteLength(lineB));
+  fs.writeFileSync(file, lineC);
+  fs.utimesSync(file, fixedSec + 5, fixedSec + 5);
+  const rewritten = tail.poll();
+  assert.deepEqual(brief(rewritten), ['PostToolUse toolu_B Glob', 'PreToolUse toolu_C Glob']);
+  assert.equal(rewritten[0]._wy.lost, true);
+  assert.equal(opens, 4); assert.equal(closes, 4);
+
+  // Read failure closes the fd cleanly in finally and retries on next poll.
+  append(file, result('toolu_C', false));
+  failNextRead = true;
+  assert.deepEqual(tail.poll(), []);
+  assert.equal(opens, 5); assert.equal(closes, 5, 'fd closed despite readSync throw');
+  assert.deepEqual(brief(tail.poll()), ['PostToolUse toolu_C Glob']);
+  assert.equal(opens, 6); assert.equal(closes, 6);
+
+  // Opening with `from` at current EOF skips initial open and does not replay.
+  const exact = followFile(file, { from: fs.statSync(file).size });
+  assert.deepEqual(exact.poll(), []);
+  assert.equal(opens, 6); assert.equal(closes, 6);
+  tail.close(); exact.close();
 });

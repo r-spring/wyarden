@@ -79,6 +79,8 @@ function followFile(file, { session, cwd, lookback = 262144, replay = 150, agent
   const replayMax = Number.isInteger(replay) && replay >= 0 ? replay : 150;
   const given = Number.isSafeInteger(from) && from >= 0;
   let pos = given ? from : 0;  // offset of the next byte to read
+  let lastSize = -1;           // size and mtime of the last completed poll
+  let lastMtimeMs = -1;
   let carry = null;            // bytes after the last newline read: the start of an unfinished line
   let discarding = false;      // the bytes up to the next newline belong to a line that cannot be used
   let first = !given;
@@ -275,14 +277,21 @@ function followFile(file, { session, cwd, lookback = 262144, replay = 150, agent
     try {
       const st = fs.statSync(file, { throwIfNoEntry: false });
       if (!st || !st.isFile()) return [];   // not written yet: it may appear later
-      const size = st.size;
-      if (first) return restart(size);
-      if (size === pos) return [];
-      if (size < pos) return restart(size); // shrank: rewritten, so read again from its end
-      if (size - pos > cap) { tail.jumps++; return restart(size); }
+      const size = st.size, mtimeMs = st.mtimeMs;
+      if (!Number.isFinite(size) || size < 0) return [];
+      const sameTime = !Number.isFinite(mtimeMs) || mtimeMs === lastMtimeMs;
+      const done = out => { lastSize = pos; if (Number.isFinite(mtimeMs)) lastMtimeMs = mtimeMs; return out; };
+      if (first) return done(restart(size));
+      if (size === pos && (lastSize === -1 || (size === lastSize && sameTime))) {
+        lastSize = size;
+        if (Number.isFinite(mtimeMs)) lastMtimeMs = mtimeMs;
+        return [];
+      }
+      if (size <= pos) return done(restart(size)); // shrank or rewritten at same size: read again from its end
+      if (size - pos > cap) { tail.jumps++; return done(restart(size)); }
       const buf = readRange(pos, size - pos);
       pos += buf.length;
-      return follow(takeLines(buf));
+      return done(follow(takeLines(buf)));
     } catch {
       return [];                            // busy, locked or gone for a moment: the next poll tries again
     }
@@ -290,6 +299,8 @@ function followFile(file, { session, cwd, lookback = 262144, replay = 150, agent
 
   function close() {
     closed = true;
+    lastSize = -1;
+    lastMtimeMs = -1;
     open.clear();
     carry = null;
   }

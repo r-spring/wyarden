@@ -41,9 +41,14 @@ const STUCK_BYTES = 4 * 1024 * 1024;        // a window this far behind that mak
 const MAX_BACKLOG_BYTES = 32 * 1024 * 1024; // a window this far behind is closed at once: the hub's memory
 const WRITE_PIECE = 256 * 1024;
 const TAIL_LOOKBACK = 2 * 1024 * 1024;
+const TAIL_FALLBACK_MS = 2000;
+const WATCH_DEBOUNCE_MS = 25;
+const FACTS_WATCH_MS = 1000;
 const NONCE_MS = 30 * 1000;           // how far a control request's own time may be from the hub's
 const NOT_FOUND = 'Not found\n';
 const className = error => (error && error.constructor && error.constructor.name) || typeof error;
+const localFile = file => typeof file === 'string' && file.length > 0 && file.length <= contract.MAX_PATH &&
+  !file.includes('\0') && contract.isAbsolute(file) && !contract.isNetworkPath(file);
 
 /** The real module for each source, or null when it is missing or fails to load: that source is then off. */
 function loadDeps(given) {
@@ -93,10 +98,13 @@ function startHub(options = {}) {
       ? (level, message) => { try { options.log(level, message); } catch { /* a logger never stops the hub */ } }
       : () => {};
     const timings = Object.assign({}, TIMINGS, options.timings);
+    const explicitTailMs = !!(options.timings && Number.isFinite(options.timings.tailMs));
+    const fallbackTailMs = explicitTailMs ? timings.tailMs : Math.max(timings.tailMs, TAIL_FALLBACK_MS);
     const limits = Object.assign({ body: LIMITS.body, stuckBytes: STUCK_BYTES, maxBacklogBytes: MAX_BACKLOG_BYTES }, options.limits);
     const userHome = typeof options.userHome === 'string' ? options.userHome : os.homedir();
     const env = options.env && typeof options.env === 'object' ? options.env : process.env;
     const { deps, off } = loadDeps(options.deps);
+    const watchFn = deps.watch === null ? null : typeof deps.watch === 'function' ? deps.watch : fs.watch;
     if (deps.claudeConfigDirs === null || deps.liveClaudeSessions === null) {
       for (const k of ['claudeConfigDirs', 'liveClaudeSessions']) if (!off.includes(k)) off.push(k);
     }
@@ -144,8 +152,8 @@ function startHub(options = {}) {
     const conns = new Map();         // window id -> {res, pending, id}
     const actions = new Map();       // relay id -> request and its candidate editor connections
     const sockets = new Set();
-    const tails = new Map();         // session key -> tail
-    let flushQueued = false, closing = false, discoveryTimer = null, tailTimer = null;
+    const tails = new Map();         // session key -> { key, file, tail, watcher, debounce, watched, watchRetry, watchFailed, lastPollAt }
+    let flushQueued = false, closing = false, discoveryTimer = null, tailTimer = null, tailTimerMs = 0;
     let api = null, byeWhy;          // what startHub gives back, once it listens; why the windows are told bye
     let wsCancel = null, lastWsFlush = 0;
 
@@ -303,20 +311,22 @@ function startHub(options = {}) {
         }
       }
       try { core.sweep(t); } catch (error) { log('warn', 'the silence rule failed: ' + className(error)); }
-      if (factReaders && !factsRunning && t >= nextFacts) {
-        nextFacts = t + FACTS_EVERY_MS; factsRunning = true;
-        readFactsOnce().catch(() => { /* looked at again next time */ }).finally(() => { factsRunning = false; });
+      if (core.needsDiscovery()) {
+        for (const entry of openTails(reconcileTails())) drain(entry.tail, entry);
+        syncTailCadence();
+        core.setInfo({ tails: tails.size });
       }
+      triggerFacts(t, true);
     };
     /* ---------- each session's model and effort: one record at a time, read again only when it changed ---------- */
     const FACTS_EVERY_MS = 10000, RECORD_AGAIN_MS = 60000;
     const records = new Map();              // session key -> { file, at (when it was looked for), stamp (size and time last read) }
-    let factsRunning = false, nextFacts = 0;
+    let factsRunning = false, nextFacts = 0, lastWatchFactsAt = -Infinity;
     const readFactsOnce = async () => {
       const targets = core.factTargets(), live = new Set(targets.map(x => x.key));
       for (const key of [...records.keys()]) if (!live.has(key)) records.delete(key);
       // The pass before a window's first snapshot has no target yet: the next pass looks, not the one ten seconds on.
-      if (!targets.length) nextFacts = 0;
+      if (!targets.length) { nextFacts = 0; lastWatchFactsAt = -Infinity; }
       for (const x of targets) {
         if (closing) return;
         let r = records.get(x.key);
@@ -337,8 +347,89 @@ function startHub(options = {}) {
         if (!core.setInstructions(x.key, loaded, Date.now())) r.loaded = null;   // no root to write a path from yet: read again when the record changes
       }
     };
+    const triggerFacts = (t, periodic) => {
+      if (closing || !factReaders || factsRunning) return;
+      if (periodic) { if (t < nextFacts) return; }
+      else {
+        if (t - lastWatchFactsAt < FACTS_WATCH_MS) return;
+        lastWatchFactsAt = t;
+      }
+      nextFacts = t + FACTS_EVERY_MS; factsRunning = true;
+      readFactsOnce().catch(() => { /* looked at again next time */ }).finally(() => { factsRunning = false; });
+    };
     const targetsNow = () => {
       try { return core.tailTargets(); } catch (error) { log('warn', 'tail targets failed: ' + className(error)); return []; }
+    };
+    const desiredTailMs = () => {
+      if (explicitTailMs || !tails.size) return timings.tailMs;
+      for (const entry of tails.values()) if (!entry.watched) return timings.tailMs;
+      return fallbackTailMs;
+    };
+    const syncTailCadence = () => {
+      if (closing || !discoveryTimer) return;
+      const wantMs = desiredTailMs();
+      if (tailTimer && tailTimerMs === wantMs) return;
+      if (tailTimer) clearInterval(tailTimer);
+      tailTimerMs = wantMs;
+      tailTimer = setInterval(pollTails, wantMs);
+      tailTimer.unref();
+    };
+    const closeEntry = entry => {
+      if (!entry) return;
+      if (entry.debounce) { clearTimeout(entry.debounce); entry.debounce = null; }
+      if (entry.watcher) {
+        const watcher = entry.watcher;
+        entry.watcher = null;
+        try { watcher.close(); } catch { /* gone already */ }
+      }
+      entry.watched = false;
+      if (entry.tail) { try { entry.tail.close(); } catch { /* gone already */ } }
+    };
+    const reconcileTails = () => {
+      const targets = targetsNow();
+      const byKey = new Map(targets.map(x => [x.key, x]));
+      for (const [key, entry] of [...tails]) {
+        const target = byKey.get(key);
+        if (!target || target.transcript !== entry.file) { tails.delete(key); closeEntry(entry); }
+      }
+      return targets;
+    };
+    const attachWatch = entry => {
+      if (entry.watched || entry.watchFailed || !watchFn || !localFile(entry.file)) return;
+      try {
+        const watcher = watchFn(entry.file, () => {
+          if (closing || tails.get(entry.key) !== entry) return;
+          if (entry.debounce) clearTimeout(entry.debounce);
+          entry.debounce = setTimeout(() => {
+            entry.debounce = null;
+            if (closing || tails.get(entry.key) !== entry) return;
+            drain(entry.tail, entry);
+            triggerFacts(Date.now(), false);
+          }, WATCH_DEBOUNCE_MS);
+          entry.debounce.unref?.();
+        });
+        if (!watcher || typeof watcher.close !== 'function') { entry.watchFailed = true; return; }
+        entry.watcher = watcher;
+        entry.watched = true;
+        entry.watchRetry = false;
+        watcher.unref?.();
+        if (typeof watcher.on === 'function') {
+          watcher.on('error', () => {
+            if (entry.watcher !== watcher) return;
+            if (entry.debounce) { clearTimeout(entry.debounce); entry.debounce = null; }
+            entry.watcher = null;
+            entry.watched = false;
+            entry.watchFailed = true;
+            try { watcher.close(); } catch { /* gone already */ }
+            syncTailCadence();
+          });
+        }
+      } catch (error) {
+        entry.watcher = null;
+        entry.watched = false;
+        if (error && error.code === 'ENOENT') entry.watchRetry = true;
+        else entry.watchFailed = true;
+      }
     };
     /** A tail for each target that has none, within the cap. Returns the new ones. */
     const openTails = targets => {
@@ -349,28 +440,38 @@ function startHub(options = {}) {
         // Real transcripts hold large request lines: 256 KB reached back only a few calls.
         try {
           const tail = deps.createTail(target.transcript, { session: target.session, cwd: target.cwd, lookback: TAIL_LOOKBACK });
-          tails.set(target.key, tail); fresh.push(tail);
+          const entry = { key: target.key, file: target.transcript, tail, watcher: null, debounce: null, watched: false, watchRetry: false, watchFailed: false, lastPollAt: 0 };
+          tails.set(target.key, entry);
+          attachWatch(entry);
+          fresh.push(entry);
         } catch (error) { log('warn', 'a transcript tail cannot start: ' + className(error)); }
       }
       return fresh;
     };
-    const drain = tail => {
+    const drain = (tail, entry) => {
       let payloads = [];
       try { payloads = tail.poll() || []; } catch (error) { log('warn', 'a transcript poll failed: ' + className(error)); }
+      if (entry) entry.lastPollAt = Date.now();
       for (const payload of payloads) {
         try { core.ingest(payload, { source: 'transcript', t: Date.now() }); } catch (error) { log('warn', 'a transcript payload failed: ' + className(error)); }
       }
     };
     const pollTails = () => {
       if (closing) return;
-      const targets = targetsNow();
-      const want = new Set(targets.map(x => x.key));
-      for (const [key, tail] of tails) if (!want.has(key)) { try { tail.close(); } catch { /* gone already */ } tails.delete(key); }
+      const targets = reconcileTails();
       // A tail opened here (a session discovery found while a scope is shown) gives its replay on
       // this first poll, and the replay goes out as live records. Accepted: a session that just
       // started has little history, and the snapshots already made cannot hold it.
       openTails(targets);
-      for (const tail of [...tails.values()]) drain(tail);
+      const now = Date.now();
+      for (const entry of [...tails.values()]) {
+        if (entry.watchRetry && !entry.watched && !entry.watchFailed) {
+          try { if (fs.statSync(entry.file, { throwIfNoEntry: false })?.isFile()) attachWatch(entry); } catch { /* stay on poll */ }
+        }
+        if (entry.watched && !explicitTailMs && tailTimerMs < fallbackTailMs && now - entry.lastPollAt < fallbackTailMs - 50) continue;
+        drain(entry.tail, entry);
+      }
+      syncTailCadence();
       core.setInfo({ tails: tails.size });
     };
     /* Just before a snapshot: new tails are opened and polled once, so the recent calls their first
@@ -378,18 +479,24 @@ function startHub(options = {}) {
        left to their timer. */
     core.onBeforeSnapshot = () => {
       if (closing) return;
-      for (const tail of openTails(targetsNow())) drain(tail);
+      for (const entry of openTails(targetsNow())) drain(entry.tail, entry);
+      syncTailCadence();
       core.setInfo({ tails: tails.size });
     };
-    const closeTails = () => { for (const tail of tails.values()) { try { tail.close(); } catch { /* gone already */ } } tails.clear(); core.setInfo({ tails: 0 }); };
+    const closeTails = () => {
+      const entries = [...tails.values()];
+      tails.clear();
+      for (const entry of entries) closeEntry(entry);
+      core.setInfo({ tails: 0 });
+    };
     const syncTimers = () => {
       const need = !closing && core.needsDiscovery();
       if (need && !discoveryTimer) {
         discoveryTimer = setInterval(discoverOnce, timings.discoveryMs); discoveryTimer.unref();
-        tailTimer = setInterval(pollTails, timings.tailMs); tailTimer.unref();
+        syncTailCadence();
       } else if (!need && discoveryTimer) {
         watchingGeneration++;
-        clearInterval(discoveryTimer); clearInterval(tailTimer); discoveryTimer = tailTimer = null;
+        clearInterval(discoveryTimer); clearInterval(tailTimer); discoveryTimer = tailTimer = null; tailTimerMs = 0;
         closeTails();
       }
     };
@@ -646,7 +753,8 @@ function startHub(options = {}) {
         close() {
           if (closed) return closed;
           closing = true;
-          if (discoveryTimer) { clearInterval(discoveryTimer); clearInterval(tailTimer); discoveryTimer = tailTimer = null; }
+          if (discoveryTimer) { clearInterval(discoveryTimer); discoveryTimer = null; }
+          if (tailTimer) { clearInterval(tailTimer); tailTimer = null; tailTimerMs = 0; }
           if (wsCancel) { wsCancel(); wsCancel = null; }
           if (stuckTimer) { clearInterval(stuckTimer); stuckTimer = null; }
           closeTails();

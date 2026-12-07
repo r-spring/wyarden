@@ -13,6 +13,7 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
+const { EventEmitter } = require('node:events');
 
 const { startHub } = require('../lib/hub-server.js');
 const contract = require('../lib/contract.js');
@@ -715,4 +716,255 @@ test('a Codex lookup Codex does not answer waits twice as long each time; a Code
   await delay(300);
   assert.ok(asked.length - before >= 3, 'answered, the lookups come at the first pace again: ' + (asked.length - before) + ' in 300 ms');
   w.close();
+});
+
+function fakeWatch() {
+  const watchers = [];
+  const watch = (file, listener) => {
+    const em = new EventEmitter();
+    const record = {
+      file,
+      listener,
+      unrefCalls: 0,
+      closed: 0,
+      trigger(eventType = 'change') { listener(eventType, path.basename(file)); },
+      fail(err = new Error('watch failed')) { em.emit('error', err); },
+      on: em.on.bind(em),
+      once: em.once.bind(em),
+      off: em.off.bind(em),
+      unref() { record.unrefCalls++; return record; },
+      close() { record.closed++; em.removeAllListeners(); }
+    };
+    watchers.push(record);
+    return record;
+  };
+  return { watch, watchers };
+}
+
+test('watched tails drain via debounced watch without waiting for fallback poll, and slow fallback cadence when tailMs is not passed', async t => {
+  const { home, hub } = await hubFile();
+  const fake = fakeDeps();
+  const { watch, watchers } = fakeWatch();
+  let polls = 0, nextPayloads = [];
+  fake.deps.watch = watch;
+  fake.deps.createTail = () => ({
+    poll() { polls++; const out = nextPayloads; nextPayloads = []; return out; },
+    close() {}
+  });
+  const transcript = '/home/example/.claude/projects/x/d1.jsonl';
+  fake.setLive([{ agent: 'claude', session: 'd1', key: 'claude:d1', cwd: P, pid: 77, status: 'busy', transcript }]);
+  const h = await startHub({ home, userHome: home, env: {}, hub, deps: fake.deps, timings: { discoveryMs: 5000, workspacesMs: 20 } });
+  t.after(async () => { await h.close(); fs.rmSync(home, { recursive: true, force: true }); });
+  const s = { port: hub.port, hub };
+  const w = open(s, winBody('A', [P], 'all'));
+  t.after(() => w.close());
+  await w.waitFor(snapshotOf);
+  assert.equal(watchers.length, 1);
+  assert.equal(watchers[0].file, transcript);
+  assert.equal(watchers[0].unrefCalls, 1);
+  assert.equal(polls, 1);
+  // Default tailMs is 250 ms; with an active watcher and no explicit tailMs, fallback cadence drops to 2000 ms.
+  await delay(350);
+  assert.equal(polls, 1, 'healthy watcher suppresses 250 ms polling');
+  nextPayloads = [{ session: 'd1', cwd: P, source: 'transcript', _wy: { src: 'transcript', at: 2 },
+    events: [{ ev: 'tool.start', call: 'c-watch', tool: 'Read', grade: 'derived', src: 'transcript:Test' }] }];
+  watchers[0].trigger('change');
+  await w.waitFor(m => m.type === 'records' && m.records.some(e => e.call === 'c-watch'), 500, 'watch-driven record');
+  assert.equal(polls, 2);
+});
+
+test('real fs.watch drains an appended local transcript file without waiting for a long fallback poll', { skip: !realNormaliser && 'lib/normalise.js is not there yet' }, async t => {
+  const { createTail } = require('../lib/transcript.js');
+  const { home, hub } = await hubFile();
+  const transcript = path.join(home, 'real-d1.jsonl');
+  fs.writeFileSync(transcript, '');
+  const fake = fakeDeps();
+  fake.deps.createNormaliser = realNormaliser;
+  fake.deps.createTail = createTail;
+  fake.setLive([{ agent: 'claude', session: 'd1', key: 'claude:d1', cwd: P, pid: 77, status: 'busy', transcript }]);
+  const h = await startHub({ home, userHome: home, env: {}, hub, deps: fake.deps, timings: { discoveryMs: 5000, tailMs: 10000, workspacesMs: 20 } });
+  t.after(async () => { await h.close(); fs.rmSync(home, { recursive: true, force: true }); });
+  const s = { port: hub.port, hub };
+  const w = open(s, winBody('A', [P], 'all'));
+  t.after(() => w.close());
+  await w.waitFor(snapshotOf);
+  const line = JSON.stringify({
+    isSidechain: false, type: 'assistant', uuid: 'u1', timestamp: '2026-01-02T03:00:00.000Z', cwd: P, sessionId: 'd1',
+    message: { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_real_watch', name: 'Read', input: { file_path: P + '/a.js' } }] }
+  }) + '\n';
+  fs.appendFileSync(transcript, line);
+  await w.waitFor(m => m.type === 'records' && m.records.some(e => e.ev === 'tool.start' && e.tool === 'Read'), 2000, 'real fs.watch drain');
+});
+
+test('watch debounce coalesces a burst of rapid watch events into a single drain', async t => {
+  const { home, hub } = await hubFile();
+  const fake = fakeDeps();
+  const { watch, watchers } = fakeWatch();
+  let polls = 0;
+  fake.deps.watch = watch;
+  fake.deps.createTail = () => ({ poll() { polls++; return []; }, close() {} });
+  fake.setLive([{ agent: 'claude', session: 'd1', key: 'claude:d1', cwd: P, pid: 77, status: 'busy', transcript: '/home/example/.claude/projects/x/d1.jsonl' }]);
+  const h = await startHub({ home, userHome: home, env: {}, hub, deps: fake.deps, timings: { discoveryMs: 10000, tailMs: 10000, workspacesMs: 20 } });
+  t.after(async () => { await h.close(); fs.rmSync(home, { recursive: true, force: true }); });
+  const s = { port: hub.port, hub };
+  const w = open(s, winBody('A', [P], 'all'));
+  t.after(() => w.close());
+  await w.waitFor(snapshotOf);
+  assert.equal(polls, 1);
+  for (let i = 0; i < 4; i++) watchers[0].trigger();
+  for (let i = 0; i < 4; i++) { await delay(3); watchers[0].trigger(); }
+  await delay(100);
+  assert.equal(polls, 2, 'burst coalesced into a single drain');
+});
+
+test('watch error fallback: synchronous throw and async error event degrade cleanly to normal polling', async t => {
+  // Synchronous throw on watch attach falls back to explicit tailMs polling without retrying watch endlessly.
+  {
+    const { home, hub } = await hubFile();
+    const fake = fakeDeps();
+    let watchCalls = 0, polls = 0;
+    fake.deps.watch = () => { watchCalls++; throw Object.assign(new Error('no watch support'), { code: 'ENOSPC' }); };
+    fake.deps.createTail = () => ({ poll() { polls++; return []; }, close() {} });
+    fake.setLive([{ agent: 'claude', session: 'd1', key: 'claude:d1', cwd: P, pid: 77, status: 'busy', transcript: '/home/example/.claude/projects/x/d1.jsonl' }]);
+    const h = await startHub({ home, userHome: home, env: {}, hub, deps: fake.deps, timings: { discoveryMs: 60, tailMs: 35, workspacesMs: 20 } });
+    t.after(async () => { await h.close(); fs.rmSync(home, { recursive: true, force: true }); });
+    const s = { port: hub.port, hub };
+    const w = open(s, winBody('A', [P], 'all'));
+    t.after(() => w.close());
+    await w.waitFor(snapshotOf);
+    await delay(180);
+    assert.equal(watchCalls, 1);
+    assert.ok(polls >= 3, 'fallback poll kept running: ' + polls);
+  }
+  // Asynchronous error event closes the watcher and restores normal 250 ms polling.
+  {
+    const { home, hub } = await hubFile();
+    const fake = fakeDeps();
+    const { watch, watchers } = fakeWatch();
+    let polls = 0;
+    fake.deps.watch = watch;
+    fake.deps.createTail = () => ({ poll() { polls++; return []; }, close() {} });
+    fake.setLive([{ agent: 'claude', session: 'd1', key: 'claude:d1', cwd: P, pid: 77, status: 'busy', transcript: '/home/example/.claude/projects/x/d1.jsonl' }]);
+    const h = await startHub({ home, userHome: home, env: {}, hub, deps: fake.deps, timings: { discoveryMs: 5000, workspacesMs: 20 } });
+    t.after(async () => { await h.close(); fs.rmSync(home, { recursive: true, force: true }); });
+    const s = { port: hub.port, hub };
+    const w = open(s, winBody('A', [P], 'all'));
+    t.after(() => w.close());
+    await w.waitFor(snapshotOf);
+    await delay(320);
+    assert.equal(polls, 1);
+    watchers[0].fail(new Error('EIO'));
+    assert.equal(watchers[0].closed, 1);
+    await until(() => polls >= 3, 1200);
+  }
+});
+
+test('watchers and pending debounce timers are cleanly closed on tail removal, closeTails(), and server.close()', async t => {
+  const { home, hub } = await hubFile();
+  const fake = fakeDeps();
+  const { watch, watchers } = fakeWatch();
+  let polls = 0;
+  fake.deps.watch = watch;
+  fake.deps.createTail = () => ({ poll() { polls++; return []; }, close() {} });
+  fake.setLive([{ agent: 'claude', session: 'd1', key: 'claude:d1', cwd: P, pid: 77, status: 'busy', transcript: '/home/example/.claude/projects/x/d1.jsonl' }]);
+  const h = await startHub({ home, userHome: home, env: {}, hub, deps: fake.deps, timings: { discoveryMs: 10000, tailMs: 30, workspacesMs: 20 } });
+  t.after(async () => { await h.close(); fs.rmSync(home, { recursive: true, force: true }); });
+  const s = { port: hub.port, hub };
+  const w = open(s, winBody('A', [P], 'all'));
+  t.after(() => w.close());
+  await w.waitFor(snapshotOf);
+  assert.equal(watchers.length, 1);
+  assert.equal(watchers[0].closed, 0);
+
+  // Tail removal via hookSeen removes d1 from tailTargets -> pollTails closes its watcher.
+  await post(s, { session: 'd1', cwd: P, events: [] });
+  await until(() => watchers[0].closed === 1, 1000);
+
+  // closeTails() via scope: null closes watcher and cancels any pending debounce timer.
+  fake.setLive([{ agent: 'claude', session: 'd2', key: 'claude:d2', cwd: P, pid: 78, status: 'busy', transcript: '/home/example/.claude/projects/x/d2.jsonl' }]);
+  await control(s, 'POST', '/v1/update', { window: 'A', scope: null });
+  await control(s, 'POST', '/v1/update', { window: 'A', scope: 'all' });
+  await until(() => watchers.length === 2, 1000);
+  const pollsBeforeScopeNull = polls;
+  watchers[1].trigger();
+  await control(s, 'POST', '/v1/update', { window: 'A', scope: null });
+  assert.equal(watchers[1].closed, 1);
+  await delay(80);
+  assert.equal(polls, pollsBeforeScopeNull, 'cancelled debounce did not fire after closeTails()');
+
+  // server.close() closes watcher and cancels any pending debounce timer.
+  await control(s, 'POST', '/v1/update', { window: 'A', scope: 'all' });
+  await until(() => watchers.length === 3, 1000);
+  const pollsBeforeClose = polls;
+  watchers[2].trigger();
+  await h.close();
+  assert.equal(watchers[2].closed, 1);
+  await delay(80);
+  assert.equal(polls, pollsBeforeClose, 'cancelled debounce did not fire after server.close()');
+});
+
+test('readFactsOnce change-stamping skips unchanged records and runs opportunistically (rate-limited) when a watched record changes', async t => {
+  const { home, hub } = await hubFile();
+  const r1 = path.join(home, 'd1.jsonl'), r2 = path.join(home, 'd2.jsonl');
+  fs.writeFileSync(r1, '{}\n');
+  fs.writeFileSync(r2, '{}\n');
+  const fake = fakeDeps();
+  const { watch, watchers } = fakeWatch();
+  const factCalls = new Map();
+  let polls = 0;
+  fake.deps.watch = watch;
+  fake.deps.createTail = () => ({ poll() { polls++; return []; }, close() {} });
+  fake.deps.factReaders = {
+    readFacts: async file => { factCalls.set(file, (factCalls.get(file) || 0) + 1); return { model: 'claude-sonnet-4-5' }; },
+    recordOf: async () => null
+  };
+  fake.setLive([
+    { agent: 'claude', session: 'd1', key: 'claude:d1', cwd: P, pid: 77, status: 'busy', transcript: r1 },
+    { agent: 'claude', session: 'd2', key: 'claude:d2', cwd: P, pid: 78, status: 'busy', transcript: r2 }
+  ]);
+  const h = await startHub({ home, userHome: home, env: {}, hub, deps: fake.deps, timings: { discoveryMs: 40, tailMs: 10000, workspacesMs: 20 } });
+  t.after(async () => { await h.close(); fs.rmSync(home, { recursive: true, force: true }); });
+  const s = { port: hub.port, hub };
+  const w = open(s, winBody('A', [P], 'all'));
+  t.after(() => w.close());
+  await w.waitFor(snapshotOf);
+  await until(() => factCalls.get(r1) === 1 && factCalls.get(r2) === 1, 1000);
+  await delay(150);
+  assert.equal(factCalls.get(r1), 1);
+  assert.equal(factCalls.get(r2), 1);
+
+  // Only r1 changes -> watch triggers opportunistic readFactsOnce, r1 re-reads and unchanged r2 is skipped.
+  const w1 = watchers.find(x => x.file === r1);
+  assert.ok(w1);
+  fs.appendFileSync(r1, '{"type":"assistant"}\n');
+  w1.trigger();
+  await until(() => factCalls.get(r1) === 2, 1000);
+  assert.equal(factCalls.get(r2), 1, 'unchanged r2 skipped by (size, mtimeMs) stamp');
+
+  // Rapid subsequent change within 1000 ms still drains tail, while readFactsOnce is rate-limited.
+  const pollsBefore = polls;
+  fs.appendFileSync(r1, '{"type":"assistant","n":2}\n');
+  w1.trigger();
+  await until(() => polls > pollsBefore, 500);
+  assert.equal(factCalls.get(r1), 2, 'opportunistic readFactsOnce is rate-limited within 1000 ms');
+
+  // A spurious watch event on an unchanged record skips readFacts completely.
+  const { home: home2, hub: hub2 } = await hubFile();
+  const r3 = path.join(home2, 'd3.jsonl');
+  fs.writeFileSync(r3, '{}\n');
+  const fake2 = fakeDeps();
+  const { watch: watch2, watchers: watchers2 } = fakeWatch();
+  let r3Calls = 0;
+  fake2.deps.watch = watch2;
+  fake2.deps.factReaders = { readFacts: async () => { r3Calls++; return {}; }, recordOf: async () => null };
+  fake2.setLive([{ agent: 'claude', session: 'd3', key: 'claude:d3', cwd: P, pid: 79, status: 'busy', transcript: r3 }]);
+  const h2 = await startHub({ home: home2, userHome: home2, env: {}, hub: hub2, deps: fake2.deps, timings: { discoveryMs: 40, tailMs: 10000, workspacesMs: 20 } });
+  t.after(async () => { await h2.close(); fs.rmSync(home2, { recursive: true, force: true }); });
+  const w2 = open({ port: hub2.port, hub: hub2 }, winBody('A', [P], 'all'));
+  t.after(() => w2.close());
+  await w2.waitFor(snapshotOf);
+  await until(() => r3Calls === 1, 1000);
+  watchers2[0].trigger();
+  await delay(100);
+  assert.equal(r3Calls, 1, 'spurious watch event on unchanged record skips readFacts');
 });
