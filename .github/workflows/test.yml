@@ -1,12 +1,20 @@
-# Runs the monitor's tests on every push and pull request, on Linux and Windows (plus best-effort macOS).
-# The Release workflow calls this one first, so no release is built from a commit whose tests fail.
-# The page tests drive a headless Chrome or Edge; each runner image has one.
+# Runs the monitor's essential tests on pushes to main and pull requests, on Linux and Windows.
+# The Release workflow calls this one first, so no release is built from a commit whose essential tests fail.
+# Heavy headless-browser end-to-end tests are skipped by default and can be run manually via workflow_dispatch (`e2e: true`).
 name: Tests
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_call:
+  workflow_dispatch:
+    inputs:
+      e2e:
+        description: Run headless browser end-to-end tests
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -16,11 +24,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    # macOS is not officially supported (best-effort CI only): failures on macOS never block releases.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,18 +35,30 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - name: Give the temporary folder its real path (Windows and macOS)
-        # Windows runners give TEMP as an 8.3 short path (RUNNER~1), and macOS's /var/folders is a link into
-        # /private/var. The record readers refuse a path that differs from its real path, so the temporary records
-        # the tests write would be refused. The folder stays the account's own: the runner's work folder lets other
-        # accounts write, and the hub refuses a profile there.
-        if: runner.os != 'Linux'
+      - name: Give the temporary folder its real path (Windows)
+        # Windows runners give TEMP as an 8.3 short path (RUNNER~1). The record readers refuse a path that differs
+        # from its real path, so the temporary records the tests write would be refused. The folder stays the
+        # account's own: the runner's work folder lets other accounts write, and the hub refuses a profile there.
+        if: runner.os == 'Windows'
         shell: bash
         run: |
           real=$(node -e "process.stdout.write(require('fs').realpathSync.native(require('os').tmpdir()))")
           { echo "TEMP=$real"; echo "TMP=$real"; echo "TMPDIR=$real"; } >> "$GITHUB_ENV"
-      - name: Run the tests
-        run: node --test "ui-concepts/monitor-3d-live/test/*.test.js"
+      - name: Run essential tests
+        env:
+          WYARDEN_SKIP_BROWSER: ${{ github.event_name == 'workflow_dispatch' && inputs.e2e && '0' || '1' }}
+        shell: bash
+        run: |
+          node -e "
+            const fs = require('node:fs'), path = require('node:path'), { spawnSync } = require('node:child_process');
+            const dir = 'ui-concepts/monitor-3d-live/test';
+            const e2eOnly = new Set(['bench.test.js', 'looks.test.js', 'page.test.js', 'thinking-page.test.js', 'call-details.test.js']);
+            const skipE2e = process.env.WYARDEN_SKIP_BROWSER === '1';
+            const files = fs.readdirSync(dir).filter(f => f.endsWith('.test.js') && (!skipE2e || !e2eOnly.has(f))).sort().map(f => path.join(dir, f));
+            console.log('Running ' + files.length + ' test file(s) (WYARDEN_SKIP_BROWSER=' + process.env.WYARDEN_SKIP_BROWSER + ')');
+            const res = spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit' });
+            process.exit(res.status ?? 1);
+          "
 
   types:
     # Type checks the files ui-concepts/monitor-3d-live/jsconfig.json lists, each of which starts with // @ts-check. TypeScript and

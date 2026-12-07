@@ -2,7 +2,7 @@
 
 For a change to the live monitor, work under `ui-concepts/monitor-3d-live/`. Its editor host is in `extension.js`, its local session and collector code is in `lib/`, and its webview code is in `media/`. For the complete architecture map, developer workflows, security checklist, and incident playbook, see [RUNBOOK.md](RUNBOOK.md) (and [docs/MILESTONES.md](docs/MILESTONES.md) for engineering milestones).
 
-Build and check the live monitor from the repository root with a current Node.js LTS. The packer has no npm dependencies. For a single-command CI-parity gate (preflight, pinned `tsc`, tests with private temp dir on Windows, and VSIX + SHA-256), run `node ui-concepts/monitor-3d-live/tools/check-all.js` (or add `--fast` to skip headless-browser suites).
+Build and check the live monitor from the repository root with a current Node.js LTS. The packer has no npm dependencies. For a single-command CI-parity gate (preflight, pinned `tsc`, essential Windows/Linux unit/integration tests with private temp dir on Windows, and VSIX + SHA-256), run `node ui-concepts/monitor-3d-live/tools/check-all.js` (or add `--e2e` to include headless-browser end-to-end suites).
 
 ```sh
 node --test "ui-concepts/monitor-3d-live/test/*.test.js"
@@ -18,7 +18,7 @@ npm install --no-save --ignore-scripts --prefix "$types" @types/node@22.20.7
 npx --yes -p typescript@5.9.3 tsc -p ui-concepts/monitor-3d-live/jsconfig.json --typeRoots "$types/node_modules/@types"
 ```
 
-The **Tests** workflow runs the tests on Linux and Windows, plus a best-effort macOS job, for every push and pull request. macOS is not officially supported, so failures on macOS do not fail the workflow and never block releases. [Tests workflow](https://github.com/r-spring/wyarden/actions/workflows/test.yml)
+The **Tests** workflow runs essential Windows and Linux checks (plus pinned `tsc`) on pushes to `main` and pull requests (~15 s), with headless-browser end-to-end suites available on demand via `workflow_dispatch` (`e2e: true`). [Tests workflow](https://github.com/r-spring/wyarden/actions/workflows/test.yml)
 
 Use synthetic session events in tests and examples. If you test manually, install the built VSIX in a separate editor profile and use a disposable local workspace. Describe the host, provider, and exact steps in the pull request.
 

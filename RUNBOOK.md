@@ -47,17 +47,14 @@ Webview Scene & Inspector (media/)
 Run the unified CI-parity quality gate from the repository root:
 
 ```sh
-# Fast dev loop (~25s): preflight + pinned tsc (49 files) + unit/integration suites + VSIX + SHA-256
-node ui-concepts/monitor-3d-live/tools/check-all.js --fast
-
-# Full CI-parity gate (~1 min): includes parallelized headless-browser look & page suites
+# Essential CI-parity gate (~15s): preflight + pinned tsc (49 files) + fast unit/integration suites (no browser E2E) + VSIX + SHA-256
 node ui-concepts/monitor-3d-live/tools/check-all.js
+
+# Full E2E gate (~2 min): includes headless-browser look & page suites and benchmark checks
+node ui-concepts/monitor-3d-live/tools/check-all.js --e2e
 
 # Synthetic benchmarks (hub ingest, replay parse, 500-node Canvas2D draw)
 node ui-concepts/monitor-3d-live/tools/bench.js
-
-# Offline mode (skips npm fetch of pinned tsc/@types/node)
-node ui-concepts/monitor-3d-live/tools/check-all.js --fast --no-tsc
 ```
 
 ### Targeted Test Commands

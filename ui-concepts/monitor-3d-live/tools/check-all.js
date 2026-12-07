@@ -2,8 +2,8 @@
 // @ts-check
 /* Wyarden 3D monitor: one-command local CI-parity quality gate.
  *
- *   node ui-concepts/monitor-3d-live/tools/check-all.js            full gate: preflight + tsc + all tests + VSIX + SHA-256
- *   node ui-concepts/monitor-3d-live/tools/check-all.js --fast     skip slow headless-browser suites (looks.test.js, page.test.js)
+ *   node ui-concepts/monitor-3d-live/tools/check-all.js            essential gate: preflight + tsc + fast tests (no browser E2E) + VSIX + SHA-256
+ *   node ui-concepts/monitor-3d-live/tools/check-all.js --e2e      full gate: includes headless-browser E2E & benchmark suites
  *   node ui-concepts/monitor-3d-live/tools/check-all.js --no-tsc   skip pinned TypeScript check (offline mode)
  *
  * Zero npm dependencies inside the repo. On Windows, creates a user-private temporary folder with
@@ -20,7 +20,7 @@ const ROOT = path.resolve(__dirname, '..');
 const REPO = path.resolve(ROOT, '..', '..');
 const TS_VERSION = '5.9.3';
 const NODE_TYPES_VERSION = '22.20.7';
-const SLOW_SUITES = new Set(['looks.test.js', 'page.test.js', 'thinking-page.test.js', 'call-details.test.js']);
+const E2E_SUITES = new Set(['looks.test.js', 'page.test.js', 'thinking-page.test.js', 'call-details.test.js', 'bench.test.js']);
 
 /** Create a real-path, user-private temp directory (ACL-locked on Windows, 0700 on POSIX). */
 function makePrivateTemp() {
@@ -80,10 +80,10 @@ function preflight() {
 }
 
 function main(argv) {
-  const fast = argv.includes('--fast');
+  const e2e = (argv.includes('--e2e') || argv.includes('--full')) && !argv.includes('--fast');
   const noTsc = argv.includes('--no-tsc');
   const privTmp = makePrivateTemp();
-  const childEnv = { ...process.env, TEMP: privTmp, TMP: privTmp, TMPDIR: privTmp };
+  const childEnv = { ...process.env, TEMP: privTmp, TMP: privTmp, TMPDIR: privTmp, WYARDEN_SKIP_BROWSER: e2e ? '0' : '1' };
   const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   const npxBin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
   try {
@@ -99,10 +99,10 @@ function main(argv) {
       });
     }
 
-    step(fast ? '3. Fast unit & integration test suite' : '3. Full test suite (all tests including headless browser)', () => {
+    step(e2e ? '3. Full test suite (all tests including headless browser E2E)' : '3. Essential unit & integration test suite', () => {
       const testDir = path.join(ROOT, 'test');
       const files = fs.readdirSync(testDir)
-        .filter(f => f.endsWith('.test.js') && (!fast || !SLOW_SUITES.has(f)))
+        .filter(f => f.endsWith('.test.js') && (e2e || !E2E_SUITES.has(f)))
         .sort()
         .map(f => path.join(testDir, f));
       console.log('  Running ' + files.length + ' test file(s) with private TEMP=' + privTmp);

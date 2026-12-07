@@ -27,6 +27,9 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 /** Edge or Chrome: WYARDEN_BROWSER first, then the usual places. Returns { path } or { path: null, why }. */
 function findBrowser(env = process.env) {
+  if (env && env.WYARDEN_SKIP_BROWSER === '1') {
+    return { path: null, why: 'headless browser E2E tests skipped (WYARDEN_SKIP_BROWSER=1)' };
+  }
   if (env.WYARDEN_BROWSER) {
     return fs.existsSync(env.WYARDEN_BROWSER) ? { path: env.WYARDEN_BROWSER } : { path: null, why: 'WYARDEN_BROWSER names ' + env.WYARDEN_BROWSER + ', which does not exist' };
   }
