@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor: the small boundary between raw provider hooks and the hub.
  *
  * An adapter is deliberately plain data and functions:

@@ -1,3 +1,4 @@
+// @ts-check
 /* Copied as-is to the monitor's profile. Keep this entry point independent of the installed VSIX path. */
 'use strict';
 const fs = require('node:fs');

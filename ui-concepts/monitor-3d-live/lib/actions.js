@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: what a double-click does.
  *
  * The page never names a path, a command or a window: it sends a node's id. This file asks the hub

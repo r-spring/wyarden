@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor: a session that has ended, replayed from its record (Wyarden 3D Monitor: Replay a Recent Session…).
  *
  * The list comes from the records on disk across all five providers, read when the owner asks, so it survives a restart
@@ -160,7 +161,10 @@ async function readTailRows(file, size, cap = RECORD_CAP) {
 
 /* ---------- live session keys across all providers ---------- */
 
-/** Live session keys (`agent:session`) across all providers, for excluding active sessions from replay. Never throws. */
+/**
+ * Live session keys (`agent:session`) across all providers, for excluding active sessions from replay. Never throws.
+ * @param {{ dirs?: string[], home?: string, env?: NodeJS.ProcessEnv }} [options]
+ */
 function liveSessionKeys({ dirs, home, env = process.env } = {}) {
   const keys = new Set();
   try {
@@ -171,7 +175,7 @@ function liveSessionKeys({ dirs, home, env = process.env } = {}) {
     for (const s of heldSessions()) if (s && s.agent && s.session) keys.add(s.agent + ':' + s.session);
   } catch { /* ignore */ }
   try {
-    const list = liveGeminiSessions({ home, env });
+    const list = /** @type {any} */ (liveGeminiSessions)({ home, env });
     if (Array.isArray(list)) for (const s of list) if (s && s.session) keys.add('gemini:' + s.session);
   } catch { /* ignore */ }
   return keys;
@@ -793,6 +797,7 @@ async function readCodexReplay(file, session, st) {
   for (const r of rows) { const t = timeOf(r.timestamp); if (t !== undefined) { lastAt = t; break; } }
 
   const push = (event, at, extra = {}) => {
+    /** @type {Record<string, any>} */
     const base = {
       hook_event_name: event,
       session_id: session,
@@ -983,6 +988,7 @@ async function readGrokReplay(file, session, st) {
   }
 
   const push = (event, at, extra = {}) => {
+    /** @type {Record<string, any>} */
     const payload = Object.assign({
       hookEventName: event,
       sessionId: session,
@@ -1347,6 +1353,7 @@ async function readReplay(file, session, options = {}) {
   const real = await fs.promises.realpath(file);
   if (!C.isLocalPath(real)) throw new Error('not a session record');
 
+  /** @type {{ items: Array<{ at?: number, facts?: Record<string, any>, payload?: any }>, source: string, cut: boolean, skipped: number }} */
   let plan;
   if (agent === 'claude') plan = await readClaudeReplay(file, session, st);
   else if (agent === 'codex') plan = await readCodexReplay(file, session, st);

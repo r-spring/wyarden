@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 const fs = require('node:fs');
@@ -112,6 +113,7 @@ function codexChanges(changes, state) {
 function codexPatch(input, state) {
   if (typeof input !== 'string' || !input.startsWith('*** Begin Patch')) return [];
   const edits = [];
+  /** @type {{ file: string, label: string, lines: string[], move?: string } | undefined} */
   let entry;
   const finish = () => {
     if (entry && (state.matches(entry.file, state.cwd) || state.matches(entry.move, state.cwd))) {

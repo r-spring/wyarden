@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor: Gemini CLI's collector, set up and removed.
  *
  * The collector is one command hook per event in Gemini CLI's own settings file, <Gemini home>/settings.json, under
@@ -37,7 +38,10 @@ const TABLE = hooksTable({
   settings: ['enabled', 'disabled', 'notifications']
 });
 
-/** <Gemini home>: an absolute folder, or null. A relative $GEMINI_CLI_HOME is Gemini's own folder's, not known here. */
+/**
+ * <Gemini home>: an absolute folder, or null. A relative $GEMINI_CLI_HOME is Gemini's own folder's, not known here.
+ * @param {{ home?: string, env?: NodeJS.ProcessEnv }} [options]
+ */
 function geminiDir({ home, env = process.env } = {}) {
   const override = env && typeof env.GEMINI_CLI_HOME === 'string' && env.GEMINI_CLI_HOME ? env.GEMINI_CLI_HOME : '';
   const base = override || home || os.homedir();
@@ -57,7 +61,10 @@ function onPath(env) {
   return false;
 }
 
-/** The Gemini home, when Gemini CLI's records folder is in it or its command is on PATH; else none. */
+/**
+ * The Gemini home, when Gemini CLI's records folder is in it or its command is on PATH; else none.
+ * @param {{ home?: string, env?: NodeJS.ProcessEnv }} [options]
+ */
 function configDirs({ home, env = process.env } = {}) {
   const dir = geminiDir({ home, env });
   if (!dir) return [];
@@ -80,6 +87,8 @@ function wantedFor(commandFor) {
 /**
  * What set-up (`mode` "add") or removal would write in each folder's settings.json: install.js change records.
  * Nothing is written. Removal without a current command still finds every entry of ours.
+ * @param {any} _hub
+ * @param {{ dirs?: string[], mode?: string, commandFor?: any }} [options]
  */
 function planConfig(_hub, { dirs = configDirs(), mode = 'add', commandFor } = {}) {
   if (mode !== 'add' && mode !== 'remove') throw new TypeError('invalid Gemini CLI configuration mode');

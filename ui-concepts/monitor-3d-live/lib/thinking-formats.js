@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: what one record of a Claude Code, Codex, Grok Build, Antigravity or Gemini CLI session holds as reasoning.
  *
  * lib/thinking.js reads the thinking one session has done, and says what was seen of a Claude Code
@@ -83,7 +84,11 @@ function msOf(value) {
   return Number.isFinite(t) ? t : null;
 }
 
-/** A parent keeps its own rows. An inlined subagent needs an explicit identity on every row. */
+/**
+ * A parent keeps its own rows. An inlined subagent needs an explicit identity on every row.
+ * @param {any} row
+ * @param {{ session?: string, sub?: string, inline?: boolean }} [options]
+ */
 function claudeSessionRow(row, { session, sub, inline } = {}) {
   if (session && (row.sessionId ?? row.session_id) !== session) return false;
   if (!sub) return row.isSidechain !== true;

@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 const fs = require('node:fs');
@@ -130,6 +131,10 @@ function editConfig(dir, mode, commandFor) {
   return c;
 }
 
+/**
+ * @param {any} _hub
+ * @param {{ dirs?: string[], mode?: string, commandFor?: any }} [options]
+ */
 function planConfig(_hub, { dirs = configDirs(), mode = 'add', commandFor } = {}) {
   if (!['add', 'remove'].includes(mode)) throw new TypeError('Invalid Codex collector mode');
   return dirs.filter(dir => typeof dir === 'string' && path.isAbsolute(dir)).map(dir => editConfig(dir, mode, commandFor));
@@ -143,6 +148,11 @@ const TRUST_MS = 10 * 60_000;
 const asked = new Map();
 const stampOf = file => { try { const s = fs.statSync(file); return s.size + ':' + s.mtimeMs; } catch { return ''; } };
 
+/**
+ * @param {string[]} dirs
+ * @param {any} _hub
+ * @param {{ executable?: string, commandFor?: any, inspectHooks?: typeof inspectCodexHooks }} [options]
+ */
 async function status(dirs, _hub, { executable, commandFor, inspectHooks = inspectCodexHooks } = {}) {
   return Promise.all(dirs.map(async dir => {
     const { c, hooks, own } = readConfig(dir, commandFor);

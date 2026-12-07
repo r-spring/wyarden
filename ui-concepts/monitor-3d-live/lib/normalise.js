@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: from a Claude Code hook payload to the monitor's events.
  *
  * A hook payload holds everything the session did: command lines, file contents, prompts, replies,
@@ -390,7 +391,9 @@ function createNormaliser(options) {
      folders its command names that are on disk; for a tool with no table here, the arguments that are
      the path of something on disk. */
   function touches(info, input, s) {
-    const out = [], cwd = s.cwd, root = s.root;
+    /** @type {Array<{ kind: string, op: string, path?: any, url?: string, server?: string, scheme?: string }>} */
+    const out = [];
+    const cwd = s.cwd, root = s.root;
     // A path outside the root keeps its base name and, when it can be kept exactly, its whole path (contract.outsideForm).
     const outside = kept => (typeof kept.path === 'string' ? { outside: true, name: kept.name, path: kept.path } : { outside: true, name: kept.name });
     const file = (raw, op) => {

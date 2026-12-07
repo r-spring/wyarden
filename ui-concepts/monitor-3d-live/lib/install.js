@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: Claude Code's collector, set up and removed.
  *
  * The collector is one `http` hook entry per event in `<account folder>/settings.json`. Those files
@@ -125,7 +126,9 @@ function tokenize(text) {
  * finds each member of the top-level object: the token of its key, its colon and its value's end.
  */
 function structure(tokens) {
-  const stack = [], members = [];
+  const stack = [];
+  /** @type {Array<{ key: number, colon?: number, end?: number }>} */
+  const members = [];
   let want = 'value';
   const top = () => stack.length === 1 && stack[0] === '{';
   const valueDone = t => {
@@ -550,12 +553,13 @@ function planProvider(provider, hub, dirs, options) {
 
 /**
  * The SHA-256, of the text with LF line ends, of each earlier lib/hook-bridge.js Wyarden shipped as collector-v2.js:
- * v0.6.6; v0.6.7 to v0.6.9; and the one just before Gemini CLI was added. Add the current one here before changing it.
+ * v0.6.6; v0.6.7 to v0.6.9; the one just before Gemini CLI was added; and the one before // @ts-check. Add the current one here before changing it.
  */
 const EARLIER_BRIDGES = new Set([
   'b23fe55869aff882a64b318a5343a70dee5b7f8a1ad812c66da62b18ae29b6ab',
   '63f650a5810cc1957fe93e1884ba747c703f0393a11f375940e0e636e73dbca8',
-  '77e9229cb4a417145c3e9f58b68e7b6329ecf549ce19e8f65892a7662aca7452'
+  '77e9229cb4a417145c3e9f58b68e7b6329ecf549ce19e8f65892a7662aca7452',
+  'ea74df71825eb5c91b2dca7c0d6b403aa8f4441b47c73b52f1aa2d58e49011e6'
 ]);
 
 function planBridge(dir, file) {
@@ -584,7 +588,12 @@ function planBridge(dir, file) {
   return remember(c, 'bridge', file, dir, target);
 }
 
-/** What set-up would write in each folder. Nothing is written. */
+/**
+ * What set-up would write in each folder. Nothing is written.
+ * @param {Iterable<string>} dirs
+ * @param {any} hub
+ * @param {{ commandFor?: (agent: string, event: string) => string, argvFor?: (agent: string, event: string) => string[] }} [options]
+ */
 function plan(dirs, hub, { commandFor, argvFor } = {}) {
   checkHub(hub);
   // An argument list where the bridge gives one (Windows): Claude Code then starts Node itself, and no shell reads a path.

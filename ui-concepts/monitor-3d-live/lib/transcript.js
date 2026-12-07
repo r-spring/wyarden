@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: a session's tool calls, read from its transcript.
  *
  * Until "Set Up Collectors" is run, no hook reports for a session. The CLI still writes every
@@ -70,6 +71,8 @@ const str = v => (typeof v === 'string' && v ? v : undefined);
  * One record, followed. `agent` is the subagent whose record it is: its lines are a subagent's, and its payloads
  * carry `agent_id`. `from` starts at that byte with no replay: the record is new, or was read up to there.
  * `cap` is the most bytes one poll reads before it jumps: READ_CAP, but lib/replay.js reads a whole record in one poll.
+ * @param {string} file
+ * @param {{ session?: string, cwd?: string, lookback?: number, replay?: number, agent?: string, from?: number, cap?: number }} [options]
  */
 function followFile(file, { session, cwd, lookback = 262144, replay = 150, agent, from, cap = READ_CAP } = {}) {
   const back = Math.max(0, Math.min(Number.isFinite(lookback) ? Math.floor(lookback) : 262144, READ_CAP));
@@ -135,6 +138,7 @@ function followFile(file, { session, cwd, lookback = 262144, replay = 150, agent
     const content = r.message && typeof r.message === 'object' ? r.message.content : null;
     if (!Array.isArray(content)) return [];
     const base = { sid: str(r.sessionId) ?? str(r.session_id) ?? session, cwd: str(r.cwd) ?? cwd, at: timeOf(r.timestamp) };
+    /** @type {Array<{ kind: 'use', id: string, name: string, input: any, sid: any, cwd: any, at: number | undefined } | { kind: 'result', id: string, failed: boolean, sid: any, cwd: any, at: number | undefined }>} */
     const items = [];
     for (const b of content) {
       if (!b || typeof b !== 'object') continue;

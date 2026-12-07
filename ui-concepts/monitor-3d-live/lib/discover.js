@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: which Claude Code sessions are alive on this machine.
  *
  * The Claude Code CLI keeps one small file for each running session, `<config>/sessions/<pid>.json`,
@@ -85,9 +86,15 @@ function darwinAlt(cwd) {
   return null;
 }
 
-/** A hook can outlive Claude's process entry. Look for that session's own transcript in its project. */
+/**
+ * A hook can outlive Claude's process entry. Look for that session's own transcript in its project.
+ * @param {string} session
+ * @param {string} cwd
+ * @param {{ platform?: string, dirs?: string[] }} [options]
+ */
 async function claudeRecord(session, cwd, options = {}) {
   if (typeof session !== 'string' || !SESSION_ID.test(session) || !isAbsolute(cwd) || isNetworkPath(cwd) || !path.isAbsolute(cwd)) return null;
+  /** @type {{ platform?: string, dirs?: string[] }} */
   const o = options && typeof options === 'object' ? options : {};
   const platform = o.platform === undefined ? process.platform : o.platform;
   const dirs = Array.isArray(o.dirs) ? o.dirs : claudeConfigDirs();

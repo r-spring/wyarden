@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 const { readRecords, scanRecords, commandText, shellOutput } = require('./call-details.js');
