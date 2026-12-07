@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 const contract = require('../contract.js');
@@ -90,6 +91,7 @@ function createAdapter(_options = {}) {
     const at = typeof timestamp === 'string' && datePattern.test(timestamp) ? Date.parse(timestamp) : NaN;
     const events = [];
     const add = (ev, fields = {}, grade = 'exact', from = src) => {
+      /** @type {Record<string, any>} */
       const entry = { v: 1, t, agent: 'grok', session, ws: root?.ws || '', ev, grade, src: from, ...fields };
       if (Number.isFinite(at)) entry.at = at;
       if (turn) entry.turn = turn;

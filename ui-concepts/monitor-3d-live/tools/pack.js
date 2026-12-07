@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: makes the VSIX.
  *
  *   node tools/pack.js            writes dist/wyarden-monitor-3d-<version>.vsix and lists what is in it

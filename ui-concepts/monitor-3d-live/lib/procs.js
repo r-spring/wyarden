@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: a process and its ancestors.
  *
  * To show a session's terminal or chat panel, the extension must know whether the session's

@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 const { spawn } = require('node:child_process');
@@ -81,6 +82,7 @@ async function appServer(args, { executable = 'codex', env = process.env } = {},
   const pending = new Map();
   let id = 0;
   let closed = false;
+  /** @type {(ok: boolean) => void} */
   let ready;
   const connected = new Promise(resolve => { ready = resolve; });
   const close = () => {
@@ -125,7 +127,7 @@ async function appServer(args, { executable = 'codex', env = process.env } = {},
       if (buffer.length > MAX_LINE) close();
     });
     write = message => child.stdin.write(message + '\n');
-    ready(true);
+    ready?.(true);
   }
   const send = message => write(JSON.stringify(message));
   const request = (method, params) => new Promise(resolve => {
@@ -147,10 +149,12 @@ async function appServer(args, { executable = 'codex', env = process.env } = {},
   }
 }
 
+/** @param {string} dir @param {{ executable?: string, env?: NodeJS.ProcessEnv }} [options] */
 function inspectCodexHooks(dir, { executable, env = process.env } = {}) {
   return appServer(['app-server'], { executable, env: { ...env, CODEX_HOME: dir } }, request => request('hooks/list', {}));
 }
 
+/** @param {{ executable?: string, env?: NodeJS.ProcessEnv, run?: typeof appServer, retainOnFailure?: boolean }} [options] */
 async function liveCodexSessions({ executable, env = process.env, run = appServer, retainOnFailure = false } = {}) {
   const rows = await run(['app-server', 'proxy'], { executable, env }, async request => {
     const list = await request('thread/loaded/list', { limit: MAX_THREADS });

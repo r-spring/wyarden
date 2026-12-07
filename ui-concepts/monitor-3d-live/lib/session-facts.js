@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor: a session's model, effort and context size, read from the tool's own record of it.
  *
  * Each tool writes them into its record. Seen on this machine on 30 November 2026:

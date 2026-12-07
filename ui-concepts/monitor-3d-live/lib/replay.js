@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor: a session that has ended, replayed from its record (Wyarden 3D Monitor: Replay a Recent Session…).
  *
  * The list comes from the records on disk, read when the owner asks, so it survives a restart and keeps nothing of its

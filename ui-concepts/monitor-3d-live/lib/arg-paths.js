@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor: the files and folders a call's arguments name.
  *
  * The monitor has a table for each agent's own file tools. A tool it has no table for (an MCP server's, mostly)
@@ -61,6 +62,8 @@ function argPaths(input, skip) {
  * arguments `path` and `file_path` when they are whole paths, `url`, `uri`, and any other argument that is the path
  * of something on disk. A relative `path` is not kept: only the server knows the folder it is relative to.
  * `root` is the session's rootInfo and `cwd` the folder the call runs in. Never throws.
+ * @param {any} input
+ * @param {{ root?: any, cwd?: string, server?: string, home?: string }} [options]
  */
 function mcpTouches(input, { root, cwd, server, home } = {}) {
   const out = [];

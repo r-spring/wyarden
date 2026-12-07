@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: the thinking of the one session the owner has selected, kept current.
  *
  * When the owner selects an agent or subagent node, the page

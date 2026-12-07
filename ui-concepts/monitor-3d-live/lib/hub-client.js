@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: one editor window's line to the hub.
  *
  * Every window's extension host makes one of these. It attaches to the hub on the port in
@@ -47,8 +48,8 @@ function createHubClient(options = {}) {
   let stopping = null;
 
   const client = {
-    onState: () => {},
-    onMessage: () => {},
+    onState: /** @type {(state: string) => void} */ (() => {}),
+    onMessage: /** @type {(message: any) => void} */ (() => {}),
     role: 'client',
     get state() { return state; }
   };
@@ -185,7 +186,7 @@ function createHubClient(options = {}) {
       setState('connecting');
       soon();
     };
-    r.on('error', error => {
+    r.on('error', (/** @type {NodeJS.ErrnoException} */ error) => {
       if (ended || stopped) { ended = true; return; }
       if (gotHello) { lost(className(error)); return; }
       ended = true;
@@ -280,7 +281,7 @@ function createHubClient(options = {}) {
         res.on('error', () => finish(null));
       });
       r.on('timeout', () => r.destroy());
-      r.on('error', error => { log('warn', path + ' failed: ' + (error.code || className(error))); finish(null); });
+      r.on('error', (/** @type {NodeJS.ErrnoException} */ error) => { log('warn', path + ' failed: ' + (error.code || className(error))); finish(null); });
       r.end(body);
     });
   }
@@ -311,7 +312,10 @@ function createHubClient(options = {}) {
     started = true;
     attach();
   };
-  /** New folders or scope: kept, sent now when connected, and part of every later attach. */
+  /**
+   * New folders or scope: kept, sent now when connected, and part of every later attach.
+   * @param {{ folders?: any[], scope?: any, snapshot?: boolean }} [change]
+   */
   client.update = function update(change = {}) {
     if (!change || typeof change !== 'object' || stopped) return Promise.resolve();
     const out = {};

@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 const fs = require('node:fs/promises');
@@ -159,6 +160,11 @@ const NEWLINE = 0x0a;
  * Gives { records, after, whole, start, end, reset }: `after` is the lines of the next AFTER bytes, which can hold
  * the result of a call the window started; `whole` is true when the window starts at the record's first byte.
  */
+/**
+ * @param {string} file
+ * @param {(line: string) => boolean} [match]
+ * @param {{ end?: number, from?: number }} [range]
+ */
 async function readRecords(file, match = () => true, range = {}) {
   if (!isLocal(file) || !isLocal(await fs.realpath(file))) return null;
   const stat = await fs.stat(file);
@@ -275,6 +281,7 @@ async function subagentRecord({ agent, session, sub }, parentFile, record) {
 
 async function readCall(file, { agent, session, call, sub, inline, tool, finished }, signal) {
   if (!isLocal(file)) return {};
+  /** @type {Record<string, any>} */
   let fields = {};
   try {
     const match = line => /tool_use|tool_result|tool_call|toolCallId|toolCalls|item_started|item_completed|function_call|"step_index"/.test(line);

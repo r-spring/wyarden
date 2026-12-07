@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor: Gemini CLI, from its command hooks (exact events) and from its own record of each session.
  *
  * Hooks (Gemini CLI 0.62.0, docs/hooks/reference.md and its bundle): every payload has session_id, transcript_path,
@@ -277,6 +278,7 @@ function newestIn(chats) {
  * Gemini CLI's live sessions: [{ agent, session, cwd, transcript }], one per session, from the records written in
  * the last LIVE_MS. [] when there is no records folder; null when it could not be read (nothing is known then).
  * Bounded: MAX_PROJECTS folders, NEWEST records in each and MAX_STATS records in all. Never throws.
+ * @param {{ home?: string, env?: NodeJS.ProcessEnv, now?: number }} [options]
  */
 function liveGeminiSessions({ home, env = process.env, now = Date.now() } = {}) {
   try {

@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: Claude Code's collector, set up and removed.
  *
  * The collector is one `http` hook entry per event in `<account folder>/settings.json`. Those files
@@ -125,7 +126,9 @@ function tokenize(text) {
  * finds each member of the top-level object: the token of its key, its colon and its value's end.
  */
 function structure(tokens) {
-  const stack = [], members = [];
+  const stack = [];
+  /** @type {Array<{ key: number, colon?: number, end?: number }>} */
+  const members = [];
   let want = 'value';
   const top = () => stack.length === 1 && stack[0] === '{';
   const valueDone = t => {
@@ -584,7 +587,12 @@ function planBridge(dir, file) {
   return remember(c, 'bridge', file, dir, target);
 }
 
-/** What set-up would write in each folder. Nothing is written. */
+/**
+ * What set-up would write in each folder. Nothing is written.
+ * @param {any} dirs
+ * @param {any} hub
+ * @param {{ commandFor?: (agent: string, event: string) => string, argvFor?: (agent: string, event: string) => string[] | null }} [options]
+ */
 function plan(dirs, hub, { commandFor, argvFor } = {}) {
   checkHub(hub);
   // An argument list where the bridge gives one (Windows): Claude Code then starts Node itself, and no shell reads a path.

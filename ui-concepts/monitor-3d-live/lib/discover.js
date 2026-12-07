@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: which Claude Code sessions are alive on this machine.
  *
  * The Claude Code CLI keeps one small file for each running session, `<config>/sessions/<pid>.json`,

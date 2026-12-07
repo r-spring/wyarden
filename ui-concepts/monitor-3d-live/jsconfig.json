@@ -1,17 +1,54 @@
 {
-  // Type checks with no build step. A development tool only: the packer ships an allow-list, so this file never
-  // reaches the VSIX. Run it as CONTRIBUTING.md says.
   "compilerOptions": {
     "allowJs": true,
-    // Only a file that starts with `// @ts-check` is checked. The files those require give their types but are
-    // not checked: with checkJs on, every file reached through `require` would be.
     "checkJs": false,
     "noEmit": true,
     "strict": false,
     "module": "commonjs",
-    "target": "es2022",
+    "target": "es2023",
     "resolveJsonModule": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ]
   },
-  "files": ["lib/contract.js", "lib/hub-core.js", "lib/hub-server.js"]
+  "files": [
+    "lib/actions.js",
+    "lib/alerts.js",
+    "lib/arg-paths.js",
+    "lib/call-details.js",
+    "lib/collectors.js",
+    "lib/contract.js",
+    "lib/discover.js",
+    "lib/file-history.js",
+    "lib/hook-bridge.js",
+    "lib/hub-client.js",
+    "lib/hub-core.js",
+    "lib/hub-server.js",
+    "lib/inspection.js",
+    "lib/install.js",
+    "lib/normalise.js",
+    "lib/procs.js",
+    "lib/provider-router.js",
+    "lib/replay.js",
+    "lib/session-content.js",
+    "lib/session-facts.js",
+    "lib/shell-paths.js",
+    "lib/thinking-formats.js",
+    "lib/thinking-records.js",
+    "lib/thinking-watch.js",
+    "lib/thinking.js",
+    "lib/transcript.js",
+    "lib/view.js",
+    "lib/providers/antigravity.js",
+    "lib/providers/codex-app-server.js",
+    "lib/providers/codex-config.js",
+    "lib/providers/codex.js",
+    "lib/providers/gemini-config.js",
+    "lib/providers/gemini.js",
+    "lib/providers/grok-config.js",
+    "lib/providers/grok.js",
+    "tools/check-all.js",
+    "tools/live-check.js",
+    "tools/pack.js"
+  ]
 }

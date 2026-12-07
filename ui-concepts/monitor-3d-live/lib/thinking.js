@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor, working mock-up: the thinking one session has done, read from its transcript.
  *
  * For the agent the owner has selected, the view shows "the thinking this session has done". The

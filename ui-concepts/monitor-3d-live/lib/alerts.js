@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 /**
  * The editor's alerts: an agent that starts waiting for its owner (a permission or a question), and two sessions

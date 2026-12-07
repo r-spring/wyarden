@@ -1,3 +1,4 @@
+// @ts-check
 /* Wyarden 3D monitor: the files and folders a shell command names.
  *
  * A shell call's input is a line of text, and none of that text is kept (docs/monitor-3d/02-live-signals.md
@@ -159,7 +160,9 @@ function afterHeredocs(text, from, marks) {
 function lex(text, mode, nested) {
   const posix = mode === 'posix', n = text.length;
   const out = [], heredocs = [], brackets = [];
-  let word = null, braces = 0, i = 0, called = false;
+  /** @type {{ w: string, q: boolean, q0: boolean, dyn: boolean, lit: boolean, call: boolean } | null} */
+  let word = null;
+  let braces = 0, i = 0, called = false;
   // `call`: PowerShell's `&` stands in front of it, so a quoted text there is a program to run.
   const open = () => {
     if (!word) { word = { w: '', q: false, q0: false, dyn: false, lit: false, call: called }; called = false; }
