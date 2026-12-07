@@ -1,7 +1,8 @@
 # Wyarden changelog
 
-## Unreleased
+## 1.1.0
 
+- **Claude Code collector hook timeout:** Increased the collector's hook command timeout from `2` seconds to `5` seconds so slower concurrent hook startups on busy Windows machines do not time out. **Set Up Collectors…** updates existing `2`-second entries.
 - **Performance & architecture:** Hybrid event-driven `fs.watch` transcript tailing with fallback polling and debounced, change-stamped `session-facts` reads in `lib/hub-server.js`; static ground and backdrop `OffscreenCanvas` layer caching plus `120 px` viewport frustum culling in `media/engine-*.js`; extracted `lib/replay-providers.js` and `lib/hub-alerts-state.js`; parallelized `test/looks.test.js` checks and updated GitHub Actions workflows for Node 24; added zero-dependency `tools/bench.js` synthetic benchmark suite.
 - **Type checking & DX:** Added dev-only ambient typedefs in `types/env.d.ts` (excluded from VSIX builds) and expanded `jsconfig.json` `// @ts-check` coverage to `49` `.js` files across `extension.js`, `lib/`, `tools/`, and core `media/` modules (`model.js`, `layout.js`, `nav.js`, `host-feed.js`).
 - **Replay markers & redacted bundles:** Added interactive replay scrubber markers (`#replay-markers`, prev/next navigation) for failures, permission/question waits, file clashes, and subagent bursts, plus privacy-redacted `.wyarden-replay.json` bundle export and **Wyarden 3D Monitor: Import Redacted Replay…** (`wyardenMonitor.importReplay`).
