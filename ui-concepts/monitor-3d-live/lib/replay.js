@@ -50,7 +50,7 @@ function liveSessionKeys({ dirs, home, env = process.env } = {}) {
     for (const s of liveClaudeSessions(claudeDirs)) keys.add('claude:' + s.session);
   } catch { /* ignore */ }
   try {
-    for (const s of heldSessions()) if (s && s.agent && s.session) keys.add(s.agent + ':' + s.session);
+    for (const s of heldSessions(undefined, typeof home === 'string' ? { home } : undefined)) if (s && s.agent && s.session) keys.add(s.agent + ':' + s.session);
   } catch { /* ignore */ }
   try {
     const list = /** @type {any} */ (liveGeminiSessions)({ home, env });

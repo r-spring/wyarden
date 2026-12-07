@@ -357,15 +357,15 @@ const CWD_HEAD = 256 * 1024;                      // how much of a transcript's 
 const freeUntil = new Map();                      // a free lock's path -> when it is read again
 const lockCwds = new Map();                       // a held session -> { size, cwd } of its transcript
 
-/** True when another process holds the lock: a 1-byte read of it fails with EBUSY. */
-function lockHeld(file) {
+/** 'held' when another process holds the lock (a 1-byte read of it fails with EBUSY), 'free' when the read works, else ''. */
+function lockState(file) {
   let fd;
   try {
     fd = fs.openSync(file, 'r');
     fs.readSync(fd, Buffer.alloc(1), 0, 1, 0);
-    return false;
+    return 'free';
   } catch (error) {
-    return fd !== undefined && error && error.code === 'EBUSY';
+    return fd !== undefined && error && error.code === 'EBUSY' ? 'held' : '';
   } finally {
     if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* closed already */ } }
   }
@@ -378,7 +378,8 @@ function transcriptCwd(root, session) {
     let size;
     try { size = fs.statSync(file).size; } catch { continue; }
     const known = lockCwds.get(session);
-    if (known && (known.cwd || known.size === size)) return known.cwd;
+    // Only the first CWD_HEAD bytes are read: once those are written, reading them again finds nothing new.
+    if (known && (known.cwd || known.size === size || known.size >= CWD_HEAD)) return known.cwd;
     let cwd;
     try {
       const fd = fs.openSync(file, 'r');
@@ -404,10 +405,12 @@ function transcriptCwd(root, session) {
   return undefined;
 }
 
-/** heldSessions on Windows. `home` and `isHeld(file)` are for tests. */
+/** heldSessions on Windows. `isHeld(file)` (true, false, or anything else for "could not tell") is for tests. */
 function heldWindows(o) {
   const home = typeof o.home === 'string' ? o.home : os.homedir();
-  const isHeld = typeof o.isHeld === 'function' ? o.isHeld : lockHeld;
+  const state = typeof o.isHeld === 'function'
+    ? file => { const held = o.isHeld(file); return held === true ? 'held' : held === false ? 'free' : ''; }
+    : lockState;
   const t = Date.now(), out = [], seen = new Set();
   for (const name of ANTIGRAVITY_ROOTS) {
     const root = path.join(home, '.gemini', name), dir = path.join(root, 'presence');
@@ -418,7 +421,9 @@ function heldWindows(o) {
       if (!SESSION.test(session) || seen.has(session)) continue;
       const lock = path.join(dir, file);
       if ((freeUntil.get(lock) || 0) > t) continue;
-      if (!isHeld(lock)) { freeUntil.set(lock, t + FREE_RECHECK_MS); continue; }
+      const now = state(lock);
+      if (now === 'free') freeUntil.set(lock, t + FREE_RECHECK_MS);       // only a read that worked says free
+      if (now !== 'held') continue;
       freeUntil.delete(lock);
       seen.add(session);
       const cwd = transcriptCwd(root, session);
