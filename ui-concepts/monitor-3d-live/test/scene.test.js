@@ -350,3 +350,326 @@ test('the wheel zooms toward the pointer: the node under it stays under it, in a
     assert.deepEqual(view.camera.target, target, look.id + ': zoom without a pointer stays centred');
   }
 });
+
+/** A canvas recorder that counts every stroke, fill, gradient, text, rect, disc, and drawImage blit. */
+function recordingCanvas() {
+  const drawn = { texts: [], rects: [], discs: [], strokes: 0, fills: 0, gradients: 0, images: [], clears: 0 };
+  const state = { globalAlpha: 1, fillStyle: '', strokeStyle: '', font: '', lineWidth: 1, textAlign: 'left', textBaseline: 'alphabetic' };
+  const ctx = new Proxy(state, {
+    get(target, key) {
+      if (key in target) return target[key];
+      if (key === 'measureText') return text => ({ width: String(text).length * 6 });
+      if (key === 'fillText') return (text, x, y) => { drawn.texts.push({ text, x, y, color: target.fillStyle, font: target.font, alpha: target.globalAlpha, how: 'fill' }); };
+      if (key === 'strokeText') return (text, x, y) => { drawn.texts.push({ text, x, y, color: target.strokeStyle, font: target.font, alpha: target.globalAlpha, how: 'stroke' }); };
+      if (key === 'fillRect') return (x, y, w, h) => { drawn.rects.push({ x, y, w, h, color: target.fillStyle, alpha: target.globalAlpha }); };
+      if (key === 'clearRect') return () => { drawn.clears++; };
+      if (key === 'arc') return (x, y, r) => { drawn.discs.push({ x, y, r, color: target.fillStyle, alpha: target.globalAlpha }); };
+      if (key === 'stroke') return () => { drawn.strokes++; };
+      if (key === 'fill') return () => { drawn.fills++; };
+      if (key === 'drawImage') return (image, ...rest) => { drawn.images.push({ image, args: rest }); };
+      if (key === 'getLineDash') return () => [];
+      if (key === 'createRadialGradient' || key === 'createLinearGradient') return () => {
+        drawn.gradients++;
+        return { addColorStop() {} };
+      };
+      return () => {};
+    },
+    set(target, key, value) { target[key] = value; return true; }
+  });
+  return { canvas: { getContext: () => ctx, width: 0, height: 0 }, drawn };
+}
+
+function recordedScene(model, look) {
+  const { canvas, drawn } = recordingCanvas(), queue = [];
+  let clock = 0;
+  const view = new E.View(canvas, { model, look, env: { raf: fn => queue.push(fn), setTimeout: fn => { queue.push(fn); return 1; }, now: () => (clock += 200) } });
+  const reset = () => {
+    drawn.texts.length = 0; drawn.rects.length = 0; drawn.discs.length = 0;
+    drawn.strokes = 0; drawn.fills = 0; drawn.gradients = 0; drawn.images.length = 0; drawn.clears = 0;
+  };
+  const frame = () => { reset(); view.redraw.request('input'); while (queue.length) queue.shift()(); };
+  view.setSize(1280, 720, 1);
+  view.frame();
+  frame();
+  return { view, drawn, frame, reset };
+}
+
+test('backdrop cache hits on model-only updates, invalidates on camera/theme/resize changes, and handles OffscreenCanvas, <canvas>, and Node gracefully', () => {
+  const makeLook = (bg = '#07111a', extra = {}) => Object.assign({}, LOOKS.nexus, {
+    id: 'cached-floor',
+    palette: Object.assign({}, LOOKS.nexus.palette, {
+      bg,
+      ground: { shape: 'round', at: [.5, .5], stops: [[0, '#123044'], [1, bg]] },
+      decor: ['#246a88']
+    }),
+    backdrop: s => [{ lines: [[[s.bounds.min[0], 0, s.bounds.min[2]], [s.bounds.max[0], 0, s.bounds.max[2]]]], color: '#246a88', alpha: .5 }]
+  }, extra);
+
+  // 1. In Node without OffscreenCanvas or document: caching skips gracefully and paints directly.
+  {
+    const model = M.create();
+    session(model, 'node-0001');
+    const { view, drawn } = recordedScene(model, makeLook());
+    assert.equal(view.backdropLayer, undefined);
+    assert.equal(drawn.images.length, 0);
+    assert.equal(drawn.gradients, 1);
+    assert.ok(drawn.strokes > 0);
+  }
+
+  // 2. With OffscreenCanvas: cache hits on model/selection/hover updates and invalidates on camera, theme, and resize.
+  const prevOffscreen = globalThis.OffscreenCanvas;
+  const prevDocument = globalThis.document;
+  try {
+    const offCanvases = [];
+    globalThis.OffscreenCanvas = class MockOffscreenCanvas {
+      constructor(w, h) {
+        const rec = recordingCanvas();
+        this.width = w;
+        this.height = h;
+        this._ctx = rec.canvas.getContext('2d');
+        this.drawn = rec.drawn;
+        offCanvases.push(this);
+      }
+      getContext(type) { return type === '2d' ? this._ctx : null; }
+      resetCounts() {
+        this.drawn.texts.length = 0; this.drawn.rects.length = 0; this.drawn.discs.length = 0;
+        this.drawn.strokes = 0; this.drawn.fills = 0; this.drawn.gradients = 0; this.drawn.clears = 0;
+      }
+    };
+
+    for (const look of [makeLook(), require('../media/look-skyline.js')]) {
+      offCanvases.length = 0;
+      let backdropCalls = 0;
+      const countedLook = Object.assign({}, look, {
+        backdrop: s => { backdropCalls++; return look.backdrop.call(countedLook, s); }
+      });
+      const model = M.create();
+      const agentId = session(model, 'cache-0001', { space: 'Cache Lab', title: 'Run cache tests' });
+      const { view, drawn, frame, reset } = recordedScene(model, countedLook);
+      assert.equal(offCanvases.length, 1, look.id + ': created one OffscreenCanvas');
+      const off = offCanvases[0];
+      const blits = () => drawn.images.filter(i => i.image === off);
+      assert.equal(blits().length, 1, look.id + ': blits cached layer');
+      assert.equal(drawn.gradients, 0, look.id + ': ground gradient runs offscreen, not on main ctx');
+      assert.equal(backdropCalls, 1, look.id + ': backdrop invoked once');
+
+      // Model-only updates (tool touch + status + selection + hover): cache HIT, 0 offscreen repaints!
+      off.resetCounts();
+      model.apply({ ...base('cache-0001'), t: 2000, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'src/a.js' });
+      model.apply({ ...base('cache-0001'), t: 2001, ev: 'wait.start', why: 'permission' });
+      view.setSelected(agentId);
+      view.hover = agentId;
+      frame();
+      assert.equal(off.drawn.gradients, 0, look.id + ': cache hit skips ground gradient');
+      assert.equal(off.drawn.strokes, 0, look.id + ': cache hit skips backdrop strokes');
+      assert.equal(blits().length, 1, look.id + ': cache hit blits once with drawImage');
+      assert.equal(backdropCalls, 1, look.id + ': backdrop not re-asked on model/selection change');
+
+      // Camera changes (yaw, pitch, zoom, panX, panY): each invalidates cleanly.
+      for (const mutate of [
+        () => { view.camera.yaw += 0.15; },
+        () => { view.camera.pitch += 0.08; },
+        () => { view.camera.distance *= 0.85; },
+        () => { view.camera.target[0] += 45; },
+        () => { view.camera.target[1] -= 20; }
+      ]) {
+        off.resetCounts();
+        mutate();
+        frame();
+        assert.equal(off.drawn.gradients, 1, look.id + ': camera move invalidates ground');
+        assert.ok(off.drawn.strokes >= 1, look.id + ': camera move invalidates backdrop');
+        assert.equal(blits().length, 1);
+      }
+
+      // Theme/palette change invalidates cleanly.
+      off.resetCounts();
+      const rethemed = T.apply(countedLook, T.OWN['battle-neon']);
+      rethemed.palette.ground = { shape: 'straight', stops: [[0, '#111122'], [1, '#050510']] };
+      view.setLook(rethemed);
+      frame();
+      assert.equal(off.drawn.gradients, 1, look.id + ': theme change invalidates ground');
+      assert.ok(off.drawn.strokes >= 1, look.id + ': theme change invalidates backdrop');
+
+      // Resize and ratio change invalidate cleanly and resize OffscreenCanvas.
+      off.resetCounts();
+      view.setSize(900, 560, 1);
+      frame();
+      assert.equal(off.width, 900);
+      assert.equal(off.height, 560);
+      assert.equal(off.drawn.gradients, 1, look.id + ': resize invalidates ground');
+      off.resetCounts();
+      view.setSize(900, 560, 2);
+      frame();
+      assert.equal(off.width, 1800);
+      assert.equal(off.height, 1120);
+      assert.equal(off.drawn.gradients, 1, look.id + ': ratio change invalidates ground');
+      reset();
+    }
+
+    // 3. Fallback to <canvas> when OffscreenCanvas is absent and document.createElement is available.
+    globalThis.OffscreenCanvas = undefined;
+    const domCanvases = [];
+    globalThis.document = {
+      createElement(tag) {
+        assert.equal(tag, 'canvas');
+        const rec = recordingCanvas();
+        const el = { width: 0, height: 0, getContext: t => (t === '2d' ? rec.canvas.getContext('2d') : null), drawn: rec.drawn };
+        domCanvases.push(el);
+        return el;
+      }
+    };
+    const model = M.create();
+    session(model, 'dom-0001');
+    const { view, drawn, frame } = recordedScene(model, makeLook());
+    assert.equal(domCanvases.length, 1, '<canvas> fallback creates one backing canvas');
+    const dom = domCanvases[0];
+    assert.equal(drawn.images.filter(i => i.image === dom).length, 1);
+    assert.equal(dom.drawn.gradients, 1);
+    dom.drawn.gradients = 0; dom.drawn.strokes = 0;
+    model.apply({ ...base('dom-0001'), t: 3000, ev: 'wait.start', why: 'permission' });
+    frame();
+    assert.equal(dom.drawn.gradients, 0, '<canvas> fallback hits cache on model update');
+    assert.equal(dom.drawn.strokes, 0);
+    assert.equal(drawn.images.filter(i => i.image === dom).length, 1);
+    assert.ok(view.hit.length > 0);
+  } finally {
+    globalThis.OffscreenCanvas = prevOffscreen;
+    globalThis.document = prevDocument;
+  }
+});
+
+test('viewport frustum culling skips off-screen nodes, edges, and captions in floor and space layouts while preserving hit areas and visible nodes', () => {
+  const L = require('../media/layout.js');
+  const S = require('./fixtures/stream/streams.js');
+  const standing = m => [...m.nodes.values()].filter(n => !n.folded);
+
+  // 1. Floor layout: compare 1 off-screen node vs 10 off-screen nodes + open calls in the same column (col 5).
+  const buildFloorModel = extraTools => {
+    const m = M.create();
+    session(m, 'vis-0', { agent: 'claude', model: 'claude-opus-5-5', title: 'Visible session' });
+    // Columns 1..4 placeholders so session 'off-5' lands at column 5 (x = 1250), far off-screen when zoomed on col 0.
+    for (let i = 1; i <= 4; i++) m.apply({ ...base('pad-' + i), t: 100 + i, ev: 'session.start', grade: 'exact' });
+    m.apply({ ...base('off-5'), t: 500, ev: 'session.start', grade: 'exact', title: 'Offscreen session' });
+    if (extraTools) {
+      m.apply({ ...base('off-5'), t: 501, ev: 'turn.start', turn: 'p1' });
+      m.apply({ ...base('off-5'), t: 502, ev: 'wait.start', why: 'permission' });
+      m.apply({ ...base('off-5'), t: 503, ev: 'subagent.start', sub: 'sub-off', type: 'Explore' });
+      for (let i = 0; i < 6; i++) {
+        m.apply({ ...base('off-5'), t: 510 + i, ev: 'tool.start', call: 'c-off-' + i, tool: 'Tool' + i });
+        m.apply({ ...base('off-5'), t: 520 + i, ev: 'resource.touch', call: 'c-off-' + i, kind: 'file', op: i % 2 ? 'write' : 'read', path: 'off/file' + i + '.js' });
+      }
+    }
+    return m;
+  };
+  const mSmall = buildFloorModel(false), mLarge = buildFloorModel(true);
+  const setupTightFloor = m => {
+    const sc = recordedScene(m, LOOKS.nexus);
+    sc.view.camera.yaw = 0; sc.view.camera.pitch = 0.2;
+    sc.view.camera.target = [0, 250, 0]; sc.view.camera.distance = 600;
+    sc.frame();
+    return sc;
+  };
+  const aFloor = setupTightFloor(mSmall), bFloor = setupTightFloor(mLarge);
+  assert.equal(bFloor.view.hit.length, standing(mLarge).length, 'every standing node preserves its hit area');
+  assert.equal(bFloor.view.stats.nodes, standing(mLarge).length);
+  assert.equal(bFloor.view.stats.links, mLarge.links.size);
+  assert.ok(bFloor.view.stats.offscreen >= 12, 'offscreen nodes counted: ' + bFloor.view.stats.offscreen);
+  assert.equal(bFloor.drawn.strokes, aFloor.drawn.strokes, 'off-screen nodes/edges add 0 strokes');
+  assert.equal(bFloor.drawn.fills, aFloor.drawn.fills, 'off-screen nodes/edges add 0 fills');
+  assert.equal(bFloor.drawn.texts.length, aFloor.drawn.texts.length, 'off-screen nodes add 0 captions');
+  assert.equal(bFloor.drawn.rects.length, aFloor.drawn.rects.length, 'off-screen write nodes add 0 rects');
+  assert.equal(bFloor.drawn.discs.length, aFloor.drawn.discs.length, 'off-screen badges/rings add 0 discs');
+  assert.ok(aFloor.drawn.strokes > 10 && aFloor.drawn.texts.length >= 1, 'visible session draws normally');
+
+  // 2. Margin boundary (CULL_MARGIN = 120): node inside 120px margin draws; outside 120px margin skips drawing.
+  const marginModel = M.create();
+  marginModel.apply({ ...base('m-0'), t: 1, ev: 'session.start', grade: 'exact' });
+  const mSc = recordedScene(marginModel, LOOKS.nexus);
+  mSc.view.camera.yaw = 0; mSc.view.camera.pitch = 0; mSc.view.camera.distance = 1280 * 1.28; // scale = 1280*1.28? height=720 -> lens=720*1.28, so distance=720*1.28 => scale = 1 px/world!
+  mSc.view.camera.distance = 720 * 1.28;
+  // Agent sits at [0, 510, 0] with radius ~20px. Target at [690, 530, 0] places agent center at x = 640 - 690 = -50 (offscreen, inside 120px margin!).
+  mSc.view.camera.target = [690, 530, 0];
+  mSc.frame();
+  assert.equal(mSc.view.stats.offscreen, 1);
+  const strokesInMargin = mSc.drawn.strokes;
+  // Target at [820, 530, 0] places agent center at x = -180 (maxX ~ -160 < -120, outside margin!).
+  mSc.view.camera.target = [820, 530, 0];
+  mSc.view.setSelected('a:claude:m-0');
+  mSc.frame();
+  assert.equal(mSc.view.hit.length, 1, 'culled node keeps its hit area');
+  assert.equal(mSc.view.selected, 'a:claude:m-0', 'culled node preserves selection');
+  assert.ok(mSc.drawn.strokes < strokesInMargin, 'node inside 120px margin draws (' + strokesInMargin + '), beyond 120px skips (' + mSc.drawn.strokes + ')');
+
+  // 3. Cross-viewport edge: an edge spanning from left off-screen to right off-screen still draws!
+  const crossModel = M.create();
+  crossModel.apply({ ...base('left'), t: 1, ev: 'session.start', grade: 'exact' });
+  crossModel.apply({ ...base('left'), t: 5, ev: 'tool.start', call: 'c2', tool: 'Edit' });
+  crossModel.apply({ ...base('left'), t: 6, ev: 'resource.touch', call: 'c2', kind: 'file', op: 'write', path: 'shared.js' });
+  for (let i = 1; i <= 4; i++) crossModel.apply({ ...base('pad-' + i), t: 10 + i, ev: 'session.start', grade: 'exact' });
+  crossModel.apply({ ...base('right'), t: 20, ev: 'session.start', grade: 'exact' });
+  crossModel.apply({ ...base('right'), t: 21, ev: 'tool.start', call: 'c3', tool: 'Edit' });
+  crossModel.apply({ ...base('right'), t: 22, ev: 'resource.touch', call: 'c3', kind: 'file', op: 'write', path: 'shared.js' });
+  const crossSc = recordedScene(crossModel, LOOKS.nexus);
+  crossSc.view.camera.yaw = 0; crossSc.view.camera.pitch = 0.2;
+  // Target mid-row [625, 0, 0] at distance 600: col 0 (x~0) projects to x~-320 (< -120) and col 5 (x~1250) to x~1600 (> 1280+120).
+  crossSc.view.camera.target = [625, 0, 0]; crossSc.view.camera.distance = 600;
+  crossSc.frame();
+  assert.equal(crossModel.arcs.size, 1);
+  assert.equal(crossSc.view.drawnArcs.length, 1);
+  assert.ok(crossSc.view.stats.offscreen >= 2, 'endpoints are off-screen');
+  const strokesWithArc = crossSc.drawn.strokes;
+  crossModel.arcs.clear();
+  crossSc.frame();
+  assert.ok(crossSc.drawn.strokes < strokesWithArc, 'cross-viewport clash arc drew when spanning screen');
+
+  // 4. Custom space layout culling: off-screen nodes & routes skip draw calls while visible ones draw and preserve hits.
+  const spaceLook = Object.assign({}, LOOKS.nexus, {
+    id: 'cull-space',
+    space: {
+      id: 'cull-space',
+      camera: { start: { yaw: 0, pitch: 0 }, flat: true, drag: 'pan', zoom: [100, 10000] },
+      layout(input) {
+        const places = new Map();
+        for (const n of input.model.nodes.values()) {
+          if (n.folded) continue;
+          const x = n.col === 0 ? 0 : 4000;
+          places.set(n.id, { at: [x, n.slot * 45, 0] });
+        }
+        return {
+          places,
+          box: { min: [-100, -50, -50], max: [4100, 400, 50] },
+          route: (item, a, b) => [a.middle, [(a.middle[0] + b.middle[0]) / 2, a.middle[1] + 20, 0], b.middle]
+        };
+      }
+    }
+  });
+  const spSmall = recordedScene(mSmall, spaceLook), spLarge = recordedScene(mLarge, spaceLook);
+  for (const sc of [spSmall, spLarge]) {
+    sc.view.camera.target = [0, 100, 0]; sc.view.camera.distance = 800;
+    sc.frame();
+  }
+  assert.equal(spLarge.view.hit.length, standing(mLarge).length, 'space preserves all hit areas');
+  assert.equal(spLarge.drawn.strokes, spSmall.drawn.strokes, 'space off-screen nodes/routes add 0 strokes');
+  assert.equal(spLarge.drawn.fills, spSmall.drawn.fills, 'space off-screen nodes add 0 fills');
+  assert.equal(spLarge.drawn.texts.length, spSmall.drawn.texts.length, 'space off-screen nodes add 0 captions');
+  assert.ok(spSmall.drawn.strokes > 10, 'space visible nodes draw normally');
+
+  // Also test real shipped space look (Skyline) with offscreen zoom/pan.
+  const sky = recordedScene(mLarge, require('../media/look-skyline.js'));
+  sky.view.camera.target = [0, 80, 0]; sky.view.camera.distance = 450;
+  sky.frame();
+  assert.equal(sky.view.hit.length, standing(mLarge).length);
+  assert.ok(sky.view.stats.offscreen >= 10);
+
+  // 5. Dense 12-session (~500-node) scene: panning so most columns are off-screen skips the majority of draw calls while keeping all hits.
+  const dense = S.scene({ agents: 12, ms: 360000 }).model;
+  const denseSc = recordedScene(dense, LOOKS.nexus);
+  const fullStrokes = denseSc.drawn.strokes, fullFills = denseSc.drawn.fills;
+  denseSc.view.camera.yaw = 0; denseSc.view.camera.pitch = 0;
+  denseSc.view.camera.target = [-1150, 250, 0]; denseSc.view.camera.distance = 700;
+  denseSc.frame();
+  assert.equal(denseSc.view.hit.length, standing(dense).length, '500-node scene preserves all hit areas when culled');
+  assert.ok(denseSc.view.stats.offscreen > 350, 'most of the 500 nodes are offscreen: ' + denseSc.view.stats.offscreen);
+  assert.ok(denseSc.drawn.strokes < fullStrokes * 0.35, 'culling drops strokes from ' + fullStrokes + ' to ' + denseSc.drawn.strokes);
+  assert.ok(denseSc.drawn.fills < fullFills * 0.35, 'culling drops fills from ' + fullFills + ' to ' + denseSc.drawn.fills);
+});

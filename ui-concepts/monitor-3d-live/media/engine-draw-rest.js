@@ -13,6 +13,24 @@
   const { TAU, NO_DASH, GLOW_MS, ZOOMED, TITLE_RESTING, arch, overlap, filled, trace } = G;
   const { captionColor, nodeFill, badgeSize, BADGE_OUT, drawBadge, dotSprites } = Nodes;
 
+  const CULL_MARGIN = 120;
+  const boxInView = (minX, minY, maxX, maxY, w, h, m = CULL_MARGIN) =>
+    maxX >= -m && minX <= w + m && maxY >= -m && minY <= h + m;
+  const itemInView = (item, w, h, m = CULL_MARGIN) =>
+    boxInView(item.minX, item.minY, item.maxX, item.maxY, w, h, m);
+  function pointsInView(pts, w, h, m = CULL_MARGIN) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, any = false;
+    for (const q of pts) {
+      if (!q) continue;
+      any = true;
+      if (q.x < minX) minX = q.x;
+      if (q.x > maxX) maxX = q.x;
+      if (q.y < minY) minY = q.y;
+      if (q.y > maxY) maxY = q.y;
+    }
+    return any && boxInView(minX, minY, maxX, maxY, w, h, m);
+  }
+
   class ViewDrawRest {
     /**
      * Steps 3 to 6 of a frame, for the floors (draw, S null) and for a space (drawSpace, S its kept build): calls,
@@ -41,22 +59,30 @@
         const dash = faded ? [2, 6] : link.kind === 'touch' ? (link.op === 'read' ? [5, 4] : link.op === 'search' ? [1, 4] : link.op === 'unknown' ? [7, 3, 1, 3] : NO_DASH) : NO_DASH;
         const width = faded ? 1 : link.kind === 'touch' ? 1.5 : 1.9, pulse = faded ? undefined : this.pulses.get(link.id), moving = pulse !== undefined && now - pulse < GLOW_MS;
         const route = S ? S.routeFor(link, a.rec, b.rec) : null;                              /* space: 6 */
+        if (!faded) { links++; busy.add(a.n.id); busy.add(b.n.id); this.drawnLinks.push(link.id); }
         let mid = null, end, before, along = null;      // along(ms): where the pulse stands that long after it set out
         if (!route) {
           // The default: today's line, from the ends' middles; an MCP call arches to its port's tip.
+          const curved = link.kind === 'mcp';
+          if (!curved && !boxInView(Math.min(a.c.x, b.c.x), Math.min(a.c.y, b.c.y), Math.max(a.c.x, b.c.x), Math.max(a.c.y, b.c.y), w, h)) return;
           const from = middle(a);
           let to = middle(b);
-          if (link.kind === 'mcp' && b.n.cls === 'mcp') { const port = portAt(b, link.port); if (port) to = port[1]; }
-          const curved = link.kind === 'mcp', steps = curved ? 14 : 1, lift = curved ? 46 : 0;
+          if (curved && b.n.cls === 'mcp') { const port = portAt(b, link.port); if (port) to = port[1]; }
+          const steps = curved ? 14 : 1, lift = curved ? 46 : 0;
+          const pts = [P(from)];
+          for (let i = 1; i <= steps; i++) pts.push(P(curved ? arch(from, to, i / steps, lift) : to));
+          if (!pointsInView(pts, w, h)) return;
           ctx.beginPath();
-          let prev = P(from);
-          for (let i = 1; i <= steps; i++) { const next = P(curved ? arch(from, to, i / steps, lift) : to); seg(prev, next); if (i === Math.ceil(steps / 2)) mid = prev && next ? { x: (prev.x + next.x) / 2, y: (prev.y + next.y) / 2 } : null; prev = next; }
+          for (let i = 1; i <= steps; i++) seg(pts[i - 1], pts[i]);
+          const half = Math.ceil(steps / 2);
+          mid = pts[half - 1] && pts[half] ? { x: (pts[half - 1].x + pts[half].x) / 2, y: (pts[half - 1].y + pts[half].y) / 2 } : null;
           stroke(color, faded ? .55 : .95, width, dash);
-          end = P(to); before = P(curved ? arch(from, to, 1 - 1 / steps, lift) : from);
+          end = pts[steps]; before = pts[steps - 1];
           if (moving) along = ms => P(curved ? arch(from, to, ms / GLOW_MS, lift) : from.map((value, i) => value + (to[i] - value) * ms / GLOW_MS));
         } else {
           // The space's route: one path along its points. The marks stand at its middle; the pulse travels its length.
           const points = route.points, count = points.length, on = points.map(P), half = Math.ceil((count - 1) / 2);
+          if (!pointsInView(on, w, h)) return;
           ctx.beginPath();
           for (let i = 1; i < count; i++) seg(on[i - 1], on[i]);
           if (on[half - 1] && on[half]) mid = { x: (on[half - 1].x + on[half].x) / 2, y: (on[half - 1].y + on[half].y) / 2 };
@@ -85,30 +111,30 @@
         }
         if (mid && faded && link.ok === false) drawBadge(ctx, 'cross', mid.x, mid.y, 4, pal.state.failed, pal.bg);
         if (mid && !faded && link.unclear) drawBadge(ctx, 'diamond', mid.x, mid.y, 4, pal.state.unclear, pal.bg);
-        if (!faded) {
-          links++; busy.add(a.n.id); busy.add(b.n.id); this.drawnLinks.push(link.id);
+        if (!faded && along) {
           // With motion's layers the dot is drawn between them, after this frame (draw); else here, over its call.
-          if (along) { const d = { at: along, pulse, color }; if (this.dots) this.dots.push(d); else this.paintDot(ctx, d, now); }
+          const d = { at: along, pulse, color }; if (this.dots) this.dots.push(d); else this.paintDot(ctx, d, now);
         }
       };
       for (const [key, arc] of model.arcs) {
         const a = vis.get(model.visibleId(arc.a)), b = vis.get(model.visibleId(arc.b));
         if (!a || !b || a === b) continue;
         const id = arc.id !== undefined ? arc.id : key, route = S ? S.routeFor({ kind: 'clash', id, a: arc.a, b: arc.b }, a.rec, b.rec) : null;   /* space: 7 */
-        ctx.beginPath();
-        let mid = null;
+        this.drawnArcs.push(id);
+        let on, weight = 1;
         if (!route) {
           const from = middle(a), to = middle(b);
-          let prev = P(from);
-          for (let i = 1; i <= 14; i++) { const next = P(arch(from, to, i / 14, 58)); seg(prev, next); if (i === 7) mid = next; prev = next; }
-          stroke(pal.clash, .8, 1.2, [6, 4]);
+          on = [P(from)];
+          for (let i = 1; i <= 14; i++) on.push(P(arch(from, to, i / 14, 58)));
         } else {
-          const on = route.points.map(P);
-          for (let i = 1; i < on.length; i++) seg(on[i - 1], on[i]);
-          mid = on[Math.floor((on.length - 1) / 2)];
-          stroke(pal.clash, .8, 1.2 * route.weight, [6, 4]);
+          on = route.points.map(P);
+          weight = route.weight;
         }
-        this.drawnArcs.push(id);
+        if (!pointsInView(on, w, h)) continue;
+        ctx.beginPath();
+        for (let i = 1; i < on.length; i++) seg(on[i - 1], on[i]);
+        stroke(pal.clash, .8, 1.2 * weight, [6, 4]);
+        const mid = route ? on[Math.floor((on.length - 1) / 2)] : on[7];
         if (mid) {
           ctx.setLineDash(NO_DASH); ctx.globalAlpha = 1; ctx.fillStyle = pal.bg; ctx.strokeStyle = pal.clash; ctx.lineWidth = 1.2;
           ctx.beginPath(); ctx.arc(mid.x, mid.y, 5.5, 0, TAU); ctx.fill(); ctx.stroke();
@@ -136,7 +162,10 @@
       const quietDots = this.quietDots;
       this.hit = [];
       for (const item of order) {
-        const n = item.n, v = item.v, chosen = n.id === this.selected, hovered = n.id === this.hover, lit = !!S && S.lit.has(n.id);   /* space: 8 */
+        const n = item.n, v = item.v;
+        this.hit.push({ id: n.id, hull: item.hull, x: item.c.x, y: item.c.y, depth: item.c.depth, base: item.base });
+        if (!itemInView(item, w, h)) continue;
+        const chosen = n.id === this.selected, hovered = n.id === this.hover, lit = !!S && S.lit.has(n.id);   /* space: 8 */
         const opacity = Math.min(1, pal.fill * (chosen || hovered || lit ? 2 : 1));
         const faces = filled(item.mesh, item.pts, item.hull);
         if (faces.length && (pal.solid || opacity)) {
@@ -189,13 +218,13 @@
           const x = item.maxX + out, y = item.minY - out, color = pal.state[n.status];
           if (v.badge !== 'dot' || !quietDots?.draw(ctx, x, y, s, color)) drawBadge(ctx, v.badge, x, y, s, color, pal.bg);
         }
-        this.hit.push({ id: n.id, hull: item.hull, x: item.c.x, y: item.c.y, depth: item.c.depth, base: item.base });
       }
 
       /* 5. Captions by level of detail. They are placed in priority order, and one that would cover
             another (or one of the page's overlays) is left out: pointing at the shape shows it. */
       const reference = f.reference, cap = reference < .45 ? 18 : reference < 1 ? 34 : 64, wanted = [];
       for (const item of vis.values()) {
+        if (!itemInView(item, w, h)) continue;
         const n = item.n, s = item.c.scale, rank = M.STATES[n.status].rank;
         let priority = -1;
         if (n.id === this.selected) priority = 0;
@@ -276,6 +305,6 @@
     }
   }
 
-  const api = { ViewDrawRest };
+  const api = { CULL_MARGIN, ViewDrawRest };
   if (inNode) module.exports = api; else root.MonitorEngineDrawRest = api;
 })(typeof window === 'undefined' ? globalThis : window);

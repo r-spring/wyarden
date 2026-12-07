@@ -14,7 +14,7 @@
   const B = inNode ? require('./engine-backdrop.js') : root.MonitorEngineBackdrop;
   const Space = inNode ? require('./engine-space.js') : root.MonitorEngineSpace;
   const { TAU, NO_DASH, GLOW_MS, DOT_ROOM, ZOOMED, project, projectSpace, frameProjection, hull, overlap, captionScale } = G;
-  const { backdropScene, compileBackdrop, paintGround } = B;
+  const { backdropScene, compileBackdrop, paintGround, layerEnv, createLayer, backdropCacheKey } = B;
   const { faceBasis } = Space;
 
   class ViewDraw {
@@ -50,15 +50,7 @@
       let L = this.layers;
       if (!L) {
         if (this.noLayers) return null;
-        const make = () => {
-          try {
-            const canvas = typeof root.OffscreenCanvas === 'function' ? new root.OffscreenCanvas(cw, ch)
-              : root.document && typeof root.document.createElement === 'function' ? Object.assign(root.document.createElement('canvas'), { width: cw, height: ch }) : null;
-            const ctx = canvas && canvas.getContext('2d');
-            return ctx ? { canvas, ctx } : null;
-          } catch { return null; }
-        };
-        const under = make(), over = under && make();
+        const under = createLayer(cw, ch), over = under && createLayer(cw, ch);
         if (!over) { this.noLayers = true; return null; }
         L = this.layers = { under, over, dots: [], shown: [], fresh: false };
       }
@@ -109,14 +101,11 @@
       const stroke = (color, alpha, width, dash) => { ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || NO_DASH); ctx.stroke(); };
       const shown = col => this.isolated == null || col === this.isolated || col === L.DOCK;
 
-      ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
-      this.groundError = paintGround(ctx, pal, w, h);      // the flat palette.bg, or the look's ground (a still gradient)
-      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-
       /* 1. Floors: one tile for each column on each floor it has. A tile never changes place or height. */
       const cols = [L.DOCK].concat(model.columnsInUse()).filter(shown), placed = this.keepClear.map(b => Object.assign({}, b)), titles = [];
       const origins = new Map(cols.map(col => [col, L.columnOrigin(col, model)]));
-      this.drawBackdrop(cols);                             // the look's still backdrop, behind everything
+      const kept = this.prepareBackdrop(cols);
+      this.paintStaticBackdrop(kept, false, false, 'floors', kept ? kept.key : '');
       for (const floor of L.FLOORS) {
         // A floor has its class's colour, except the agents' floor: agents are coloured by provider, so their floor is a
         // neutral one that no provider's colour runs into.
@@ -230,12 +219,11 @@
     }
 
     /**
-     * The look's backdrop, behind the floors. The look is asked for it once for these columns and this floor spacing; after
-     * that a frame only projects what was kept: one path for each item, whatever the number of segments in it.
+     * Compile and retain the look's backdrop for these columns and floor spacing. Returns the compiled record or null.
      */
-    drawBackdrop(cols) {
+    prepareBackdrop(cols) {
       const look = this.look;
-      if (typeof look.backdrop !== 'function') { this.backdropKept = null; this.backdropInfo = null; return; }
+      if (typeof look.backdrop !== 'function') { this.backdropKept = null; this.backdropInfo = null; return null; }
       const key = cols.join(',') + '|' + this.spread;
       let kept = this.backdropKept;
       if (!kept || kept.look !== look || kept.key !== key) {
@@ -244,9 +232,85 @@
         kept = this.backdropKept = Object.assign(compileBackdrop(items, look.palette), { look, key });
         this.backdropInfo = Object.assign({}, kept.count, { over: kept.over, error });
       }
-      const ctx = this.ctx, c = this.camera, w = this.width, h = this.height, hw = w / 2, hh = h / 2, lens = Math.min(w, h) * 1.28;
+      return kept;
+    }
+
+    /**
+     * Paint static ground + backdrop onto `this.ctx`, reusing a cached offscreen layer when ground/backdrop and
+     * camera/theme/viewport are unchanged. Skips offscreen allocation in Node/mock contexts without canvas creation,
+     * and draws flat solid grounds directly without an extra blit.
+     */
+    paintStaticBackdrop(kept, isSpace, flat, mode, extraKey) {
+      const ctx = this.ctx, w = this.width, h = this.height, look = this.look, pal = look.palette;
+      const paintDirect = target => {
+        target.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+        target.lineCap = 'round'; target.lineJoin = 'round';
+        const error = paintGround(target, pal, w, h);      // the flat palette.bg, or the look's ground (a still gradient)
+        if (kept && kept.ops.length) {
+          if (isSpace) this.drawOps(kept.ops, flat, target);
+          else this.drawBackdropOps(target, kept.ops);
+        }
+        return error;
+      };
+      const hasStaticWork = pal.ground !== undefined || typeof look.backdrop === 'function';
+      const env = hasStaticWork ? layerEnv() : null;
+      if (!env) {
+        this.groundError = paintDirect(ctx);
+        return;
+      }
+      if (this.backdropLayerEnv !== env) {
+        this.backdropLayer = null;
+        this.backdropLayerEnv = env;
+        this.noBackdropLayer = false;
+      }
+      if (this.noBackdropLayer) {
+        this.groundError = paintDirect(ctx);
+        return;
+      }
+      const cw = Math.max(1, this.canvas.width || Math.round(w * this.ratio));
+      const ch = Math.max(1, this.canvas.height || Math.round(h * this.ratio));
+      let layer = this.backdropLayer;
+      if (!layer) {
+        layer = createLayer(cw, ch);
+        if (!layer) { this.noBackdropLayer = true; this.groundError = paintDirect(ctx); return; }
+        this.backdropLayer = layer;
+      }
+      const key = backdropCacheKey(w, h, this.ratio, cw, ch, look, this.camera, mode, extraKey);
+      const hit = layer.key === key && layer.look === look && layer.kept === kept && layer.backdropFn === look.backdrop
+        && layer.canvas.width === cw && layer.canvas.height === ch;
+      if (!hit) {
+        if (layer.canvas.width !== cw) layer.canvas.width = cw;
+        if (layer.canvas.height !== ch) layer.canvas.height = ch;
+        layer.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        layer.ctx.clearRect(0, 0, cw, ch);
+        layer.ctx.globalAlpha = 1;
+        layer.ctx.setLineDash(NO_DASH);
+        layer.groundError = paintDirect(layer.ctx);
+        layer.key = key; layer.look = look; layer.kept = kept; layer.backdropFn = look.backdrop;
+      }
+      this.groundError = layer.groundError;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(layer.canvas, 0, 0);
+      ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.setLineDash(NO_DASH);
+    }
+
+    /**
+     * The look's backdrop, behind the floors. The look is asked for it once for these columns and this floor spacing; after
+     * that a frame only projects what was kept: one path for each item, whatever the number of segments in it.
+     */
+    drawBackdrop(cols) {
+      const kept = this.prepareBackdrop(cols);
+      if (kept) this.drawBackdropOps(this.ctx, kept.ops);
+    }
+
+    /** Project and draw compiled floor-backdrop items onto `ctx`. */
+    drawBackdropOps(ctx, ops) {
+      const look = this.look, c = this.camera, w = this.width, h = this.height, hw = w / 2, hh = h / 2, lens = Math.min(w, h) * 1.28;
       const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch), tx = c.target[0], ty = c.target[1], tz = c.target[2], far = c.distance;
-      for (const op of kept.ops) {
+      for (const op of ops) {
         if (op.kind === 'text') {
           const q = project(op.at, c, w, h);
           if (!q) continue;
@@ -292,13 +356,10 @@
       const seg = (a, b) => { if (a && b) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } };
       const stroke = (color, alpha, width, dash) => { ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || NO_DASH); ctx.stroke(); };
 
-      ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
-      this.groundError = paintGround(ctx, pal, w, h);      // the flat palette.bg, or the look's ground (a still gradient)
-      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-
       /* 1. No floors: the look's still backdrop, then the space's scenery, then its labels.            space: 2 */
       const placed = this.keepClear.map(b => Object.assign({}, b));
-      this.drawSpaceBackdrop(S);
+      const kept = this.prepareSpaceBackdrop(S);
+      this.paintStaticBackdrop(kept, true, flat, 'space:' + S.id + ':' + (flat ? 1 : 0), kept ? kept.key : '');
       this.drawOps(S.ops, flat);
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       const k = captionScale(look), px = size => size * k + 'px ';      // a look may raise the captions' size; everything of a caption grows with it
@@ -357,14 +418,10 @@
       return { vis, offscreen, order: [...vis.values()].sort((a, b) => b.c.depth - a.c.depth) };
     }
 
-    /**
-     * A spaced look's still backdrop, behind its scenery. It is told the space's box and its named points,
-     * scene = { bounds, anchors }, and is asked again only when those change: a selection, a turn or new data that
-     * leave them as they were ask nothing. It is cut to the backdrop's own limits (BACKDROP).
-     */
-    drawSpaceBackdrop(S) {
+    /** Compile and retain a spaced look's backdrop for `S.sceneJSON`. Returns the compiled record or null. */
+    prepareSpaceBackdrop(S) {
       const look = this.look;
-      if (typeof look.backdrop !== 'function') { this.spaceBackdropKept = null; this.backdropInfo = null; return; }
+      if (typeof look.backdrop !== 'function') { this.spaceBackdropKept = null; this.backdropInfo = null; return null; }
       let kept = this.spaceBackdropKept;
       if (!kept || kept.look !== look || kept.key !== S.sceneJSON) {
         let items = [], error = '';
@@ -372,14 +429,24 @@
         kept = this.spaceBackdropKept = Object.assign(compileBackdrop(items, look.palette), { look, key: S.sceneJSON });
         this.backdropInfo = Object.assign({}, kept.count, { over: kept.over, error });
       }
-      this.drawOps(kept.ops, S.camera.flat);
+      return kept;
+    }
+
+    /**
+     * A spaced look's still backdrop, behind its scenery. It is told the space's box and its named points,
+     * scene = { bounds, anchors }, and is asked again only when those change: a selection, a turn or new data that
+     * leave them as they were ask nothing. It is cut to the backdrop's own limits (BACKDROP).
+     */
+    drawSpaceBackdrop(S) {
+      const kept = this.prepareSpaceBackdrop(S);
+      if (kept) this.drawOps(kept.ops, S.camera.flat, this.ctx);
     }
 
     /** Project and draw compiled items (a backdrop's, or a space's scenery): one path for each, whatever it holds.
         The same arithmetic as drawBackdrop and projectSpace (the camera's lens; `flat`: one scale and no near cut), with one
         more kind: a `fill` of polygons, each traced only when every corner is in front. */
-    drawOps(ops, flat) {
-      const look = this.look, ctx = this.ctx, c = this.camera, w = this.width, h = this.height, hw = w / 2, hh = h / 2, lens = Math.min(w, h) * 1.28 * (c.lens || 1);
+    drawOps(ops, flat, ctx = this.ctx) {
+      const look = this.look, c = this.camera, w = this.width, h = this.height, hw = w / 2, hh = h / 2, lens = Math.min(w, h) * 1.28 * (c.lens || 1);
       const cut = flat ? -Infinity : 20, still = lens / Math.max(1, c.distance);
       const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch), tx = c.target[0], ty = c.target[1], tz = c.target[2], far = c.distance;
       const corner = new Float64Array(48);

@@ -166,6 +166,41 @@
     return [pal.bg].concat(stops);
   }
 
-  const api = { BACKDROP, isPoint, unit, strokes, seeded, backdropScene, compileBackdrop, GROUND, groundProblem, paintGround, groundColors };
+  /** Current canvas-creation capability (`OffscreenCanvas` or `document`), or null in headless/Node mocks without either. */
+  function layerEnv() {
+    if (typeof root.OffscreenCanvas === 'function') return root.OffscreenCanvas;
+    if (root.document && typeof root.document.createElement === 'function') return root.document;
+    return null;
+  }
+  /** Create an offscreen 2D canvas layer of `cw` x `ch` px (`OffscreenCanvas`, else `<canvas>`), or null when unavailable. */
+  function createLayer(cw, ch) {
+    try {
+      const canvas = typeof root.OffscreenCanvas === 'function' ? new root.OffscreenCanvas(cw, ch)
+        : root.document && typeof root.document.createElement === 'function'
+          ? Object.assign(root.document.createElement('canvas'), { width: cw, height: ch })
+          : null;
+      const ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+      return ctx ? { canvas, ctx } : null;
+    } catch { return null; }
+  }
+  /** Cache key for the static ground + backdrop layer at this viewport, theme/look, and camera pose. */
+  function backdropCacheKey(w, h, ratio, cw, ch, look, camera, mode, extraKey) {
+    const pal = look.palette;
+    let groundKey = '';
+    if (pal.ground !== undefined) {
+      try { groundKey = JSON.stringify(pal.ground); } catch { groundKey = String(pal.ground); }
+    }
+    return [
+      w, h, ratio, cw, ch, mode,
+      look.id || '', look.themeId || '', look.theme || '', look.font || '',
+      pal.bg, pal.line, pal.ink, pal.caption, pal.muted, pal.accent, pal.panel,
+      groundKey, Array.isArray(pal.decor) ? pal.decor.join(',') : '',
+      camera.yaw, camera.pitch, camera.distance, camera.lens || 1,
+      camera.target[0], camera.target[1], camera.target[2],
+      extraKey || ''
+    ].join('|');
+  }
+
+  const api = { BACKDROP, isPoint, unit, strokes, seeded, backdropScene, compileBackdrop, GROUND, groundProblem, paintGround, groundColors, layerEnv, createLayer, backdropCacheKey };
   if (inNode) module.exports = api; else root.MonitorEngineBackdrop = api;
 })(typeof window === 'undefined' ? globalThis : window);
