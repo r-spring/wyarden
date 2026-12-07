@@ -11,7 +11,7 @@ Use Wyarden to see coding-agent activity in the folders you have open in VS Code
 
 ## 1. Install Wyarden
 
-You need Windows or Linux and VS Code 1.88 or later, VSCodium, or an equivalent Code – OSS build. macOS support is experimental: it has not yet been tried on a real Mac. Install Wyarden in each editor profile whose windows you want to monitor.
+Wyarden officially supports Windows and Linux, with VS Code 1.88 or later, VSCodium, or an equivalent Code – OSS build. macOS is not officially supported: any macOS process-discovery code is best-effort only and untested on real Mac hardware. Install Wyarden in each editor profile whose windows you want to monitor.
 
 ### From your editor’s extension store
 
@@ -123,7 +123,7 @@ Collectors give Wyarden direct events from providers. Claude Code can also suppl
 | Antigravity | A `wyarden-monitor-antigravity` group in `~/.gemini/config/hooks.json`. | Restart Antigravity and start a turn. Review the provider’s workspace trust prompt if it appears. |
 | Gemini CLI (experimental) | `wyarden-monitor` command hooks under `hooks` in `~/.gemini/settings.json`. | Restart Gemini CLI and start a turn. Gemini CLI runs hooks only in folders it trusts. Not yet tried with a live session. |
 
-Collector commands require Node.js 18 or later on the editor’s PATH and Windows PowerShell on Windows. On Linux, and on macOS (experimental), Wyarden can discover idle Grok Build and Antigravity sessions. On Linux it can also look up Codex threads when the editor runtime can read the local SQLite index.
+Collector commands require Node.js 18 or later on the editor’s PATH and Windows PowerShell on Windows. On Linux, Wyarden can discover idle Grok Build and Antigravity sessions (best-effort process-discovery code also exists for macOS, which is not officially supported and untested on real Mac hardware). On Linux it can also look up Codex threads when the editor runtime can read the local SQLite index.
 
 Collector commands verify the local Wyarden hub before sending event data. If you previously set up HTTP collectors, run **Set Up Collectors…** again and restart those provider sessions to replace the older entries. Keep an editor window with Wyarden open to receive events. To remove Wyarden’s entries, use **Wyarden 3D Monitor: Remove Collectors**, review the preview, confirm, and restart the providers.
 

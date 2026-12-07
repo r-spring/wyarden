@@ -17,7 +17,7 @@ npm install --no-save --ignore-scripts --prefix "$types" @types/node@22.20.7
 npx --yes -p typescript@5.9.3 tsc -p ui-concepts/monitor-3d-live/jsconfig.json --typeRoots "$types/node_modules/@types"
 ```
 
-The **Tests** workflow runs the same tests on Linux, Windows and macOS for every push and pull request. A failure on macOS does not fail the workflow yet: macOS support is experimental. [Tests workflow](https://github.com/r-spring/wyarden/actions/workflows/test.yml)
+The **Tests** workflow runs the tests on Linux and Windows, plus a best-effort macOS job, for every push and pull request. macOS is not officially supported, so failures on macOS do not fail the workflow and never block releases. [Tests workflow](https://github.com/r-spring/wyarden/actions/workflows/test.yml)
 
 Use synthetic session events in tests and examples. If you test manually, install the built VSIX in a separate editor profile and use a disposable local workspace. Describe the host, provider, and exact steps in the pull request.
 

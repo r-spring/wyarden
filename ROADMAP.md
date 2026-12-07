@@ -11,7 +11,6 @@ Wyarden keeps zero runtime npm dependencies, keeps all session data local to the
 - [x] **Multi-provider session replay** — `Wyarden 3D Monitor: Replay a Recent Session…` covers Claude Code (merging sibling and workflow subagent transcripts chronologically), Codex, Grok Build, Antigravity, and Gemini CLI through the hub's normaliser under the same privacy rules as the live monitor.
 - [x] **Context-window fullness across providers** — reads token usage across all five providers and falls back to documented model context windows when a provider does not report a limit.
 - [ ] **Live Gemini CLI verification pass** *(external gate)* — run `node ui-concepts/monitor-3d-live/tools/live-check.js --run --dir <trusted-folder> gemini` against a live Gemini CLI installation and confirm **PASS**. Gemini CLI remains marked **experimental** until this passes.
-- [ ] **Real-Mac hardware verification & CI gate** *(external gate)* — verify and time discovery, process lookup, and live sessions on real macOS hardware, then remove `continue-on-error` from the macOS job in `.github/workflows/test.yml`. macOS remains marked **experimental** until then.
 
 ## Mid-Term (`0.8.x`)
 
@@ -29,11 +28,14 @@ Wyarden keeps zero runtime npm dependencies, keeps all session data local to the
 - [x] **Provider extensibility guide** — `ui-concepts/monitor-3d-live/PROVIDERS.md` documents the adapter contract, privacy rules, collector hooks, and tests needed to add a new coding-agent provider.
 - [x] **Remote-host clarity** — remote editor hosts (`WSL`, `SSH`, `Container`, and other remote authorities) show a clear remote-host badge in the monitor bar and in **Status**.
 
+## Not planned for `1.0`
+
+- **Official macOS support** — Wyarden officially supports Windows and Linux only. The owner has no Mac hardware, so macOS is not a `1.0` release gate. Existing macOS process-discovery code and the non-blocking macOS job in `.github/workflows/test.yml` remain best-effort only.
+
 ## `1.0` Release Gate Checklist
 
 Every item below must be completed before bumping `package.json` to `1.0.0` and tagging `v1.0.0`:
 
-- [ ] **macOS CI gate** — verified and timed on real Mac hardware, with `continue-on-error` removed from the macOS job in `.github/workflows/test.yml` and experimental notices updated.
 - [ ] **Gemini CLI live check** — `node ui-concepts/monitor-3d-live/tools/live-check.js --run --dir <trusted-folder> gemini` reports **PASS** against a real Gemini CLI session and experimental notices are updated.
 - [ ] **Owner look-roster decision** — review `node ui-concepts/monitor-3d-live/tools/audit-looks.js` and decide whether the `1.0` look roster stays as-is or retires any looks under the freeze.
 - [ ] **Website demo sync** — export the `1.0` bundle with `node ui-concepts/monitor-3d-live/tools/export-demo.js --out <dir>` and deploy it to `wyarden.com` using the external site deployment scripts.

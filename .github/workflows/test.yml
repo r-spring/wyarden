@@ -1,4 +1,4 @@
-# Runs the monitor's tests on every push and pull request, on Linux, Windows and macOS.
+# Runs the monitor's tests on every push and pull request, on Linux and Windows (plus best-effort macOS).
 # The Release workflow calls this one first, so no release is built from a commit whose tests fail.
 # The page tests drive a headless Chrome or Edge; each runner image has one.
 name: Tests
@@ -18,7 +18,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # macOS support is experimental: its job reports, but a failure there does not stop a release.
+    # macOS is not officially supported (best-effort CI only): failures on macOS never block releases.
     continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 20
     steps:

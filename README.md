@@ -20,7 +20,7 @@
 
 ## Start here
 
-1. **Install Wyarden 3D Monitor.** In your editor’s Extensions view, search for `r-spring.wyarden-monitor-3d`. For a downloaded `.vsix`, press **F1** and run **Extensions: Install from VSIX…**. Wyarden supports Windows and Linux, with VS Code 1.88 or later or an equivalent VSCodium or Code – OSS build.
+1. **Install Wyarden 3D Monitor.** In your editor’s Extensions view, search for `r-spring.wyarden-monitor-3d`. For a downloaded `.vsix`, press **F1** and run **Extensions: Install from VSIX…**. Wyarden officially supports Windows and Linux, with VS Code 1.88 or later or an equivalent VSCodium or Code – OSS build. macOS is not officially supported: any macOS process-discovery code is best-effort only and untested on real Mac hardware.
 2. **Open the folder where your agent is working.** Press **F1**, run **Wyarden 3D Monitor: Open**, then click **All**. You can also click **3D Monitor** in the status bar. An agent that works in a folder no editor window has open, such as a sibling Git worktree, is shown under **All** and under **Other folders**.
 3. **Send your agent a small task.** Ask it to read your project’s README. Claude Code can show activity from its local transcript. For direct tool events, run **Wyarden 3D Monitor: Set Up Collectors…**, review the changes, then restart the provider. In Codex, review and approve the Wyarden entries in `/hooks`.
 
