@@ -262,3 +262,76 @@ test('live-check --dir validates an existing folder and never deletes the user\'
   fresh.cleanup();
   assert.ok(!fs.existsSync(fresh.dir));
 });
+
+test('isGeminiFolderTrusted evaluates trustedFolders.json rules with Windows/POSIX normalization and DO_NOT_TRUST precedence', t => {
+  const { isGeminiFolderTrusted, describeSetupState } = require('../tools/live-check.js');
+  const writeTrusted = rules => {
+    const geminiHome = temp(t);
+    fs.writeFileSync(path.join(geminiHome, 'trustedFolders.json'), typeof rules === 'string' ? rules : JSON.stringify(rules, null, 2));
+    return geminiHome;
+  };
+
+  // Exact TRUST_FOLDER, descendant match, Windows case/slash/trailing-slash normalization, and no prefix bleed.
+  const winHome = writeTrusted({
+    'C:/Fixture/Birds/': 'TRUST_FOLDER',
+    'C:\\Fixture\\Parent\\Anchor': 'TRUST_PARENT',
+    'C:/Fixture/Parent/Blocked': 'DO_NOT_TRUST',
+    'C:/Fixture/BlockedParent': 'DO_NOT_TRUST',
+    'C:/Fixture/BlockedParent/AllowedChild': 'TRUST_FOLDER',
+    'C:/Fixture/Invalid': 'MAYBE'
+  });
+  assert.equal(isGeminiFolderTrusted('c:\\fixture\\birds', winHome), true, 'exact TRUST_FOLDER with different case and slashes');
+  assert.equal(isGeminiFolderTrusted('C:\\FIXTURE\\BIRDS\\nested\\dir', winHome), true, 'descendant of TRUST_FOLDER');
+  assert.equal(isGeminiFolderTrusted('C:\\Fixture\\Birds2', winHome), false, 'shared path prefix is not trusted');
+  assert.equal(isGeminiFolderTrusted('C:\\Fixture\\Parent', winHome), true, 'TRUST_PARENT trusts the parent folder itself');
+  assert.equal(isGeminiFolderTrusted('C:\\Fixture\\Parent\\Sibling\\Sub', winHome), true, 'TRUST_PARENT trusts siblings and their subfolders');
+  assert.equal(isGeminiFolderTrusted('C:\\Fixture\\Parent2\\Sibling', winHome), false, 'TRUST_PARENT does not bleed across prefix');
+  assert.equal(isGeminiFolderTrusted('C:\\Fixture\\Parent\\Blocked', winHome), false, 'child DO_NOT_TRUST overrides ancestor TRUST_PARENT');
+  assert.equal(isGeminiFolderTrusted('C:\\Fixture\\Parent\\Blocked\\Deep', winHome), false, 'descendant of DO_NOT_TRUST stays untrusted');
+  assert.equal(isGeminiFolderTrusted('C:\\Fixture\\BlockedParent\\Other', winHome), false, 'ancestor DO_NOT_TRUST blocks children');
+  assert.equal(isGeminiFolderTrusted('C:\\Fixture\\BlockedParent\\AllowedChild\\Sub', winHome), true, 'more specific TRUST_FOLDER overrides ancestor DO_NOT_TRUST');
+  assert.equal(isGeminiFolderTrusted('C:\\Fixture\\Invalid', winHome), false, 'unknown trust levels are ignored');
+
+  // Same effective path: DO_NOT_TRUST wins regardless of key order or TRUST_PARENT sibling length.
+  const tieHome = writeTrusted({
+    'C:/Fixture/Tie/VeryLongSiblingNameForParentRule': 'TRUST_PARENT',
+    'c:\\fixture\\tie': 'DO_NOT_TRUST',
+    'C:/Fixture/Exact': 'TRUST_FOLDER',
+    'c:\\fixture\\exact\\': 'DO_NOT_TRUST'
+  });
+  assert.equal(isGeminiFolderTrusted('C:\\Fixture\\Tie\\Child', tieHome), false, 'DO_NOT_TRUST beats TRUST_PARENT at the same effective path');
+  assert.equal(isGeminiFolderTrusted('C:\\Fixture\\Exact', tieHome), false, 'DO_NOT_TRUST beats TRUST_FOLDER at the same effective path');
+
+  // POSIX rules and UTF-8 BOM.
+  const posixHome = writeTrusted('\ufeff' + JSON.stringify({
+    '/fixture/work': 'TRUST_FOLDER',
+    '/fixture/work/secret': 'DO_NOT_TRUST',
+    '/fixture/org/repo': 'TRUST_PARENT'
+  }));
+  assert.equal(isGeminiFolderTrusted('/fixture/work', posixHome), true);
+  assert.equal(isGeminiFolderTrusted('/fixture/work/app', posixHome), true);
+  assert.equal(isGeminiFolderTrusted('/fixture/work2', posixHome), false);
+  assert.equal(isGeminiFolderTrusted('/fixture/work/secret/sub', posixHome), false);
+  assert.equal(isGeminiFolderTrusted('/fixture/org/other', posixHome), true);
+  assert.equal(isGeminiFolderTrusted('C:\\fixture\\work', posixHome), false, 'different path flavour never matches');
+
+  // Real directory on disk (handles realpath / 8.3 short paths on Windows).
+  const realDir = temp(t);
+  const realHome = writeTrusted({ [realDir.replace(/\\/g, '/')]: 'TRUST_FOLDER' });
+  assert.equal(isGeminiFolderTrusted(realDir, realHome), true);
+
+  // Missing, unreadable, malformed, or non-object trustedFolders.json, and missing arguments.
+  assert.equal(isGeminiFolderTrusted(WORK, temp(t)), false, 'missing trustedFolders.json');
+  assert.equal(isGeminiFolderTrusted(WORK, writeTrusted('{ bad json')), false, 'malformed JSON');
+  assert.equal(isGeminiFolderTrusted(WORK, writeTrusted('[]')), false, 'array JSON');
+  assert.equal(isGeminiFolderTrusted(WORK, writeTrusted('null')), false, 'null JSON');
+  assert.equal(isGeminiFolderTrusted('', winHome), false);
+  assert.equal(isGeminiFolderTrusted(WORK, null), false);
+
+  // Diagnostic state descriptions for live-check output.
+  assert.match(describeSetupState('missing', null), /hooks not installed.*Set Up Collectors/);
+  assert.match(describeSetupState('bridge-unavailable', { exists: false, changed: true }), /collector-v2\.js is missing/);
+  assert.match(describeSetupState('bridge-unavailable', { exists: true, changed: true }), /earlier build/);
+  assert.match(describeSetupState('bridge-unavailable', { error: 'ACL failed' }), /ACL failed/);
+  assert.equal(describeSetupState('installed', null), 'installed');
+});

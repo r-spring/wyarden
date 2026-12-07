@@ -26,7 +26,9 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const C = require('../lib/contract.js');
 const collectors = require('../lib/collectors.js');
+const install = require('../lib/install.js');
 const { createHubClient } = require('../lib/hub-client.js');
+const { geminiDir } = require('../lib/providers/gemini-config.js');
 
 const promptFor = fileName => 'Read ' + fileName + ' and reply with its first line only.';
 // The temporary folder is no Git repository, which `codex exec` refuses without its flag. Grok Build's -p asks
@@ -101,23 +103,77 @@ function prepareWorkDir(userDir) {
   return { dir: userDir, fileName, ownedDir: false, cleanup: () => { if (created) fs.rmSync(target, { force: true }); } };
 }
 
+const TRUST_LEVELS = new Set(['TRUST_FOLDER', 'TRUST_PARENT', 'DO_NOT_TRUST']);
+
+/**
+ * Read-only check of Gemini CLI's <geminiHome>/trustedFolders.json (Gemini CLI 0.62.0 format).
+ * Returns true when `dir` is trusted by a matching TRUST_FOLDER or TRUST_PARENT rule and not
+ * overridden by a more specific (or equally specific) DO_NOT_TRUST rule; false otherwise.
+ */
+function isGeminiFolderTrusted(dir, geminiHome = geminiDir()) {
+  if (typeof dir !== 'string' || !dir || typeof geminiHome !== 'string' || !geminiHome) return false;
+  let parsed;
+  try {
+    const raw = fs.readFileSync(path.join(geminiHome, 'trustedFolders.json'), 'utf8');
+    parsed = JSON.parse(raw.replace(/^\ufeff/, ''));
+  } catch { return false; }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+
+  const rawTarget = C.isAbsolute(dir) ? dir : path.resolve(dir);
+  const targetFlavour = C.flavour(rawTarget);
+  const targetReal = C.realOf(rawTarget);
+  let bestLen = -1;
+  let bestTrust = null;
+
+  for (const [rulePath, trustLevel] of Object.entries(parsed)) {
+    if (!TRUST_LEVELS.has(trustLevel)) continue;
+    if (typeof rulePath !== 'string' || !C.isAbsolute(rulePath)) continue;
+    if (C.flavour(rulePath) !== targetFlavour) continue;
+    const lexRule = C.lexical(rulePath);
+    const effectiveRaw = trustLevel === 'TRUST_PARENT' ? targetFlavour.dirname(lexRule) : lexRule;
+    const effectiveReal = C.realOf(effectiveRaw);
+    if (!C.isInside(effectiveReal, targetReal)) continue;
+    const score = effectiveReal.length;
+    if (score > bestLen || (score === bestLen && trustLevel === 'DO_NOT_TRUST')) {
+      bestLen = score;
+      bestTrust = trustLevel;
+    }
+  }
+  return bestTrust === 'TRUST_FOLDER' || bestTrust === 'TRUST_PARENT';
+}
+
+/** Human-readable explanation for a collector setup state in live-check output. */
+function describeSetupState(state, bridgeChange) {
+  if (state === 'bridge-unavailable') {
+    if (bridgeChange && bridgeChange.error) return 'bridge-unavailable (' + bridgeChange.error + ')';
+    if (bridgeChange && !bridgeChange.exists) return 'bridge-unavailable (collector-v2.js is missing — run Wyarden 3D Monitor: Set Up Collectors…)';
+    if (bridgeChange && bridgeChange.changed) return 'bridge-unavailable (collector-v2.js is from an earlier build — install/reload the new build and run Wyarden 3D Monitor: Set Up Collectors…)';
+    return 'bridge-unavailable (run Wyarden 3D Monitor: Set Up Collectors…)';
+  }
+  if (state === 'missing') return 'missing (hooks not installed — run Wyarden 3D Monitor: Set Up Collectors…)';
+  return state;
+}
+
 /** One short task in each provider that has a non-interactive mode, in a new temporary folder or --dir. */
-function runTasks(providers, { dir: userDir } = {}) {
+function runTasks(providers, { dir: userDir, geminiHome = geminiDir() } = {}) {
   const work = prepareWorkDir(userDir);
   const runs = runsFor(work.fileName);
   try {
     for (const provider of providers) {
       if (!runs[provider]) { console.log('  ' + collectors.providers[provider].label + ': start a short session by hand.'); continue; }
+      const geminiTrusted = provider === 'gemini' ? isGeminiFolderTrusted(work.dir, geminiHome) : true;
+      if (provider === 'gemini' && !geminiTrusted) {
+        console.log('  Gemini CLI: warning — ' + work.dir + ' is not trusted in Gemini CLI (trustedFolders.json).');
+        console.log('    Gemini CLI will NOT fire hooks in this folder until it (or a parent folder) is trusted.');
+        console.log('    Pass --dir <a-trusted-folder>, or open `gemini` once in this folder and trust it.');
+      }
       const [command, args] = runs[provider];
       // A .cmd shim on Windows needs the shell; the prompt is the only argument with spaces, and it is quoted.
       const win = process.platform === 'win32';
       const options = { cwd: work.dir, stdio: 'ignore', timeout: 180000 };
       const r = win ? spawnSync([command, ...args.map(a => (a.includes(' ') ? '"' + a + '"' : a))].join(' '), { ...options, shell: true }) : spawnSync(command, args, options);
       console.log('  ' + collectors.providers[provider].label + ': ' + (r.error ? 'did not start (' + (r.error.code || r.error.name) + ')' : r.status === 0 ? 'task ran' : 'task ended with ' + (r.status ?? r.signal)) +
-        // Gemini CLI runs hooks only in a folder it trusts: a FAIL below may mean only that.
-        (provider === 'gemini' ? (work.ownedDir
-          ? ' (its hooks run only in a trusted folder: if it fails, retry with --dir <trusted-folder> or run a short session by hand in one)'
-          : ' (its hooks run only in a trusted folder: ensure Gemini CLI trusts --dir)') : ''));
+        (provider === 'gemini' ? (geminiTrusted ? ' (trusted folder)' : ' (untrusted folder — hooks will not fire unless folder trust is disabled)') : ''));
     }
   } finally { work.cleanup(); }
 }
@@ -137,8 +193,12 @@ async function main(argv) {
   const bridge = collectors.bridgeFor(C.monitorHome());
   const setups = {};
   for (const provider of asked.length ? asked : known) setups[provider] = await collectors.status(provider, hub, bridge).catch(() => ({ state: 'unavailable' }));
+  let bridgeChange = null;
+  if (Object.values(setups).some(s => s.state === 'bridge-unavailable')) {
+    try { bridgeChange = install.planBridge(bridge.dir, bridge.file); } catch { /* fall back to generic message */ }
+  }
   const checking = Object.keys(setups).filter(p => asked.length || setups[p].state === 'installed');
-  for (const p of Object.keys(setups)) if (!checking.includes(p)) console.log('  skip  ' + collectors.providers[p].label + ': collector ' + setups[p].state);
+  for (const p of Object.keys(setups)) if (!checking.includes(p)) console.log('  skip  ' + collectors.providers[p].label + ': collector ' + describeSetupState(setups[p].state, bridgeChange));
   const started = Date.now();
   if (run && checking.length) {
     console.log('Running one short task in each' + (dir ? ' (in ' + dir + ')' : '') + ':');
@@ -156,7 +216,7 @@ async function main(argv) {
     checked++;
     const ok = age <= limit;
     if (!ok) failed++;
-    console.log('  ' + (ok ? 'PASS' : 'FAIL') + '  ' + label + ': collector ' + setup.state + ', ' +
+    console.log('  ' + (ok ? 'PASS' : 'FAIL') + '  ' + label + ': collector ' + describeSetupState(setup.state, bridgeChange) + ', ' +
       (Number.isFinite(age) ? 'last event ' + collectors.ago(age) + ' ago' : 'no event since the hub started') +
       (status.unheard && status.unheard[provider] ? ', ' + status.unheard[provider] + ' session(s) working unheard' : ''));
   }
@@ -165,7 +225,7 @@ async function main(argv) {
   return failed ? 1 : 0;
 }
 
-module.exports = { parseArgs, prepareWorkDir, runsFor, promptFor };
+module.exports = { parseArgs, prepareWorkDir, runsFor, promptFor, isGeminiFolderTrusted, describeSetupState };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then(code => { process.exitCode = code; }, error => { console.error(error); process.exitCode = 2; });
