@@ -154,7 +154,11 @@ function describeSetupState(state, bridgeChange) {
   return state;
 }
 
-/** One short task in each provider that has a non-interactive mode, in a new temporary folder or --dir. */
+/**
+ * One short task in each provider that has a non-interactive mode, in a new temporary folder or --dir.
+ * @param {string[]} providers
+ * @param {{ dir?: string | null, geminiHome?: string }} [options]
+ */
 function runTasks(providers, { dir: userDir, geminiHome = geminiDir() } = {}) {
   const work = prepareWorkDir(userDir);
   const runs = runsFor(work.fileName);
