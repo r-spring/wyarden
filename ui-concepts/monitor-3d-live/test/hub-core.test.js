@@ -1127,3 +1127,97 @@ test('Collector silence: the hub keeps each provider\'s last collector event, an
   assert.equal(collectors.silent({ state: 'missing' }, undefined, 1, now, q), false, 'not set up');
   assert.equal(collectors.silent({ state: 'installed' }, undefined, 1, 0, q), false, 'the hub was never asked');
 });
+
+/* ---------- 0.9.x: Git worktree grouping ---------- */
+
+test('Worktree grouping: a linked Git worktree session groups under its open main-repo workspace chip, preserving its own cwd and root', t => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wym-wt-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+
+  const main = path.join(base, 'app');
+  const wt = path.join(base, 'app-wt');
+  const wtSub = path.join(wt, 'src');
+  const wtGit = path.join(main, '.git', 'worktrees', 'app-wt');
+  for (const d of [main, wtSub, wtGit]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(wtGit, 'commondir'), '../..\n');
+  fs.writeFileSync(path.join(wt, '.git'), 'gitdir: ../app/.git/worktrees/app-wt\n');
+
+  const kMain = contract.wsKey(main), kWt = contract.wsKey(wt);
+  const realRootInfo = cwd => contract.rootInfo(cwd);
+  const normaliser = {
+    feed(p, opts) {
+      const agent = p.agent || 'claude', source = p.source || 'hook';
+      const events = (p.events || []).map(e => Object.assign({
+        v: 1, t: opts.t, agent, session: p.session, ws: p.cwd ? contract.wsKey(p.cwd) : '', grade: 'exact', src: 'hook:Test'
+      }, e));
+      return { agent, session: p.session, key: agent + ':' + p.session, cwd: p.cwd, root: realRootInfo(p.cwd), source, events };
+    },
+    forget() {}
+  };
+  const h = harness({ normaliser, options: { rootInfo: realRootInfo } });
+  h.win('MainWin', [main], kMain, 'Code', 'app');
+  h.win('WatchAll', [OTHER], 'all', 'Code', 'WatchAll');
+  h.win('WatchElse', [OTHER], 'elsewhere', 'Code', 'WatchElse');
+  h.clear();
+
+  h.hook('wt1', wtSub, start, { ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'src/index.js' });
+  const s = h.core.session('claude:wt1');
+  assert.deepEqual(s.owners, [kMain], 'sibling worktree groups under open main repo');
+  assert.equal(s.cwd, wtSub, 'keeps its own worktree cwd');
+  assert.equal(s.root.root, wt, 'keeps its own worktree root');
+  assert.equal(s.root.name, 'app-wt', 'keeps its own worktree folder name');
+  assert.equal(h.core.models.get(kMain).sessions.has('claude:wt1'), true);
+  assert.equal(h.core.models.get('elsewhere').sessions.has('claude:wt1'), false, 'not routed to elsewhere');
+  assert.equal(h.records('WatchElse').length, 0);
+  assert.equal(h.records('MainWin').find(r => r.ev === 'session.start').space, 'app');
+  assert.deepEqual(h.core.resolve({ id: 'r:claude:wt1:file:src/index.js' }).members,
+    [{ name: 'index.js', path: path.join(wt, 'src', 'index.js') }], 'relative file paths resolve inside the worktree');
+
+  h.core.flushWorkspaces();
+  const ws = h.lastWs('WatchAll');
+  assert.equal(ws.list.find(x => x.key === kMain).sessions, 1);
+  assert.equal(ws.elsewhere.sessions, 0);
+
+  // Opening the worktree itself in a second window takes direct precedence over the main repo window.
+  h.clear();
+  h.win('WtWin', [wt], kWt, 'Code', 'app-wt');
+  assert.deepEqual(s.owners, [kWt], 'direct worktree window takes precedence');
+  assert.deepEqual(h.records('MainWin').map(r => r.ctl + ' ' + r.key), ['drop claude:wt1']);
+  assert.equal(h.core.models.get(kMain).sessions.has('claude:wt1'), false);
+  assert.ok(M.load(h.records('WtWin')[0].state).sessions.has('claude:wt1'));
+  assert.deepEqual(h.records('WatchAll').map(r => r.ev + ' ' + r.space), ['session.info app-wt']);
+
+  // Closing the direct worktree window falls back cleanly to the main repo window.
+  h.clear();
+  h.core.detach('WtWin');
+  assert.deepEqual(s.owners, [kMain], 'falls back to main repo when worktree window closes');
+  assert.equal(h.core.models.get(kMain).sessions.has('claude:wt1'), true);
+  assert.equal(h.core.models.get('elsewhere').sessions.has('claude:wt1'), false);
+
+  // Closing the main repo window moves it to elsewhere; reopening brings it back.
+  h.clear();
+  h.core.detach('MainWin');
+  assert.deepEqual(s.owners, []);
+  assert.equal(h.core.models.get('elsewhere').sessions.has('claude:wt1'), true);
+  h.win('MainWin2', [main], kMain, 'Code', 'app');
+  assert.deepEqual(s.owners, [kMain]);
+  assert.equal(h.core.models.get('elsewhere').sessions.has('claude:wt1'), false);
+  assert.equal(h.core.models.get(kMain).sessions.has('claude:wt1'), true);
+});
+
+test('Worktree grouping: longest matching open folder wins on commonNorm and works for setLiveSessions discovery too', () => {
+  const parent = '/home/example/repos', main = '/home/example/repos/app', wt = '/home/example/worktrees/app-wt';
+  const kParent = contract.wsKey(parent), kMain = contract.wsKey(main);
+  const wtRoot = cwd => (cwd && cwd.startsWith(wt)
+    ? { root: wt, real: wt, ws: contract.wsKey(wt), name: 'app-wt', commonRoot: main, commonNorm: contract.normPath(main) }
+    : rootOf(cwd));
+  const h = harness({ options: { rootInfo: wtRoot } });
+  h.win('Parent', [parent], kParent);
+  h.win('Main', [main], kMain);
+  h.core.setLiveSessions([{ agent: 'claude', session: 'd1', key: 'claude:d1', cwd: wt + '/sub', pid: 99 }]);
+  assert.deepEqual(h.core.session('claude:d1').owners, [kMain], 'longest open folder containing commonNorm wins');
+  h.core.detach('Main');
+  assert.deepEqual(h.core.session('claude:d1').owners, [kParent], 'falls back to containing ancestor folder of commonNorm');
+});

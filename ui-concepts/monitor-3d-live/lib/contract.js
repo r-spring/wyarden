@@ -308,15 +308,62 @@ function sessionRoot(cwd) {
   return start;
 }
 const MAX_CLIMB = 64;
+const MAX_GIT_FILE = 4096;
 /** No folder or file path is longer than this on either system (Linux allows 4096). A longer "path" in a payload is not one. */
 const MAX_PATH = 4096;
 const isLocalPath = value => isAbsolute(value) && value.length <= MAX_PATH && !value.includes('\0') &&
   path.isAbsolute(value) && !isNetworkPath(value) && flavour(value) === HOST;
 
+/**
+ * For a linked Git worktree whose `<root>/.git` is a small regular file (`gitdir: ...`), resolves
+ * the main repository's working tree `{ root, norm }`, or null when `root` is not a linked worktree,
+ * points outside the local machine, or cannot be verified safely. Never spawns git and never throws.
+ */
+function gitCommonRoot(root) {
+  if (typeof root !== 'string' || !isLocalPath(root)) return null;
+  try {
+    const dotGit = path.join(root, '.git');
+    const stat = fs.lstatSync(dotGit);
+    if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_GIT_FILE) return null;
+    const firstLine = fs.readFileSync(dotGit, 'utf8').split(/\r?\n/, 1)[0];
+    const match = /^gitdir:\s*([^\r\n]+)/i.exec(firstLine);
+    if (!match) return null;
+    const raw = match[1].trim();
+    if (!raw || raw.length > MAX_PATH || raw.includes('\0') || isNetworkPath(raw)) return null;
+    const gitdir = path.resolve(root, raw);
+    if (gitdir.length > MAX_PATH || isNetworkPath(gitdir)) return null;
+    if (!fs.lstatSync(gitdir).isDirectory()) return null;
+    let commonGitDir = null;
+    const commonFile = path.join(gitdir, 'commondir');
+    let commonStat = null;
+    try { commonStat = fs.lstatSync(commonFile); } catch { /* absent */ }
+    if (commonStat) {
+      if (!commonStat.isFile() || commonStat.size <= 0 || commonStat.size > MAX_GIT_FILE) return null;
+      const commonRel = fs.readFileSync(commonFile, 'utf8').split(/\r?\n/, 1)[0].trim();
+      if (!commonRel || commonRel.length > MAX_PATH || commonRel.includes('\0') || isNetworkPath(commonRel)) return null;
+      commonGitDir = path.resolve(gitdir, commonRel);
+    } else if (path.basename(path.dirname(gitdir)) === 'worktrees') {
+      commonGitDir = path.dirname(path.dirname(gitdir));
+    }
+    if (!commonGitDir || commonGitDir.length > MAX_PATH || isNetworkPath(commonGitDir)) return null;
+    if (!fs.lstatSync(commonGitDir).isDirectory()) return null;
+    if (fold(path.basename(commonGitDir), HOST) !== '.git') return null;
+    const commonRoot = path.dirname(commonGitDir);
+    if (!commonRoot || commonRoot.length > MAX_PATH || isNetworkPath(commonRoot)) return null;
+    if (!fs.statSync(commonRoot).isDirectory()) return null;
+    const commonNorm = normPath(commonRoot);
+    if (isNetworkPath(commonNorm) || commonNorm === normPath(root)) return null;
+    return { root: commonRoot, norm: commonNorm };
+  } catch {
+    return null;
+  }
+}
+
 const rootCache = new Map();
 /**
  * What the monitor knows about the folder a session works in:
- *   root: the session root (sessionRoot), real: its real path, ws: its key, name: its base name.
+ *   root: the session root (sessionRoot), real: its real path, ws: its key, name: its base name,
+ *   and for a linked Git worktree, commonRoot / commonNorm of its main repository.
  * Cached for each cwd; the cache is bounded.
  */
 function rootInfo(cwd) {
@@ -325,8 +372,10 @@ function rootInfo(cwd) {
   let info = rootCache.get(key);
   if (info) return info;
   const root = sessionRoot(key), f = flavour(root);
+  const common = gitCommonRoot(root);
   // The top of a file system has no base name; its own text ("/", "C:\") is a path, so it gets a word instead.
-  info = Object.freeze({ root, real: realOf(root), ws: wsKey(root), name: cleanName(f.basename(root)) || '(root)' });
+  const base = { root, real: realOf(root), ws: wsKey(root), name: cleanName(f.basename(root)) || '(root)' };
+  info = Object.freeze(common ? Object.assign(base, { commonRoot: common.root, commonNorm: common.norm }) : base);
   if (rootCache.size >= 500) rootCache.delete(rootCache.keys().next().value);
   rootCache.set(key, info);
   return info;
@@ -486,6 +535,6 @@ module.exports = {
   isBridgeCommand, isBridgeHook, newNonce, nonceFresh, signRequest, checkRequest, hubProof, sameText, actionPath, ACTION_WAIT_MS,
   isWinPath, isAbsolute, isNetworkPath, isLocalPath, isFsRoot, flavour, lexical, realOf, normPath, wsKey, relativeIn, isInside, MAX_PATH, MAX_CLIMB,
   windowKey, windowKeyOf, windowName,
-  sessionRoot, rootInfo, keptPath, outsideForm, outsideAbs, HOME,
+  sessionRoot, gitCommonRoot, rootInfo, keptPath, outsideForm, outsideAbs, HOME,
   cleanText, cleanName, cleanUrl, inputHash, isSessionId, safeId, safeName
 };

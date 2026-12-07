@@ -307,3 +307,116 @@ test('a path on another machine is never looked up on disk', () => {
   } finally { fs.existsSync = real.existsSync; fs.realpathSync.native = real.realpath; }
   assert.equal(reads, 0, 'nothing was read from disk');
 });
+
+test('gitCommonRoot and rootInfo resolve linked Git worktrees (relative, absolute, fallback) and keep non-worktrees unchanged', t => {
+  const base = temp(t);
+  const main = path.join(base, 'app');
+  const mainGit = path.join(main, '.git');
+  const wtRel = path.join(base, 'app-wt-rel');
+  const wtRelSub = path.join(wtRel, 'src', 'deep');
+  const wtAbs = path.join(base, 'app-wt-abs');
+  const wtFallback = path.join(base, 'app-wt-fallback');
+  const wtSubmodule = path.join(base, 'app-sub');
+  const gitRelDir = path.join(mainGit, 'worktrees', 'feat-rel');
+  const gitAbsDir = path.join(mainGit, 'worktrees', 'feat-abs');
+  const gitFallbackDir = path.join(mainGit, 'worktrees', 'feat-fallback');
+  const gitModDir = path.join(mainGit, 'modules', 'sub');
+  for (const d of [main, wtRelSub, wtAbs, wtFallback, wtSubmodule, gitRelDir, gitAbsDir, gitFallbackDir, gitModDir]) {
+    fs.mkdirSync(d, { recursive: true });
+  }
+  fs.writeFileSync(path.join(gitRelDir, 'commondir'), '../..\n');
+  fs.writeFileSync(path.join(gitAbsDir, 'commondir'), '../..\r\n');
+  fs.writeFileSync(path.join(wtRel, '.git'), 'gitdir: ../app/.git/worktrees/feat-rel\n');
+  fs.writeFileSync(path.join(wtAbs, '.git'), 'gitdir: ' + gitAbsDir.split(path.sep).join('/') + '   \r\n');
+  fs.writeFileSync(path.join(wtFallback, '.git'), 'gitdir: ../app/.git/worktrees/feat-fallback\n');
+  fs.writeFileSync(path.join(wtSubmodule, '.git'), 'gitdir: ../app/.git/modules/sub\n');
+
+  const expectedNorm = C.normPath(main);
+  assert.deepEqual(C.gitCommonRoot(wtRel), { root: main, norm: expectedNorm }, 'relative gitdir + commondir');
+  assert.deepEqual(C.gitCommonRoot(wtAbs), { root: main, norm: expectedNorm }, 'absolute gitdir + commondir');
+  assert.deepEqual(C.gitCommonRoot(wtFallback), { root: main, norm: expectedNorm }, 'worktrees/<name> fallback without commondir');
+  assert.equal(C.gitCommonRoot(main), null, 'normal .git directory has no commonRoot');
+  assert.equal(C.gitCommonRoot(wtSubmodule), null, 'submodule .git file is not treated as a linked worktree');
+
+  const relInfo = C.rootInfo(wtRelSub);
+  assert.equal(relInfo.root, wtRel);
+  assert.equal(relInfo.name, 'app-wt-rel');
+  assert.equal(relInfo.ws, C.wsKey(wtRel));
+  assert.equal(relInfo.commonRoot, main);
+  assert.equal(relInfo.commonNorm, expectedNorm);
+
+  const absInfo = C.rootInfo(wtAbs);
+  assert.equal(absInfo.root, wtAbs);
+  assert.equal(absInfo.commonRoot, main);
+  assert.equal(absInfo.commonNorm, expectedNorm);
+
+  const mainInfo = C.rootInfo(main);
+  assert.equal(mainInfo.root, main);
+  assert.equal('commonRoot' in mainInfo, false, 'non-worktree rootInfo omits commonRoot');
+  assert.equal('commonNorm' in mainInfo, false, 'non-worktree rootInfo omits commonNorm');
+});
+
+test('gitCommonRoot safely ignores malformed, oversized, bare, self-pointing, and network .git pointers', t => {
+  const base = temp(t);
+  const mkCase = (name, dotGitContent) => {
+    const dir = path.join(base, name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '.git'), dotGitContent);
+    return dir;
+  };
+  const empty = mkCase('empty', '');
+  const garbage = mkCase('garbage', 'not a gitdir file\n');
+  const blankTarget = mkCase('blank', 'gitdir:   \n../somewhere\n');
+  const nulTarget = mkCase('nul', 'gitdir: ../foo\0bar\n');
+  const oversized = mkCase('oversized', 'gitdir: ' + 'a'.repeat(5000) + '\n');
+  const uncBack = mkCase('unc-back', 'gitdir: \\\\no-such-server-7c1e\\share\\repo\\.git\\worktrees\\x\n');
+  const uncSlash = mkCase('unc-slash', 'gitdir: //no-such-server-7c1e/share/repo/.git/worktrees/x\n');
+
+  // Bare repo (commonGitDir basename is not '.git')
+  const bareGit = path.join(base, 'repo.git', 'worktrees', 'wt1');
+  fs.mkdirSync(bareGit, { recursive: true });
+  fs.writeFileSync(path.join(bareGit, 'commondir'), '../..\n');
+  const bareWt = mkCase('bare-wt', 'gitdir: ../repo.git/worktrees/wt1\n');
+
+  // Oversized commondir and network commondir
+  const badCommonGit = path.join(base, 'bad', '.git', 'worktrees', 'oversized');
+  fs.mkdirSync(badCommonGit, { recursive: true });
+  fs.writeFileSync(path.join(badCommonGit, 'commondir'), 'x'.repeat(5000) + '\n');
+  const badCommonWt = mkCase('bad-common-wt', 'gitdir: ../bad/.git/worktrees/oversized\n');
+
+  const netCommonGit = path.join(base, 'bad', '.git', 'worktrees', 'net');
+  fs.mkdirSync(netCommonGit, { recursive: true });
+  fs.writeFileSync(path.join(netCommonGit, 'commondir'), '\\\\no-such-server-7c1e\\share\\.git\n');
+  const netCommonWt = mkCase('net-common-wt', 'gitdir: ../bad/.git/worktrees/net\n');
+
+  // Missing gitdir target and non-directory gitdir target
+  const missingTargetWt = mkCase('missing-target', 'gitdir: ../does-not-exist/.git/worktrees/x\n');
+  const fileGitdir = path.join(base, 'not-a-dir');
+  fs.writeFileSync(fileGitdir, 'plain file');
+  const fileTargetWt = mkCase('file-target', 'gitdir: ../not-a-dir\n');
+
+  const cases = [empty, garbage, blankTarget, nulTarget, oversized, uncBack, uncSlash, bareWt, badCommonWt, netCommonWt, missingTargetWt, fileTargetWt];
+
+  // Symlinked .git file must be ignored (best-effort on Windows where symlink creation may require elevation/Developer Mode)
+  const symWt = path.join(base, 'sym-wt');
+  fs.mkdirSync(symWt, { recursive: true });
+  try {
+    fs.symlinkSync(path.join(bareWt, '.git'), path.join(symWt, '.git'), 'file');
+    cases.push(symWt);
+  } catch { /* symlink privilege unavailable */ }
+
+  const realLstat = fs.lstatSync;
+  const probed = [];
+  fs.lstatSync = (p, ...rest) => { probed.push(String(p)); return realLstat(p, ...rest); };
+  try {
+    for (const dir of cases) {
+      assert.equal(C.gitCommonRoot(dir), null, path.basename(dir));
+    }
+    assert.equal(C.gitCommonRoot('relative/path'), null);
+    assert.equal(C.gitCommonRoot('\\\\no-such-server-7c1e\\share\\wt'), null);
+    assert.equal(C.gitCommonRoot(null), null);
+  } finally {
+    fs.lstatSync = realLstat;
+  }
+  assert.equal(probed.some(p => p.includes('no-such-server-7c1e')), false, 'network paths are never stat-probed');
+});

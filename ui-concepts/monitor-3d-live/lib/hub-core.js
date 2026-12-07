@@ -121,13 +121,20 @@ function createHubCore(options = {}) {
 
   /* ---------- sessions ---------- */
 
-  /** The workspaces that own a session: the longest open folder that holds its cwd decides, and
-      every window that has that folder open owns it. Sorted; empty when no window does. */
+  /** The workspaces that own a session: the longest open folder that holds its cwd decides,
+      falling back to the longest open folder that holds a linked Git worktree's common root,
+      and every window that has that folder open owns it. Sorted; empty when no window does. */
   function ownersOf(s) {
     if (!s.cwdNorm) return [];
     let best = null;
     for (const norm of byFolder.keys()) {
       if ((!best || norm.length > best.length) && contract.isInside(norm, s.cwdNorm)) best = norm;
+    }
+    if (best) return byFolder.get(best).slice();
+    const commonNorm = s.root && typeof s.root.commonNorm === 'string' ? s.root.commonNorm : '';
+    if (!commonNorm) return [];
+    for (const norm of byFolder.keys()) {
+      if ((!best || norm.length > best.length) && contract.isInside(norm, commonNorm)) best = norm;
     }
     return best ? byFolder.get(best).slice() : [];
   }
