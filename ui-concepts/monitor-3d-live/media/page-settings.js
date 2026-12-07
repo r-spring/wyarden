@@ -16,8 +16,27 @@ window.MonitorPageSettings = function (P) {
   const gear = $('settings'), settingsPanel = $('settings-panel');
   const coloursButton = $('settings-theme-edit'), coloursBox = $('theme-colours');
   // The editor's alerts (wyardenMonitor.alerts.*): the host tells them; the page only shows and changes the choice.
-  const ALERTS = ['waiting', 'clash'];
-  let alerts = { waiting: false, clash: false };
+  const ALERTS = ['waiting', 'clash', 'context', 'failures', 'done'];
+  let alerts = { waiting: false, clash: false, context: false, failures: false, done: false };
+  const EXTRA_ALERTS = [
+    ['context', 'Context nears limit (85 %)'],
+    ['failures', 'Repeated tool failures'],
+    ['done', 'Long task finishes (2 min+)']
+  ];
+  const allRow = settingsPanel.querySelector('.setting-all');
+  for (const [key, label] of EXTRA_ALERTS) {
+    if (settingsPanel.querySelector('button[data-setting="' + key + '"]')) continue;
+    const row = el('div', 'setting'), name = el('span', 'group-name', label), seg = el('span', 'seg');
+    name.id = 'setting-' + key;
+    row.setAttribute('role', 'group'); row.setAttribute('aria-labelledby', name.id);
+    for (const [val, text] of [['true', 'Tell me'], ['false', 'Don\u2019t']]) {
+      const b = el('button', '', text);
+      b.type = 'button'; b.dataset.setting = key; b.dataset.value = val;
+      seg.append(b);
+    }
+    row.append(name, seg);
+    if (allRow) settingsPanel.insertBefore(row, allRow); else settingsPanel.append(row);
+  }
   const valueOf = b => (b.dataset.setting === 'seconds' || ALERTS.includes(b.dataset.setting) ? b.dataset.value === 'true' : b.dataset.value);
   const chosen = key => (ALERTS.includes(key) ? alerts[key] : P.times[key]);
   function showSettings() {
@@ -53,7 +72,7 @@ window.MonitorPageSettings = function (P) {
   });
   feed.onSettings = (value, told) => {
     P.times = N.timeSettings(value);
-    alerts = { waiting: told?.waiting === true, clash: told?.clash === true };
+    alerts = Object.fromEntries(ALERTS.map(k => [k, told?.[k] === true]));
     showSettings(); tick();
   };
   // Every setting of the extension, in the editor's own settings.

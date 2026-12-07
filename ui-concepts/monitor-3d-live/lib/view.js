@@ -43,7 +43,7 @@ const TIME_SETTING = 'wyardenMonitor.timestamps';
 const TIME_CHOICES = Object.freeze({ style: ['time-and-age', 'time', 'age', 'off'], clock: ['24-hour', '12-hour'], seconds: [true, false], timeZone: ['local', 'utc'] });
 /** The editor's alerts (lib/alerts.js): each setting under wyardenMonitor.alerts, on or off. */
 const ALERT_SETTING = 'wyardenMonitor.alerts';
-const ALERT_CHOICES = Object.freeze({ waiting: [true, false], clash: [true, false] });
+const ALERT_CHOICES = Object.freeze({ waiting: [true, false], clash: [true, false], context: [true, false], failures: [true, false], done: [true, false] });
 const known = (choices, key, value) => Object.prototype.hasOwnProperty.call(choices, key) && choices[key].includes(value);
 /** A setting the page may change: { key, value } when both are known choices, else null. */
 function checkSetting(message) {

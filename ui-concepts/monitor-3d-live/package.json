@@ -209,6 +209,24 @@
           "scope": "application",
           "markdownDescription": "Tell me when two agents write the same file. A notification names them and the file; the monitor draws the two with an arc between them. Also set from the gear in the monitor."
         },
+        "wyardenMonitor.alerts.context": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "Tell me when an agent's context reaches 85 % of its limit. A notification names the agent and its token usage, and **Show** goes to its session. It does not alert again until usage drops below 70 %. Also set from the gear in the monitor."
+        },
+        "wyardenMonitor.alerts.failures": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "Tell me when an agent has 3 failed tool or MCP calls in a row. A notification names the agent and the last tool, and **Show** goes to its session. Also set from the gear in the monitor."
+        },
+        "wyardenMonitor.alerts.done": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "Tell me when an agent finishes a turn that ran for at least 2 minutes. A notification names the agent and the elapsed time, and **Show** goes to its session. Also set from the gear in the monitor."
+        },
         "wyardenMonitor.themes": {
           "type": "object",
           "scope": "application",

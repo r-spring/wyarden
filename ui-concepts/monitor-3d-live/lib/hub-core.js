@@ -29,7 +29,11 @@ const MAX_TAILS = 24;
 const MAX_FOLDERS = 64;             // folders one window may name
 const RANK = { 'sessions-file': 1, 'codex:app-server': 1, 'gemini:record': 1, process: 1, transcript: 2, hook: 3 };
 const COUNTING = /^(session|turn|wait)\./;       // the events that can change a chip's counts
-const MAX_ALERTS = 12;                           // waiting sessions and clashes told to the windows, each
+const MAX_ALERTS = 12;                           // waiting sessions, clashes and opt-in alerts told to the windows, each
+const HIGH_CONTEXT_ON = 0.85;                    // context usage ratio that raises a high-context alert
+const HIGH_CONTEXT_OFF = 0.70;                   // ratio below which the high-context alert clears (hysteresis)
+const FAIL_STREAK_MIN = 3;                       // consecutive failed tool/MCP calls that raise a failures alert
+const DEFAULT_LONG_TURN_MS = 120000;             // minimum turn duration (2 min) for a long-task-finished alert
 const STATUSES = new Set(['busy', 'idle', 'waiting']);
 const TITLE_MAX = 120;              // a session's tab title, as the list gives it
 
@@ -75,6 +79,7 @@ function createHubCore(options = {}) {
   const epoch = typeof options.epoch === 'string' ? options.epoch : crypto.randomBytes(4).toString('hex');
   const lingerMs = Number.isFinite(options.lingerMs) ? options.lingerMs : LIMITS.lingerMs;
   const silentMs = Number.isFinite(options.silentMs) ? options.silentMs : LIMITS.silentMs;
+  const longTurnMs = Number.isFinite(options.longTurnMs) && options.longTurnMs >= 0 ? options.longTurnMs : DEFAULT_LONG_TURN_MS;
   // A session file can be missed for one pass while the CLI rewrites it; a session ends on the second miss.
   const goneAfter = Number.isInteger(options.goneAfter) && options.goneAfter > 0 ? options.goneAfter : 2;
   const QUIET_MS = LIMITS.quietMs;
@@ -149,6 +154,10 @@ function createHubCore(options = {}) {
     const s = {
       key, agent, session, cwd: null, cwdNorm: null, root: null, pid: null, status: undefined, waitingFor: undefined,
       procStart: undefined, transcript: null, configDir: null, best: null, hookSeen: false, lastAt: t, owners: [], model: '', effort: '',
+      context: 0, contextMax: 0, highContext: false,
+      failStreak: 0, failStreakSince: 0, lastFailedTool: '',
+      /** @type {number | null} */ busySince: null,
+      /** @type {{ at: number, durationMs: number } | null} */ lastLongDone: null,
       in: new Set(), dupes: new Set(), ended: false, cancelDrop: null, misses: 0
     };
     sessions.set(key, s);
@@ -249,9 +258,28 @@ function createHubCore(options = {}) {
   /** One event of a known session, from any source. */
   function onEvent(s, e, t) {
     s.lastAt = t;
+    const et = Number.isFinite(e.t) ? e.t : t;
     if (e.ev === 'session.start' || e.ev === 'session.info') {
       for (const k of ['model', 'effort']) if (typeof e[k] === 'string' && e[k]) s[k] = e[k];
       for (const k of COUNTS) if (Number.isSafeInteger(e[k])) s[k] = e[k];
+      if (s.context > 0 && s.contextMax > 0) {
+        const ratio = s.context / s.contextMax;
+        if (ratio >= HIGH_CONTEXT_ON) s.highContext = true;
+        else if (ratio < HIGH_CONTEXT_OFF) s.highContext = false;
+      } else {
+        s.highContext = false;
+      }
+    }
+    let failedToolName = '';
+    if ((e.ev === 'tool.end' || e.ev === 'mcp.end') && e.ok === false) {
+      if (e.ev === 'mcp.end') failedToolName = e.server ? e.server + ' / ' + (e.tool || '') : (e.tool || '');
+      else if (typeof e.tool === 'string' && e.tool) failedToolName = e.tool;
+      else {
+        const all = models.get(ALL);
+        const call = all && all.sessions.get(s.key)?.calls.get(e.call);
+        const node = call && all.nodes.get(call.target);
+        if (node && typeof node.tool === 'string') failedToolName = node.tool;
+      }
     }
     // It speaks again: the drop is called off. A new name is not speaking.
     if (s.ended && e.ev !== 'session.end' && e.ev !== 'session.info') {
@@ -263,7 +291,34 @@ function createHubCore(options = {}) {
     if (e.ev !== 'session.start' && e.ev !== 'session.end') putInto(s, t, 'hub:known');
     // Every start the hub delivers names the workspace, the normaliser's too.
     if (e.ev === 'session.start') { s.space = spaceOf(s); e.space = s.space; }
-    deliver(s, e, scopesOf(s));
+    const delivered = deliver(s, e, scopesOf(s));
+    if (delivered) {
+      if (e.ev === 'tool.end' || e.ev === 'mcp.end') {
+        const wasFailing = s.failStreak >= FAIL_STREAK_MIN;
+        if (e.ok === false && e.interrupted !== true && e.error !== 'interrupted') {
+          if (s.failStreak === 0) s.failStreakSince = et;
+          s.failStreak++;
+          s.lastFailedTool = String(failedToolName).slice(0, 80);
+          if (s.failStreak >= FAIL_STREAK_MIN) markWorkspaces();
+        } else if (e.ok === true) {
+          s.failStreak = 0; s.failStreakSince = 0; s.lastFailedTool = '';
+          if (wasFailing) markWorkspaces();
+        }
+      } else if (e.ev === 'turn.start') {
+        s.lastLongDone = null;
+        if (s.busySince === null) s.busySince = et;
+      } else if (e.ev === 'turn.end') {
+        const since = s.busySince;
+        s.busySince = null;
+        if (since !== null && e.outcome === 'done' && !e.asks && et - since >= longTurnMs) {
+          s.lastLongDone = { at: et, durationMs: et - since };
+        }
+      } else if (e.ev === 'session.end') {
+        s.busySince = null; s.lastLongDone = null;
+        s.failStreak = 0; s.failStreakSince = 0; s.lastFailedTool = '';
+        s.highContext = false;
+      }
+    }
     if (e.ev === 'session.end' && !s.ended) endSession(s, t);
   }
   const hubEvent = (s, t, ev, src, extra) => onEvent(s, envelope(s, t, ev, src, extra), t);
@@ -564,6 +619,22 @@ function createHubCore(options = {}) {
     }
     return null;
   }
+  /** Clean display metadata shared by session-level alerts: tab title, folder name, and workspace owners. */
+  function sessionMeta(s) {
+    for (const scope of [...s.owners, ALL]) {
+      const node = models.get(scope)?.nodes.get('a:' + s.key);
+      if (node) return {
+        title: String(node.title || '').slice(0, 80),
+        folder: String(node.root || '').slice(0, 80),
+        owners: s.owners.slice(0, 8)
+      };
+    }
+    return {
+      title: String(s.title || '').slice(0, 80),
+      folder: String((s.root && s.root.name) || '').slice(0, 80),
+      owners: s.owners.slice(0, 8)
+    };
+  }
   /** Two sessions that wrote one file, for the windows' alerts: from the `all` model's clash arcs, newest last. */
   function clashList() {
     const all = models.get(ALL), out = [];
@@ -577,7 +648,7 @@ function createHubCore(options = {}) {
     return out.slice(-MAX_ALERTS);
   }
   function workspaceList() {
-    const list = [], waiting = [];
+    const list = [], waiting = [], highContext = [], failing = [], longDone = [];
     let total = 0, totalNeeds = 0;
     const per = new Map(), elsewhere = { sessions: 0, needs: 0 };
     for (const s of sessions.values()) {
@@ -585,6 +656,24 @@ function createHubCore(options = {}) {
       const needs = needsOwner(s);
       total++; if (needs) totalNeeds++;
       if (needs && waiting.length < MAX_ALERTS) { const entry = waitingEntry(s); if (entry) waiting.push(entry); }
+      if (s.highContext && s.context > 0 && s.contextMax > 0 && highContext.length < MAX_ALERTS) {
+        highContext.push({
+          key: s.key, agent: s.agent, context: s.context, contextMax: s.contextMax,
+          pct: Math.round(s.context * 100 / s.contextMax), ...sessionMeta(s)
+        });
+      }
+      if (s.failStreak >= FAIL_STREAK_MIN && failing.length < MAX_ALERTS) {
+        failing.push({
+          key: s.key, agent: s.agent, count: s.failStreak, tool: s.lastFailedTool,
+          since: s.failStreakSince, ...sessionMeta(s)
+        });
+      }
+      if (s.lastLongDone && longDone.length < MAX_ALERTS) {
+        longDone.push({
+          key: s.key, agent: s.agent, at: s.lastLongDone.at, durationMs: s.lastLongDone.durationMs,
+          ...sessionMeta(s)
+        });
+      }
       // No window has its folder open: counted in the total, and apart for the `elsewhere` chip.
       if (!s.owners.length) { elsewhere.sessions++; if (needs) elsewhere.needs++; }
       for (const owner of s.owners) {
@@ -599,15 +688,16 @@ function createHubCore(options = {}) {
         folders: ws.folders.slice(0, 16).map(f => f.name) });
     }
     list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    return { list, total, totalNeeds, elsewhere, waiting, clashes: clashList() };
+    return { list, total, totalNeeds, elsewhere, waiting, clashes: clashList(), highContext, failing, longDone };
   }
   function sendWorkspaces(w, built) {
     // `watching` false: no window shows a scope, the hub has not looked, and the counts are not known.
     // `hidden` is what a hub before 0.6.9 counted and showed nowhere; a page of that age still reads it. No session is hidden now.
-    // `waiting` and `clashes` (0.6.10) are for the editor's alerts, not the page.
+    // `waiting`, `clashes` (0.6.10) and `highContext`, `failing`, `longDone` (0.8.x) are for the editor's alerts, not the page.
     const message = { type: 'workspaces', list: built.list, hidden: 0, scope: w.scope,
       total: built.total, totalNeeds: built.totalNeeds, watching: core.needsDiscovery(), own: w.own || '', elsewhere: built.elsewhere,
-      waiting: built.waiting, clashes: built.clashes };
+      waiting: built.waiting, clashes: built.clashes,
+      highContext: built.highContext, failing: built.failing, longDone: built.longDone };
     const text = JSON.stringify(message);
     if (text === w.lastWorkspaces) return false;
     w.lastWorkspaces = text;

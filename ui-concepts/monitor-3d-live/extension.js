@@ -161,19 +161,24 @@ function activate(context) {
   }
   showBar();
 
-  /* ---------- alerts: an agent waits for you, two agents wrote one file (wyardenMonitor.alerts.*) ---------- */
+  /* ---------- alerts: waiting, clashes, high context, repeated failures, long turns (wyardenMonitor.alerts.*) ---------- */
 
   const nextAlerts = alerts.createAlerts();
   function tell(message) {
     // An editor without settings (as view.js allows): alerts are off.
     const config = typeof vscode.workspace.getConfiguration === 'function' ? vscode.workspace.getConfiguration(ALERT_SETTING) : null;
     const on = key => !!config && config.get(key, false) === true;
-    const told = nextAlerts(message, { own: message.own || view.own(), hub: client.role === 'hub', waiting: on('waiting'), clash: on('clash') });
+    const told = nextAlerts(message, {
+      own: message.own || view.own(), hub: client.role === 'hub',
+      waiting: on('waiting'), clash: on('clash'),
+      context: on('context'), failures: on('failures'), done: on('done')
+    });
     for (const alert of told) void show(alert);
   }
   async function show(alert) {
-    const go = alert.kind === 'waiting' ? 'Show' : 'Open Monitor';
-    const answer = await vscode.window[alert.kind === 'waiting' ? 'showInformationMessage' : 'showWarningMessage']('Wyarden: ' + alerts.sentence(alert), go);
+    const go = alert.kind === 'clash' ? 'Open Monitor' : 'Show';
+    const method = alert.kind === 'waiting' || alert.kind === 'done' ? 'showInformationMessage' : 'showWarningMessage';
+    const answer = await vscode.window[method]('Wyarden: ' + alerts.sentence(alert), go);
     if (answer !== go) return;
     if (alert.kind === 'clash') { await open(); return; }
     try { await actions.focus(vscode, view.actionDeps(), { action: 'focus', target: { class: 'agent', id: 'a:' + alert.key } }); }
