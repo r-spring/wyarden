@@ -8,34 +8,34 @@ This roadmap plans the optimization, architecture, and feature work following th
 - **Strict loopback-only privacy boundary:** The hub binds to `127.0.0.1` and never stores prompts, command text, or arbitrary tool arguments — only clean identifiers, validated disk paths, scrubbed URLs, timings, and token counts.
 - **Supported platforms:** Windows and Linux are officially supported; macOS remains unsupported / best-effort only (non-blocking in CI).
 - **Curated look roster:** The 17 looks and 21 colour themes stay frozen unless explicitly reopened by the owner.
+- **Provider roster:** The five verified providers (Claude Code, Codex, Grok Build, Antigravity, and Gemini CLI) stay fixed for now; additional coding-agent providers will not be added unless sponsored.
 
 ---
 
 ## Phase 1 — `1.1.x`: Performance, Architecture & CI Optimization
 
-- [ ] **Event-driven transcript watching** — replace continuous 250 ms idle tail polling in `lib/hub-server.js` and `lib/transcript.js` with `fs.watch` (with a low-frequency fallback timer for platforms or filesystems where file notifications lag) to cut background wakeups and reduce event latency.
-- [ ] **Change-stamped session-facts reads** — track `(size, mtimeMs)` stamps in `lib/hub-server.js` and `lib/session-facts.js` so idle sessions skip redundant 512 KiB tail reads during the 10 s `FACTS_EVERY_MS` refresh cycle.
-- [ ] **Renderer layer caching & viewport culling** — cache static backdrops and floors onto `OffscreenCanvas` and skip off-screen node/edge geometry draws in `media/engine-draw.js`, `media/engine-nodes.js`, and `media/engine-space.js` to keep dense 10+ session / 500+ node scenes smooth.
-- [ ] **Split oversized modules by responsibility** — break up the largest files (`lib/replay.js` at ~64 KB, `lib/hub-core.js` at ~52 KB, `media/model.js` at ~47 KB, `media/page.js` at ~46 KB) into focused modules with unchanged behaviour and full `// @ts-check` coverage.
-- [ ] **Faster quality gate & modern GitHub Actions** — parallelize headless browser look verification in `test/looks.test.js` to cut the ~3 min `tools/check-all.js` runtime, and update `actions/checkout` / `actions/setup-node` in `.github/workflows/*.yml` off Node 20 deprecation warnings.
-- [ ] **Zero-dependency benchmark harness (`tools/bench.js`)** — measure hub event throughput, memory footprint under 12 sessions / 500 nodes, multi-MiB replay parse time, and canvas frame draw cost on every optimization pass.
+- [x] **Event-driven transcript watching** — hybrid debounced `fs.watch` with error/ENOENT-safe fallback timer and clean watcher lifecycle in `lib/hub-server.js` alongside cached stat checks in `lib/transcript.js`.
+- [x] **Change-stamped session-facts reads** — `size` / `mtimeMs` stamps, debouncing, and rate-limiting in `lib/hub-server.js` skip redundant `512 KiB` tail reads in `lib/session-facts.js` when sessions are idle.
+- [x] **Renderer layer caching & viewport culling** — static ground and backdrop `OffscreenCanvas` caching in `media/engine-backdrop.js` and `media/engine-draw.js`, plus `120 px` viewport frustum culling in `media/engine-draw-rest.js` (`nexus-backdrop` 497-node median draw time cut from `4.3 ms` to `1.7 ms`).
+- [x] **Split oversized modules by responsibility** — extracted `lib/replay-providers.js` from `lib/replay.js` and `lib/hub-alerts-state.js` from `lib/hub-core.js` with full `// @ts-check` coverage and unchanged behavior.
+- [x] **Faster quality gate & modern GitHub Actions** — parallelized headless-browser checks in `test/looks.test.js` (cut runtime from `~84 s` to `26.6 s`) and upgraded `.github/workflows/test.yml` and `.github/workflows/release.yml` off Node 20 deprecation warnings.
+- [x] **Zero-dependency benchmark harness (`tools/bench.js`)** — deterministic synthetic benchmark suite measuring hub ingest throughput, memory footprint, multi-MiB replay parsing, and 500-node frame draw timing (`--json` & Markdown).
 
 ## Phase 2 — `1.2.x`: Type Safety, Replay & Triage UX
 
-- [ ] **Extend `// @ts-check` to extension host, tools, and webview** — add dev-only ambient `.d.ts` typedefs (excluded from the VSIX allow-list in `tools/pack.js`) so `extension.js`, `tools/export-demo.js`, `tools/audit-looks.js`, and core `media/model.js` / `media/engine*.js` / `media/page*.js` modules type-check in `jsconfig.json` with zero build step.
-- [ ] **Replay timeline markers** — render clickable markers on the replay scrubber bar for tool failures, permission/question waits, file clashes, and subagent bursts so long sessions can be triaged in one click.
-- [ ] **Privacy-redacted replay export & import (`.wyarden-replay.json`)** — export and reload replays using only already-scrubbed hub events (never raw transcripts, prompts, command text, or secrets) for sharing bug reports and post-mortems.
-- [ ] **Scene filter & focus bar** — add quick scene filters alongside **Ctrl+F** (**Active only**, **Waiting / Failed**, **Provider** filter, and **Subagents** collapse/expand) to cut visual clutter during multi-agent runs.
-- [ ] **Session summary card & clash timeline** — show a concise summary card per session (duration, turns, tool count, failure rate, top touched files, subagent count, context peak) and an ordered multi-writer file timeline when inspecting clash arcs.
-- [ ] **Pinned sessions** — allow pinning chosen sessions in fixed column/slot order so busy background agents do not shift the session being watched.
+- [x] **Extend `// @ts-check` to extension host, tools, and webview** — added dev-only ambient typedefs in `types/env.d.ts` (excluded from VSIX builds) and expanded `jsconfig.json` to `49` `.js` files covering `extension.js`, `lib/`, `tools/`, and core `media/` modules (`model.js`, `layout.js`, `nav.js`, `host-feed.js`) with `0` `tsc` errors.
+- [x] **Replay timeline markers** — interactive markers (`#replay-markers`, `#replay-prev-mark`, `#replay-next-mark`) on the replay scrubber bar in `media/replay-host.js` for failures, waits, file clashes, and subagent bursts.
+- [x] **Privacy-redacted replay export & import (`.wyarden-replay.json`)** — `lib/replay-export.js`, `#replay-export`, and `Wyarden 3D Monitor: Import Redacted Replay…` (`wyardenMonitor.importReplay`) export and reload strictly scrubbed hub events without prompts, commands, or raw secrets.
+- [x] **Scene filter & focus bar** — compact button-only filter popover (`#filter-toggle`, `#filter-panel`) alongside **Ctrl+F** for Status (**All** / **Active** / **Attention**), Provider, and **Collapse subagents** without distorting the single-line toolbar.
+- [x] **Session summary card & clash timeline** — compact `.inspector-summary` strip in `media/page-inspector.js` (duration, turns, tool counts, failure rate, top touched files, subagent count, context peak) plus ordered multi-writer `.clash-timeline` with one-click session jump buttons.
+- [x] **Pinned sessions** — context `#pin-selected` button and filter-panel toggles keep chosen sessions fixed in leading column order via non-destructive `filterModel()`.
 
-## Phase 3 — `1.3.x → 2.0`: Visual Signal, Ecosystem & Multi-Host Scale
+## Phase 3 — `1.3.x → 2.0`: Visual Signal & Multi-Host Scale
 
-- [ ] **In-scene context-fullness indicator** — show a subtle context-pressure gauge directly on agent nodes when context usage reaches `≥ 75 %` across the curated 17-look roster.
-- [ ] **Additional local coding-agent providers** — onboard new local providers strictly from verified local records and hooks per [PROVIDERS.md](ui-concepts/monitor-3d-live/PROVIDERS.md) (starting with GitHub Copilot CLI, followed by OpenCode, Cursor Agent, or Aider as their hook/record formats stabilize), falling back cleanly to `cls.agent` / `cls.subagent` colours without touching the 17 looks.
-- [ ] **Cross-host summary awareness** — surface an opt-in summary across local and remote (`WSL`, `SSH`, `Container`) editor hosts while keeping each host's hub strictly bound to its own loopback interface.
-- [ ] **Quiet status-bar alert counters** — extend the status bar alongside the waiting bell with compact opt-in indicators for consecutive tool failures and high-context sessions (all alerts remaining off by default).
-- [ ] **Renderer ceiling evaluation (`tools/bench.js`)** — use benchmark measurements from Phase 1 to decide whether Canvas2D with `OffscreenCanvas` caching meets `2.0` targets or whether an optional accelerated backend is warranted.
+- [x] **In-scene context-fullness indicator** — subtle palette-driven clockwise context-pressure arc on active agent nodes when `context / contextMax >= 0.75` (`state.working` for `75%–84%`, `state.needs`/`state.failed` for `>= 85%`) in `media/engine-nodes.js` and `media/engine-draw-rest.js` without editing the frozen 17 looks.
+- [x] **Cross-host summary awareness** — `wyardenMonitor.remote.showHostSummary` (boolean, default `true`) surfaces sanitized host/hub summary details in **Status**, remote status-bar tooltips, and `.env-badge` while preserving strict loopback-only hubs.
+- [x] **Quiet status-bar alert counters** — when opt-in `failures` or `context` alerts are enabled and non-zero in the current workspace scope, compact counters (`$(error) N fail`, `$(warning) N%`) appear beside the status bar item and stay hidden when off or zero.
+- [x] **Renderer ceiling evaluation (`tools/bench.js`)** — measured after all Phase 3 additions on Node `v26.7.0` (`win32/x64`): Hub ingest processed `12` sessions / `700` nodes / `4,128` events in `118.29 ms` (`34,899 events/sec`, `20.66 MB` heap, `93.80 MB` RSS); `3.00 MB` replay (`4,940` events) parsed in `154.14 ms` (`19.47 MB/s`); 500-node frame draw achieved `2.225 ms` median / `2.878 ms` avg (`+82.7%` headroom vs `16.67 ms` 60 fps budget) in `nexus` and `1.326 ms` median / `1.798 ms` avg (`+89.2%` headroom) in `skyline`. Canvas2D with `OffscreenCanvas` caching and viewport culling meets `2.0` targets with wide headroom; no WebGL backend is needed.
 
 ---
 

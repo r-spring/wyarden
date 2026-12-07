@@ -6,10 +6,11 @@ Build and check the live monitor from the repository root with a current Node.js
 
 ```sh
 node --test "ui-concepts/monitor-3d-live/test/*.test.js"
+node ui-concepts/monitor-3d-live/tools/bench.js
 node ui-concepts/monitor-3d-live/tools/pack.js
 ```
 
-The files that `ui-concepts/monitor-3d-live/jsconfig.json` lists — all 34 non-VS-Code modules under `lib/` — are also type checked, with no build step; each starts with `// @ts-check`. TypeScript is not a dependency: fetch it and Node's types, at the versions the Tests workflow pins, into a folder outside the repository. In PowerShell, set `$types = "$env:TEMP\wyarden-types"` instead of the first line.
+The files that `ui-concepts/monitor-3d-live/jsconfig.json` lists — `49` `.js` files across `extension.js`, `lib/`, `tools/`, and core `media/` modules (plus dev-only typedefs in `types/`) — are also type checked, with no build step; each starts with `// @ts-check`. TypeScript is not a dependency: fetch it and Node's types, at the versions the Tests workflow pins, into a folder outside the repository. In PowerShell, set `$types = "$env:TEMP\wyarden-types"` instead of the first line.
 
 ```sh
 types="${TMPDIR:-/tmp}/wyarden-types"

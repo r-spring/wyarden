@@ -13,12 +13,11 @@
   const M = inNode ? require('./model.js') : root.MonitorModel;
 
   const VALID_STATUS = ['all', 'active', 'attention'];
-  const VALID_PROVIDERS = ['claude', 'codex', 'grok', 'antigravity', 'gemini', 'copilot'];
-  const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', gemini: 'Gemini', copilot: 'Copilot CLI' };
+  const VALID_PROVIDERS = ['claude', 'codex', 'grok', 'antigravity', 'gemini'];
+  const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', gemini: 'Gemini' };
   function providerLabel(kind) {
     const engine = !inNode && root.MonitorEngine && root.MonitorEngine.PROVIDERS ? root.MonitorEngine.PROVIDERS[kind] : null;
     if (engine && typeof engine === 'object' && typeof engine.name === 'string' && engine.name) return engine.name;
-    if (kind === 'copilot' && typeof engine === 'string' && engine) return engine;
     return PROVIDER_LABEL[kind] || kind || 'Agent';
   }
 

@@ -1,8 +1,7 @@
-// Tests for Phase 3 Quiet Opt-In Status-Bar Counters and page-chips.js Copilot CLI provider parity:
+// Tests for Phase 3 Quiet Opt-In Status-Bar Counters:
 //   - lib/hub-core.js uncapped per-scope `alertCounts` & `status().alerts`
 //   - lib/view.js `alertCounters()`, `alertPreferences()`, and `currentScope()`
 //   - extension.js quiet opt-in status bar counters (`$(error) N fail`, `$(warning) N%`), scope updates, config changes, and preserved command tooltip links
-//   - media/page-chips.js `VALID_PROVIDERS` Copilot CLI filter parity
 'use strict';
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
@@ -11,14 +10,10 @@ const http = require('node:http');
 const Module = require('node:module');
 const os = require('node:os');
 const path = require('node:path');
-const vm = require('node:vm');
 
 const C = require('../lib/contract.js');
 const { createHubCore } = require('../lib/hub-core.js');
 const { MonitorView, ALERT_SETTING } = require('../lib/view.js');
-const L = require('../media/layout.js');
-const M = require('../media/model.js');
-const Chips = require('../media/page-chips.js');
 
 const P_A = '/home/example/alpha';
 const P_B = '/home/example/beta';
@@ -516,106 +511,5 @@ describe('extension.js quiet opt-in status bar counters (integration)', () => {
       alertCounts: { all: { failing: 3, highContext: 2, maxContextPct: 92 }, elsewhere: { failing: 0, highContext: 0, maxContextPct: 0 }, byWorkspace: {} }
     });
     assert.equal(renderText(), '$(pulse) 3D Monitor $(bell) 1 · $(error) 3 fail · $(warning) 2 (92%)');
-  });
-});
-
-describe('page-chips.js Copilot CLI provider filter parity', () => {
-  it('includes copilot in VALID_PROVIDERS, renders Copilot CLI filter button, and filters copilot sessions cleanly', () => {
-    assert.deepEqual([...Chips.VALID_PROVIDERS], ['claude', 'codex', 'grok', 'antigravity', 'gemini', 'copilot']);
-
-    // Filter model preserves copilot sessions when filtered to ['copilot']
-    const model = M.create();
-    model.apply({ v: 1, t: 1000, agent: 'claude', session: 'c1', ws: 'w1', ev: 'session.start', grade: 'exact' });
-    // Simulate a copilot session entry directly in the model (before model.js adds copilot to AGENT_KINDS)
-    const copilotAgent = { id: 'a:copilot:cp1', cls: 'agent', kind: 'copilot', owner: 'copilot:cp1', col: 1, status: 'working', title: 'Copilot task', root: 'proj' };
-    model.nodes.set(copilotAgent.id, copilotAgent);
-    model.columns[1] = 'copilot:cp1';
-    model.sessions.set('copilot:cp1', {
-      key: 'copilot:cp1', agent: 'copilot', kind: 'copilot', session: 'cp1', agentId: copilotAgent.id,
-      col: 1, calls: new Map(), history: [], nodes: new Set([copilotAgent.id])
-    });
-
-    const copilotOnly = Chips.filterModel(model, { status: 'all', providers: ['copilot'], collapseSubagents: false }, []);
-    assert.deepEqual([...copilotOnly.sessions.keys()], ['copilot:cp1']);
-    assert.equal(copilotOnly.nodes.has(copilotAgent.id), true);
-    assert.equal(copilotOnly.nodes.has('a:claude:c1'), false);
-
-    // Mount DOM stub with and without MonitorEngine.PROVIDERS.copilot
-    function runDom(engineProviders) {
-      function makeNode(tag, cls = '', text = '') {
-        const attrs = new Map(), listeners = new Map();
-        const node = {
-          tagName: tag.toUpperCase(), className: cls, textContent: text, hidden: false, disabled: false,
-          dataset: {}, children: [], parentElement: null, parentNode: null, id: '', type: '', style: {}, title: '',
-          setAttribute(k, v) { attrs.set(k, String(v)); },
-          getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
-          removeAttribute(k) { attrs.delete(k); },
-          addEventListener(t, fn) { (listeners.get(t) || listeners.set(t, []).get(t)).push(fn); },
-          dispatch(t, e = {}) { e.target = e.target || node; for (const fn of listeners.get(t) || []) fn(e); },
-          append(...kids) { for (const k of kids) { const c = typeof k === 'string' ? makeNode('#text', '', k) : k; c.parentElement = c.parentNode = node; node.children.push(c); } },
-          appendChild(k) { node.append(k); return k; },
-          insertBefore(k, ref) { k.parentElement = k.parentNode = node; const i = node.children.indexOf(ref); if (i >= 0) node.children.splice(i, 0, k); else node.children.push(k); },
-          replaceChildren(...kids) { node.children = []; node.append(...kids); },
-          remove() { if (node.parentElement) { const i = node.parentElement.children.indexOf(node); if (i >= 0) node.parentElement.children.splice(i, 1); node.parentElement = node.parentNode = null; } },
-          matches(sel) {
-            if (sel === '#filter-toggle') return node.id === 'filter-toggle';
-            if (sel === '#filter-sessions') return node.id === 'filter-sessions';
-            if (sel === 'button[data-filter-provider]') return node.tagName === 'BUTTON' && 'filterProvider' in node.dataset;
-            if (sel === 'button[data-filter-provider]:not([data-filter-provider="all"])') return node.tagName === 'BUTTON' && 'filterProvider' in node.dataset && node.dataset.filterProvider !== 'all';
-            return false;
-          },
-          closest(sel) { let c = node; while (c) { if (c.matches(sel)) return c; c = c.parentElement; } return null; },
-          querySelectorAll(sel) {
-            const out = [];
-            const walk = n => { for (const c of n.children) { if (c.matches(sel)) out.push(c); walk(c); } };
-            walk(node);
-            return out;
-          },
-          querySelector(sel) { return node.querySelectorAll(sel)[0] || null; },
-          contains(t) { let c = t; while (c) { if (c === node) return true; c = c.parentElement; } return false; },
-          focus() {}, getBoundingClientRect: () => ({ left: 0, top: 0, right: 500, bottom: 70, width: 60, height: 24 })
-        };
-        return node;
-      }
-      const scopes = makeNode('div', 'scopes'), chips = makeNode('div'), body = makeNode('body');
-      scopes.append(chips); body.append(scopes);
-      const doc = { body, documentElement: body, createElement: tag => makeNode(tag), addEventListener() {}, activeElement: null };
-      const win = { document: doc, innerWidth: 800, MonitorLayout: L, MonitorModel: M };
-      if (engineProviders) win.MonitorEngine = { PROVIDERS: engineProviders };
-      win.window = win;
-      vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'media', 'page-chips.js'), 'utf8'), win, { filename: 'page-chips.js' });
-      const state = { filters: { status: 'all', providers: [], collapseSubagents: false }, pinned: [], workspaces: null, scope: 'all', chipsSignature: '' };
-      const filterCalls = [];
-      const api = win.MonitorPageChips({
-        el: (tag, cls, text) => makeNode(tag, cls, text),
-        plural: (n, a, b) => n + ' ' + (n === 1 ? a : b),
-        setText: (n, t) => { n.textContent = t; },
-        state, feed: { post() {} }, chips, ELSEWHERE: 'elsewhere',
-        rawModel: model, model,
-        setFilters(patch) { Object.assign(state.filters, patch); filterCalls.push(patch); api.renderFilters(); }
-      });
-      const toggle = scopes.children.at(-1).children.find(c => c.id === 'filter-toggle');
-      toggle.dispatch('click');
-      const panel = body.children.find(c => c.id === 'filter-panel');
-      return { panel, state, filterCalls };
-    }
-
-    const def = runDom(null);
-    const provBtns = def.panel.querySelectorAll('button[data-filter-provider]:not([data-filter-provider="all"])');
-    assert.deepEqual(provBtns.map(b => [b.dataset.filterProvider, b.textContent]), [
-      ['claude', 'Claude'], ['codex', 'Codex'], ['grok', 'Grok'],
-      ['antigravity', 'Antigravity'], ['gemini', 'Gemini'], ['copilot', 'Copilot CLI']
-    ]);
-    const cpRow = def.panel.querySelector('#filter-sessions')?.children?.find?.(r => r.children[0].dataset.selectSession === 'copilot:cp1');
-    assert.ok(cpRow && cpRow.children[0].textContent.startsWith('Copilot CLI · '), 'session row uses Copilot CLI display label');
-
-    // Toggle all 6 providers -> normalizes to []
-    for (const b of provBtns) b.parentElement.dispatch('click', { target: b });
-    assert.deepEqual([...def.state.filters.providers], []);
-
-    // When MonitorEngine.PROVIDERS.copilot.name is present, uses it cleanly
-    const custom = runDom({ copilot: { name: 'GitHub Copilot' } });
-    const cpBtn = custom.panel.querySelectorAll('button[data-filter-provider]').find(b => b.dataset.filterProvider === 'copilot');
-    assert.equal(cpBtn.textContent, 'GitHub Copilot');
   });
 });

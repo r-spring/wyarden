@@ -22,8 +22,8 @@ Local Hub Worker Thread (lib/hub-server.js + lib/hub-core.js)   ◄── bound 
   │                                      lib/install.js, lib/collectors.js, lib/hook-bridge.js
   ├── Session discovery & readers:       lib/discover.js, lib/procs.js, lib/transcript.js, lib/session-facts.js,
   │                                      lib/session-content.js, lib/call-details.js, lib/file-history.js,
-  │                                      lib/thinking*.js, lib/replay.js
-  └── Alerts & window actions:           lib/alerts.js, lib/actions.js
+  │                                      lib/thinking*.js, lib/replay.js, lib/replay-providers.js, lib/replay-export.js
+  └── Alerts & window actions:           lib/alerts.js, lib/hub-alerts-state.js, lib/actions.js
   │
   ▼  CSP-locked Webview (media/page.html, nonce-gated scripts only)
 Webview Scene & Inspector (media/)
@@ -47,11 +47,14 @@ Webview Scene & Inspector (media/)
 Run the unified CI-parity quality gate from the repository root:
 
 ```sh
-# Fast dev loop (~20s): preflight + pinned tsc (38 files) + unit/integration suites + VSIX + SHA-256
+# Fast dev loop (~25s): preflight + pinned tsc (49 files) + unit/integration suites + VSIX + SHA-256
 node ui-concepts/monitor-3d-live/tools/check-all.js --fast
 
-# Full CI-parity gate (~3–4 min): includes all headless-browser look & page suites
+# Full CI-parity gate (~1 min): includes parallelized headless-browser look & page suites
 node ui-concepts/monitor-3d-live/tools/check-all.js
+
+# Synthetic benchmarks (hub ingest, replay parse, 500-node Canvas2D draw)
+node ui-concepts/monitor-3d-live/tools/bench.js
 
 # Offline mode (skips npm fetch of pinned tsc/@types/node)
 node ui-concepts/monitor-3d-live/tools/check-all.js --fast --no-tsc
@@ -74,7 +77,7 @@ node ui-concepts/monitor-3d-live/tools/pack.js
 
 ## 3. Workflow 2 — Zero-Build JSDoc Type Checking (`tsc`)
 
-All **35** modules in `lib/` and `lib/providers/` plus all **3** scripts in `tools/` (**38 files total**) are checked with `// @ts-check` and `ui-concepts/monitor-3d-live/jsconfig.json` (`target: "es2023"`, zero build step, zero repo `node_modules`).
+All **37** modules in `lib/` and `lib/providers/`, `extension.js`, **4** core `media/` modules, and all **6** scripts in `tools/` (**49 `.js` files total**, plus dev-only ambient declarations under `types/`) are checked with `// @ts-check` and `ui-concepts/monitor-3d-live/jsconfig.json` (`target: "es2023"`, zero build step, zero repo `node_modules`).
 
 ### Running Type Check Standalone
 

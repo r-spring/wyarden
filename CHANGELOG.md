@@ -1,5 +1,13 @@
 # Wyarden changelog
 
+## Unreleased
+
+- **Performance & architecture:** Hybrid event-driven `fs.watch` transcript tailing with fallback polling and debounced, change-stamped `session-facts` reads in `lib/hub-server.js`; static ground and backdrop `OffscreenCanvas` layer caching plus `120 px` viewport frustum culling in `media/engine-*.js`; extracted `lib/replay-providers.js` and `lib/hub-alerts-state.js`; parallelized `test/looks.test.js` checks and updated GitHub Actions workflows for Node 24; added zero-dependency `tools/bench.js` synthetic benchmark suite.
+- **Type checking & DX:** Added dev-only ambient typedefs in `types/env.d.ts` (excluded from VSIX builds) and expanded `jsconfig.json` `// @ts-check` coverage to `49` `.js` files across `extension.js`, `lib/`, `tools/`, and core `media/` modules (`model.js`, `layout.js`, `nav.js`, `host-feed.js`).
+- **Replay markers & redacted bundles:** Added interactive replay scrubber markers (`#replay-markers`, prev/next navigation) for failures, permission/question waits, file clashes, and subagent bursts, plus privacy-redacted `.wyarden-replay.json` bundle export and **Wyarden 3D Monitor: Import Redacted Replay…** (`wyardenMonitor.importReplay`).
+- **Triage, filters & inspector:** Added a compact filter popover beside the top bar (**All** / **Active** / **Attention**, provider filters, and **Collapse subagents**) plus session pinning (**Pin** in toolbar/popover), a concise `.inspector-summary` session card (duration, turns, tool counts, failure rate, subagents, context usage/peak, top files), and an ordered multi-writer file clash timeline with one-click session jump.
+- **In-scene context gauge, quiet alert counters & cross-host summary:** Added a palette-driven context-pressure arc around active agent nodes at `>= 75 %` (`state.working` for `75%–84%`, `state.needs`/`state.failed` for `>= 85%`), quiet opt-in status-bar counters (`$(error) N fail`, `$(warning) N%`) when failure/context alerts are enabled and active, and `wyardenMonitor.remote.showHostSummary` (`true` by default) to display or hide host summary details in **Status**, tooltips, and `.env-badge`.
+
 ## 1.0.0
 
 - **Gemini CLI** graduated from experimental after passing live hook verification (`tools/live-check.js --run --dir <trusted-folder>`). Note that Gemini CLI only executes hooks in folders it trusts.
