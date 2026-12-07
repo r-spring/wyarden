@@ -215,28 +215,32 @@ const readMac = async () => parsePs(await runFile(psCall()));
  * keeps a file of the session open while the session is open, and the file's name holds the session id:
  *   Codex        <home>/sessions/YYYY/MM/DD/rollout-<19 characters of time>-<id>.jsonl
  *   Grok Build   <home>/sessions/<folder>/<id>/<any file, at any depth>
- *   Antigravity  <root>/conversations/<id>.db while a turn runs, and <root>/presence/<id>.lock for as long
- *                as the conversation is open, a turn or not
+ *   Antigravity  <root>/conversations/<id>.db while a turn runs, <root>/presence/<id>.lock for as long
+ *                as the conversation is open, a turn or not, and <root>/brain/<id>/<file> while writing its log
  * All were seen on 29 November 2026: a Codex panel's app-server with two threads' files, a Grok card
  * with its events.jsonl, an Antigravity panel with a working conversation's .db and an idle one's lock.
  * Each `id` gives the session id a file's path holds, or ''.
  */
 const SESSION = /^[A-Za-z0-9_-]{1,128}$/;
+const BRAIN = /\/antigravity(?:-(?:cli|ide))?\/brain\/([A-Za-z0-9_-]{1,128})\/.+$/;
+const isHeldFile = f => typeof f === 'string' && f.startsWith('/') && !f.endsWith(' (deleted)') && !/->0x[0-9a-f]+$/i.test(f);
 const between = (f, before, after) => {
   const at = f.lastIndexOf(before);
   if (at < 0 || !f.endsWith(after)) return '';
   const id = f.slice(at + before.length, f.length - after.length);
   return SESSION.test(id) ? id : '';
 };
+const brainId = f => { const m = BRAIN.exec(f); return m ? m[1] : ''; };
 const HELD = {
   codex: { comm: c => c.startsWith('codex'), id: f => { const n = path.posix.basename(f); const id = n.slice(28, -6); return /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-/.test(n) && n.endsWith('.jsonl') && SESSION.test(id) ? id : ''; } },
   // The session's folder is the second step below `sessions`; a file may sit deeper (its terminal's logs).
-  grok: { comm: c => c.startsWith('grok'), id: f => { const at = f.indexOf('/sessions/'), steps = at < 0 ? [] : f.slice(at + 10).split('/'); return steps.length >= 3 && SESSION.test(steps[1]) ? steps[1] : ''; } },
-  antigravity: { comm: c => c === 'agy', id: f => between(f, '/conversations/', '.db') || between(f, '/presence/', '.lock') }
+  grok: { comm: c => c.startsWith('grok'), id: f => { const at = f.lastIndexOf('/sessions/'), steps = at < 0 ? [] : f.slice(at + 10).split('/'); return steps.length >= 3 && steps[0].length > 0 && SESSION.test(steps[1]) ? steps[1] : ''; } },
+  antigravity: { comm: c => c === 'agy', id: f => between(f, '/conversations/', '.db') || between(f, '/presence/', '.lock') || brainId(f) }
 };
 const toolOf = comm => Object.keys(HELD).find(agent => HELD[agent].comm(comm));
 /** Adds the session `file` names to `out`, unless another process of that tool came first with it. Pids come lowest first. */
 function take(out, seen, agent, pid, cwd, file) {
+  if (!isHeldFile(file)) return;
   const session = HELD[agent].id(file);
   if (!session || seen.has(agent + ':' + session)) return;
   seen.add(agent + ':' + session);
@@ -263,9 +267,11 @@ function parseLsof(text) {
       proc = isPid(pid) ? open.get(pid) : null;
       fd = null;
     } else if (line[0] === 'f') fd = proc ? value : null;
-    else if (line[0] === 'n' && proc && fd !== null && value) {
-      if (fd === 'cwd') proc.cwd ??= value;
-      else if (/^\d+$/.test(fd)) proc.files.push(value);
+    else if (line[0] === 'n') {
+      if (proc && fd !== null && value) {
+        if (fd === 'cwd' && value.startsWith('/') && !value.endsWith(' (deleted)')) proc.cwd ??= value;
+        else if (/^\d+$/.test(fd)) proc.files.push(value);
+      }
       fd = null;
     }
   }
@@ -310,8 +316,13 @@ async function heldMacAsync(run) {
 /** A call's output, not waited for; null as runSync gives it. */
 function runLater({ file, args, options }) {
   return new Promise(resolve => {
-    const child = execFile(file, args, options, (error, stdout) => resolve(!error || error.code === 1 ? stdout : null));
-    if (child.stdin) child.stdin.end();
+    try {
+      const child = execFile(file, args, options, (error, stdout) =>
+        resolve(!error || (!error.signal && !error.killed && error.code === 1) ? stdout : null));
+      if (child.stdin) child.stdin.end();
+    } catch {
+      resolve(null);
+    }
   });
 }
 // The hub asks every 3 seconds, and lsof can take seconds on a Mac: there the hub is given the last answer that came

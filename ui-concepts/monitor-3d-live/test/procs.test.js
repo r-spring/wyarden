@@ -428,6 +428,137 @@ test('heldSessions on macOS: ps names the tools\' processes, lsof their open fil
   assert.equal(calls.length, 0);
 });
 
+test('macOS ps parsing: locale overrides, leap years, epoch boundary, localized dates, and 1-second PID reuse guard', async () => {
+  // LC_ALL=C and TZ=UTC override LANG, LC_TIME, and local TZ without mutating the caller's env.
+  const localizedEnv = { LANG: 'de_DE.UTF-8', LC_TIME: 'ja_JP.UTF-8', TZ: 'Asia/Tokyo' };
+  const call = psCall(localizedEnv);
+  assert.equal(call.options.env.LC_ALL, 'C');
+  assert.equal(call.options.env.TZ, 'UTC');
+  assert.equal(localizedEnv.LC_ALL, undefined);
+  assert.equal(localizedEnv.TZ, 'Asia/Tokyo');
+
+  const lines = [
+    psLine(1, 0, 'Thu Feb 29 00:00:00 2024', '/sbin/launchd'),             // valid leap day
+    psLine(10, 1, 'Sat Feb 29 00:00:00 2025', '/bin/zsh'),                 // invalid non-leap day: start omitted
+    psLine(11, 1, 'Thu Jan  1 00:00:00 1970', '/bin/sh'),                  // epoch 0: start omitted
+    psLine(12, 1, 'Wed Dec 31 23:59:59 1969', '/bin/sh'),                  // before epoch: start omitted
+    psLine(13, 1, 'Thu Jan  0 12:00:00 2026', '/bin/sh'),                  // day 0: start omitted
+    psLine(20, 1, 'Tue Dec  1 09:10:03 2026', '/bin/zsh'),                 // parent at 09:10:03
+    psLine(21, 20, 'Tue Dec  1 09:10:03 2026', '/Users/example/.local/bin/codex'), // same second: valid parent
+    psLine(22, 23, 'Tue Dec  1 09:10:03 2026', '/Users/example/.local/bin/agy'),   // child at 09:10:03
+    psLine(23, 1, 'Tue Dec  1 09:10:04 2026', '/usr/bin/login'),           // 1 second AFTER child: reused PID
+    '  30     1 Di  1 Dez 09:10:03 2026 /bin/german',                      // German localized lstart skipped
+    '  31     1 火 12  1 09:10:03 2026 /bin/japanese',                     // Japanese localized lstart skipped
+    '  32     1 mar. déc.  1 09:10:03 2026 /bin/french',                   // French localized lstart skipped
+    '   ',
+    ''
+  ].join('\n');
+  const parsed = parsePs(lines);
+  assert.equal(parsed.get(1).start, String(Date.UTC(2024, 1, 29, 0, 0, 0)));
+  for (const pid of [10, 11, 12, 13]) assert.equal(parsed.get(pid).start, undefined, 'invalid or non-positive start for ' + pid);
+  for (const pid of [30, 31, 32]) assert.equal(parsed.has(pid), false, 'localized line skipped: ' + pid);
+
+  const readTable = () => parsed;
+  assert.deepEqual(await ancestors(21, { platform: 'darwin', readTable }),
+    { chain: [21, 20, 1], known: true, start: DEC1_MS, unit: 'lstart-ms' }, 'same-second parent accepted');
+  assert.deepEqual(await ancestors(22, { platform: 'darwin', readTable }),
+    { chain: [22], known: true, start: DEC1_MS, unit: 'lstart-ms' }, '1-second-later parent refused as reused PID');
+  assert.deepEqual(await ancestors(999, { platform: 'darwin', readTable }),
+    { chain: [999], known: true }, 'missing process stays known without start/unit');
+});
+
+test('macOS lsof parsing & heldSessions: non-file descriptors, deleted/socket filtering, /private/var symlinks, Grok updates.jsonl, Antigravity brain files, and async error recovery', async () => {
+  const { heldSessions, holder } = require('../lib/procs.js');
+  const THREE = '99aa11bb-22cc-43dd-84ee-55ff66778899';
+  const FOUR = '11223344-5566-4777-8888-99aabbccddee';
+  const FIVE = 'abcdef01-2345-4678-9abc-def012345678';
+
+  // parseLsof edge cases: bogus/deleted cwd, empty n followed by stray n, sockets/pipes/revoked entries.
+  const trickyLsof = [
+    'p100', 'fcwd', 'n(unknown)', 'f4', 'n', 'n/stray/after/empty-n', 'f5', 'n/private/tmp/ok.txt',
+    'p101', 'fcwd', 'n/private/var/folders/ab/cd/T/gone (deleted)', 'f6', 'n127.0.0.1:51234->127.0.0.1:443',
+    'f7', 'n(revoked)', 'f8', 'n/private/tmp/ipc.sock->0x7f8a1234',
+    ''
+  ].join('\n');
+  const open = parseLsof(trickyLsof);
+  assert.equal(open.get(100).cwd, undefined, 'non-path cwd ignored');
+  assert.deepEqual(open.get(100).files, ['/private/tmp/ok.txt'], 'stray n after empty n ignored');
+  assert.equal(open.get(101).cwd, undefined, 'deleted cwd ignored');
+  assert.deepEqual(open.get(101).files, ['127.0.0.1:51234->127.0.0.1:443', '(revoked)', '/private/tmp/ipc.sock->0x7f8a1234']);
+
+  // Idle session discovery on darwin with /private/var, /private/tmp, spaces, parent /sessions/ path,
+  // Codex rollout, Grok updates.jsonl, Antigravity brain files (cli/desktop/ide), and Gemini CLI (ignored).
+  const macPs = [
+    psLine(1, 0, 'Sun Nov 29 08:00:01 2026', '/sbin/launchd'),
+    psLine(501, 1, DEC1, '/Users/example/.local/bin/codex-aarch64-apple-darwin'),
+    psLine(502, 1, DEC1, '/Users/example/.grok/bin/grok-1.0.92-darwin-arm64'),
+    psLine(503, 1, DEC1, '/Users/example/.local/bin/agy'),
+    psLine(504, 1, DEC1, '(agy)'),
+    psLine(505, 1, DEC1, '/usr/local/bin/gemini'),                         // Gemini CLI holds no session file
+    ''
+  ].join('\n');
+  const macLsof = [
+    'p501', 'fcwd', 'n/private/tmp/My App',
+    'f10', 'n/private/var/folders/ab/cd/T/home/.codex/sessions/2026/12/01/rollout-2026-12-01T09-10-03-' + ID + '.jsonl',
+    'f11', 'n/private/var/folders/ab/cd/T/home/.codex/sessions/2026/12/01/rollout-2026-12-01T09-10-03-' + TWO + '.jsonl (deleted)',
+    'p502', 'fcwd', 'n/private/var/folders/ab/cd/T/workspace',
+    // Parent path itself contains `/sessions/`; lastIndexOf picks the real Grok sessions dir.
+    'f20', 'n/private/var/folders/ab/cd/T/sessions/home/.grok/sessions/%2Fprivate%2Fvar%2Ffolders%2Fab%2Fcd%2FT%2Fworkspace/' + TWO + '/updates.jsonl',
+    // Deleted file and connected UNIX socket inside a Grok session dir must not match.
+    'f21', 'n/private/var/folders/ab/cd/T/.grok/sessions/proj/' + THREE + '/updates.jsonl (deleted)',
+    'f22', 'n/private/var/folders/ab/cd/T/.grok/sessions/proj/' + FOUR + '/ipc.sock->0xdeadbeef',
+    'f23', 'n->/private/var/folders/ab/cd/T/.grok/sessions/proj/' + FIVE + '/updates.jsonl',
+    'p503', 'fcwd', 'n/private/var/folders/ab/cd/T/My Project',
+    'f30', 'n/private/var/folders/ab/cd/T/home/.gemini/antigravity/brain/' + THREE + '/.system_generated/logs/transcript_full.jsonl',
+    'f31', 'n/Users/example/my-project/brain/' + FOUR + '/notes.md',       // ordinary repo /brain/ is not Antigravity
+    'p504', 'fcwd', 'n/private/tmp/cli-work',
+    'f32', 'n/private/var/folders/ab/cd/T/home/.gemini/antigravity-cli/brain/' + FOUR + '/transcript.jsonl',
+    'f33', 'n/private/var/folders/ab/cd/T/home/.gemini/antigravity-ide/brain/' + FIVE + '/task.md',
+    ''
+  ].join('\n');
+
+  const macCalls = [];
+  const run = call => { macCalls.push(call); return call.file === '/bin/ps' ? macPs : macLsof; };
+  const found = heldSessions(undefined, { platform: 'darwin', run });
+  assert.deepEqual(macCalls.map(c => c.file), ['/bin/ps', '/usr/sbin/lsof']);
+  assert.deepEqual(macCalls[1].args, lsofCall([501, 502, 503, 504]).args, 'gemini is not queried by lsof');
+  assert.deepEqual(found, [
+    { agent: 'codex', session: ID, pid: 501, cwd: '/private/tmp/My App' },
+    { agent: 'grok', session: TWO, pid: 502, cwd: '/private/var/folders/ab/cd/T/workspace' },
+    { agent: 'antigravity', session: THREE, pid: 503, cwd: '/private/var/folders/ab/cd/T/My Project' },
+    { agent: 'antigravity', session: FOUR, pid: 504, cwd: '/private/tmp/cli-work' },
+    { agent: 'antigravity', session: FIVE, pid: 504, cwd: '/private/tmp/cli-work' }
+  ]);
+  assert.equal(holder('codex', ID, undefined, { platform: 'darwin', run }), 501);
+  assert.equal(holder('codex', TWO, undefined, { platform: 'darwin', run }), undefined, 'deleted rollout ignored');
+  assert.equal(holder('grok', TWO, undefined, { platform: 'darwin', run }), 502);
+  assert.equal(holder('grok', THREE, undefined, { platform: 'darwin', run }), undefined, 'deleted grok file ignored');
+  assert.equal(holder('grok', FOUR, undefined, { platform: 'darwin', run }), undefined, 'unix socket ignored');
+  assert.equal(holder('grok', FIVE, undefined, { platform: 'darwin', run }), undefined, 'arrow-prefixed entry ignored');
+  assert.equal(holder('antigravity', THREE, undefined, { platform: 'darwin', run }), 503);
+  assert.equal(holder('antigravity', FOUR, undefined, { platform: 'darwin', run }), 504);
+  assert.equal(holder('antigravity', FIVE, undefined, { platform: 'darwin', run }), 504);
+  assert.equal(holder('gemini', ID, undefined, { platform: 'darwin', run }), undefined);
+
+  // Missing lsof / non-zero exit with empty output returns [] without throwing.
+  assert.deepEqual(heldSessions(undefined, { platform: 'darwin', run: c => (c.file === '/bin/ps' ? macPs : '') }), []);
+  assert.deepEqual(heldSessions(undefined, { platform: 'darwin', run: c => { if (c.file === '/usr/sbin/lsof') throw new Error('ENOENT'); return macPs; } }), []);
+
+  // Async (`later: true`) timeout/rejection clears macLast without throwing or wedging subsequent polls.
+  let failedRuns = 0;
+  const failing = () => { failedRuns++; return Promise.reject(new Error('ETIMEDOUT')); };
+  // Wait for any background look from an earlier test to settle before starting this one.
+  for (let i = 0; i < 20 && !failedRuns; i++) {
+    heldSessions(undefined, { platform: 'darwin', later: true, run: failing });
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  assert.ok(failedRuns >= 1, 'failing async runner executed');
+  assert.deepEqual(heldSessions(undefined, { platform: 'darwin', later: true, run: async c => (c.file === '/bin/ps' ? macPs : macLsof) }), [], 'cleared after failure');
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(heldSessions(undefined, { platform: 'darwin', later: true, run: async () => '' }).length, 5, 'recovered on next async poll');
+  await new Promise(resolve => setTimeout(resolve, 40));
+});
+
 /* ---------- real processes ---------- */
 
 const REAL = process.platform === 'win32' || process.platform === 'linux' || process.platform === 'darwin';

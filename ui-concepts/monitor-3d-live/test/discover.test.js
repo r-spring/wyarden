@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { claudeConfigDirs, liveClaudeSessions, pidAlive, transcriptPath } = require('../lib/discover.js');
+const { claudeConfigDirs, liveClaudeSessions, pidAlive, transcriptPath, claudeRecord } = require('../lib/discover.js');
 const { lexical } = require('../lib/contract.js');
 
 function tmp(t) {
@@ -218,6 +218,39 @@ test('pidAlive: this process is alive; a pid that cannot exist is not; EPERM mea
   assert.equal(pidAlive(4242), true);
   process.kill = () => { const e = new Error('invented'); e.code = 'ESRCH'; throw e; };
   assert.equal(pidAlive(4242), false);
+});
+
+test('claudeConfigDirs refuses a network CLAUDE_CONFIG_DIR without touching it', t => {
+  const home = tmp(t);
+  assert.deepEqual(claudeConfigDirs({ home, env: { CLAUDE_CONFIG_DIR: '//server/share/.claude' } }), []);
+  assert.deepEqual(claudeConfigDirs({ home, env: { CLAUDE_CONFIG_DIR: '\\\\server\\share\\.claude' } }), []);
+});
+
+test('claudeRecord on darwin resolves /private/var <-> /var and /private/tmp <-> /tmp canonical spellings', async t => {
+  const dir = tmp(t);
+  const writeRecord = (cwd, id) => {
+    const file = transcriptPath(dir, cwd, id);
+    mkdir(path.dirname(file));
+    fs.writeFileSync(file, '{"type":"user"}\n');
+    return file;
+  };
+  const f1 = writeRecord('/private/var/folders/ab/cd/T/proj', ID(1));
+  const f2 = writeRecord('/tmp/my-app', ID(2));
+  const f3 = writeRecord('/private/etc/work', ID(3));
+  const f4 = writeRecord('/varnish/app', ID(4));
+
+  // Querying with /var finds the transcript stored under /private/var, and /private/tmp finds /tmp.
+  assert.deepEqual(await claudeRecord(ID(1), '/var/folders/ab/cd/T/proj', { dirs: [dir], platform: 'darwin' }), { file: f1 });
+  assert.deepEqual(await claudeRecord(ID(2), '/private/tmp/my-app', { dirs: [dir], platform: 'darwin' }), { file: f2 });
+  assert.deepEqual(await claudeRecord(ID(3), '/etc/work', { dirs: [dir], platform: 'darwin' }), { file: f3 });
+  // On non-darwin, /var does not rewrite to /private/var.
+  assert.equal(await claudeRecord(ID(1), '/var/folders/ab/cd/T/proj', { dirs: [dir], platform: 'linux' }), null);
+  // Boundary check: /varnish is not /var.
+  assert.deepEqual(await claudeRecord(ID(4), '/varnish/app', { dirs: [dir], platform: 'darwin' }), { file: f4 });
+  assert.equal(await claudeRecord(ID(4), '/private/varnish/app', { dirs: [dir], platform: 'darwin' }), null);
+  // Bad session id or network path is refused.
+  assert.equal(await claudeRecord('../escape', '/tmp/my-app', { dirs: [dir], platform: 'darwin' }), null);
+  assert.equal(await claudeRecord(ID(2), '//server/share/app', { dirs: [dir], platform: 'darwin' }), null);
 });
 
 test('discovery never starts a child process', () => {

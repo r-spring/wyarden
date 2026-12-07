@@ -34,7 +34,7 @@ const isDir = p => { try { return fs.statSync(p).isDirectory(); } catch { return
 function claudeConfigDirs({ home = os.homedir(), env = process.env } = {}) {
   const out = [], seen = new Set();
   const add = dir => {
-    if (!isDir(dir)) return;
+    if (isNetworkPath(dir) || !isDir(dir)) return;
     const key = normPath(dir);
     if (seen.has(key)) return;
     seen.add(key);
@@ -75,13 +75,37 @@ function transcriptPath(configDir, cwd, sessionId) {
   return flavour(configDir).join(configDir, 'projects', name, sessionId + '.jsonl');
 }
 
+/** Alternate `/private/{tmp,var,etc}` <-> `/{tmp,var,etc}` spelling on macOS. */
+function darwinAlt(cwd) {
+  for (const root of ['/tmp', '/var', '/etc']) {
+    if (cwd === root || cwd.startsWith(root + '/')) return '/private' + cwd;
+    const priv = '/private' + root;
+    if (cwd === priv || cwd.startsWith(priv + '/')) return cwd.slice(8);
+  }
+  return null;
+}
+
 /** A hook can outlive Claude's process entry. Look for that session's own transcript in its project. */
-async function claudeRecord(session, cwd) {
+async function claudeRecord(session, cwd, options = {}) {
   if (typeof session !== 'string' || !SESSION_ID.test(session) || !isAbsolute(cwd) || isNetworkPath(cwd) || !path.isAbsolute(cwd)) return null;
-  for (const dir of claudeConfigDirs()) {
-    if (isNetworkPath(dir)) continue;
-    const file = transcriptPath(dir, cwd, session);
-    try { if ((await fs.promises.lstat(file)).isFile()) return { file }; } catch { /* try the next profile */ }
+  const o = options && typeof options === 'object' ? options : {};
+  const platform = o.platform === undefined ? process.platform : o.platform;
+  const dirs = Array.isArray(o.dirs) ? o.dirs : claudeConfigDirs();
+  const cwds = [cwd];
+  if (platform === 'darwin') {
+    const alt = darwinAlt(cwd);
+    if (alt && !cwds.includes(alt)) cwds.push(alt);
+  }
+  try {
+    const real = await fs.promises.realpath(cwd);
+    if (typeof real === 'string' && isAbsolute(real) && !isNetworkPath(real) && !cwds.includes(real)) cwds.push(real);
+  } catch { /* cwd may no longer exist on disk */ }
+  for (const dir of dirs) {
+    if (typeof dir !== 'string' || !dir || isNetworkPath(dir)) continue;
+    for (const candidate of cwds) {
+      const file = transcriptPath(dir, candidate, session);
+      try { if ((await fs.promises.lstat(file)).isFile()) return { file }; } catch { /* try the next spelling or profile */ }
+    }
   }
   return null;
 }
