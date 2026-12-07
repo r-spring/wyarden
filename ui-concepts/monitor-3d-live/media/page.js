@@ -56,12 +56,15 @@
     selected: '', expanded: '', owner: '', memo: {}, attention: '',
     scope: null, snapshots: 0,                                          // the scope the scene shows, from the last snapshot
     workspaces: null, hub: null, pending: '', pendingTimer: null,
-    chipsSignature: '', announced: ''
+    chipsSignature: '', announced: '',
+    filters: saved.filters, pinned: saved.pinned
   };
   const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let times = N.timeSettings(null);           // how a time is written: the owner's settings, from the host (wyardenMonitor.timestamps.*)
 
   let model = M.create();
+  let shownModel = model;
+  let shownChanged = false;
   let isolatedKey = '';                      // the session key of the isolated column (setIsolated), so Isolate follows the session
   const feed = H.create(api);
   const ELSEWHERE = 'elsewhere';           // lib/contract.js ELSEWHERE: the scope of the sessions that work in a folder no window has open
@@ -76,12 +79,58 @@
   /** The look `id` in its theme, with the page's variables read: what the view draws and the panels show. */
   const dressed = id => { const theme = themeOf(id); return T.apply(LOOKS[id], themes.get(theme), K.reader(document)); };      // themeOf first: it may add a theme
   let applied = dressed(state.look);
-  const view = new E.View(canvas, { model, look: applied, onSelect: id => select(id, 'scene'), onFrame, onKey });
+  const view = new E.View(canvas, { model: shownModel, look: applied, onSelect: id => select(id, 'scene'), onFrame, onKey });
+  const filterModel = window.MonitorPageChips.filterModel;
+  const normalizeFilters = window.MonitorPageChips.normalizeFilters;
+  const normalizePinned = window.MonitorPageChips.normalizePinned;
+  const isFiltered = () => window.MonitorPageChips.activeFilterCount(state.filters) > 0;
+  function buildShownModel(source = model) {
+    const next = filterModel(source, state.filters, state.pinned);
+    if (next !== source) {
+      next.takeClosed = () => source.takeClosed().filter(link => (!link.session || next.sessions.has(link.session)) && next.nodes.has(link.from) && next.nodes.has(link.to));
+    }
+    return next;
+  }
+  function applyFilterView() {
+    const iso = view.isolated, back = view.savedCamera;
+    const wasFollowing = view.isolated == null && cameraKey() === framed.key;
+    shownModel = buildShownModel();
+    view.setModel(shownModel);
+    const col = iso != null && isolatedKey ? shownModel.columns.indexOf(isolatedKey) : -1;
+    if (col >= 0) { view.isolated = col; view.savedCamera = back; if (col !== iso) view.frame([col]); }
+    else if (iso != null && back) { view.camera = back; view.savedCamera = null; }
+    if (wasFollowing) frameAll(false);
+    $('isolate').setAttribute('aria-pressed', String(view.isolated != null));
+    keepSelection(false);
+    countLegend(); renderEmpty(); renderStatus(); renderFilters(); refreshFind();
+    save();
+  }
+  function setFilters(patch) {
+    const next = normalizeFilters(Object.assign({}, state.filters, patch));
+    if (JSON.stringify(next) === JSON.stringify(state.filters)) return;
+    state.filters = next;
+    applyFilterView();
+  }
+  function resetFilters() {
+    setFilters({ status: 'all', providers: [], collapseSubagents: false });
+  }
+  function togglePin(key) {
+    if (typeof key !== 'string' || !key) return;
+    const list = normalizePinned(state.pinned);
+    const idx = list.indexOf(key);
+    if (idx >= 0) list.splice(idx, 1); else list.push(key);
+    state.pinned = list;
+    applyFilterView();
+    const s = model.sessions.get(key), a = s ? model.nodes.get(s.agentId) : null;
+    if (a) $('live').textContent = (idx >= 0 ? 'Unpinned ' : 'Pinned ') + N.agentName(a) + '.';
+  }
   /* What the page's parts share (page-find.js, page-inspector.js, page-settings.js, page-chips.js). Each part is called
      once below, where its section stood, and what it gives back is added to P. A value this file sets again later (the
      model, the look applied, the themes, the timestamp settings) is read through P each time, so no part keeps an old one. */
   const P = { $, el, plural, setText, state, feed, view, canvas, chips, SHIPPED, ELSEWHERE, select, setIsolated, collectorStep, refreshLook, editThemeFile,
-    get model() { return model; }, get applied() { return applied; },
+    togglePin, setFilters, resetFilters, isFiltered,
+    get rawModel() { return model; },
+    get model() { return shownModel; }, get applied() { return applied; },
     get times() { return times; }, set times(value) { times = value; },
     get themes() { return themes; }, set themes(value) { themes = value; } };
 
@@ -94,10 +143,11 @@
     const iso = view.isolated, back = view.savedCamera;
     // The "needs you" memory is kept: a reconnect's snapshot must not announce every agent that was already waiting.
     model = next; state.scope = scope; state.snapshots++; state.memo = {};
-    view.setModel(model);
+    shownModel = buildShownModel();
+    view.setModel(shownModel);
     // A snapshot of the scope already shown keeps the camera, and the isolated session while it stands (by its key:
     // the hub's column numbers need not be the ones this page had after a Tidy).
-    const col = iso != null && isolatedKey ? model.columns.indexOf(isolatedKey) : -1;
+    const col = iso != null && isolatedKey ? shownModel.columns.indexOf(isolatedKey) : -1;
     if (!changed && col >= 0) { view.isolated = col; view.savedCamera = back; if (col !== iso) view.frame([col]); }
     else if (iso != null && back) { view.camera = back; view.savedCamera = null; }
     if (first && restoreView()) { /* the camera came back from the saved state */ }
@@ -106,12 +156,23 @@
     $('isolate').setAttribute('aria-pressed', String(view.isolated != null));
     if (state.pending && state.pending === scope) clearPending();
     keepSelection(true);
-    countLegend(); renderEmpty(); renderChips(); renderStatus();
+    countLegend(); renderEmpty(); renderChips(); renderStatus(); renderFilters(); refreshFind();
     save();
   };
+  function syncShownModel() {
+    const prev = shownModel;
+    shownModel = buildShownModel();
+    if (shownModel !== prev) {
+      view.model = shownModel;
+      view.spaceKept = null;
+      view.spaceGeometry = null;
+      shownChanged = true;
+    }
+  }
   feed.subscribe((event, scope) => {
     if (!state.snapshots || scope !== state.scope) return;        // an event belongs to the model of its scope
     try { model.apply(event); } catch (error) { model.counts.rejected++; }
+    syncShownModel();
     keepIsolated();
     followNew();
     view.dataChanged();
@@ -119,6 +180,7 @@
   feed.onDrop = (key, why, scope) => {
     if (!state.snapshots || scope !== state.scope) return;
     model.drop(key);
+    syncShownModel();
     keepIsolated();
     followNew();
     view.dataChanged();
@@ -132,24 +194,24 @@
   function cameraKey() { const c = view.camera; return [c.yaw, c.pitch, c.distance, c.target[0], c.target[1], c.target[2]].concat(c.lens === undefined ? [] : [c.lens]).map(v => v.toFixed(2)).join(' '); }
   /** Frame the columns in use; an empty scene is framed as if its first column stood, so the first session lands in view. */
   function frameAll(reset) {
-    const cols = model.columnsInUse(), wanted = cols.length ? cols : [0];
+    const cols = shownModel.columnsInUse(), wanted = cols.length ? cols : [0];
     if (reset) view.resetCamera(wanted); else view.frame(wanted);
     framed = { key: cameraKey(), cols, slots: extraSlots() };
   }
   function extraSlots() {
     let count = 0;
-    for (const cell of model.cells.values()) count += cell.slots.length - L.SLOTS;
+    for (const cell of shownModel.cells.values()) count += cell.slots.length - L.SLOTS;
     return count;
   }
   function followNew() {
-    const cols = model.columnsInUse(), fresh = cols.some(col => !framed.cols.includes(col)) || (model.structure && extraSlots() > (framed.slots || 0));
+    const cols = shownModel.columnsInUse(), fresh = cols.some(col => !framed.cols.includes(col)) || (shownModel.structure && extraSlots() > (framed.slots || 0));
     if (!fresh) { framed.cols = framed.cols.filter(col => cols.includes(col)); return; }
     if (view.isolated != null || cameraKey() !== framed.key) return;        // the camera is the owner's now
     frameAll(false);
   }
   feed.onWorkspaces = message => { state.workspaces = message; renderChips(); renderStatus(); renderEmpty(); };
   feed.onHub = message => {
-    const selected = model.nodes.get(state.selected);
+    const selected = shownModel.nodes.get(state.selected);
     const told = () => { const c = collectorState(selected?.kind); return (c?.state || '') + (c?.silent ? ' silent' : ''); };
     const last = told();
     state.hub = message;
@@ -170,7 +232,7 @@
   /* ---------- selection ---------- */
 
   function select(id, from) {
-    const n = id ? model.nodes.get(id) : null, before = state.selected;
+    const n = id ? shownModel.nodes.get(id) : null, before = state.selected;
     state.selected = n ? id : '';
     // A click in the scene gives the whole readout at once.
     if (state.selected !== before) state.expanded = from === 'scene' ? state.selected : '';
@@ -180,8 +242,9 @@
     // (LOOKS.md, `select`). One that comes from data never does: data never moves the camera.
     if (state.selected !== before && (from === 'scene' || from === 'keys')) view.focus(state.selected);
     renderInspector();
+    updatePinSelected();
     $('isolate').disabled = view.isolated == null && !(n && n.col !== L.DOCK);
-    if (from === 'scene' || from === 'keys') $('live').textContent = n ? 'Selected. ' + N.line(n, model) : 'Nothing selected.';
+    if (from === 'scene' || from === 'keys') $('live').textContent = n ? 'Selected. ' + N.line(n, shownModel) : 'Nothing selected.';
     // The owner's own selection is told to the host; one the model made (a node left) is not.
     if (n && state.selected !== before && (from === 'scene' || from === 'keys')) feed.post({ type: 'select', target: { class: n.cls, id: n.id } });
     if (state.selected !== before) save();
@@ -192,22 +255,22 @@
   function keepSelection(fresh) {
     const wanted = state.selected || (fresh && state.snapshots === 1 ? saved.selected : '');
     if (!wanted) { if (fresh) select('', 'model'); return; }
-    const n = model.nodes.get(wanted);
+    const n = shownModel.nodes.get(wanted);
     if (n && !n.folded) { if (wanted !== state.selected || fresh) select(wanted, 'model'); return; }
     if (fresh && !n) { select('', 'model'); return; }
-    const next = n ? model.stackId(n.col, n.floor) : model.nodes.has('a:' + state.owner) ? 'a:' + state.owner : '';
+    const next = n ? shownModel.stackId(n.col, n.floor) : shownModel.nodes.has('a:' + state.owner) ? 'a:' + state.owner : '';
     select(next, 'model');
   }
   /** A double-click or Ctrl+Enter: a file, folder or URL is opened, a session (or a subagent's
       session) is shown. nav.js decides which. */
   function act(id) {
-    const a = N.act(model.nodes.get(id), model);
+    const a = N.act(shownModel.nodes.get(id), shownModel);
     if (!a) return false;
     feed.post({ type: 'act', action: a.action, target: { class: a.class, id: a.id } });
     return true;
   }
   function inspect(id, from) {
-    const node = model.nodes.get(id);
+    const node = shownModel.nodes.get(id);
     if (!node) return;
     select(id, from);
     state.expanded = id;
@@ -224,8 +287,8 @@
       // across the sessions, Left and Right through one session's classes. nav.js walks by address, as ever.
       const space = E.spaceOf(view.look), swap = space && space.walk === 'swap' && view.spaceInfo.id === space.id;
       // While a column is isolated the keys walk that column and the dock alone: a hidden node is never selected.
-      const iso = view.isolated, shown = iso == null ? model : Object.assign(Object.create(model), {
-        columns: model.columns.map((key, col) => (col === iso ? key : null)), columnsInUse: () => (model.columns[iso] != null ? [iso] : [])
+      const iso = view.isolated, shown = iso == null ? shownModel : Object.assign(Object.create(shownModel), {
+        columns: shownModel.columns.map((key, col) => (col === iso ? key : null)), columnsInUse: () => (shownModel.columns[iso] != null ? [iso] : [])
       });
       select(N.move(shown, state.selected, swap && WALK_SWAP[e.key] || e.key, state.memo), 'keys');
       return true;
@@ -246,7 +309,7 @@
 
   /* ---------- find a node by name: Ctrl+F, or / outside a text box (page-find.js) ---------- */
 
-  window.MonitorPageFind(P);
+  const { refreshFind } = Object.assign(P, window.MonitorPageFind(P));
 
   /* ---------- the side panel: the inspector, its times and the selected session's thinking (page-inspector.js) ---------- */
 
@@ -309,9 +372,9 @@
     countLegend();
   }
   function countLegend() {
-    const counts = Object.assign(model.classCounts(), { file: 0, url: 0, context: 0 });
+    const counts = Object.assign(shownModel.classCounts(), { file: 0, url: 0, context: 0 });
     for (const kind of Object.keys(E.PROVIDERS || {})) counts['provider:' + kind] = 0;
-    for (const n of model.nodes.values()) {
+    for (const n of shownModel.nodes.values()) {
       if (n.cls === 'resource') counts[n.kind]++;
       else if (n.cls === 'agent' && ('provider:' + view.providerOf(n)) in counts) counts['provider:' + view.providerOf(n)]++;
     }
@@ -320,7 +383,7 @@
 
   /* ---------- workspace chips: a filter on what is shown, chosen by the hub's next snapshot (page-chips.js) ---------- */
 
-  const { renderChips, clearPending, workspaceList, renderEnvBadge } = Object.assign(P, window.MonitorPageChips(P));
+  const { renderChips, clearPending, workspaceList, renderEnvBadge, renderFilters, updatePinSelected } = Object.assign(P, window.MonitorPageChips(P));
 
   /* ---------- the status line and the empty scene: text only, from the host's messages ---------- */
 
@@ -379,7 +442,11 @@
   }
   function renderStatus() {
     const parts = [hubSentence()];
-    if (state.snapshots) parts.push('Showing ' + plural(model.sessions.size, 'session', 'sessions') + '.');
+    if (state.snapshots) {
+      parts.push(isFiltered() && shownModel.sessions.size !== model.sessions.size
+        ? 'Showing ' + shownModel.sessions.size + ' of ' + plural(model.sessions.size, 'session', 'sessions') + '.'
+        : 'Showing ' + plural(shownModel.sessions.size, 'session', 'sessions') + '.');
+    }
     // Only a hub before 0.6.9 hides a session: a window is reloaded one at a time, so the hub can be the older one.
     const hidden = state.workspaces ? Number(state.workspaces.hidden) || 0 : 0;
     if (hidden > 0) parts.push(hidden === 1 ? '1 more is live in a folder that is open in no window.' : hidden + ' more are live in folders that are open in no window.');
@@ -401,6 +468,7 @@
     if (!state.snapshots) text = 'Waiting for the hub…';
     else if (!model.sessions.size && !model.overflow.size) text = state.scope === 'all' ? 'No live agent session.'
       : state.scope === ELSEWHERE ? 'No live agent session in a folder that no window has open.' : 'No live agent session in ' + scopeName(state.scope) + '.';
+    else if (!shownModel.sessions.size && isFiltered()) text = 'No sessions match the active filters.';
     setText(box, text);
     box.hidden = !text;
     // With no session anywhere, the demo is one click away (not inside the demo itself).
@@ -417,6 +485,8 @@
   /** Bring the inspector, the legend and the status announcements up to date. */
   function syncPanels() {
     const changes = model.takeChanges();
+    const layoutChanged = shownChanged;
+    shownChanged = false;
     keepSelection(false);
     const waiting = [];
     for (const session of model.sessions.values()) {
@@ -425,13 +495,13 @@
     }
     waiting.sort((a, b) => a.since - b.since);
     const attention = waiting.map(n => n.id).join(' ');
-    if (changes.structure || attention !== state.attention) { countLegend(); renderEmpty(); renderStatus(); }
+    if (changes.structure || layoutChanged || attention !== state.attention) { countLegend(); renderEmpty(); renderStatus(); renderFilters(); refreshFind(); }
     if (attention !== state.attention) {
       const before = state.attention.split(' '), fresh = waiting.filter(n => !before.includes(n.id));
       if (fresh.length) $('live').textContent = fresh.map(n => N.agentName(n) + (typeof n.title === 'string' && n.title.trim() ? ', “' + n.title.trim() + '”,' : '') + ' needs you' + (n.wait ? ': ' + n.wait.why : '')).join('. ') + '.';
       state.attention = attention;
     }
-    if (state.selected && (changes.ids.has(state.selected) || ((state.expanded || model.nodes.get(state.selected)?.cls === 'resource') && changes.ids.size))) renderInspector();
+    if (state.selected && (changes.ids.has(state.selected) || ((state.expanded || shownModel.nodes.get(state.selected)?.cls === 'resource') && changes.ids.size))) renderInspector();
   }
 
   /* ---------- the view buttons: how the scene is shown, never the information ---------- */
@@ -481,7 +551,7 @@
   function newSpace() {
     setSpread(false);
     $('isolate').setAttribute('aria-pressed', 'false');
-    const n = model.nodes.get(state.selected);
+    const n = shownModel.nodes.get(state.selected);
     $('isolate').disabled = !(n && n.col !== L.DOCK);
     // What was saved belongs to the space that was left: the first snapshot must not put its camera back.
     saved.camera = null; saved.savedCamera = null; saved.isolated = null; saved.isolatedKey = '';
@@ -524,8 +594,8 @@
     if (!settingsPanel.hidden) showColours();        // the open settings show this theme's colours
   }
   function setIsolated(on) {
-    const n = model.nodes.get(state.selected);
-    if (on && n && n.col !== L.DOCK) { view.isolate(n.col); isolatedKey = model.columns[n.col] || ''; } else view.release();
+    const n = shownModel.nodes.get(state.selected);
+    if (on && n && n.col !== L.DOCK) { view.isolate(n.col); isolatedKey = shownModel.columns[n.col] || ''; } else view.release();
     $('isolate').setAttribute('aria-pressed', String(view.isolated != null));
     $('isolate').disabled = view.isolated == null && !(n && n.col !== L.DOCK);
     save();
@@ -534,7 +604,7 @@
       another session), and it follows the session when Tidy renumbers the columns. */
   function keepIsolated() {
     if (view.isolated == null) return;
-    const col = isolatedKey ? model.columns.indexOf(isolatedKey) : -1;
+    const col = isolatedKey ? shownModel.columns.indexOf(isolatedKey) : -1;
     if (col < 0) setIsolated(false);
     else if (col !== view.isolated) { view.isolated = col; view.frame([col]); save(); }
   }
@@ -565,12 +635,13 @@
     save();
   });
   $('isolate').addEventListener('click', () => setIsolated(view.isolated == null));
-  $('tidy').addEventListener('click', () => { model.tidy(); keepIsolated(); view.dataChanged(); });
+  $('tidy').addEventListener('click', () => { model.tidy(); syncShownModel(); keepIsolated(); view.dataChanged(); });
 
   /* ---------- state across reloads: VS Code destroys a hidden tab's page ---------- */
 
   function readSaved(s) {
-    const out = { look: '', themes: {}, kind: '', camera: null, savedCamera: null, isolated: null, isolatedKey: '', spread: false, motion: false, selected: '', scope: null, follow: false };
+    const out = { look: '', themes: {}, kind: '', camera: null, savedCamera: null, isolated: null, isolatedKey: '', spread: false, motion: false, selected: '', scope: null, follow: false,
+      filters: { status: 'all', providers: [], collapseSubagents: false }, pinned: [] };
     if (!s || typeof s !== 'object' || s.v !== 1) return out;
     const camera = c => (c && Number.isFinite(c.yaw) && Number.isFinite(c.pitch) && Number.isFinite(c.distance) && Array.isArray(c.target) && c.target.length === 3 && c.target.every(Number.isFinite)
       ? Object.assign({ yaw: c.yaw, pitch: c.pitch, distance: c.distance, target: c.target.slice() }, Number.isFinite(c.lens) && c.lens > 0 ? { lens: c.lens } : {}) : null);
@@ -587,6 +658,10 @@
     out.selected = typeof s.selected === 'string' ? s.selected : '';
     out.scope = typeof s.scope === 'string' ? s.scope : null;
     out.follow = s.follow === true;
+    if (window.MonitorPageChips) {
+      out.filters = window.MonitorPageChips.normalizeFilters(s.filters);
+      out.pinned = window.MonitorPageChips.normalizePinned(s.pinned);
+    }
     return out;
   }
   let lastSaved = '';
@@ -603,7 +678,9 @@
       savedCamera: early ? (saved.savedCamera ? kept(saved.savedCamera) : null) : b ? kept(b) : null,
       isolated: early ? saved.isolated : view.isolated, isolatedKey: early ? saved.isolatedKey : view.isolated != null ? isolatedKey : '', spread: view.spread !== 1, motion: view.motion,
       selected: early ? saved.selected : state.selected, scope: early ? saved.scope : state.scope,
-      follow: early ? saved.follow : view.isolated == null && cameraKey() === framed.key        // the camera still stands where the page framed it
+      follow: early ? saved.follow : view.isolated == null && cameraKey() === framed.key,        // the camera still stands where the page framed it
+      filters: normalizeFilters(state.filters),
+      pinned: normalizePinned(state.pinned)
     };
     const text = JSON.stringify(s);
     if (text === lastSaved) return;
@@ -615,11 +692,11 @@
     if (!saved.camera || saved.scope !== state.scope) return false;
     view.camera = saved.camera;
     // The isolated session by its key when one was saved (a Tidy may have numbered this page's columns otherwise than the hub's).
-    const isoCol = saved.isolatedKey ? model.columns.indexOf(saved.isolatedKey) : saved.isolated != null && model.columns[saved.isolated] != null ? saved.isolated : -1;
-    if (saved.isolated != null && isoCol >= 0 && saved.savedCamera) { view.isolated = isoCol; view.savedCamera = saved.savedCamera; isolatedKey = model.columns[isoCol]; if (isoCol !== saved.isolated) view.frame([isoCol]); }
+    const isoCol = saved.isolatedKey ? shownModel.columns.indexOf(saved.isolatedKey) : saved.isolated != null && shownModel.columns[saved.isolated] != null ? saved.isolated : -1;
+    if (saved.isolated != null && isoCol >= 0 && saved.savedCamera) { view.isolated = isoCol; view.savedCamera = saved.savedCamera; isolatedKey = shownModel.columns[isoCol]; if (isoCol !== saved.isolated) view.frame([isoCol]); }
     else if (saved.isolated != null && saved.savedCamera) view.camera = saved.savedCamera;
     // A camera the page had framed itself goes on following new sessions; one the owner had moved stays theirs.
-    framed = saved.follow && view.isolated == null ? { key: cameraKey(), cols: [] } : { key: '', cols: model.columnsInUse() };
+    framed = saved.follow && view.isolated == null ? { key: cameraKey(), cols: [] } : { key: '', cols: shownModel.columnsInUse() };
     if (saved.follow) followNew();
     view.redraw.request('input');
     return true;
@@ -633,7 +710,7 @@
   if (saved.spread) setSpread(true);
   if (saved.motion && !reducedMotion) setMotion(true);
   if (saved.camera) view.camera = saved.camera;          // shown over the empty floors until the first snapshot decides
-  countLegend(); renderInspector(); renderEmpty(); renderChips(); renderStatus();
+  countLegend(); renderInspector(); renderEmpty(); renderChips(); renderStatus(); renderFilters();
   keepClear();
   new ResizeObserver(() => { view.resize(); keepClear(); }).observe(canvas.parentElement);
   const clear = new ResizeObserver(keepClear);
@@ -642,5 +719,9 @@
   K.watchTheme(document, refreshLook);
   feed.start();
 
-  window.Monitor3D = { view, feed, state, select, chooseLook, chooseTheme, get themes() { return themes; }, get model() { return model; }, get times() { return times; } };      // for the measuring script and the tests
+  window.Monitor3D = {
+    view, feed, state, select, chooseLook, chooseTheme, togglePin, setFilters, resetFilters,
+    filteredModel: (m = model, f = state.filters, p = state.pinned) => filterModel(m, f, p),
+    get themes() { return themes; }, get model() { return shownModel; }, get rawModel() { return model; }, get times() { return times; }
+  };      // for the measuring script and the tests
 })();

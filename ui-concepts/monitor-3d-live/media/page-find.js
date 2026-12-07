@@ -14,6 +14,7 @@ window.MonitorPageFind = function (P) {
   const findBox = $('find'), findInput = $('find-input'), findList = $('find-list');
   let findHits = [], findAt = 0;
   function openFind() {
+    P.closeFilters?.(false);
     findBox.hidden = false; findInput.value = ''; findAt = 0;
     renderFind(); findInput.focus();
   }
@@ -60,5 +61,5 @@ window.MonitorPageFind = function (P) {
     if (ctrlF || (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey)) { e.preventDefault(); openFind(); }
   });
 
-  return {};
+  return { refreshFind: () => { if (!findBox.hidden) renderFind(); } };
 };
