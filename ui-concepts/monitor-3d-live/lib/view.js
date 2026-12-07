@@ -232,18 +232,37 @@ class MonitorView {
     panel.onDidDispose(() => { if (this.demoPanel === panel) this.demoPanel = undefined; });
   }
   /**
-   * Replay a Recent Session…: the Claude Code sessions that have ended, newest first, from their records on disk
+   * Replay a Recent Session…: sessions across all providers that have ended, newest first, from their records on disk
    * (lib/replay.js). The one chosen opens in a tab of its own, which answers itself as the demo's does.
    */
   async pickReplay() {
-    const vscode = this.vscode, recent = await replay.listRecent();
-    if (!recent.length) { void vscode.window.showInformationMessage('3D Monitor: no ended Claude Code session was found to replay.'); return; }
+    const vscode = this.vscode;
+    const labels = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity', gemini: 'Gemini CLI' };
+    const providerLabel = agent => labels[agent] || 'Session';
+    const live = typeof replay.liveSessionKeys === 'function' ? replay.liveSessionKeys() : new Set();
+    if (this.workspaces) {
+      for (const w of Array.isArray(this.workspaces.waiting) ? this.workspaces.waiting : []) {
+        if (typeof w?.key === 'string') live.add(w.key);
+      }
+      for (const c of Array.isArray(this.workspaces.clashes) ? this.workspaces.clashes : []) {
+        for (const key of Array.isArray(c?.sessions) ? c.sessions : []) if (typeof key === 'string') live.add(key);
+      }
+    }
+    const recent = await replay.listRecent({ live });
+    if (!recent.length) { void vscode.window.showInformationMessage('3D Monitor: no ended session was found to replay.'); return; }
     const time = at => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-    const items = recent.map(r => ({ label: r.title || r.folder || 'Claude Code session', description: [r.title && r.folder, 'ended ' + time(r.at)].filter(Boolean).join(' · '), entry: r }));
-    const pick = await vscode.window.showQuickPick(items, { title: 'Replay a recent session', placeHolder: 'Claude Code sessions that have ended, newest first', matchOnDescription: true });
+    const items = recent.map(r => {
+      const provider = providerLabel(r.agent);
+      return {
+        label: r.title || r.folder || provider + ' session',
+        description: [provider, r.title && r.folder, 'ended ' + time(r.at)].filter(Boolean).join(' · '),
+        entry: r
+      };
+    });
+    const pick = await vscode.window.showQuickPick(items, { title: 'Replay a recent session', placeHolder: 'Ended sessions across providers, newest first', matchOnDescription: true });
     if (!pick) return;
     let read;
-    try { read = await replay.readReplay(pick.entry.file, pick.entry.session); } catch (error) {
+    try { read = await replay.readReplay(pick.entry.file, pick.entry.session, { agent: pick.entry.agent }); } catch (error) {
       void vscode.window.showWarningMessage('3D Monitor: the session could not be read (' + error.message + ').');
       return;
     }
