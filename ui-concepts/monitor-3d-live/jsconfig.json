@@ -49,6 +49,7 @@
     "lib/thinking.js",
     "lib/transcript.js",
     "lib/view.js",
+    "tools/bench.js",
     "tools/check-all.js",
     "tools/live-check.js",
     "tools/pack.js"

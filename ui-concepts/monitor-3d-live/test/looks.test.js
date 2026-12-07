@@ -26,7 +26,7 @@ const L = require('../media/layout.js');
 const FIXED = require('./fixtures/looks/scene.js');
 const KNOBS = require('./fixtures/looks/look-every-knob.js');
 const KNOBS_SOURCE = fs.readFileSync(path.join(__dirname, 'fixtures', 'looks', 'look-every-knob.js'), 'utf8');
-const { findBrowser, Harness, sleep } = require('./page-harness.js');
+const { findBrowser, Harness, Socket, Cdp, PROBE, sleep } = require('./page-harness.js');
 const S = require('./fixtures/stream/streams.js');
 /** The sets of editor variables a look asks to be drawn under: [[name, {variable: value}], ...]. A set of another shape is an error. */
 function samplesOf(look) {
@@ -1331,24 +1331,83 @@ const median = list => { const s = list.slice().sort((a, b) => a - b); return s[
 describe('the looks in a headless browser', () => {
   let h;
   const pictures = new Map();
+  const LOOK_CONCURRENCY = 4;
   before(async () => { if (!skip) { h = await Harness.start(browser.path); fs.mkdirSync(SHOTS, { recursive: true }); } });
   after(async () => {
     if (h) await h.close();
     if (!skip) console.log('MEASURED looks ' + JSON.stringify(measured));
   });
+  /** Open an isolated browser window/page on the shared Harness browser & server; always pair with page.close(). */
+  async function openBrowserPage(harness) {
+    const port = Number(fs.readFileSync(path.join(harness.profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]);
+    const { targetId } = await harness.browserCdp.send('Target.createTarget', { url: 'about:blank', newWindow: true });
+    const cdp = new Cdp(await Socket.open('ws://127.0.0.1:' + port + '/devtools/page/' + targetId));
+    const page = {
+      errors: [],
+      cdp,
+      async open({ width = 1280, height = 720 } = {}) {
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+        page.errors = [];
+        const loaded = new Promise(resolve => cdp.once('Page.loadEventFired', resolve));
+        await cdp.send('Page.navigate', { url: 'http://127.0.0.1:' + harness.server.address().port + '/page.html' });
+        await Promise.race([loaded, sleep(10000)]);
+        for (let i = 0; i < 80; i++) {
+          if (await page.eval('!!(window.Monitor3D && Monitor3D.view.redraw.frames > 0)').catch(() => false)) break;
+          await sleep(50);
+        }
+        await sleep(150);
+      },
+      eval(expression) { return cdp.eval(expression); },
+      deliver(message) {
+        return page.eval(`new Promise(resolve => {
+          const marker = 'harness-' + Math.random();
+          const done = e => { if (e.data === marker) { window.removeEventListener('message', done); resolve(true); } };
+          window.addEventListener('message', done);
+          window.postMessage(${JSON.stringify(message).replace(/</g, '\\u003c')}, '*');
+          window.postMessage(marker, '*');
+        })`);
+      },
+      counters() { return page.eval('[Monitor3D.view.redraw.frames, __m.raf, __m.strokes]'); },
+      async mouse(type, x, y, clickCount, modifiers) {
+        await cdp.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: clickCount || 0, modifiers: modifiers || 0 });
+      },
+      async click(x, y) { await page.mouse('mouseMoved', x, y); await page.mouse('mousePressed', x, y, 1); await page.mouse('mouseReleased', x, y, 1); },
+      async screenshot(file) {
+        const png = await cdp.send('Page.captureScreenshot', { format: 'png' });
+        fs.writeFileSync(file, Buffer.from(png.data, 'base64'));
+        return file;
+      },
+      async close() {
+        try { await Promise.race([harness.browserCdp.send('Target.closeTarget', { targetId }), sleep(2000)]); } catch { /* gone */ }
+        try { cdp.ws.close(); } catch { /* gone */ }
+      }
+    };
+    cdp.on('Runtime.consoleAPICalled', p => { if (p.type === 'error' || p.type === 'assert') page.errors.push('console: ' + p.args.map(a => a.value !== undefined ? a.value : a.description).join(' ')); });
+    cdp.on('Runtime.exceptionThrown', p => page.errors.push('exception: ' + ((p.exceptionDetails.exception || {}).description || p.exceptionDetails.text)));
+    cdp.on('Log.entryAdded', p => { if (p.entry.level === 'error') page.errors.push('log: ' + p.entry.text + (p.entry.url ? ' ' + p.entry.url : '')); });
+    try {
+      for (const domain of ['Page', 'Runtime', 'Log']) await cdp.send(domain + '.enable');
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: PROBE });
+    } catch (error) {
+      await page.close();
+      throw error;
+    }
+    return page;
+  }
   /** A page showing the fixed scene, as a tab does: the hub's state, the chips, one snapshot. */
-  async function openScene(size, state) {
-    await h.open(Object.assign({}, size, { state: state || null }));
-    for (const message of FIXED.around()) await h.deliver(message);
-    await h.deliver(FIXED.message());
+  async function openScene(size, state, page = h) {
+    await page.open(Object.assign({}, size, { state: state || null }));
+    for (const message of FIXED.around()) await page.deliver(message);
+    await page.deliver(FIXED.message());
     await sleep(500);
   }
-  async function clickOn(selector) {
-    const at = await h.eval(centre(selector));
+  async function clickOn(selector, page = h) {
+    const at = await page.eval(centre(selector));
     assert.ok(at, selector + ' is in the page');
     assert.ok(at.w > 0 && at.h > 0 && at.inView, selector + ' is in view: ' + JSON.stringify(at));
     assert.ok(at.onTop, selector + ' is not covered');
-    await h.click(at.x, at.y);
+    await page.click(at.x, at.y);
     await sleep(120);
   }
   /** A key that also types, as a real key does: Enter and Space press the button that has the focus. */
@@ -1358,10 +1417,10 @@ describe('the looks in a headless browser', () => {
     await sleep(150);
   }
   const enter = () => type('Enter', 'Enter', 13, '\r'), space = () => type(' ', 'Space', 32, ' ');
-  const noErrors = async what => {
-    assert.deepEqual(h.errors, [], what);
-    assert.deepEqual(await h.eval('__m.errors'), [], what);
-    assert.deepEqual(await h.eval('__m.csp'), [], what + ': the policy');
+  const noErrors = async (what, page = h) => {
+    assert.deepEqual(page.errors, [], what);
+    assert.deepEqual(await page.eval('__m.errors'), [], what);
+    assert.deepEqual(await page.eval('__m.csp'), [], what + ': the policy');
   };
 
   it('universal mouse controls in every look', T, async () => {
@@ -1459,41 +1518,62 @@ describe('the looks in a headless browser', () => {
     await noErrors('at load');
   });
 
-  for (const id of BUILT) {
-    it('look ' + id + ': a click on its button shows it, the scene is drawn, and no frame is drawn in the 3 seconds after', T, async () => {
-      await openScene();
-      await clickOn('#look-name');
-      assert.equal((await h.eval(LOOK_STATE)).open, true, 'the list is open');
-      await clickOn('#look-panel button[data-look="' + id + '"]');
-      await h.eval(`Monitor3D.select(${JSON.stringify(FIXED.SELECTED)}, 'model')`);
-      await sleep(500);
-      const s = await h.eval(LOOK_STATE);
-      assert.equal(s.look, id, 'document.documentElement.dataset.look');
-      assert.deepEqual(s.pressed, [id], 'its button alone is pressed');
-      assert.deepEqual([s.state, s.name, s.tag, s.open], [id, R.entry(id).name, false, false]);
-      assert.equal(s.theme, TH.chosen(LOOKS[id], THEMES, undefined, 'dark'), id + ': in its theme for a dark editor');
-      const a = await h.counters(); await sleep(3000); const b = await h.counters();
-      assert.equal(b[0] - a[0], 0, 'frames drawn at rest');
-      assert.equal(b[1] - a[1], 0, 'animation frames asked for at rest');
-      assert.equal(b[2] - a[2], 0, 'strokes at rest');
-      const picture = await h.eval(PICTURE);
-      assert.equal(picture.nodes, [...FIXED.model().nodes.values()].filter(n => !n.folded).length, 'every standing node is drawn');
-      assert.deepEqual(picture.ground, ['', ''], 'the background is drawn without an error');
-      assert.ok(picture.drawn > .02, 'more than the background is drawn: ' + (picture.drawn * 100).toFixed(1) + ' % of the canvas');
-      // Under a ground the comparison is with the gradient: were it not the one drawn, every pixel would count as drawn over it.
-      if (LOOKS[id].palette.ground !== undefined) assert.ok(picture.drawn < .6, 'the ground is still most of the picture: ' + (picture.drawn * 100).toFixed(1) + ' % of the canvas is drawn over it');
-      (measured.drawn = measured.drawn || {})[id] = +(picture.drawn * 100).toFixed(1);
-      assert.ok(picture.captions >= 4, 'each of the four sessions is named: ' + picture.captions + ' captions');
-      if (picture.backdrop) assert.deepEqual([picture.backdrop.over, picture.backdrop.error], [{}, ''], 'the backdrop is inside its limits');
-      // Drawn again a minute later with nothing changed, it is the same drawing: nothing in a look depends on when it is drawn.
-      const twice = await h.eval(DRAWN_TWICE);
-      assert.equal(twice[1], twice[0], 'the same scene is drawn differently a minute later');
-      assert.ok(parseInt(twice[0].split(' in ')[1], 10) > 500, 'the frame was recorded: ' + twice[0]);
-      pictures.set(id, picture);
-      await h.screenshot(path.join(SHOTS, id + '.png'));
-      await noErrors(id);
+  const rawPictures = new Map();
+  const rawDrawn = new Map();
+  describe('built looks quiet-frame checks', { concurrency: LOOK_CONCURRENCY, skip }, () => {
+    before(() => {
+      if (!skip && h) {
+        h.server.nextState = null;
+        h.server.nextReplay = null;
+      }
     });
-  }
+    after(() => {
+      for (const id of BUILT) {
+        if (rawPictures.has(id)) pictures.set(id, rawPictures.get(id));
+        if (rawDrawn.has(id)) (measured.drawn = measured.drawn || {})[id] = rawDrawn.get(id);
+      }
+    });
+    for (const id of BUILT) {
+      it('look ' + id + ': a click on its button shows it, the scene is drawn, and no frame is drawn in the 3 seconds after', T, async () => {
+        const page = await openBrowserPage(h);
+        try {
+          await openScene(undefined, undefined, page);
+          await clickOn('#look-name', page);
+          assert.equal((await page.eval(LOOK_STATE)).open, true, 'the list is open');
+          await clickOn('#look-panel button[data-look="' + id + '"]', page);
+          await page.eval(`Monitor3D.select(${JSON.stringify(FIXED.SELECTED)}, 'model')`);
+          await sleep(500);
+          const s = await page.eval(LOOK_STATE);
+          assert.equal(s.look, id, 'document.documentElement.dataset.look');
+          assert.deepEqual(s.pressed, [id], 'its button alone is pressed');
+          assert.deepEqual([s.state, s.name, s.tag, s.open], [id, R.entry(id).name, false, false]);
+          assert.equal(s.theme, TH.chosen(LOOKS[id], THEMES, undefined, 'dark'), id + ': in its theme for a dark editor');
+          const a = await page.counters(); await sleep(3000); const b = await page.counters();
+          assert.equal(b[0] - a[0], 0, 'frames drawn at rest');
+          assert.equal(b[1] - a[1], 0, 'animation frames asked for at rest');
+          assert.equal(b[2] - a[2], 0, 'strokes at rest');
+          const picture = await page.eval(PICTURE);
+          assert.equal(picture.nodes, [...FIXED.model().nodes.values()].filter(n => !n.folded).length, 'every standing node is drawn');
+          assert.deepEqual(picture.ground, ['', ''], 'the background is drawn without an error');
+          assert.ok(picture.drawn > .02, 'more than the background is drawn: ' + (picture.drawn * 100).toFixed(1) + ' % of the canvas');
+          // Under a ground the comparison is with the gradient: were it not the one drawn, every pixel would count as drawn over it.
+          if (LOOKS[id].palette.ground !== undefined) assert.ok(picture.drawn < .6, 'the ground is still most of the picture: ' + (picture.drawn * 100).toFixed(1) + ' % of the canvas is drawn over it');
+          rawDrawn.set(id, +(picture.drawn * 100).toFixed(1));
+          assert.ok(picture.captions >= 4, 'each of the four sessions is named: ' + picture.captions + ' captions');
+          if (picture.backdrop) assert.deepEqual([picture.backdrop.over, picture.backdrop.error], [{}, ''], 'the backdrop is inside its limits');
+          // Drawn again a minute later with nothing changed, it is the same drawing: nothing in a look depends on when it is drawn.
+          const twice = await page.eval(DRAWN_TWICE);
+          assert.equal(twice[1], twice[0], 'the same scene is drawn differently a minute later');
+          assert.ok(parseInt(twice[0].split(' in ')[1], 10) > 500, 'the frame was recorded: ' + twice[0]);
+          rawPictures.set(id, picture);
+          await page.screenshot(path.join(SHOTS, id + '.png'));
+          await noErrors(id, page);
+        } finally {
+          await page.close();
+        }
+      });
+    }
+  });
 
   it('no two built looks draw the same picture of the same scene, and every look preserves the scene size at each viewport', T, async () => {
     assert.deepEqual([...pictures.keys()], BUILT, 'every built look was photographed');
