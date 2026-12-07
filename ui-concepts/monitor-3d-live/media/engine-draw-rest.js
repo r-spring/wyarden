@@ -11,7 +11,7 @@
   const G = inNode ? require('./engine-geometry.js') : root.MonitorEngineGeometry;
   const Nodes = inNode ? require('./engine-nodes.js') : root.MonitorEngineNodes;
   const { TAU, NO_DASH, GLOW_MS, ZOOMED, TITLE_RESTING, arch, overlap, filled, trace } = G;
-  const { captionColor, nodeFill, badgeSize, BADGE_OUT, drawBadge, dotSprites } = Nodes;
+  const { captionColor, nodeFill, badgeSize, BADGE_OUT, drawBadge, dotSprites, plinthRadiusOf, contextGauge } = Nodes;
 
   const CULL_MARGIN = 120;
   const boxInView = (minX, minY, maxX, maxY, w, h, m = CULL_MARGIN) =>
@@ -29,6 +29,47 @@
       if (q.y > maxY) maxY = q.y;
     }
     return any && boxInView(minX, minY, maxX, maxY, w, h, m);
+  }
+
+  /** Choose the plinth ring plane around an agent node, falling back to screen-facing when edge-on. */
+  function gaugeBasis(item, camera, middle) {
+    const rec = item.rec;
+    const cy = Math.cos(camera.yaw), sy = Math.sin(camera.yaw), cp = Math.cos(camera.pitch), sp = Math.sin(camera.pitch);
+    const fbR = [cy, 0, -sy], fbU = [sy * sp, cp, cy * sp], fbF = [sy * cp, -sp, cy * cp];
+    if (rec && rec.face) {
+      if (rec.face === 'lie') return { center: item.base, right: fbR, forward: [-fbF[0], -fbF[1], -fbF[2]], flat: false };
+      return { center: middle(item), right: fbR, forward: fbU, flat: true };
+    }
+    const right = rec && rec.basis ? rec.basis.right : [1, 0, 0];
+    const up = rec && rec.basis ? rec.basis.up : [0, 1, 0];
+    const forward = rec && rec.basis ? rec.basis.forward : [0, 0, 1];
+    const dotView = Math.abs(up[0] * fbF[0] + up[1] * fbF[1] + up[2] * fbF[2]);
+    if (dotView < 0.08) return { center: middle(item), right: fbR, forward: fbU, flat: true };
+    return { center: item.base, right, forward, flat: false };
+  }
+
+  /** Draw a clockwise context-pressure arc from 12 o'clock around the agent plinth / ring. */
+  function drawContextGauge(ctx, P, item, gauge, camera, middle, stroke) {
+    const r = (item.mesh.plinthRadius || plinthRadiusOf(item.mesh)) * item.k;
+    const basis = gaugeBasis(item, camera, middle);
+    const rx = r, ry = basis.flat ? Math.max(12, Math.min(r, item.mesh.height * item.k / 2 + 4.5)) : r;
+    const sweep = gauge.sweepRatio * TAU;
+    const steps = Math.max(12, Math.round(32 * gauge.sweepRatio));
+    ctx.beginPath();
+    let pen = false, segments = 0;
+    for (let i = 0; i <= steps; i++) {
+      const a = i === steps && gauge.sweepRatio >= 1 ? Math.PI / 2 : Math.PI / 2 - sweep * (i / steps);
+      const u = Math.cos(a) * rx, v = Math.sin(a) * ry;
+      const q = P([
+        basis.center[0] + u * basis.right[0] + v * basis.forward[0],
+        basis.center[1] + u * basis.right[1] + v * basis.forward[1],
+        basis.center[2] + u * basis.right[2] + v * basis.forward[2]
+      ]);
+      if (!q) { pen = false; continue; }
+      if (pen) { ctx.lineTo(q.x, q.y); segments++; }
+      else { ctx.moveTo(q.x, q.y); pen = true; }
+    }
+    if (segments > 0) stroke(gauge.color, gauge.alpha, gauge.width, NO_DASH);
   }
 
   class ViewDrawRest {
@@ -209,6 +250,8 @@
           if (n.reads) { ctx.beginPath(); ctx.arc(item.c.x - 5, y, r, 0, TAU); ctx.stroke(); }
           if (n.writes) ctx.fillRect(item.c.x + 5 - r, y - r, r * 2, r * 2);
         }
+        const gauge = contextGauge(n, pal, look.lineWidth);
+        if (gauge) drawContextGauge(ctx, P, item, gauge, this.camera, middle, stroke);
         if (v.badge && n.status === 'failed' && (n.cls === 'tool' || n.cls === 'mcp')) {
           // A failed tool or server has its cross in its middle (owner, 2026-11-29), a little smaller than a mark beside.
           drawBadge(ctx, v.badge, (item.minX + item.maxX) / 2, (item.minY + item.maxY) / 2, badgeSize(item.c.scale) * .8, pal.state.failed, pal.bg);

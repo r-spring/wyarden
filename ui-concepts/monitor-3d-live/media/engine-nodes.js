@@ -147,6 +147,49 @@
     ctx.stroke();
   }
 
+  const CONTEXT_WARN = 0.75;
+  const CONTEXT_URGENT = 0.85;
+  const PLINTH_MIN = 16;
+  const PLINTH_MAX = 32;
+  const PLINTH_PAD = 4.5;
+
+  const pickColor = (...vals) => vals.find(v => typeof v === 'string' && v.trim()) || '#ffffff';
+
+  /** Horizontal plinth ring radius in world units for a node mesh. */
+  function plinthRadiusOf(mesh) {
+    let maxR = 0;
+    for (const v of mesh.vertices) {
+      const r = Math.hypot(v[0], v[2]);
+      if (r > maxR) maxR = r;
+    }
+    return Math.max(PLINTH_MIN, Math.min(PLINTH_MAX, maxR + PLINTH_PAD));
+  }
+
+  /** Context-pressure arc spec for an active/known agent node at >= 75% usage, else null. */
+  function contextGauge(n, pal, lineWidth) {
+    if (!n || n.cls !== 'agent' || n.status === 'done') return null;
+    const context = n.context !== undefined ? n.context : n.facts?.context;
+    const contextMax = n.contextMax !== undefined ? n.contextMax : n.facts?.contextMax;
+    if (!Number.isFinite(context) || context < 0 || !Number.isFinite(contextMax) || contextMax <= 0) return null;
+    const ratio = context / contextMax;
+    if (!Number.isFinite(ratio) || ratio < CONTEXT_WARN) return null;
+    const sweepRatio = Math.min(1, Math.max(CONTEXT_WARN, ratio));
+    const urgent = ratio >= CONTEXT_URGENT;
+    const state = pal && pal.state;
+    const baseWidth = Number.isFinite(lineWidth) && lineWidth > 0 ? lineWidth : 1;
+    const color = urgent
+      ? pickColor(state?.needs, state?.failed, pal?.clash, pal?.accent, pal?.ink)
+      : pickColor(state?.working, pal?.accent, pal?.ink);
+    return {
+      ratio,
+      sweepRatio,
+      urgent,
+      color,
+      alpha: urgent ? 0.92 : 0.58,
+      width: urgent ? Math.max(1.8, baseWidth * 1.65) : Math.max(1.2, baseWidth * 1.15)
+    };
+  }
+
   /* The view's methods for what a node looks like (engine.js makes them the view's own). */
   class ViewNodes {
     /* ----- what a node looks like: class decides mesh and colour, state decides only the mark ----- */
@@ -178,9 +221,13 @@
       if (!mesh) {
         mesh = lookMesh(this.look, key);
         mesh.height = Math.max(...mesh.vertices.map(v => v[1]));
+        mesh.plinthRadius = plinthRadiusOf(mesh);
         this.meshes.set(key, mesh);
       }
       return mesh;
+    }
+    contextGaugeOf(n) {
+      return contextGauge(n, this.look && this.look.palette, this.look && this.look.lineWidth);
     }
     captionOf(n, full) {
       // An agent is named by its model and effort, never its provider. Until its model is known, by its tab's title, else
@@ -221,6 +268,6 @@
     }
   }
 
-  const api = { CAPTION_FLOOR, rgbOf, luminance, contrast, captionColor, nodeFill, badgeSize, BADGE_OUT, drawBadge, dotSprites, ICON, iconCamera, drawIcon, ViewNodes };
+  const api = { CAPTION_FLOOR, CONTEXT_WARN, CONTEXT_URGENT, rgbOf, luminance, contrast, captionColor, nodeFill, badgeSize, BADGE_OUT, drawBadge, dotSprites, ICON, iconCamera, drawIcon, plinthRadiusOf, contextGauge, ViewNodes };
   if (inNode) module.exports = api; else root.MonitorEngineNodes = api;
 })(typeof window === 'undefined' ? globalThis : window);

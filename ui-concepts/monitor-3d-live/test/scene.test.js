@@ -673,3 +673,221 @@ test('viewport frustum culling skips off-screen nodes, edges, and captions in fl
   assert.ok(denseSc.drawn.strokes < fullStrokes * 0.35, 'culling drops strokes from ' + fullStrokes + ' to ' + denseSc.drawn.strokes);
   assert.ok(denseSc.drawn.fills < fullFills * 0.35, 'culling drops fills from ' + fullFills + ' to ' + denseSc.drawn.fills);
 });
+
+/** A canvas recorder that captures every stroked path with its segments, color, alpha, width, and dash. */
+function strokeScene(model, look = LOOKS.nexus) {
+  const strokes = [], queue = [];
+  const state = { globalAlpha: 1, fillStyle: '', strokeStyle: '', font: '', lineWidth: 1, dash: [] };
+  let points = [], moves = 0, lines = 0, clock = 0;
+  const ctx = new Proxy(state, {
+    get(target, key) {
+      if (key in target) return target[key];
+      if (key === 'measureText') return text => ({ width: String(text).length * 6 });
+      if (key === 'beginPath') return () => { points = []; moves = 0; lines = 0; };
+      if (key === 'moveTo') return (x, y) => { points.push([x, y]); moves++; };
+      if (key === 'lineTo') return (x, y) => { points.push([x, y]); lines++; };
+      if (key === 'setLineDash') return dash => { target.dash = dash; };
+      if (key === 'getLineDash') return () => target.dash.slice();
+      if (key === 'stroke') return () => {
+        strokes.push({
+          color: target.strokeStyle, alpha: target.globalAlpha, width: target.lineWidth,
+          dash: target.dash.slice(), moves, lines, points: points.slice()
+        });
+      };
+      if (key === 'createRadialGradient' || key === 'createLinearGradient') return () => ({ addColorStop() {} });
+      return () => {};
+    },
+    set(target, key, value) { target[key] = value; return true; }
+  });
+  const canvas = { getContext: () => ctx, width: 0, height: 0 };
+  const view = new E.View(canvas, { model, look, env: { raf: fn => queue.push(fn), setTimeout: fn => { queue.push(fn); return 1; }, now: () => (clock += 200) } });
+  const frame = () => { strokes.length = 0; view.redraw.request('input'); while (queue.length) queue.shift()(); };
+  view.setSize(1280, 720, 1);
+  view.frame();
+  frame();
+  return { view, strokes, frame };
+}
+
+test('contextGauge unit rules: thresholds, invalid inputs, clamping, facts fallback, and palette token fallbacks', () => {
+  const Nodes = require('../media/engine-nodes.js');
+  const pal = LOOKS.nexus.palette;
+
+  // Below 75%, invalid/missing inputs, non-agent nodes, and ended sessions yield null.
+  for (const node of [
+    null,
+    { cls: 'subagent', status: 'working', context: 190000, contextMax: 200000 },
+    { cls: 'tool', status: 'working', context: 190000, contextMax: 200000 },
+    { cls: 'agent', status: 'done', context: 190000, contextMax: 200000 },
+    { cls: 'agent', status: 'working' },
+    { cls: 'agent', status: 'working', context: 150000 },
+    { cls: 'agent', status: 'working', context: 150000, contextMax: 0 },
+    { cls: 'agent', status: 'working', context: 150000, contextMax: -100 },
+    { cls: 'agent', status: 'working', context: 150000, contextMax: NaN },
+    { cls: 'agent', status: 'working', context: 150000, contextMax: Infinity },
+    { cls: 'agent', status: 'working', context: 150000, contextMax: '200000' },
+    { cls: 'agent', status: 'working', context: -1, contextMax: 200000 },
+    { cls: 'agent', status: 'working', context: NaN, contextMax: 200000 },
+    { cls: 'agent', status: 'working', context: 0, contextMax: 200000 },
+    { cls: 'agent', status: 'working', context: 149999, contextMax: 200000 }
+  ]) {
+    assert.equal(Nodes.contextGauge(node, pal, 1.15), null, JSON.stringify(node));
+  }
+
+  // Warm tier: 75% to < 85% uses state.working.
+  const warm75 = Nodes.contextGauge({ cls: 'agent', status: 'working', context: 150000, contextMax: 200000 }, pal, 1.15);
+  assert.equal(warm75.urgent, false);
+  assert.equal(warm75.color, pal.state.working);
+  assert.equal(warm75.sweepRatio, 0.75);
+
+  const warm84 = Nodes.contextGauge({ cls: 'agent', status: 'idle', facts: { context: 168000, contextMax: 200000 } }, pal, 1.15);
+  assert.equal(warm84.urgent, false);
+  assert.equal(warm84.color, pal.state.working);
+  assert.equal(warm84.sweepRatio, 0.84);
+
+  // Urgent tier: >= 85% uses state.needs, stronger alpha/width than warm, and clamps sweepRatio at 1.
+  const urgent85 = Nodes.contextGauge({ cls: 'agent', status: 'needs', context: 170000, contextMax: 200000 }, pal, 1.15);
+  assert.equal(urgent85.urgent, true);
+  assert.equal(urgent85.color, pal.state.needs);
+  assert.equal(urgent85.sweepRatio, 0.85);
+  assert.ok(urgent85.alpha > warm84.alpha && urgent85.width > warm84.width);
+
+  const over100 = Nodes.contextGauge({ cls: 'agent', status: 'working', context: 260000, contextMax: 200000 }, pal, 1.15);
+  assert.equal(over100.urgent, true);
+  assert.equal(over100.sweepRatio, 1);
+
+  // Mock palettes omitting state tokens fall back cleanly without hardcoded warning colors.
+  assert.equal(
+    Nodes.contextGauge({ cls: 'agent', status: 'working', context: 180000, contextMax: 200000 }, { state: { working: '#11aa22', failed: '#cc3344' } }).color,
+    '#cc3344'
+  );
+  assert.equal(
+    Nodes.contextGauge({ cls: 'agent', status: 'working', context: 160000, contextMax: 200000 }, { accent: '#3388ff', state: {} }).color,
+    '#3388ff'
+  );
+  assert.equal(
+    Nodes.contextGauge({ cls: 'agent', status: 'working', context: 180000, contextMax: 200000 }, { ink: '#eeeeee' }).color,
+    '#eeeeee'
+  );
+});
+
+test('in-scene context gauge draws 0 clutter below 75 %, warm at 75-84 %, urgent >= 85 % clamped at 100 %, across looks/themes and respects culling', () => {
+  const gaugeStrokes = (sc, color) => sc.strokes.filter(s => s.color === color && s.dash.length === 0 && s.moves === 1 && s.lines >= 12);
+  const noLabelOverlaps = labels => {
+    for (let i = 0; i < labels.length; i++) {
+      for (let j = i + 1; j < labels.length; j++) {
+        assert.equal(E.overlap(labels[i], labels[j]), false, 'labels must not overlap');
+      }
+    }
+  };
+
+  // 1. Compare baseline vs < 75% and invalid contextMax: identical draw calls (0 clutter).
+  const baseModel = M.create();
+  session(baseModel, 'ctx-base', { model: 'claude-opus-5-5', title: 'Context check' });
+  const belowModel = M.create();
+  const agentId = session(belowModel, 'ctx-base', { model: 'claude-opus-5-5', title: 'Context check' });
+  belowModel.apply({ ...base('ctx-base'), t: 1010, ev: 'session.info', grade: 'derived', src: 'sessions-file', context: 149999, contextMax: 200000 });
+
+  const baseSc = strokeScene(baseModel);
+  const belowSc = strokeScene(belowModel);
+  assert.deepEqual(belowSc.strokes, baseSc.strokes, '74.9995% draws 0 extra strokes');
+
+  const agentNode = belowModel.nodes.get(agentId);
+  agentNode.contextMax = 0;
+  belowSc.frame();
+  assert.deepEqual(belowSc.strokes, baseSc.strokes, 'contextMax <= 0 draws 0 extra strokes');
+  delete agentNode.contextMax;
+  belowSc.frame();
+  assert.deepEqual(belowSc.strokes, baseSc.strokes, 'missing contextMax draws 0 extra strokes');
+
+  // 2. Warm tier at 75% and 84% (uses state.working, sweeps proportionally, zero label overlaps).
+  belowModel.apply({ ...base('ctx-base'), t: 1020, ev: 'session.info', grade: 'derived', src: 'sessions-file', context: 150000, contextMax: 200000 });
+  belowSc.frame();
+  const warm75 = gaugeStrokes(belowSc, LOOKS.nexus.palette.state.working);
+  assert.equal(warm75.length, 1, 'exactly one warm arc at 75%');
+  assert.equal(warm75[0].lines, 24);
+  noLabelOverlaps(belowSc.view.labels);
+
+  belowModel.apply({ ...base('ctx-base'), t: 1030, ev: 'session.info', grade: 'derived', src: 'sessions-file', context: 168000, contextMax: 200000 });
+  belowSc.frame();
+  const warm84 = gaugeStrokes(belowSc, LOOKS.nexus.palette.state.working);
+  assert.equal(warm84.length, 1, 'exactly one warm arc at 84%');
+  assert.equal(warm84[0].lines, 27);
+
+  // 3. Urgent tier at 85%, 100%, and > 100% clamped cleanly (uses state.needs, stronger than warm).
+  belowModel.apply({ ...base('ctx-base'), t: 1040, ev: 'session.info', grade: 'derived', src: 'sessions-file', context: 170000, contextMax: 200000 });
+  belowSc.frame();
+  assert.equal(gaugeStrokes(belowSc, LOOKS.nexus.palette.state.working).length, 0);
+  const urgent85 = gaugeStrokes(belowSc, LOOKS.nexus.palette.state.needs);
+  assert.equal(urgent85.length, 1, 'exactly one urgent arc at 85%');
+  assert.equal(urgent85[0].lines, 27);
+  assert.ok(urgent85[0].alpha > warm84[0].alpha && urgent85[0].width > warm84[0].width, 'urgent arc is stronger than warm arc');
+
+  belowModel.apply({ ...base('ctx-base'), t: 1050, ev: 'session.info', grade: 'derived', src: 'sessions-file', context: 200000, contextMax: 200000 });
+  belowSc.frame();
+  const full100 = gaugeStrokes(belowSc, LOOKS.nexus.palette.state.needs);
+  assert.equal(full100.length, 1);
+  assert.equal(full100[0].lines, 32);
+  assert.deepEqual(full100[0].points[0], full100[0].points[full100[0].points.length - 1], '100% ring closes cleanly');
+
+  agentNode.context = 280000;
+  belowSc.frame();
+  const clampedOver = gaugeStrokes(belowSc, LOOKS.nexus.palette.state.needs);
+  assert.deepEqual(clampedOver, full100, '> 100% clamps identically to 100%');
+
+  // Ended session clears active context pressure arc.
+  belowModel.apply({ ...base('ctx-base'), t: 1060, ev: 'session.end' });
+  belowSc.frame();
+  assert.equal(gaugeStrokes(belowSc, LOOKS.nexus.palette.state.needs).length, 0, 'ended session draws no context arc');
+
+  // 4. Respects active look/theme palettes and renders non-degenerate 2D arcs across all 17 looks + themes.
+  const allLooks = [
+    LOOKS.glasshouse,
+    T.apply(LOOKS.nexus, Object.assign({ id: 'battle-neon', page: {} }, T.OWN['battle-neon'])),
+    ...require('../media/looks.js').ids().map(id => require('../media/look-' + id + '.js'))
+  ];
+  const offBaseline = M.create();
+  session(offBaseline, 'ctx-theme', { model: 'claude-opus-5-5', title: 'Theme & space check' });
+  const themedModel = M.create();
+  session(themedModel, 'ctx-theme', { model: 'claude-opus-5-5', title: 'Theme & space check' });
+
+  const newGaugeStrokes = (look, color) => {
+    const baseKeys = new Set(strokeScene(offBaseline, look).strokes.map(s => JSON.stringify(s)));
+    const sc = strokeScene(themedModel, look);
+    noLabelOverlaps(sc.view.labels);
+    return sc.strokes.filter(s => !baseKeys.has(JSON.stringify(s)) && s.color === color && s.dash.length === 0 && s.moves === 1 && s.lines >= 12);
+  };
+
+  themedModel.apply({ ...base('ctx-theme'), t: 2010, ev: 'session.info', grade: 'derived', src: 'sessions-file', context: 156000, contextMax: 200000 }); // 78%
+  for (const look of allLooks) {
+    const warm = newGaugeStrokes(look, look.palette.state.working);
+    assert.equal(warm.length, 1, look.id + ': warm arc uses look palette state.working');
+    const xs = warm[0].points.map(p => p[0]), ys = warm[0].points.map(p => p[1]);
+    assert.ok(Math.max(...xs) - Math.min(...xs) > 4 && Math.max(...ys) - Math.min(...ys) > 2, look.id + ': warm arc has non-degenerate 2D span');
+  }
+
+  themedModel.apply({ ...base('ctx-theme'), t: 2020, ev: 'session.info', grade: 'derived', src: 'sessions-file', context: 184000, contextMax: 200000 }); // 92%
+  for (const look of allLooks) {
+    const urgent = newGaugeStrokes(look, look.palette.state.needs);
+    assert.equal(urgent.length, 1, look.id + ': urgent arc uses look palette state.needs');
+    const xs = urgent[0].points.map(p => p[0]), ys = urgent[0].points.map(p => p[1]);
+    assert.ok(Math.max(...xs) - Math.min(...xs) > 4 && Math.max(...ys) - Math.min(...ys) > 2, look.id + ': urgent arc has non-degenerate 2D span');
+  }
+
+  // Live theme switch on the same View re-skins the gauge arc immediately.
+  const liveSc = strokeScene(themedModel, LOOKS.nexus);
+  assert.equal(gaugeStrokes(liveSc, LOOKS.nexus.palette.state.needs).length, 1);
+  liveSc.view.setLook(LOOKS.glasshouse);
+  liveSc.frame();
+  assert.equal(gaugeStrokes(liveSc, LOOKS.glasshouse.palette.state.needs).length, 1);
+
+  // 5. Off-screen high-context agent is skipped by viewport frustum culling.
+  const offModel = M.create();
+  offModel.apply({ ...base('vis'), t: 1, ev: 'session.start', grade: 'exact' });
+  for (let i = 1; i <= 4; i++) offModel.apply({ ...base('pad-' + i), t: 10 + i, ev: 'session.start', grade: 'exact' });
+  offModel.apply({ ...base('far'), t: 20, ev: 'session.start', grade: 'exact', context: 190000, contextMax: 200000 });
+  const offSc = strokeScene(offModel);
+  offSc.view.camera.yaw = 0; offSc.view.camera.pitch = 0.2;
+  offSc.view.camera.target = [0, 250, 0]; offSc.view.camera.distance = 600;
+  offSc.frame();
+  assert.equal(gaugeStrokes(offSc, LOOKS.nexus.palette.state.needs).length, 0, 'culled off-screen high-context agent draws 0 gauge strokes');
+});
