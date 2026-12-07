@@ -60,4 +60,18 @@ Open **Extensions: Install from VSIX…** in your editor and select the `.vsix` 
 
 [What changed](https://github.com/r-spring/wyarden/blob/main/CHANGELOG.md) · [Report an issue](https://github.com/r-spring/wyarden/issues) · [Report a security issue privately](https://github.com/r-spring/wyarden/security/advisories/new) · [Contribute](https://github.com/r-spring/wyarden/blob/main/CONTRIBUTING.md)
 
-Wyarden is free and open source under GPL-3.0 and maintained by Robert Spring. Every install, star, bug report and contribution helps. [License](https://github.com/r-spring/wyarden/blob/main/LICENSE) · [GitHub Sponsors](https://github.com/sponsors/r-spring) · [Robert’s GitHub profile](https://github.com/r-spring)
+## Support Wyarden
+
+Wyarden is free and open source under GPL-3.0, built and maintained by Robert Spring. Coding agents change every few weeks, and each provider needs its own account, usage and testing time. Donations pay for:
+
+- **Continued development:** new features, fixes and releases.
+- **Keeping providers working:** Claude Code, Codex, Grok Build, Antigravity and Gemini CLI, as each one changes.
+- **More providers:** adding other coding agents to the supported list. [Ask for yours](https://github.com/r-spring/wyarden/issues/new/choose).
+
+**[Sponsor on GitHub](https://github.com/sponsors/r-spring)**. Installs, stars, bug reports and contributions help too.
+
+### Also from Robert: Entomatical
+
+[Entomatical](https://github.com/r-spring/entomatical-public) is a VS Code board for coding-agent work. Each task gets its own card, Git branch and worktree. Run Claude Code, Codex, Grok or Antigravity on it, follow the session, and review the changes before they come back into your project. Wyarden shows each card’s agent at work. [Download Entomatical for Windows or Linux](https://github.com/r-spring/entomatical-public/releases/latest)
+
+[License](https://github.com/r-spring/wyarden/blob/main/LICENSE) · [Robert’s GitHub profile](https://github.com/r-spring)

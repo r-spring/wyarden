@@ -26,4 +26,10 @@ To be told when an agent waits for your permission or answer, or when two agents
 
 Wyarden uses a local hub. The selected inspector reads a file’s edit history or recent session details from the provider’s local record in your editor window. Available detail varies by provider. Use collectors on a single-user machine with an editor window open. To undo changes, run **Wyarden 3D Monitor: Remove Collectors** before uninstalling. [Collector setup](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md#optional-collectors) · [Privacy and local state](https://github.com/r-spring/wyarden/blob/main/docs/wyarden-guide.md#privacy-and-local-state)
 
+## Support Wyarden
+
+Wyarden is free and built by one person. Donations pay for new features and fixes, for keeping all five providers working as they change, and for adding more coding agents. [Sponsor on GitHub](https://github.com/sponsors/r-spring)
+
+Also from the same maker: [Entomatical](https://github.com/r-spring/entomatical-public), a VS Code board that gives each coding-agent task its own card, Git branch and worktree, so you can review the changes before they land. Wyarden shows each card’s agent at work.
+
 [Website](https://wyarden.com/) · [Source and releases](https://github.com/r-spring/wyarden) · [Issues](https://github.com/r-spring/wyarden/issues) · [GitHub Sponsors](https://github.com/sponsors/r-spring)
