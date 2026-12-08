@@ -3,7 +3,8 @@
 #      (skipped when that release already exists, so a hand-made release is published as it is);
 #   2. publishes that release's VSIX, checked against its SHA256SUMS, to Open VSX and to the
 #      VS Code Marketplace. A version a store already has is skipped there.
-# Run it by hand (Actions > Release > Run workflow) with a tag to publish an existing release again.
+# Run it by hand (Actions > Release > Run workflow) with a tag to publish an existing release again, or with the
+# tag of the version on main to build it when its release was never made (its first run failed).
 #
 # Both stores use trusted publishing: no stored token, the job's own identity is exchanged for a
 # publishing token that lasts minutes. Each store needs a trusted publisher for this repository
@@ -53,13 +54,19 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - name: Build and create the release if it is new
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
         run: |
           version="$(node -p 'require("./ui-concepts/monitor-3d-live/package.json").version')"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="v$version"
+          # A run by hand builds only the version this commit carries, when it has no release yet: its first run
+          # failed before the release was made, and a fix that leaves package.json alone does not start this workflow.
+          if [[ -n "$TAG" && "$TAG" != "$tag" ]]; then
+            echo "Publishing $TAG as it is."
+            exit 0
+          fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $tag already exists; publishing it as it is."
             exit 0

@@ -1,6 +1,6 @@
 // @ts-check
 'use strict';
-const { execFileSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const C = require('./contract.js');
@@ -74,11 +74,10 @@ const PLAIN_PATH = /^[a-z]:\/[a-z0-9_.~/-]+$/i;
 /** The short (8.3) form of a Windows path, as cmd gives it, or '' when cmd cannot. */
 function shortName(file) {
   const cmd = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
-  try {
-    // /s: cmd runs the text between the outer quotes as it is. %~sI is the short form of the quoted path.
-    return execFileSync(cmd, ['/d', '/s', '/c', `"for %I in ("${file}") do @echo %~sI"`], { encoding: 'utf8', windowsHide: true,
-      windowsVerbatimArguments: true, timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch { return ''; }
+  // /s: cmd runs the text between the outer quotes as it is. %~sI is the short form of the quoted path.
+  const run = spawnSync(cmd, ['/d', '/s', '/c', `"for %I in ("${file}") do @echo %~sI"`], { encoding: 'utf8', windowsHide: true,
+    windowsVerbatimArguments: true, timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] });
+  return run.status === 0 && typeof run.stdout === 'string' ? run.stdout.trim() : '';
 }
 
 /**
