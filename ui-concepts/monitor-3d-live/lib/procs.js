@@ -23,6 +23,7 @@
  */
 'use strict';
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawnSync } = require('node:child_process');
 
@@ -337,19 +338,123 @@ function heldMacLater(run) {
   return macLast;
 }
 
+/* ---------- Windows: the Antigravity conversations whose presence lock is held ---------- */
+
+/**
+ * Windows has no /proc and no lsof, so the files a process holds are not listed. Antigravity's lock shows itself
+ * another way: while a conversation is open, agy keeps <root>/presence/<id>.lock locked, and Windows refuses another
+ * process's read of a locked file (EBUSY). A closed conversation's lock stays on disk, free. Seen on 7 December
+ * 2026: 74 locks, 6 of them held (each an open panel conversation), all 74 read in 5 ms. The holder's process id
+ * is not known, so `held: true` stands for it. A lock found free is looked at again after FREE_RECHECK_MS, which
+ * is how soon an old conversation opened again shows. `cwd` is the first folder the conversation's transcript
+ * names (antigravityRowCwd in lib/replay-providers.js), read once a session. Codex and Grok Build keep no such
+ * lock: on Windows they are still known only from their hooks.
+ */
+const ANTIGRAVITY_ROOTS = ['antigravity', 'antigravity-cli', 'antigravity-ide'];
+const TRANSCRIPTS = ['transcript_full.jsonl', 'transcript.jsonl'];
+const FREE_RECHECK_MS = 30 * 1000;
+const CWD_HEAD = 256 * 1024;                      // how much of a transcript's start is read for its folder
+const freeUntil = new Map();                      // a free lock's path -> when it is read again
+const lockCwds = new Map();                       // a held session -> { size, cwd } of its transcript
+
+/** 'held' when another process holds the lock (a 1-byte read of it fails with EBUSY), 'free' when the read works, else ''. */
+function lockState(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    fs.readSync(fd, Buffer.alloc(1), 0, 1, 0);
+    return 'free';
+  } catch (error) {
+    return fd !== undefined && error && error.code === 'EBUSY' ? 'held' : '';
+  } finally {
+    if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* closed already */ } }
+  }
+}
+
+/** The first folder a conversation's transcript names, or undefined. Read again only while none is found and the file grows. */
+function transcriptCwd(root, session) {
+  for (const name of TRANSCRIPTS) {
+    const file = path.join(root, 'brain', session, '.system_generated', 'logs', name);
+    let size;
+    try { size = fs.statSync(file).size; } catch { continue; }
+    const known = lockCwds.get(session);
+    // Only the first CWD_HEAD bytes are read: once those are written, reading them again finds nothing new.
+    if (known && (known.cwd || known.size === size || known.size >= CWD_HEAD)) return known.cwd;
+    let cwd;
+    try {
+      const fd = fs.openSync(file, 'r');
+      try {
+        const head = Buffer.alloc(Math.min(CWD_HEAD, size));
+        const read = fs.readSync(fd, head, 0, head.length, 0);
+        const rowCwd = require('./replay-providers.js').antigravityRowCwd;
+        // A file of Antigravity's own (a skill it read first) names no workspace.
+        const own = (path.dirname(root) + path.sep).toLowerCase();
+        for (const line of head.subarray(0, read).toString('utf8').split('\n')) {
+          if (line[0] !== '{') continue;
+          let row;
+          try { row = JSON.parse(line); } catch { continue; }      // the last line may be cut off
+          cwd = row && typeof row === 'object' ? rowCwd(row) : undefined;
+          if (cwd && !(cwd + path.sep).toLowerCase().startsWith(own)) break;
+          cwd = undefined;
+        }
+      } finally { fs.closeSync(fd); }
+    } catch { cwd = undefined; }
+    lockCwds.set(session, { size, cwd });
+    return cwd;
+  }
+  return undefined;
+}
+
+/** heldSessions on Windows. `isHeld(file)` (true, false, or anything else for "could not tell") is for tests. */
+function heldWindows(o) {
+  const home = typeof o.home === 'string' ? o.home : os.homedir();
+  const state = typeof o.isHeld === 'function'
+    ? file => { const held = o.isHeld(file); return held === true ? 'held' : held === false ? 'free' : ''; }
+    : lockState;
+  const t = Date.now(), out = [], seen = new Set();
+  for (const name of ANTIGRAVITY_ROOTS) {
+    const root = path.join(home, '.gemini', name), dir = path.join(root, 'presence');
+    let names;
+    try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const file of names) {
+      const session = file.endsWith('.lock') ? file.slice(0, -5) : '';
+      if (!SESSION.test(session) || seen.has(session)) continue;
+      const lock = path.join(dir, file);
+      if ((freeUntil.get(lock) || 0) > t) continue;
+      const now = state(lock);
+      if (now === 'free') freeUntil.set(lock, t + FREE_RECHECK_MS);       // only a read that worked says free
+      if (now !== 'held') continue;
+      freeUntil.delete(lock);
+      seen.add(session);
+      const cwd = transcriptCwd(root, session);
+      out.push(cwd ? { agent: 'antigravity', session, held: true, cwd } : { agent: 'antigravity', session, held: true });
+    }
+  }
+  // A free lock read again this pass has a new time; one whose time has passed is no longer on disk.
+  for (const [lock, until] of freeUntil) if (until <= t) freeUntil.delete(lock);
+  for (const session of lockCwds.keys()) if (!seen.has(session)) lockCwds.delete(session);
+  return out;
+}
+
 /**
  * [{agent, session, pid, cwd}] for each session a Codex, Grok Build or Antigravity process holds a file of,
  * one entry a session (its lowest process id); [] when the list cannot be read. `cwd` is the process's own
  * folder, or undefined. Only names are read (the program's, and where cwd and each open file point): no
  * file is opened. On Linux from `procDir` (default /proc), about 10 ms on a desktop with 500 processes. On
  * macOS, when no `procDir` is given, from one `ps` and, only while such a process runs, one `lsof`, both
- * waited for: not yet timed on a Mac. `options` are for tests: `platform` (default: this system's) and
- * `run(call)`, which gives a call's output (or null) in place of running it.
- * shortcut: Linux and macOS only, so on Windows these sessions are known only from their hooks and their terminals are not found; upgrade with a handle query there.
+ * waited for: not yet timed on a Mac. On Windows, when no `procDir` is given, only Antigravity's open
+ * conversations, from their held presence locks (see heldWindows): `held: true` in place of a pid.
+ * `options` are for tests: `platform` (default: this system's), `run(call)`, which gives a call's output
+ * (or null) in place of running it, and on Windows `home` and `isHeld(file)`.
+ * shortcut: on Windows, Codex and Grok Build sessions are known only from their hooks, and no session's process is known, so their terminals are not found; upgrade with a handle query there.
  */
 function heldSessions(procDir, options) {
   const o = options && typeof options === 'object' ? options : {};
-  if (procDir === undefined && (o.platform === undefined ? process.platform : o.platform) === 'darwin') {
+  const platform = o.platform === undefined ? process.platform : o.platform;
+  if (procDir === undefined && platform === 'win32') {
+    try { return heldWindows(o); } catch { return []; }
+  }
+  if (procDir === undefined && platform === 'darwin') {
     if (o.later) return heldMacLater(typeof o.run === 'function' ? o.run : runLater);
     try { return heldMac(typeof o.run === 'function' ? o.run : runSync); } catch { return []; }
   }
