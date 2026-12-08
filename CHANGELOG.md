@@ -1,7 +1,10 @@
 # Wyarden changelog
 
-## Unreleased
+## 1.1.1
 
+- **Codex users: approve the Wyarden hooks again.** On Windows the collector command changes (below), and Codex trusts a hook by its exact command. After **Set Up Collectors…**, restart Codex, open `/hooks` and approve the Wyarden commands.
+- **Faster collectors on Windows:** **Set Up Collectors…** now writes a command that starts Node straight away for Codex, Grok Build, Antigravity and Gemini CLI, instead of going through Windows PowerShell. Each event took about 273 ms to start before and about 57 ms now, and two fire for every tool call. The command uses short paths with no spaces or quotes, so cmd, PowerShell and Git Bash all run it; where a path has no such form (short names switched off, or a home folder with a space), set-up keeps writing the PowerShell command. Existing entries are replaced in place.
+- **Claude Code tool calls no longer wait for the collector:** its entries are now `async`, except **Stop** and **StopFailure**, which stay synchronous so the last event of a session is not lost. Run **Set Up Collectors…** once to update existing entries.
 - **Antigravity on Windows:** an open Antigravity conversation now stays in the scene while it is idle, and comes back after the hub restarts (another window takes over, or the window that ran it closes). Wyarden finds open conversations from the presence locks Antigravity holds, and their folder from their transcript. Before this, Windows knew Antigravity sessions only from their hooks, so an idle one vanished after a hub restart or 30 minutes of silence until its next turn.
 
 ## 1.1.0
