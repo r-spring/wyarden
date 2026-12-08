@@ -72,7 +72,21 @@ Wyarden already reads all five records: the 1.0.0 Replay feature does, in `lib/r
    - Opening it on a live session reads that program's record from the first step, then keeps following the live end.
    - It needs controls to rewind, play forward, scrub, and jump back to now.
    - History and live events are matched by step number or call ID, so nothing shows twice.
-   - Replay keeps only a session's last 20,000 events (`EVENTS_MAX`). The whole session needs that cap lifted, or the record read in pages as the scrubber moves.
+   - **The 20,000-event cap is lifted** (Robert, 8 December). Replay keeps only a session's last 20,000 events today (`EVENTS_MAX`).
+   - **Warn before a large load** (Robert, 8 December).
+     - Before reading anything, Wyarden adds up the size on disk of the session's record and its subagents' records.
+     - Above a threshold, it asks first. Example: "This session's record is 340 MB. Loading all of it may take about N seconds and use about N MB of memory." The choices are **Load all**, **Load the last hour** and **Cancel**.
+     - The threshold is a setting. Proposed default: 50 MB on disk, above 95% of this machine's records (see the table below).
+     - The memory estimate comes from Wyarden's normalised events, not the raw text, because tool output is not kept. Measure the ratio once at build time and put it in the estimate.
+     - Records are read as a stream, never whole into memory: one Codex record here is 1.5 GB.
+   - Record sizes on this machine, 8 December 2026:
+
+     | Program | Median | 95% under | Largest |
+     |---|---|---|---|
+     | Claude Code | 0.8 MB | 8.7 MB | 151 MB |
+     | Codex | 1.9 MB | 19 MB | 1,524 MB |
+     | Grok Build | under 0.01 MB | 0.6 MB | 12 MB |
+     | Antigravity | under 0.01 MB | 0.4 MB | 8 MB |
    - Live mode keeps today's short read-back at first sight: Claude Code's last 256 KB, up to 150 calls. It also gains the same read-back for the other four, so a session seen late is not empty.
 6. **Setup.**
    - **Set Up Collectors…** writes each program's telemetry settings, shown for review as hooks are today.
