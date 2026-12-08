@@ -1,5 +1,9 @@
 # Wyarden changelog
 
+## 1.1.3
+
+- **Collectors update themselves after an update.** The first window that runs a new version brings Wyarden's own collector entries and its collector command up to date where they are already set up, then says which files changed and what to restart. It never adds a collector you have not set up. Turn it off with `wyardenMonitor.collectors.autoUpdate`. Codex still asks you to approve a changed command in `/hooks`.
+
 ## 1.1.2
 
 - **Set Up Collectors… no longer refuses a collector file with Windows line ends.** A `collector-v2.js` in the monitor folder that matched Wyarden's copy except for CRLF line ends (as a copy through a Git checkout on Windows leaves it) was reported as "differs from Wyarden's copy", and every collector showed as unavailable. Set-up now writes it again as it ships.
