@@ -41,6 +41,8 @@ const MAX_DEPTH = 256;
 const MATCHED_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest'];
 const EVENTS = Object.freeze(CLAUDE_EVENTS.map(name => Object.freeze({ name, matcher: MATCHED_EVENTS.includes(name) })));
 const EVENT_NAMES = new Set(EVENTS.map(e => e.name));
+/** The events whose command entry Claude Code waits for. Every other command entry of ours is async (see plan). */
+const SYNC_EVENTS = new Set(['Stop', 'StopFailure']);
 
 /** The one entry this monitor writes. The one place to change when its shape changes. */
 const entryFor = hub => ({ type: 'http', url: contract.hookUrl(hub, AGENT), timeout: 1 });
@@ -603,8 +605,10 @@ function plan(dirs, hub, { commandFor, argvFor } = {}) {
   };
   // 5 seconds, not 2: the bridge gives up by itself within about 0.75 s, but on a busy Windows machine starting Node can
   // take 2 to 6.5 s when it starts alongside the user's other hooks, and Claude Code then shows a timeout on the tool call.
+  // async: Claude Code then does not wait for the collector (measured with 2.1.339), so no tool call waits for Node to
+  // start. Not for Stop and StopFailure: a session that ends kills an async hook still running, and that event is lost.
   const want = commandFor
-    ? event => ({ type: 'command', ...run(event), timeout: 5, onFailure: 'continue' })
+    ? event => ({ type: 'command', ...run(event), timeout: 5, onFailure: 'continue', ...(SYNC_EVENTS.has(event) ? {} : { async: true }) })
     : () => entryFor(hub);
   return Array.from(dirs || [], dir => guarded(dir, () => addIn(dir, want, CLAUDE_TABLE)));
 }

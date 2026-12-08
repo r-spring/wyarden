@@ -420,3 +420,17 @@ test('gitCommonRoot safely ignores malformed, oversized, bare, self-pointing, an
   }
   assert.equal(probed.some(p => p.includes('no-such-server-7c1e')), false, 'network paths are never stat-probed');
 });
+
+test('a collector command started straight from Node, with no quotes, is ours for its own provider and event; the launchers still are', () => {
+  const direct = 'C:/PROGRA~1/nodejs/node.exe C:/Users/ab/.wyarden-monitor/collector-v2.js codex Stop';
+  assert.equal(C.isBridgeCommand(direct, 'codex', 'Stop'), true);
+  assert.equal(C.isBridgeCommand(direct, 'grok', 'Stop'), false);
+  assert.equal(C.isBridgeCommand(direct, 'codex', 'PreToolUse'), false);
+  assert.equal(C.isBridgeCommand(direct + ' more', 'codex', 'Stop'), false);
+  assert.equal(C.isBridgeCommand('C:/tools/other.exe C:/Users/ab/.wyarden-monitor/collector-v2.js codex Stop', 'codex', 'Stop'), false);
+  assert.equal(C.isBridgeCommand('C:/PROGRA~1/nodejs/node.exe C:/Users/ab/mine.js codex Stop', 'codex', 'Stop'), false);
+  const encoded = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -NonInteractive -EncodedCommand ' +
+    Buffer.from("& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\a b\\.wyarden-monitor\\collector-v2.js' codex Stop", 'utf16le').toString('base64');
+  assert.equal(C.isBridgeCommand(encoded, 'codex', 'Stop'), true);
+  assert.equal(C.isBridgeCommand("'/usr/bin/node' '/home/ab/.wyarden-monitor/collector-v2.js' codex Stop", 'codex', 'Stop'), true);
+});

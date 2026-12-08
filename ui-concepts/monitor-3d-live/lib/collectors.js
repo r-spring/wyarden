@@ -1,5 +1,6 @@
 // @ts-check
 'use strict';
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const C = require('./contract.js');
@@ -66,15 +67,52 @@ const shWord = value => "'" + value.replaceAll("'", "'\\''") + "'";
 // PowerShell also ends a single-quoted string at a typographic quote (’ ‘ ‚ ‛); each is doubled like '.
 const psWord = value => "'" + value.replace(/['‘’‚‛]/g, '$&$&') + "'";
 
+// A path cmd, PowerShell and Git Bash all read as one word with no quotes: a drive, forward slashes (Git Bash drops the
+// backslashes of an unquoted path), and no space or other character one of them treats specially.
+const PLAIN_PATH = /^[a-z]:\/[a-z0-9_.~/-]+$/i;
+
+/** The short (8.3) form of a Windows path, as cmd gives it, or '' when cmd cannot. */
+function shortName(file) {
+  const cmd = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+  try {
+    // /s: cmd runs the text between the outer quotes as it is. %~sI is the short form of the quoted path.
+    return execFileSync(cmd, ['/d', '/s', '/c', `"for %I in ("${file}") do @echo %~sI"`], { encoding: 'utf8', windowsHide: true,
+      windowsVerbatimArguments: true, timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch { return ''; }
+}
+
+/**
+ * A Windows path written with no space, for a command line with no quotes: the path itself when it has none, else its
+ * short form. null when there is none (short names can be switched off) or the short form names another file.
+ */
+function plainPath(file) {
+  let plain = file.replaceAll('\\', '/');
+  if (!PLAIN_PATH.test(plain)) plain = shortName(file).replaceAll('\\', '/');
+  if (!PLAIN_PATH.test(plain)) return null;
+  try {
+    const a = fs.statSync(file, { bigint: true }), b = fs.statSync(plain, { bigint: true });
+    return a.dev === b.dev && a.ino === b.ino ? plain : null;
+  } catch { return null; }
+}
+
 function bridgeFor(home) {
   const file = path.resolve(home, 'collector-v2.js');
   const node = executable('node');
   const windows = process.platform === 'win32';
   const powershell = windows && path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const known = (provider, event) => !!node && !!providers[provider]?.command && providers[provider].events.includes(event);
+  /** @type {string[] | null | undefined} Node and the collector with no space in either path; worked out on first use. */
+  let plain;
   const commandFor = (provider, event) => {
     if (!known(provider, event)) return null;
     if (!windows) return [shWord(node), shWord(file), provider, event].join(' ');
+    // Started straight from Node, an event costs about 57 ms; through the PowerShell launcher below, about 273 ms
+    // (measured on Windows, December 2026). The line has no quotes, so cmd, PowerShell and Git Bash all run it.
+    if (plain === undefined) {
+      const n = plainPath(/** @type {string} */ (node)), f = plainPath(file);
+      plain = n && f ? [n, f] : null;
+    }
+    if (plain) return [...plain, provider, event].join(' ');
     if (!/^[a-z]:\\[a-z0-9_\\.-]+$/i.test(powershell) || !fs.existsSync(powershell)) return null;
     // Codex can choose cmd or PowerShell. A fixed PowerShell launcher passes paths with spaces through either shell.
     const script = '& ' + [psWord(node), psWord(file), provider, event].join(' ');

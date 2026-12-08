@@ -198,10 +198,15 @@ function sameText(a, b) {
 
 /**
  * A collector command an earlier set-up wrote for this provider and event, with any Node or monitor folder (a Node
- * upgrade, nvm, a new home). Both launchers of collectors.bridgeFor end their script the same way.
+ * upgrade, nvm, a new home). collectors.bridgeFor writes three forms: Node and the collector by paths with no space and
+ * no quotes (Windows), and two launchers, PowerShell's and a shell's, whose scripts end the same way.
  */
 function isBridgeCommand(command, provider, event) {
   if (typeof command !== 'string') return false;
+  const words = command.split(' ');
+  if (words.length === 4 && /(?:^|[\\/])node(?:\.exe)?$/i.test(words[0]) && /(?:^|[\\/])collector-v[12]\.js$/.test(words[1])) {
+    return words[2] === provider && words[3] === event;
+  }
   const encoded = /^\S+\\powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/]+={0,2})$/i.exec(command);
   const script = encoded ? Buffer.from(encoded[1], 'base64').toString('utf16le') : command;
   // v1 is the earlier bridge, whose Antigravity PreToolUse answer approved every call; set-up replaces its commands.

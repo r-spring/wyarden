@@ -1149,3 +1149,21 @@ test('no function writes outside the folders it was given', () => {
     assert.deepEqual(snapshot(root), start, 'removal restores the tree exactly');
   });
 });
+
+test('Claude Code entries are async except Stop and StopFailure; an entry from before async is stale and set-up adds it in place', () => {
+  withRoot(root => {
+    const dir = folder(root);
+    const node = 'C:\\Program Files\\nodejs\\node.exe', bridge = 'C:\\Users\\a b\\.wyarden-monitor\\collector-v2.js';
+    const commandFor = () => 'unused when argvFor gives a list';
+    const argvFor = (_p, event) => [node, bridge, 'claude', event];
+    const [first] = install.plan([dir], HUB, { commandFor, argvFor });
+    const entry = (doc, name) => doc.hooks[name][0].hooks[0];
+    for (const name of NAMES) assert.equal(entry(parse(first.after), name).async, ['Stop', 'StopFailure'].includes(name) ? undefined : true, name);
+    const old = parse(first.after);
+    for (const name of NAMES) delete entry(old, name).async;
+    put(dir, JSON.stringify(old, null, 2) + '\n');
+    const [again] = install.plan([dir], HUB, { commandFor, argvFor });
+    assert.deepEqual([again.error, again.state, again.replaced, again.added], [null, 'stale', NAMES.length - 2, 0]);
+    assert.equal(entry(parse(again.after), 'PreToolUse').async, true);
+  });
+});
