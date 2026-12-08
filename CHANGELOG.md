@@ -1,5 +1,9 @@
 # Wyarden changelog
 
+## 1.1.2
+
+- **Set Up Collectors… no longer refuses a collector file with Windows line ends.** A `collector-v2.js` in the monitor folder that matched Wyarden's copy except for CRLF line ends (as a copy through a Git checkout on Windows leaves it) was reported as "differs from Wyarden's copy", and every collector showed as unavailable. Set-up now writes it again as it ships.
+
 ## 1.1.1
 
 - **Codex users: approve the Wyarden hooks again.** On Windows the collector command changes (below), and Codex trusts a hook by its exact command. After **Set Up Collectors…**, restart Codex, open `/hooks` and approve the Wyarden commands.

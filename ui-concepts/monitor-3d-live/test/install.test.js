@@ -1167,3 +1167,17 @@ test('Claude Code entries are async except Stop and StopFailure; an entry from b
     assert.equal(entry(parse(again.after), 'PreToolUse').async, true);
   });
 });
+
+test('a collector file that differs from the shipped copy only in CRLF line ends is written again, not refused', () => {
+  withRoot(root => {
+    const dir = path.join(root, 'monitor'), file = path.join(dir, 'collector-v2.js');
+    fs.mkdirSync(dir, { mode: 0o700 });
+    const source = fs.readFileSync(require.resolve('../lib/hook-bridge.js'), 'utf8').replace(/\r\n/g, '\n');
+    fs.writeFileSync(file, source.replace(/\n/g, '\r\n'), { mode: 0o600 });
+    require('../lib/contract.js').protectMonitorFile(file);       // the monitor's files are private to their owner
+    const c = install.planBridge(dir, file);
+    assert.deepEqual([c.error, c.changed, c.after], [undefined, true, source]);
+    fs.writeFileSync(file, source + '// mine\n');
+    assert.match(install.planBridge(dir, file).error, /differs from Wyarden/);
+  });
+});

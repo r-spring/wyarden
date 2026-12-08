@@ -580,9 +580,10 @@ function planBridge(dir, file) {
         contract.checkedEntry(file);
         c.before = fs.readFileSync(file, 'utf8');
         const previous = crypto.createHash('sha256').update(c.before.replace(/\r\n/g, '\n')).digest('hex');
-        // An earlier bridge of ours can be upgraded in place without changing any approved command string.
+        // An earlier bridge of ours can be upgraded in place without changing any approved command string. So can this
+        // one with CRLF line ends, as a copy through a Git checkout on Windows leaves it: it is written again as it ships.
         if (c.before === c.after) c.changed = false;
-        else if (EARLIER_BRIDGES.has(previous)) c.changed = true;
+        else if (EARLIER_BRIDGES.has(previous) || c.before.replace(/\r\n/g, '\n') === c.after) c.changed = true;
         else c.error = 'The existing local collector command differs from Wyarden’s copy.';
       }
     } catch { c.error = 'The local collector command could not be read.'; }
