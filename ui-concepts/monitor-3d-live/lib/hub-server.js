@@ -131,7 +131,7 @@ function startHub(options = {}) {
     if (deps.createNormaliser) {
       try {
         normaliser = deps.createNormaliser({ rootInfo: contract.rootInfo,
-          adapters: Array.isArray(options.providerAdapters) ? options.providerAdapters : collectors.adapters() });
+          adapters: Array.isArray(options.providerAdapters) ? options.providerAdapters : collectors.adapters({ live: true }) });
       } catch (error) { log('error', 'the normaliser cannot start: ' + className(error)); }
     }
     if (!normaliser && !off.includes('createNormaliser')) off.push('createNormaliser');

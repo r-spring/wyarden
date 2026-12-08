@@ -450,6 +450,8 @@ async function subagentRecord(first, second, third, fourth) {
 
 async function readCall(file, { agent, session, call, sub, inline, tool, finished }, signal) {
   if (!isLocal(file)) return {};
+  // An Antigravity subagent's call is named `<subagent>:step-N` in its caller's session; its own record says step-N.
+  if (agent === 'antigravity' && sub && call.startsWith(sub + ':')) call = call.slice(sub.length + 1);
   /** @type {Record<string, any>} */
   let fields = {};
   try {

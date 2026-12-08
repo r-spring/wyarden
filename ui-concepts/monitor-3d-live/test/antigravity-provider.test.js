@@ -11,7 +11,8 @@ const contract = require('../lib/contract.js');
 const { createHubCore } = require('../lib/hub-core.js');
 const { startHub } = require('../lib/hub-server.js');
 const { createNormaliser } = require('../lib/normalise.js');
-const { configDirs, createAdapter, EVENTS, hookAcknowledgement, status, tagHookPayload } = require('../lib/providers/antigravity.js');
+const { configDirs, createAdapter, EVENTS, hookAcknowledgement, recordParent, status, tagHookPayload } = require('../lib/providers/antigravity.js');
+const M = require('../media/model.js');
 
 const WORK = 'C:\\fixture\\workspace';
 const EXTRA = 'C:\\fixture\\extra';
@@ -271,4 +272,56 @@ test('an install made with another event list is updated by setup and taken out 
   const added = plan('add');
   assert.deepEqual([added.state, added.added], ['partly', 1]);
   assert.deepEqual(JSON.parse(added.after), { user: 1, [GROUP]: owned });
+});
+
+test("a subagent's own record puts it under the conversation that started it, its start held until that record is written", t => {
+  // As seen on 8 December 2026: hooks carry no parentConversationId. The subagent's brain folder is there before its
+  // SessionStart, its transcript only after; its first step is the caller's message naming the caller.
+  const home = temp(t);
+  const PARENT = SID;
+  const A = '43dc05d5-cfe1-4b70-ac23-ca1ec378e10a', B = '66ed44ad-c7a9-4904-909b-801574ac609a', C = '412e697d-7fa7-426f-ad54-373486bc4c3d';
+  const SECRET = 'SECRET_SUBAGENT_BRIEF_5521';
+  const logs = id => path.join(home, '.gemini', 'antigravity', 'brain', id, '.system_generated', 'logs');
+  const writeFirstStep = (id, sender) => fs.writeFileSync(path.join(logs(id), 'transcript.jsonl'), JSON.stringify({
+    step_index: 0, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: '2026-12-08T21:03:15Z',
+    content: 'The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-08T21:03:14Z sender=' +
+      sender + ' priority=MESSAGE_PRIORITY_HIGH content=' + SECRET }) + '\n');
+  for (const id of [A, B, C]) fs.mkdirSync(logs(id), { recursive: true });
+  const monitor = createNormaliser({ adapters: [createAdapter({ linkOf: id => recordParent(id, { home }) })], rootInfo: rootOf });
+  const model = M.create();
+  const outs = [];
+  const feed = (id, event, fields, at) => {
+    const out = monitor.feed(fixture(event, { conversationId: id, lastUserInput: SECRET, ...fields }), { t: START + at, route: 'antigravity', source: 'hook' });
+    if (out) { outs.push(out); for (const e of out.events) model.apply(e); }
+    return out;
+  };
+
+  // The caller has no brain folder here: it is taken as a conversation of its own at once.
+  assert.equal(feed(PARENT, 'SessionStart', {}, 0).session, PARENT);
+  // A starts before its record is written: held. Then its record names the caller.
+  assert.equal(feed(A, 'SessionStart', {}, 100), null);
+  writeFirstStep(A, PARENT);
+  const aCall = feed(A, 'PreInvocation', invocation(0, 1), 300);
+  assert.equal(aCall.session, PARENT);
+  assert.deepEqual(aCall.events.map(e => [e.ev, e.sub]), [['subagent.start', A]]);
+  // B is first heard mid-call (the hub was reloaded): its tool's caller is the subagent, with a call of its own.
+  writeFirstStep(B, PARENT);
+  const bRead = feed(B, 'PreToolUse', read(5), 400);
+  const aRead = feed(A, 'PreToolUse', read(5), 410);
+  assert.deepEqual([bRead.session, bRead.events[0].by, bRead.events[0].call], [PARENT, B, B + ':step-5']);
+  assert.deepEqual([aRead.session, aRead.events[0].by, aRead.events[0].call], [PARENT, A, A + ':step-5']);
+  // C's record never comes: past the wait it is a conversation of its own, its held start delivered first.
+  assert.equal(feed(C, 'SessionStart', {}, 500), null);
+  const late = feed(C, 'PreInvocation', invocation(0, 1), 11000);
+  assert.deepEqual([late.session, ...late.events.map(e => e.ev)], [C, 'session.start', 'turn.start']);
+
+  const agents = [...model.nodes.values()].filter(n => n.cls === 'agent').map(n => n.session).sort();
+  assert.deepEqual(agents, [C, PARENT].sort());
+  const subs = [...model.nodes.values()].filter(n => n.cls === 'subagent').map(n => n.sub).sort();
+  assert.deepEqual(subs, [A, B].sort());
+  assert.equal(model.sessions.get('antigravity:' + PARENT).calls.size, 2, 'two subagents\' step-5 are two calls');
+  assert.ok(!JSON.stringify(outs).includes(SECRET), 'nothing of the message or the prompt is kept');
+  // A sender that is no conversation (a finished task's) is no caller.
+  writeFirstStep(C, PARENT + '/task-83');
+  assert.equal(recordParent(C, { home }), '');
 });

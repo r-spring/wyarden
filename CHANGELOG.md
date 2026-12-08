@@ -1,5 +1,9 @@
 # Wyarden changelog
 
+## 1.1.4
+
+- **Antigravity subagents show under the agent that started them.** Antigravity keeps the parent's id out of what its hooks send, so each subagent an Antigravity conversation started showed as an agent of its own: one conversation with five subagents read as six agents. The hub now reads the subagent's own record, whose first step names the conversation that sent it, and shows it as a subagent of that agent. Its start waits up to 10 seconds for that record, which Antigravity writes a moment after the start. Each subagent's calls stay its own, though subagents number their steps alike. On Linux and macOS a running subagent can still show beside its caller, when its conversation file is held open.
+
 ## 1.1.3
 
 - **Collectors update themselves after an update.** The first window that runs a new version brings Wyarden's own collector entries and its collector command up to date where they are already set up, then says which files changed and what to restart. It never adds a collector you have not set up. Turn it off with `wyardenMonitor.collectors.autoUpdate`. Codex still asks you to approve a changed command in `/hooks`.
