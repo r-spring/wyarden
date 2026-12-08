@@ -6,9 +6,11 @@
  * command. Nothing here starts, stops or changes a session, and nothing is written.
  *
  * `open` opens a file or an address, or reveals a folder. `focus` only shows a session that already
- * runs in this window: its terminal, Claude Code's chat panel, or a Codex chat tab that is already open.
- * For any other session it shows one message and runs nothing, because the chat panel's command would
- * start a second copy of it.
+ * runs in this window: its terminal, Claude Code's chat panel, or a Codex chat tab. A Codex thread that
+ * Codex's app server runs, with no tab open, is opened in Codex's own chat editor in the window that owns
+ * its folder: Codex shows the thread it already has, and nothing new starts. For any other session it shows
+ * one message and runs nothing, because the chat panel's command would start a second copy of it. When
+ * only the folder's window can be brought forward, a message says why the session itself is not shown.
  *
  * `vscode` is passed in, so the checks below can be tested against a stand-in.
  */
@@ -40,6 +42,12 @@ const PROVIDER_TERMINAL_NAME = Object.freeze({
 });
 /** Outcomes of `revealSession` where no process-tree proof placed the session elsewhere or declared it stale/headless. */
 const FALLBACK_OUTCOMES = new Set(['no-process', 'unknown', 'unshown']);
+/** Codex's chat editor (Codex extension 26.1201): it shows thread <id> at openai-codex://route/local/<id>. */
+const CODEX_EDITOR = 'chatgpt.conversationEditor';
+/** Bytes read from the start of a Codex record to find its first line's `source`; it comes before the long instructions. */
+const CODEX_HEAD = 8192;
+/** The name each tool goes by in a message. */
+const LABELS = Object.freeze({ claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity', gemini: 'Gemini CLI' });
 
 /** Read one property once without letting a throwing getter fail the caller. */
 function readOnce(object, key) {
@@ -251,6 +259,18 @@ async function focus(vscode, deps, request) {
             fallback.show();
             return 'terminal';
           }
+          // A thread Codex's app server runs (its record's source is "vscode") is opened in Codex's own chat
+          // editor: Codex shows the thread it has, and starts nothing. A CLI or `codex exec` run is not.
+          if (agent === 'codex' && hasCodexEditor(vscode) && await codexSource(deps, session) === 'vscode') {
+            if (deps.claim && !await deps.claim()) return 'nothing';
+            await deps.focusWindow?.();
+            try {
+              await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.parse('openai-codex://route/local/' + session, true), CODEX_EDITOR, { preview: false });
+              return 'panel';
+            } catch {
+              return 'workspace';                     // the window is in front either way
+            }
+          }
         }
         // Another extension of this window may know how to show it (a board that runs the session on a card).
         const command = await showCommand(vscode, deps);
@@ -280,6 +300,9 @@ async function focus(vscode, deps, request) {
     }
     if (ownsWorkspace && (!deps.claim || await deps.claim())) {
       await deps.focusWindow();
+      // Said in the window that comes forward: here only this window acts (a claim is granted once), so it is said once.
+      void vscode.window.showInformationMessage('3D Monitor: this ' + LABELS[agent] + ' session has no terminal or chat to show. ' +
+        'It runs in the background, or it has ended, so only its folder\'s window was brought forward.');
       return 'workspace';
     }
     if (!deps.claim) {
@@ -417,6 +440,43 @@ function codexTab(vscode, session) {
     }
   } catch { /* a window with no tab list has no such tab */ }
   return null;
+}
+
+/** Whether an extension of this window gives Codex's chat editor (the Codex extension does). */
+function hasCodexEditor(vscode) {
+  try {
+    for (const extension of vscode.extensions?.all ?? []) {
+      const editors = extension?.packageJSON?.contributes?.customEditors;
+      if (Array.isArray(editors) && editors.some(e => e && e.viewType === CODEX_EDITOR)) return true;
+    }
+  } catch { /* an extension list that cannot be read gives no editor */ }
+  return false;
+}
+
+/**
+ * The `source` the first line of Codex's record of thread `session` names ("vscode" for a thread an app server
+ * runs, "cli", "exec"), or undefined. Only the record's first CODEX_HEAD bytes are read, and only up to its
+ * instructions: the instructions' own text is never taken for the field.
+ */
+async function codexSource(deps, session) {
+  let handle;
+  try {
+    const found = await deps.record?.('codex', session);
+    const file = found && typeof found === 'object' ? found.file : undefined;
+    if (typeof file !== 'string' || !C.isAbsolute(file) || !local(file)) return undefined;
+    handle = await fs.promises.open(file, 'r');
+    const { bytesRead, buffer } = await handle.read(Buffer.alloc(CODEX_HEAD), 0, CODEX_HEAD, 0);
+    let head = buffer.toString('utf8', 0, bytesRead).split('\n', 1)[0];
+    if (!head.includes('"type":"session_meta"')) return undefined;
+    const cut = head.indexOf('"base_instructions"');
+    if (cut >= 0) head = head.slice(0, cut);
+    const match = /"source":"([a-z_]{1,20})"/.exec(head);
+    return match ? match[1] : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
 }
 
 /**

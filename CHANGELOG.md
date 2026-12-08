@@ -1,5 +1,10 @@
 # Wyarden changelog
 
+## 1.1.4
+
+- **Double-click shows a Codex chat that is not open in a tab.** A Codex thread that Codex's app server runs (the Codex panel, or the Codex CLI on its shared app server) now opens in Codex's own chat tab, in the window that owns its folder. Before this, on Windows, Wyarden found no process for it and only brought the window forward. A Codex CLI run in a terminal and a `codex exec` run are not opened this way.
+- **Double-click says why it only brought the window forward.** When a session has no terminal or chat to show (it runs in the background, such as a board's helper run, or it has ended), the window that comes forward now says so. Before this, it came forward silently, and whatever editor was open there looked like the session.
+
 ## 1.1.3
 
 - **Collectors update themselves after an update.** The first window that runs a new version brings Wyarden's own collector entries and its collector command up to date where they are already set up, then says which files changed and what to restart. It never adds a collector you have not set up. Turn it off with `wyardenMonitor.collectors.autoUpdate`. Codex still asks you to approve a changed command in `/hooks`.
