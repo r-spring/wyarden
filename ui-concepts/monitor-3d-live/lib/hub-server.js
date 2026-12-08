@@ -281,8 +281,13 @@ function startHub(options = {}) {
         const indexReads = typeof collectors.providers.codex.codexIndexReads === 'function' ? collectors.providers.codex.codexIndexReads() : 0;
         if (codexIndexSeen !== undefined && indexReads !== codexIndexSeen) codexAwake();
         codexIndexSeen = indexReads;
-        // Each held session gets its title below.
-        const local = /** @type {Array<{ session: string, title?: string }> | null} */ (collectors.providers.codex.heldCodexSessions(held, codexDirs[0]));
+        // Each held session gets its title and worktree root below.
+        const local = /** @type {Array<{ session: string, cwd?: string, title?: string, root?: any }> | null} */ (collectors.providers.codex.heldCodexSessions(held, codexDirs[0]));
+        /** @param {{ session: string, cwd?: string, title?: string, root?: any }} item */
+        const enrichCodex = item => {
+          if (item.title === undefined) item.title = titles.get(item.session);
+          if (item && typeof item.cwd === 'string' && !item.root) { try { item.root = contract.rootInfo(item.cwd); } catch { /* no root */ } }
+        };
         if (Array.isArray(local) && local.length) codexAwake();
         if (t >= nextCodexLookup) {
           const executable = codexDirs.length > 0 && collectors.executable('codex', env);
@@ -300,13 +305,13 @@ function startHub(options = {}) {
               nextCodexLookup = t + codexWaitMs;
             }
             if (closing || generation !== watchingGeneration || !core.needsDiscovery()) return;
-            for (const item of [...(list || []), ...(local || [])]) if (item.title === undefined) item.title = titles.get(item.session);
+            for (const item of [...(list || []), ...(local || [])]) enrichCodex(item);
             core.setLiveSessions(list, Date.now(), 'codex', local);
           }).catch(error => log('warn', 'Codex discovery failed: ' + className(error)))
             .finally(() => { codexLookup = null; });
         } else if (Array.isArray(local) && core.needsDiscovery()) {
           // Between lookups the threads Codex processes hold open are still surveyed every pass, so one that closed ends on time.
-          for (const item of local) if (item.title === undefined) item.title = titles.get(item.session);
+          for (const item of local) enrichCodex(item);
           core.setLiveSessions(null, t, 'codex', local);
         }
       }
@@ -732,7 +737,7 @@ function startHub(options = {}) {
       ingest(req, res, match[1]);
     });
 
-    const port = hub.port;
+    let port = hub.port;
     let listening = false;
     server.once('error', error => { if (!listening) reject(error); });
     server.listen({ port, host: HOST, exclusive: true }, () => {
@@ -743,6 +748,7 @@ function startHub(options = {}) {
         reject(Object.assign(new Error('the hub is not bound to ' + HOST), { code: 'ENOTLOOPBACK' }));
         return;
       }
+      port = address.port;
       server.on('error', error => log('error', 'the listener failed: ' + className(error)));
       log('info', 'the hub listens on port ' + port + (off.length ? '; off: ' + off.join(', ') : ''));
       let closed = null;

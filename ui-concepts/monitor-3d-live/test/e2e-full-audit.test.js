@@ -45,6 +45,17 @@ const browser = findBrowser();
 const skipBrowser = browser.path ? false : 'NO BROWSER: ' + browser.why;
 const BT = { timeout: 120000, skip: skipBrowser };
 
+const net = require('node:net');
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const p = s.address().port;
+      s.close(() => resolve(p));
+    });
+  });
+}
 function tempDir(prefix) {
   return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
@@ -180,7 +191,8 @@ describe('1. Git worktree E2E pipeline across all 5 providers', () => {
       updatedAt: Date.now()
     }));
 
-    const hubData = { v: 1, port: 0, ingest: 'ingest_' + crypto.randomBytes(12).toString('base64url'), control: 'ctrl_' + crypto.randomBytes(16).toString('base64url'), created: Date.now() };
+    const port = await freePort();
+    const hubData = { v: 1, port, ingest: 'ingest_' + crypto.randomBytes(12).toString('base64url'), control: 'ctrl_' + crypto.randomBytes(16).toString('base64url'), created: Date.now() };
     const started = await startHub({
       home: monHome,
       hub: hubData,
@@ -188,7 +200,7 @@ describe('1. Git worktree E2E pipeline across all 5 providers', () => {
       timings: { discoveryMs: 80, tailMs: 40, workspacesMs: 20 }
     });
     t.after(() => started.close());
-    hubData.port = started.port;
+    hubData.port = started.address.port;
 
     const repoScope = contract.wsKey(repo);
     const conn = await attachAndRead(hubData, monHome, {
@@ -228,7 +240,7 @@ describe('1. Git worktree E2E pipeline across all 5 providers', () => {
       hookEventName: 'PreToolUse',
       sessionId: '44444444-4444-4444-8444-444444444444',
       cwd: wtDir,
-      workspaceRoot: repo,
+      workspaceRoot: wtDir,
       toolName: 'read_file',
       toolUseId: 'call_grok_wt',
       toolInput: { target_file: path.join(wtDir, 'app.js') }
@@ -284,9 +296,10 @@ describe('1. Git worktree E2E pipeline across all 5 providers', () => {
  * 2. CROSS-PROVIDER ROUTING & MISIDENTIFICATION ISOLATION MATRIX
  * ============================================================================ */
 describe('2. Cross-provider routing isolation and Windows executable discovery', () => {
-  it('never matches Claude, Codex, Grok, Antigravity, or Gemini payloads across adapters even without route filter', () => {
+  it('never matches Claude, Codex, Grok, Antigravity, or Gemini payloads across adapters even without route filter', t => {
     const norm = createNormaliser({ rootInfo: contract.rootInfo, adapters: collectors.adapters() });
-    const cwd = process.cwd();
+    const cwd = tempDir('wy-e2e-route-');
+    t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
     const cases = [
       {
         name: 'Claude PreToolUse',
@@ -394,7 +407,7 @@ describe('3. Live discovery across providers + workspace chip routing', () => {
     const projDir = path.join(gHome, 'tmp', 'proj-a');
     fs.mkdirSync(path.join(projDir, 'chats'), { recursive: true });
     fs.writeFileSync(path.join(projDir, '.project_root'), tmp);
-    const gSid = 'gem-1111-4111-8111-111111111111';
+    const gSid = 'gem11111-1111-4111-8111-111111111111';
     fs.writeFileSync(path.join(projDir, 'chats', 'session-2026-12-07T12-00-gem11111.jsonl'),
       JSON.stringify({ sessionId: gSid, projectHash: 'abc', startTime: new Date().toISOString() }) + '\n');
     const liveGem = gemini.liveGeminiSessions({ home: tmp, env: {}, now: Date.now() });
@@ -445,7 +458,7 @@ describe('4-9. Live page browser E2E audit across every UI feature', () => {
     assert.equal(gauges.grok.urgent, true, '92% should show urgent gauge');
 
     // Cycle through ALL 17 looks + light/dark mode
-    const lookIds = Object.keys(LOOKS);
+    const lookIds = LOOKS.ids();
     assert.equal(lookIds.length, 17, 'expected 17 shipped looks');
     for (const id of lookIds) {
       await h.deliver({ v: 1, type: 'look', kind: 'dark' });
@@ -570,7 +583,7 @@ describe('4-9. Live page browser E2E audit across every UI feature', () => {
     assert.ok(inspAgent.calls && inspAgent.calls !== '0');
 
     // Select clashing file node -> check Clash Timeline + click jump back to claude/codex agent
-    const fileId = await h.eval(`[...Monitor3D.model.nodes.values()].find(n => n.cls === 'resource' && n.file && n.writes > 0 && Monitor3D.model.arcs.size > 0)?.id || [...Monitor3D.model.arcs.values()][0]?.a`);
+    const fileId = await h.eval(`[...Monitor3D.model.arcs.values()][0]?.a || ''`);
     assert.ok(fileId, 'expected a clashing file node');
     await h.eval(`Monitor3D.select(${JSON.stringify(fileId)}, 'scene')`);
     await sleep(150);
@@ -583,6 +596,11 @@ describe('4-9. Live page browser E2E audit across every UI feature', () => {
     await sleep(100);
     const jumpedTo = await h.eval(`Monitor3D.state.selected`);
     assert.ok(jumpedTo.startsWith('a:'), 'Clicking clash entry jumped to ' + jumpedTo);
+    // Verify timestamp setting changes update stamps
+    await h.deliver({ v: 1, type: 'settings', timestamps: { style: 'age', clock: '12-hour', seconds: false, timeZone: 'local' } });
+    await sleep(80);
+    const tsStyle = await h.eval(`Monitor3D.times.style`);
+    assert.equal(tsStyle, 'age');
     assert.deepEqual(h.errors, []);
   });
 
@@ -620,14 +638,24 @@ describe('4-9. Live page browser E2E audit across every UI feature', () => {
     const grDir = path.join(tmp, '.grok', 'sessions', encodeURIComponent(repoDir), grSid);
     fs.mkdirSync(grDir, { recursive: true });
     fs.writeFileSync(path.join(grDir, 'summary.json'), JSON.stringify({ title: 'Grok Replay Task', cwd: repoDir, current_model_id: 'grok-4.7-build-fast' }));
-    fs.writeFileSync(path.join(grDir, 'updates.jsonl'), JSON.stringify({ timestamp: '2026-12-07T10:02:00Z', method: 'turn/start' }) + '\n');
+    fs.writeFileSync(path.join(grDir, 'updates.jsonl'), JSON.stringify({
+      timestamp: '2026-12-07T10:02:00Z',
+      method: 'session/update',
+      params: {
+        sessionId: grSid,
+        _meta: { promptId: 'gr-p1' },
+        update: { sessionUpdate: 'tool_call', toolCallId: 'gr-tc1', toolName: 'read_file', rawInput: { target_file: path.join(repoDir, 'a.txt') } }
+      }
+    }) + '\n');
 
     // 4) Antigravity
     const agSid = 'ag-sid-1111';
     const agDir = path.join(tmp, '.gemini', 'antigravity', 'brain', agSid, '.system_generated', 'logs');
     fs.mkdirSync(agDir, { recursive: true });
     fs.writeFileSync(path.join(agDir, 'transcript_full.jsonl'), [
-      JSON.stringify({ timestamp: '2026-12-07T10:03:00Z', model: 'gemini-4-hydrogen-high', workspacePaths: [repoDir], type: 'tool_use', name: 'read_file', id: 'ag1', args: { Path: path.join(repoDir, 'a.txt') } })
+      JSON.stringify({ created_at: '2026-12-07T10:03:00Z', type: 'USER_INPUT', step_index: 0, workspace_paths: [repoDir] }),
+      JSON.stringify({ created_at: '2026-12-07T10:03:01Z', type: 'PLANNER_RESPONSE', model: 'gemini-4-hydrogen-high', step_index: 1, input_tokens: 1200, workspace_paths: [repoDir], tool_calls: [{ name: 'read_file', args: { Path: path.join(repoDir, 'a.txt') } }] }),
+      JSON.stringify({ created_at: '2026-12-07T10:03:02Z', type: 'TOOL_RESULT', step_index: 2, status: 'DONE' })
     ].join('\n') + '\n');
 
     // 5) Gemini CLI
@@ -635,26 +663,38 @@ describe('4-9. Live page browser E2E audit across every UI feature', () => {
     fs.mkdirSync(path.join(gmProj, 'chats'), { recursive: true });
     fs.writeFileSync(path.join(gmProj, '.project_root'), repoDir);
     fs.writeFileSync(path.join(gmProj, 'chats', 'session-2026-12-07T10-04-gm111111.jsonl'), [
-      JSON.stringify({ sessionId: 'gm111111-1111-4111-8111-111111111111', startTime: '2026-12-07T10:04:00Z', kind: 'cli' }),
+      JSON.stringify({ sessionId: 'gm111111-1111-4111-8111-111111111111', startTime: '2026-12-07T10:04:00Z', kind: 'main' }),
       JSON.stringify({ timestamp: '2026-12-07T10:04:02Z', type: 'gemini', model: 'gemini-3-pro', toolCalls: [{ id: 'g1', name: 'read_file', args: { file_path: path.join(repoDir, 'a.txt') } }] })
     ].join('\n') + '\n');
 
-    const listed = await replay.listRecent({ home: tmp, env: {}, limit: 20 });
+    const listed = await replay.listRecent({
+      dirs: [clHome],
+      codexHome: path.join(tmp, '.codex'),
+      grokHome: path.join(tmp, '.grok'),
+      antigravityHome: path.join(tmp, '.gemini'),
+      geminiHome: path.join(tmp, '.gemini'),
+      live: new Set(),
+      max: 20
+    });
     const seenAgents = new Set(listed.map(x => x.agent));
     for (const a of ['claude', 'codex', 'grok', 'antigravity', 'gemini']) {
       assert.ok(seenAgents.has(a), 'replay.listRecent missed provider: ' + a);
+      const entry = listed.find(x => x.agent === a);
+      const rep = await replay.readReplay(entry.file, entry.session, { agent: entry.agent });
+      assert.ok(rep && rep.events.length >= 1, `replay.readReplay produced 0 events for ${a}`);
+      assert.equal(rep.events[0].agent, a, `replay misidentified ${a} as ${rep.events[0].agent}`);
     }
 
     const clEntry = listed.find(x => x.agent === 'claude');
-    const loaded = await replay.loadReplay(clEntry, { home: tmp, env: {} });
+    const loaded = await replay.readReplay(clEntry.file, clEntry.session, { agent: 'claude' });
     assert.ok(loaded && loaded.events.length >= 2);
-    const serializedBundle = JSON.stringify(replayExport.buildExportBundle(loaded));
+    const serializedBundle = JSON.stringify(replayExport.buildBundle(loaded.events, { agent: 'claude', title: clEntry.title }));
     assert.equal(serializedBundle.includes('secret-prompt-token'), false, 'secret leaked in replay export!');
-    const reimported = replayExport.parseExport(serializedBundle);
+    const reimported = replayExport.parseReplayBundle(serializedBundle);
     assert.equal(reimported.agent, 'claude');
 
     // Drive replay UI in real browser
-    await h.open({ replay: loaded });
+    await h.open({ replay: { agent: 'claude', title: clEntry.title || 'Claude Replay', events: loaded.events, cut: loaded.cut } });
     await sleep(300);
     const repUi = await h.eval(`({
       markers: document.querySelectorAll('#replay-markers .replay-marker').length,
@@ -673,15 +713,18 @@ describe('4-9. Live page browser E2E audit across every UI feature', () => {
   it('8. exercises Alerts (all 5 types), Quiet Status Bar counters, and Remote hostBadge UI', BT, async () => {
     const next = alerts.createAlerts();
     const ownWs = 'ws-own-123456';
+    const prefs = { own: ownWs, hub: true, waiting: true, clash: true, context: true, failures: true, done: true };
+    // First message establishes baseline (settle / initial-connect suppression)
+    assert.deepEqual(next({ total: 0, totalNeeds: 0, own: ownWs, list: [], waiting: [], clashes: [], highContext: [], failing: [], longDone: [] }, prefs), []);
     const emitted = next({
       total: 2, totalNeeds: 1, own: ownWs, watching: true,
       list: [{ key: ownWs, name: 'myproj', windows: 1, sessions: 2, needs: 1 }],
-      waiting: [{ key: 'claude:w1', agent: 'claude', title: 'Task W', root: 'myproj', space: 'myproj', own: true, why: 'permission' }],
-      clashes: [{ path: 'src/app.js', space: 'myproj', own: true, writers: [{ agent: 'claude', key: 'claude:w1' }, { agent: 'codex', key: 'codex:w2' }] }],
-      highContext: [{ key: 'codex:w2', agent: 'codex', title: 'High Ctx', root: 'myproj', context: 180000, contextMax: 200000, own: true }],
-      failing: [{ key: 'grok:w3', agent: 'grok', title: 'Failing', root: 'myproj', failStreak: 3, own: true }],
-      longDone: [{ key: 'gemini:w4', agent: 'gemini', title: 'Long Done', root: 'myproj', ms: 180000, own: true }]
-    }, { own: ownWs, hub: true, waiting: true, clash: true, context: true, failures: true, done: true });
+      waiting: [{ key: 'claude:w1', agent: 'claude', title: 'Task W', folder: 'myproj', owners: [ownWs], why: 'permission', since: 1000 }],
+      clashes: [{ id: 'clash-1', path: 'src/app.js', sessions: ['claude:w1', 'codex:w2'], owners: [ownWs] }],
+      highContext: [{ key: 'codex:w2', agent: 'codex', title: 'High Ctx', folder: 'myproj', context: 180000, contextMax: 200000, owners: [ownWs] }],
+      failing: [{ key: 'grok:w3', agent: 'grok', title: 'Failing', folder: 'myproj', count: 3, tool: 'write', owners: [ownWs], since: 2000 }],
+      longDone: [{ key: 'gemini:w4', agent: 'gemini', title: 'Long Done', folder: 'myproj', durationMs: 180000, owners: [ownWs], at: 3000 }]
+    }, prefs);
     assert.equal(emitted.length, 5, 'expected all 5 alert types to fire: ' + JSON.stringify(emitted.map(a => a.kind)));
 
     // Remote host badge in browser

@@ -32,7 +32,7 @@ const EVENT_KEYS = new Set([
   'reason', 'chars', 'asks', 'outcome'
 ]);
 const EVENT_REQUIRED = ['v', 't', 'agent', 'session', 'ws', 'ev', 'grade', 'src'];
-const ROOT_KEYS = new Set(['root', 'real', 'ws', 'name']);
+const ROOT_KEYS = new Set(['root', 'real', 'ws', 'name', 'commonRoot', 'commonNorm']);
 const CONFIG_CHANGE_KEYS = new Set(['dir', 'file', 'exists', 'before', 'after', 'changed', 'state', 'error', 'reformatted', 'added', 'replaced', 'collapsed', 'removed']);
 const CONFIG_CHANGE_REQUIRED = [...CONFIG_CHANGE_KEYS];
 const CONFIG_STATES = new Set(['missing', 'installed', 'partly', 'stale', 'unreadable']);
@@ -145,6 +145,10 @@ function rootIsSafe(root) {
       root.ws !== contract.cleanName(root.ws))) return false;
   if (root.name !== undefined && (typeof root.name !== 'string' || root.name.length > contract.LIMITS.name ||
       root.name !== contract.cleanName(root.name))) return false;
+  if (root.commonRoot !== undefined && (typeof root.commonRoot !== 'string' || root.commonRoot.length > contract.MAX_PATH ||
+      !contract.isAbsolute(root.commonRoot) || root.commonRoot !== contract.cleanText(root.commonRoot, contract.MAX_PATH))) return false;
+  if (root.commonNorm !== undefined && (typeof root.commonNorm !== 'string' || root.commonNorm.length > contract.MAX_PATH ||
+      !contract.isAbsolute(root.commonNorm) || root.commonNorm !== contract.cleanText(root.commonNorm, contract.MAX_PATH))) return false;
   return true;
 }
 

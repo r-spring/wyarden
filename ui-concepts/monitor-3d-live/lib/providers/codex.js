@@ -28,9 +28,13 @@ function matches(payload, { source }) {
   const transcript = own(payload, 'transcript_path');
   if (source !== 'hook' || !EVENTS.includes(event) || !cwdOf(own(payload, 'cwd')) ||
       !contract.isSessionId(own(payload, 'session_id')) || (transcript !== null && typeof transcript !== 'string')) return false;
-  if (event === 'SessionEnd') return own(payload, 'reason') === 'other' && own(payload, 'model') === undefined;
+  if (event === 'SessionEnd') return own(payload, 'reason') === 'other' && own(payload, 'model') === undefined && transcript === null;
   if (!hasText(own(payload, 'model')) || !permissionModes.has(own(payload, 'permission_mode'))) return false;
-  if (event === 'SessionStart') return ['startup', 'resume', 'clear', 'compact', 'fork'].includes(own(payload, 'source'));
+  if (event === 'SessionStart') {
+    const model = own(payload, 'model');
+    return ['startup', 'resume', 'clear', 'compact', 'fork'].includes(own(payload, 'source')) &&
+      (transcript === null || (!/^claude-/i.test(model) && /(?:^|[\\/])rollout-/.test(transcript)));
+  }
   if (!hasText(own(payload, 'turn_id'))) return false;
   if (['PreToolUse', 'PostToolUse', 'PermissionRequest'].includes(event) && !hasText(own(payload, 'tool_name'))) return false;
   if (event === 'PreToolUse' || event === 'PostToolUse') return hasText(own(payload, 'tool_use_id'));

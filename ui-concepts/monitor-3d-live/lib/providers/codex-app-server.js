@@ -77,7 +77,10 @@ function proxyWire(child, receive, close, ready) {
 }
 
 async function appServer(args, { executable = 'codex', env = process.env } = {}, run) {
-  const child = spawn(executable, args, { env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  const child = process.platform === 'win32' && /\.(cmd|bat)$/i.test(executable)
+    ? spawn(env.ComSpec || process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', '""' + executable + '" ' + args.join(' ') + '"'],
+      { env, windowsHide: true, windowsVerbatimArguments: true, stdio: ['pipe', 'pipe', 'ignore'] })
+    : spawn(executable, args, { env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   const exited = new Promise(resolve => child.once('close', resolve));
   const pending = new Map();
   let id = 0;

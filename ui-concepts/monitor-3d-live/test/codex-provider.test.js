@@ -111,7 +111,9 @@ test('the Codex route alone cannot authenticate an unrelated payload or a malfor
   }
   assert.equal(feed(n, { hook_event_name: 'PreToolUse', session_id: session, cwd, tool_name: 'Read' }, 100), null);
   assert.equal(n.feed(valid, { source: 'transcript', route: 'codex' }), null);
-  assert.equal(n.feed(valid), null, 'the inherited Claude matcher also recognizes snake_case without a route');
+  assert.equal(n.feed(valid, { route: 'claude', source: 'hook' }), null, 'Codex payload is rejected on the Claude route');
+  assert.equal(n.feed(valid)?.agent, 'codex', 'Codex payload resolves unambiguously without a route');
+  n.forget('codex:' + session);
   assert.equal(n.size(), 0);
 });
 

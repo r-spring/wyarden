@@ -33,15 +33,31 @@ function planConfig(...args) {
 }
 
 function executable(name, env = process.env) {
-  const binary = process.platform === 'win32' ? name + '.exe' : name;
+  let candidates;
+  if (process.platform === 'win32') {
+    const exts = ['.exe'];
+    const raw = typeof (env.PATHEXT || env.Pathext) === 'string' && (env.PATHEXT || env.Pathext)
+      ? (env.PATHEXT || env.Pathext)
+      : '.EXE;.CMD;.BAT;.COM';
+    for (const part of raw.split(';')) {
+      const ext = part.trim().toLowerCase();
+      if (/^\.[a-z0-9]+$/.test(ext) && !exts.includes(ext)) exts.push(ext);
+    }
+    for (const ext of ['.cmd', '.bat', '.com']) if (!exts.includes(ext)) exts.push(ext);
+    candidates = exts.map(ext => name + ext);
+  } else {
+    candidates = [name];
+  }
   for (const entry of (env.PATH || env.Path || '').split(path.delimiter)) {
     const dir = entry.replace(/^"|"$/g, '');
     if (!path.isAbsolute(dir)) continue;
-    const file = path.join(dir, binary);
-    try {
-      fs.accessSync(file, fs.constants.X_OK);
-      if (fs.statSync(file).isFile()) return file;
-    } catch { /* try the next absolute PATH entry */ }
+    for (const binary of candidates) {
+      const file = path.join(dir, binary);
+      try {
+        fs.accessSync(file, fs.constants.X_OK);
+        if (fs.statSync(file).isFile()) return file;
+      } catch { /* try the next candidate or absolute PATH entry */ }
+    }
   }
   return undefined;
 }

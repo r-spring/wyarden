@@ -37,7 +37,9 @@ const MAX_CALLS = 200;          // calls (and subagents) remembered for one sess
 const BIG = 1 << 20;
 /* Keys only other agents' payloads have. Grok also sends `hook_event_name`, so the snake_case name
    alone does not prove the payload is Claude Code's (02 section 5). */
-const FOREIGN = ['hookEventName', 'sessionId', 'toolName', 'toolInput', 'toolUseId', 'conversationId', 'toolCall'];
+const FOREIGN = ['hookEventName', 'sessionId', 'toolName', 'toolInput', 'toolUseId', 'conversationId', 'toolCall',
+  'turn_id', 'mcp_context', 'prompt_response', 'timestamp'];
+const GEMINI_EVENTS = new Set(['BeforeTool', 'AfterTool', 'BeforeAgent', 'AfterAgent']);
 
 const CLASS_OF = new Map([
   ['Read', 'read'],
@@ -80,8 +82,10 @@ function isClaudePayload(payload) {
   if (!isObj(payload)) return false;
   try {
     for (const k of FOREIGN) if (hasOwn(payload, k)) return false;
-    return typeof own(payload, 'hook_event_name') === 'string' && !!own(payload, 'hook_event_name') &&
-      isSessionId(own(payload, 'session_id'));
+    if (own(payload, 'transcript_path') === null) return false;
+    const event = own(payload, 'hook_event_name');
+    if (GEMINI_EVENTS.has(event)) return false;
+    return typeof event === 'string' && !!event && isSessionId(own(payload, 'session_id'));
   } catch { return false; }
 }
 
