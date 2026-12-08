@@ -178,6 +178,12 @@
           "scope": "application",
           "markdownDescription": "A command of another extension that can show a session. When a double-click on an agent finds no terminal or tab for it, the window that owns the agent's folder runs this command with `{ agent, session, cwd, title?, pid? }`; the command answers `true` when it showed the session. Empty: no command is run."
         },
+        "wyardenMonitor.collectors.autoUpdate": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "After Wyarden is updated, bring its collectors up to date by itself: its own entries where they are already set up, and its collector command. It never adds a collector you have not set up with **Set Up Collectors…**. A notification says which files changed and what to restart. Codex still asks you to approve a changed command in `/hooks`."
+        },
         "wyardenMonitor.timestamps.style": {
           "type": "string",
           "enum": ["time-and-age", "time", "age", "off"],

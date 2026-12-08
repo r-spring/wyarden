@@ -168,6 +168,32 @@ function plan(provider, dirs, hub, bridge, mode) {
   return install.planProvider(provider, hub, dirs, { mode, commandFor: bridge.commandFor });
 }
 
+/**
+ * What Wyarden changes by itself after it is updated, with no review: its own entries where they are already set up
+ * but out of date ('stale', or 'partly' when a newer build collects one more event), and the collector command file
+ * when it is an earlier copy of ours. A profile with no entry of ours is never touched: adding a collector stays a
+ * reviewed step (Set Up Collectors…). The command file comes first, as in a reviewed set-up.
+ * @param {Record<string, string[]>} dirsBy each provider's profile folders
+ * @returns {Array<{ provider: string, change: any }>}
+ */
+function planUpdate(dirsBy, hub, bridge) {
+  /** @type {Array<{ provider: string, change: any }>} */
+  const todo = [];
+  for (const [provider, dirs] of Object.entries(dirsBy)) {
+    if (!providers[provider] || !dirs.length) continue;
+    let changes;
+    try { changes = plan(provider, dirs, hub, bridge, 'add'); } catch { continue; }
+    for (const change of changes) {
+      if (change.changed && !change.error && (change.state === 'stale' || change.state === 'partly')) todo.push({ provider, change });
+    }
+  }
+  const commands = todo.some(({ provider }) => providers[provider].command);
+  const file = install.planBridge(bridge.dir, bridge.file);
+  if (file.error) return todo.filter(({ provider }) => !providers[provider].command);
+  if (file.changed && (file.exists || commands)) todo.unshift({ provider: 'bridge', change: file });
+  return todo;
+}
+
 // Build the preview from the known collector entries. User values and operational tokens never enter the diff provider.
 function preview(provider, change, mode, bridge) {
   if (provider === 'bridge') return { before: '', after: change.after };
@@ -211,4 +237,4 @@ function ago(ms) {
   return s < 90 ? s + ' s' : s < 90 * 60 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h';
 }
 
-module.exports = { adapters, providers, planConfig, executable, bridgeFor, dirsFor, status, plan, preview, silent, ago };
+module.exports = { adapters, providers, planConfig, executable, bridgeFor, dirsFor, status, plan, planUpdate, preview, silent, ago };

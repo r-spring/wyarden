@@ -1181,3 +1181,26 @@ test('a collector file that differs from the shipped copy only in CRLF line ends
     assert.match(install.planBridge(dir, file).error, /differs from Wyarden/);
   });
 });
+
+test('the update after an install changes only what is already set up: stale entries and an earlier collector file', () => {
+  withRoot(root => {
+    const collectors = require('../lib/collectors.js');
+    const monitor = path.join(root, 'monitor'), file = path.join(monitor, 'collector-v2.js');
+    fs.mkdirSync(monitor, { mode: 0o700 });
+    const source = fs.readFileSync(require.resolve('../lib/hook-bridge.js'), 'utf8').replace(/\r\n/g, '\n');
+    fs.writeFileSync(file, source.replace(/\n/g, '\r\n'), { mode: 0o600 });
+    require('../lib/contract.js').protectMonitorFile(file);
+    const node = 'C:\\Program Files\\nodejs\\node.exe';
+    const bridge = { dir: monitor, file, node, commandFor: () => 'unused when argvFor gives a list', argvFor: (_p, event) => [node, file, 'claude', event] };
+    const [stale, none, current] = ['stale', 'none', 'current'].map(name => folder(root, name));
+    const first = parse(install.plan([stale], HUB, bridge)[0].after);
+    for (const groups of Object.values(first.hooks)) for (const g of groups) for (const h of g.hooks) h.timeout = 2;
+    put(stale, JSON.stringify(first, null, 2) + '\n');
+    put(current, install.plan([current], HUB, bridge)[0].after);
+    const todo = collectors.planUpdate({ claude: [stale, none, current] }, HUB, bridge);
+    assert.deepEqual(todo.map(item => [item.provider, item.change.dir === stale]), [['bridge', false], ['claude', true]]);
+    // With nothing of ours anywhere and no collector file, an update adds nothing.
+    fs.rmSync(file);
+    assert.deepEqual(collectors.planUpdate({ claude: [none] }, HUB, bridge), []);
+  });
+});

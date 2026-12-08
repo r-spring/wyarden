@@ -363,6 +363,42 @@ function activate(context) {
   context.subscriptions.push(vscode.commands.registerCommand('wyardenMonitor.setupCollectors', () => reviewCollectors('add')));
   context.subscriptions.push(vscode.commands.registerCommand('wyardenMonitor.removeCollectors', () => reviewCollectors('remove')));
 
+  // Once for each version, the first window that runs it brings Wyarden's own collector entries and command file up to
+  // date where they are already set up (collectors.planUpdate), so an update needs no Set Up Collectors….
+  const UPDATED_FOR = 'collectorsUpdatedFor';
+  async function updateCollectors() {
+    const version = String(context.extension?.packageJSON?.version || '');
+    if (!version || !context.globalState || context.globalState.get(UPDATED_FOR) === version) return;
+    await context.globalState.update(UPDATED_FOR, version);
+    if (!vscode.workspace.getConfiguration('wyardenMonitor').get('collectors.autoUpdate', true)) return;
+    const todo = collectors.planUpdate(Object.fromEntries(providerIds.map(p => [p, collectors.dirsFor(p)])), hub, bridge);
+    if (!todo.length) return;
+    const bridgeEdit = todo.find(item => item.provider === 'bridge');
+    const prepared = bridgeEdit && install.apply([bridgeEdit.change])[0];
+    const results = todo.map(({ provider, change }) => {
+      if (provider === 'bridge') return prepared;
+      if (collectors.providers[provider].command && prepared && !prepared.written) {
+        return { file: change.file, written: false, reason: 'the local collector command is unavailable' };
+      }
+      return install.apply([change])[0];
+    });
+    for (const r of results) log('collectors', (r.written ? 'updated ' : 'not updated ') + r.file + (r.written ? '' : ': ' + r.reason));
+    const done = results.filter(r => r.written).length;
+    await refreshCollectors();
+    if (!done) return;
+    const steps = [...new Set(todo.filter(item => item.provider !== 'bridge' && results[todo.indexOf(item)].written)
+      .map(item => collectors.providers[item.provider].restart))].join(' ');
+    // Not awaited: a set-up started while this notice is open must not wait for it.
+    void Promise.resolve(vscode.window.showInformationMessage('Wyarden 3D Monitor ' + version + ' updated its collectors in ' + done +
+      (done === 1 ? ' file.' : ' files.') + (steps ? ' ' + steps : '') + (done < results.length ? ' Some could not be updated: open Status.' : ''), 'Open Status'))
+      .then(answer => { if (answer === 'Open Status') return vscode.commands.executeCommand('wyardenMonitor.status'); });
+  }
+  const updateTimer = setTimeout(() => {
+    changing ??= updateCollectors().catch(error => log('collectors', 'update after install failed: ' + error.message))
+      .finally(() => { changing = undefined; });
+  }, 3000);
+  context.subscriptions.push({ dispose: () => clearTimeout(updateTimer) });
+
   /* ---------- status: the figures, for the owner ---------- */
 
   context.subscriptions.push(vscode.commands.registerCommand('wyardenMonitor.status', async () => {
