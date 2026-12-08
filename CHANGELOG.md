@@ -1,8 +1,13 @@
 # Wyarden changelog
 
-## 1.1.4
+## 1.1.5
 
 - **Antigravity subagents show under the agent that started them.** Antigravity keeps the parent's id out of what its hooks send, so each subagent an Antigravity conversation started showed as an agent of its own: one conversation with five subagents read as six agents. The hub now reads the subagent's own record, whose first step names the conversation that sent it, and shows it as a subagent of that agent. Its start waits up to 10 seconds for that record, which Antigravity writes a moment after the start. Each subagent's calls stay its own, though subagents number their steps alike. On Linux and macOS a running subagent can still show beside its caller, when its conversation file is held open.
+
+## 1.1.4
+
+- **Double-click shows a Codex chat that is not open in a tab.** A Codex thread that Codex's app server runs (the Codex panel, or the Codex CLI on its shared app server) now opens in Codex's own chat tab, in the window that owns its folder. Before this, on Windows, Wyarden found no process for it and only brought the window forward. A Codex CLI run in a terminal and a `codex exec` run are not opened this way.
+- **Double-click says why it only brought the window forward.** When a session has no terminal or chat to show (it runs in the background, such as a board's helper run, or it has ended), the window that comes forward now says so. Before this, it came forward silently, and whatever editor was open there looked like the session.
 
 ## 1.1.3
 

@@ -962,6 +962,56 @@ test('focus: a window asked by another shows the Codex tab only once its claim i
   }
 });
 
+/** A window that owns the thread's folder, has the Codex extension's editor unless `editor` is false, and no Codex tab. */
+async function runCodexEditor(t, { source = 'vscode', editor = true, claim } = {}) {
+  const vscode = fakeVscode({ terminals: [] });
+  if (editor) vscode.extensions = { all: [{ packageJSON: {} }, { packageJSON: { contributes: { customEditors: [{ viewType: 'chatgpt.conversationEditor' }] } } }] };
+  const opened = [];
+  const real = vscode.commands.executeCommand;
+  vscode.commands.executeCommand = async (name, ...args) => { if (name === 'vscode.openWith') opened.push([args[0].value, ...args.slice(1)]); return real(name, ...args); };
+  const file = path.join(temp(t), 'rollout.jsonl');
+  // The instructions come after the field, and name another source: only the field counts.
+  fs.writeFileSync(file, '{"timestamp":"2026-01-01T00:00:00.000Z","type":"session_meta","payload":{"id":"' + SID + '","thread_source":"user"' +
+    (source ? ',"source":"' + source + '"' : '') + ',"base_instructions":{"text":"\\"source\\":\\"vscode\\""}}}\n{"type":"turn_context"}\n');
+  const order = [];
+  const deps = { ...focusDeps({ answer: codexAnswer({ ownsWorkspace: true }), entry: null }), record: async (agent, id) => (agent === 'codex' && id === SID ? { file, format: 'codex' } : null), focusWindow: async () => { order.push('window'); } };
+  if (claim !== undefined) deps.claim = async () => { order.push('claim'); return claim; };
+  const outcome = await actions.focus(vscode, deps, CODEX);
+  return { outcome, opened, order, calls: vscode.calls };
+}
+
+test('focus: with no Codex tab open, the owning window opens an app server\'s thread in Codex\'s chat editor', async t => {
+  const got = await runCodexEditor(t);
+  assert.equal(got.outcome, 'panel');
+  assert.deepEqual(got.opened, [['openai-codex://route/local/' + SID, 'chatgpt.conversationEditor', { preview: false }]]);
+  assert.deepEqual(got.order, ['window'], 'the window comes forward first');
+  const asked = await runCodexEditor(t, { claim: true });
+  assert.equal(asked.outcome, 'panel');
+  assert.deepEqual(asked.order, ['claim', 'window'], 'a window asked by another opens it only once its claim is granted');
+  const refused = await runCodexEditor(t, { claim: false });
+  assert.equal(refused.outcome, 'nothing');
+  assert.deepEqual(refused.opened, []);
+});
+
+test('focus: a Codex CLI or exec run, a record with no source, or a window without Codex\'s editor opens nothing, and says why', async t => {
+  for (const over of [{ source: 'cli' }, { source: 'exec' }, { source: '' }, { editor: false }]) {
+    const got = await runCodexEditor(t, over);
+    assert.equal(got.outcome, 'workspace', JSON.stringify(over));
+    assert.deepEqual(got.opened, [], JSON.stringify(over));
+    assert.deepEqual(got.calls.filter(c => c[0] === 'showInformationMessage'), [['showInformationMessage',
+      '3D Monitor: this Codex session has no terminal or chat to show. It runs in the background, or it has ended, so only its folder\'s window was brought forward.']]);
+  }
+});
+
+test('focus: a window asked only to come forward says why the session itself is not shown, once', async () => {
+  const vscode = fakeVscode({ terminals: [] });
+  const deps = { ...focusDeps({ answer: codexAnswer({ agent: 'grok', ownsWorkspace: true }), entry: null }), workspaceOnly: true, claim: async () => true, focusWindow: async () => {} };
+  assert.equal(await actions.focus(vscode, deps, { action: 'focus', target: { class: 'agent', id: 'a:grok:' + SID } }), 'workspace');
+  assert.deepEqual(vscode.calls, [['showInformationMessage',
+    '3D Monitor: this Grok Build session has no terminal or chat to show. It runs in the background, or it has ended, so only its folder\'s window was brought forward.']]);
+  assert.deepEqual(deps.asked.session, [], 'no process is looked for');
+});
+
 test('focus: a session of any tool in another window\'s workspace is passed to that window first', async () => {
   for (const agent of ['claude', 'codex', 'grok', 'antigravity', 'gemini']) {
     const vscode = fakeVscode({ terminals: [] });
