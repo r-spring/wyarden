@@ -110,7 +110,8 @@ function bridgeFor(home) {
     // (measured on Windows, December 2026). The line has no quotes, so cmd, PowerShell and Git Bash all run it.
     if (plain === undefined) {
       const n = plainPath(/** @type {string} */ (node)), f = plainPath(file);
-      plain = n && f ? [n, f] : null;
+      // Only a line set-up will know again as its own: a short name such as COLLEC~1.JS, or a node.cmd shim, is not.
+      plain = n && f && C.isBridgeCommand([n, f, provider, event].join(' '), provider, event) ? [n, f] : null;
     }
     if (plain) return [...plain, provider, event].join(' ');
     if (!/^[a-z]:\\[a-z0-9_\\.-]+$/i.test(powershell) || !fs.existsSync(powershell)) return null;
