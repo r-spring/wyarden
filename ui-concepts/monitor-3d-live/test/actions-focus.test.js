@@ -76,6 +76,10 @@ const focusRequest = (agent = 'gemini', session = SID) => ({
   member: undefined
 });
 
+/** The message the owning window shows when only it, and not the session, could be brought forward. */
+const windowOnly = label => ['info', '3D Monitor: this ' + label + ' session has no terminal or chat to show. ' +
+  'It runs in the background, or it has ended, so only its folder\'s window was brought forward.'];
+
 /* ---------- unambiguous single-terminal fallback ---------- */
 
 test('focus fallback: matches a single unambiguous provider terminal with matching cwd for Gemini CLI, Grok Build, Antigravity, Codex, and Claude', async () => {
@@ -144,7 +148,7 @@ test('focus fallback: ignores non-matching provider words, non-file Uri schemes,
   vscode.window.terminals.push(null, { get name() { throw new Error('boom'); }, show() { throw new Error('nope'); } });
   const deps = makeDeps({ agent: 'antigravity', cwd: CWD });
   assert.equal(await actions.focus(vscode, deps, focusRequest('antigravity')), 'workspace');
-  assert.deepEqual(vscode.calls, []);
+  assert.deepEqual(vscode.calls, [windowOnly('Antigravity')], 'no terminal is shown, and the window says why');
 });
 
 test('focus fallback: respects claim protocol and never runs when another window owns the workspace', async () => {
@@ -199,7 +203,7 @@ test('focus fallback: refuses to guess when 2 or more terminals match and falls 
   });
   let deps = makeDeps({ agent: 'gemini' });
   assert.equal(await actions.focus(vscode, deps, focusRequest('gemini')), 'workspace');
-  assert.deepEqual(vscode.calls, [], 'neither ambiguous terminal is shown');
+  assert.deepEqual(vscode.calls, [windowOnly('Gemini CLI')], 'neither ambiguous terminal is shown, and the window says why');
   assert.deepEqual(deps.order, ['window']);
 
   // Root + subdir terminals both matching session cwd are also ambiguous -> fall through to showSessionCommand.
@@ -239,7 +243,7 @@ test('focus fallback: does not guess a terminal when process is proven stale, he
     tree: { chain: [PID, SHELL, HOST, 1], known: true, start: '133774000000010000', unit: 'filetime' }
   });
   assert.equal(await actions.focus(vscode, deps, focusRequest('claude')), 'workspace');
-  assert.deepEqual(vscode.calls, []);
+  assert.deepEqual(vscode.calls, [windowOnly('Claude Code')], 'stale: no terminal is shown, and the window says why');
 
   // Headless sdk-cli session.
   vscode = makeVscode({ terminals });
@@ -249,7 +253,7 @@ test('focus fallback: does not guess a terminal when process is proven stale, he
     tree: { chain: [PID, SHELL, HOST, 1], known: true, start: START, unit: 'filetime' }
   });
   assert.equal(await actions.focus(vscode, deps, focusRequest('claude')), 'workspace');
-  assert.deepEqual(vscode.calls, []);
+  assert.deepEqual(vscode.calls, [windowOnly('Claude Code')], 'headless: no terminal is shown, and the window says why');
 
   // Live CLI session whose process tree proves it runs under a different host PID.
   const forwarded = [];

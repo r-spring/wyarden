@@ -260,7 +260,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   assert.equal(C.relativeIn(project, opened[1]), 'src/a.js');
 
   // A double-click on the session. The hub knows it from the hook, but no session file in this home names it,
-  // so no process is known: the owner is told, nothing runs, and the process list is never read.
+  // so no process is known: the window comes forward and says why, nothing runs, and the process list is never read.
   const procs = require('../lib/procs.js'), realAncestors = procs.ancestors;
   let listed = 0;
   procs.ancestors = async () => { listed++; return { chain: [], known: false }; };
@@ -268,8 +268,11 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   let before = vscode.calls.length;
   panel.handlers.message({ v: 1, type: 'act', action: 'focus', target: { class: 'agent', id: 'a:claude:' + session } });
   const activateWindow = [['command', 'workbench.action.switchToMainWindow'], ['command', 'workbench.action.focusWindow']];
-  await until('activate the local workspace', () => vscode.calls.length >= before + activateWindow.length);
-  assert.deepEqual(vscode.calls.slice(before), activateWindow);
+  // Only the window comes forward, and it says why the session itself is not shown.
+  const windowOnly = label => [...activateWindow, ['info', '3D Monitor: this ' + label + ' session has no terminal or chat to show. ' +
+    'It runs in the background, or it has ended, so only its folder\'s window was brought forward.']];
+  await until('activate the local workspace', () => vscode.calls.length >= before + windowOnly('Claude Code').length);
+  assert.deepEqual(vscode.calls.slice(before), windowOnly('Claude Code'));
   assert.equal(listed, 0, 'the process list was not read');
   // A session the hub does not know.
   before = vscode.calls.length;
@@ -288,7 +291,7 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   panel.handlers.message({ v: 1, type: 'act', action: 'focus', target: { class: 'agent', id: 'a:claude:' + session } });
   await until('the in-this-window message', () => vscode.calls.length > before);
   await wait(50);
-  assert.deepEqual(vscode.calls.slice(before), activateWindow);
+  assert.deepEqual(vscode.calls.slice(before), windowOnly('Claude Code'));
   assert.deepEqual(walked, [process.pid], 'the pid from the session file');
   fs.rmSync(sessionPath);
   procs.ancestors = realAncestors;
@@ -464,9 +467,10 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
     const owner = provider === 'codex' ? vscode : peer;
     const otherWindow = provider === 'codex' ? peer : vscode;
     const before = owner.calls.length, otherBefore = otherWindow.calls.length;
+    const expected = windowOnly({ antigravity: 'Antigravity', codex: 'Codex', grok: 'Grok Build' }[provider]);
     act('focus', 'agent', 'a:' + provider + ':' + session);
-    await until('provider workspace activation', () => owner.calls.length >= before + activateWindow.length);
-    assert.deepEqual(owner.calls.slice(before), activateWindow);
+    await until('provider workspace activation', () => owner.calls.length >= before + expected.length);
+    assert.deepEqual(owner.calls.slice(before), expected);
     assert.equal(otherWindow.calls.length, otherBefore);
 
   }
