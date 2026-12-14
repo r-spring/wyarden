@@ -1,5 +1,10 @@
 # Wyarden changelog
 
+## 1.2.1
+
+- **No more false "Needs you" for Codex auto-review and stuck waits.** Codex fires its `PermissionRequest` hook before its automatic Guardian reviewer (`approvals_reviewer: "auto_review"` / `"guardian_subagent"`) evaluates the call; Wyarden now reads the session rollout's active `approvals_reviewer` (and skips `dontAsk` / `bypassPermissions` modes) so auto-reviewed approvals never move a working Codex session into **Needs you**. For human-reviewed approvals, Codex waits now tie to the open `PreToolUse` call ID so `PostToolUse` clears them even when `tool_input` differs, `review_only` `PreToolUse` hooks no longer open orphan calls, and follow-up turns without `UserPromptSubmit` close cleanly on `Stop`.
+- **Cleaner wait clearing across providers and hub handoffs.** Claude `Stop` and `StopFailure` now close any lingering permission or question wait, `turn.end` clears stale `agent.wait` metadata in the model, discovery-to-hook handoffs clear stale discovery waits once live hooks report activity, same-second `wait.end` events after a fresh `wait.start` are no longer dropped as duplicates, and idle Codex app-server threads ignore stale `activeFlags`.
+
 ## 1.2.0
 
 - **Sharper zoomed-out 3D models and high-DPI rendering.** Mesh edges, floors, grids, calls, plinths, and scenery now scale cleanly with camera zoom and display pixel ratio (down to ~1 physical pixel on 2x and 3x screens) instead of staying fixed at full thickness. Neon edge glow fades out when zoomed out so closely packed models no longer bleed into one another, state-badge discs and resource activity marks scale proportionally, and the canvas now tracks native `devicePixelRatio` up to 3x across monitor and zoom changes.
