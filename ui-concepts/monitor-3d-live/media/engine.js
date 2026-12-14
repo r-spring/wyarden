@@ -31,7 +31,7 @@
   const { ViewDrawRest } = inNode ? require('./engine-draw-rest.js') : root.MonitorEngineDrawRest;
   const { ViewInput } = inNode ? require('./engine-input.js') : root.MonitorEngineInput;
   const { DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, SCENERY, EMPTY_BOX, FLOORS, WORDS, PROVIDERS, TITLE_SHOWN, TITLE_RESTING, ZOOMED, modelName,
-    project, projectSpace, arch, hull, inHull, overlap, shapes, TOOL_KINDS, FILE_TYPES, FILE_ACTIVITY, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf } = G;
+    project, projectSpace, arch, hull, inHull, overlap, shapes, TOOL_KINDS, FILE_TYPES, FILE_ACTIVITY, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf, hairlineWidth, zoomLineWidth, glowStroke } = G;
   const { BACKDROP, strokes, seeded, backdropScene, compileBackdrop, GROUND, groundProblem, paintGround, groundColors } = B;
   const { CAPTION_FLOOR, luminance, contrast, captionColor, drawBadge, ICON, iconCamera, drawIcon, ViewNodes } = Nodes;
   const { spaceOf, spaceId, within, wordsOf, askSpace, compileScenery, basis, faceBasis, groups, spaceKit } = Space;
@@ -150,7 +150,7 @@
       this.canvas.width = Math.round(this.width * this.ratio); this.canvas.height = Math.round(this.height * this.ratio);
       this.redraw.request('size');
     }
-    resize() { const r = this.canvas.getBoundingClientRect(); this.setSize(r.width, r.height, Math.min(root.devicePixelRatio || 1, 2)); }
+    resize() { const r = this.canvas.getBoundingClientRect(); this.setSize(r.width, r.height, Math.min(root.devicePixelRatio || 1, 3)); }
   }
 
   /* The view's other jobs, each in a file of its own: the camera (engine-camera.js), what a node looks like
@@ -166,6 +166,6 @@
 
   const api = { View, Redraw, project, arch, hull, inHull, overlap, shapes, strokes, seeded, decor, BACKDROP, backdropScene, compileBackdrop, drawBadge, drawIcon,
     SCENERY, EMPTY_BOX, FLOORS, WORDS, spaceOf, spaceId, askSpace, compileScenery, basis, faceBasis, groups, spaceKit, projectSpace, wordsOf,
-    GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, luminance, contrast, captionColor, ICON, iconCamera, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, PROVIDERS, TOOL_KINDS, FILE_TYPES, FILE_ACTIVITY, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf, TITLE_SHOWN, TITLE_RESTING, ZOOMED, modelName };
+    GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, luminance, contrast, captionColor, ICON, iconCamera, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, PROVIDERS, TOOL_KINDS, FILE_TYPES, FILE_ACTIVITY, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf, TITLE_SHOWN, TITLE_RESTING, ZOOMED, modelName, hairlineWidth, zoomLineWidth, glowStroke };
   if (inNode) module.exports = api; else root.MonitorEngine = api;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -477,8 +477,9 @@ function MonitorPageInspector(P) {
   /* ---------- the inspector ---------- */
 
   function icon(key, color, size) {
-    const c = el('canvas'); c.width = c.height = size * 2; c.style.width = c.style.height = size + 'px';
-    const ctx = c.getContext('2d'); ctx.scale(2, 2);
+    const dpr = Math.min(Math.max(root.devicePixelRatio || 1, 2), 3);
+    const c = el('canvas'); c.width = c.height = Math.round(size * dpr); c.style.width = c.style.height = size + 'px';
+    const ctx = c.getContext('2d'); ctx.scale(dpr, dpr);
     E.drawIcon(ctx, P.applied, key, color, size);
     c.setAttribute('aria-hidden', 'true');
     return backed(c);
@@ -490,8 +491,9 @@ function MonitorPageInspector(P) {
     return c;
   }
   function badge(status, size) {
-    const c = el('canvas'), look = P.applied; c.width = c.height = size * 2; c.style.width = c.style.height = size + 'px';
-    const ctx = c.getContext('2d'); ctx.scale(2, 2);
+    const dpr = Math.min(Math.max(root.devicePixelRatio || 1, 2), 3);
+    const c = el('canvas'), look = P.applied; c.width = c.height = Math.round(size * dpr); c.style.width = c.style.height = size + 'px';
+    const ctx = c.getContext('2d'); ctx.scale(dpr, dpr);
     E.drawBadge(ctx, M.STATES[status].shape, size / 2, size / 2, size * .3, look.palette.state[status], K.swatchBack(look) || look.palette.panel);
     c.setAttribute('aria-hidden', 'true');
     return backed(c);

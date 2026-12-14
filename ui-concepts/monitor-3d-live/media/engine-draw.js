@@ -13,7 +13,7 @@
   const G = inNode ? require('./engine-geometry.js') : root.MonitorEngineGeometry;
   const B = inNode ? require('./engine-backdrop.js') : root.MonitorEngineBackdrop;
   const Space = inNode ? require('./engine-space.js') : root.MonitorEngineSpace;
-  const { TAU, NO_DASH, GLOW_MS, DOT_ROOM, ZOOMED, project, projectSpace, frameProjection, hull, overlap, captionScale } = G;
+  const { TAU, NO_DASH, GLOW_MS, DOT_ROOM, ZOOMED, project, projectSpace, frameProjection, hull, overlap, captionScale, zoomLineWidth } = G;
   const { backdropScene, compileBackdrop, paintGround, layerEnv, createLayer, backdropCacheKey } = B;
   const { faceBasis } = Space;
 
@@ -96,6 +96,7 @@
     drawScene(reasons) {
       if (this.look.space !== undefined) { const S = this.spaced(); if (S) return this.drawSpace(reasons, S); }      // a look with a space: drawSpace, below
       const started = this.redraw.now(), ctx = this.ctx, w = this.width, h = this.height, model = this.model, look = this.look, pal = look.palette, spread = this.spread;
+      const ratio = this.ratio, reference = Math.min(w, h) * 1.28 / this.camera.distance;
       const P = frameProjection(this.camera, w, h);
       const seg = (a, b) => { if (a && b) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } };
       const stroke = (color, alpha, width, dash) => { ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || NO_DASH); ctx.stroke(); };
@@ -117,7 +118,7 @@
         }
         ctx.beginPath();
         for (const t of tiles) for (let i = 0; i < 4; i++) seg(t[i], t[(i + 1) % 4]);
-        stroke(color, pal.floorLine, 1);
+        stroke(color, pal.floorLine, zoomLineWidth(1, reference, ratio));
         if (floor === 'mcp') {
           // Outer dashed boundary frame distinguishes the MCP dock from session floors.
           ctx.beginPath();
@@ -132,7 +133,7 @@
             ].map(P);
             for (let i = 0; i < 4; i++) seg(ring[i], ring[(i + 1) % 4]);
           }
-          stroke(color, pal.floorLine * .7, 1, [5, 4]);
+          stroke(color, pal.floorLine * .7, zoomLineWidth(.95, reference, ratio), [5, 4]);
         } else if (floor === 'tool') {
           // Corner-bracket ticks mark the Tool workbench floor.
           ctx.beginPath();
@@ -150,7 +151,7 @@
               seg(p0, P(step(a, next)));
             }
           }
-          stroke(color, Math.min(1, pal.floorLine * 1.4), 1.3);
+          stroke(color, Math.min(1, pal.floorLine * 1.4), zoomLineWidth(1.25, reference, ratio));
         }
         ctx.beginPath();                                   // the slot grid, faint
         for (const col of cols) {
@@ -158,7 +159,7 @@
           const o = origins.get(col), y = L.floorY(floor, spread, model), half = L.CELL / 2;
           for (const k of [-L.SLOT_PITCH / 2, L.SLOT_PITCH / 2]) { seg(P([o[0] + k, y, o[1] - half]), P([o[0] + k, y, o[1] + half])); seg(P([o[0] - half, y, o[1] + k]), P([o[0] + half, y, o[1] + k])); }
         }
-        stroke(color, pal.floorLine * .3, .6);
+        stroke(color, pal.floorLine * .3, zoomLineWidth(.6, reference, ratio, .85));
         const first = cols.find(col => L.floorsOf(col).includes(floor));
         let named = 0;
         if (floor === 'agent') {
@@ -182,7 +183,7 @@
         const top = L.tile(col, 'agent', spread, model), bottom = L.tile(col, 'resource', spread, model);
         for (let i = 0; i < 4; i++) seg(P(top[i]), P(bottom[i]));
       }
-      stroke(pal.line, pal.post, .7);
+      stroke(pal.line, pal.post, zoomLineWidth(.7, reference, ratio, .85));
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       const k = captionScale(look), px = size => size * k + 'px ';      // a look may raise the captions' size; everything of a caption grows with it
       const fit = (text, room) => {
@@ -256,7 +257,7 @@
           if (!q) { pen = false; continue; }
           if (pen) ctx.lineTo(q.x, q.y); else { ctx.moveTo(q.x, q.y); pen = true; }
         }
-        stroke(list[0].v.folderColor, .5, 1.5, [4, 3]);
+        stroke(list[0].v.folderColor, .5, zoomLineWidth(1.2, reference, ratio, .9), [4, 3]);
       }
       const middle = item => [item.base[0], item.base[1] + item.mesh.height * item.k / 2, item.base[2]];
       const portAt = (item, name) => {
@@ -268,7 +269,7 @@
 
       /* 3 to 6: calls, nodes, captions and what is left to do (drawRest). The selected node's column is read first. */
       const chosen = model.nodes.get(this.selected), near = chosen && chosen.col !== L.DOCK ? chosen.col : null;
-      this.drawRest(reasons, null, { started, P, vis, offscreen, placed, k, px, middle, portAt, reference: Math.min(w, h) * 1.28 / this.camera.distance,
+      this.drawRest(reasons, null, { started, P, vis, offscreen, placed, k, px, middle, portAt, reference,
         near: n => n.col === near, third: item => (item.n.cls === 'agent' ? 1 : item.n.slot % 3) });
     }
 
@@ -375,6 +376,7 @@
     drawBackdropOps(ctx, ops) {
       const look = this.look, c = this.camera, w = this.width, h = this.height, hw = w / 2, hh = h / 2, lens = Math.min(w, h) * 1.28;
       const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch), tx = c.target[0], ty = c.target[1], tz = c.target[2], far = c.distance;
+      const ref = lens / Math.max(1, far), ratio = this.ratio;
       for (const op of ops) {
         if (op.kind === 'text') {
           const q = project(op.at, c, w, h);
@@ -396,7 +398,7 @@
               if (pen) ctx.lineTo(sx, sy2); else { ctx.moveTo(sx, sy2); pen = true; }
             }
           }
-          ctx.globalAlpha = op.alpha; ctx.strokeStyle = op.color; ctx.lineWidth = op.width; ctx.setLineDash(op.dash); ctx.stroke();
+          ctx.globalAlpha = op.alpha; ctx.strokeStyle = op.color; ctx.lineWidth = zoomLineWidth(op.width, ref, ratio, .85); ctx.setLineDash(op.dash); ctx.stroke();
         } else {
           for (let at = 0; at < xyz.length; at += 3) {
             const x = xyz[at] - tx, y = xyz[at + 1] - ty, z = xyz[at + 2] - tz, rx = x * cy - z * sy, rz = x * sy + z * cy, depth = -y * sp + rz * cp + far;
@@ -514,6 +516,7 @@
       const look = this.look, c = this.camera, w = this.width, h = this.height, hw = w / 2, hh = h / 2, lens = Math.min(w, h) * 1.28 * (c.lens || 1);
       const cut = flat ? -Infinity : 20, still = lens / Math.max(1, c.distance);
       const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch), tx = c.target[0], ty = c.target[1], tz = c.target[2], far = c.distance;
+      const ref = still, ratio = this.ratio;
       const corner = new Float64Array(48);
       for (const op of ops) {
         if (op.kind === 'text') {
@@ -536,7 +539,7 @@
               if (pen) ctx.lineTo(sx, sy2); else { ctx.moveTo(sx, sy2); pen = true; }
             }
           }
-          ctx.globalAlpha = op.alpha; ctx.strokeStyle = op.color; ctx.lineWidth = op.width; ctx.setLineDash(op.dash); ctx.stroke();
+          ctx.globalAlpha = op.alpha; ctx.strokeStyle = op.color; ctx.lineWidth = zoomLineWidth(op.width, ref, ratio, .85); ctx.setLineDash(op.dash); ctx.stroke();
         } else if (op.kind === 'fill') {
           let at = 0;
           for (const points of op.runs) {

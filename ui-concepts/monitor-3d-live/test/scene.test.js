@@ -995,3 +995,57 @@ test('camera zoomToNode and zoomOut glide smoothly across floors, flat spaces an
     assert.equal(view.cameraAnim, null, look.id + ': manual orbit cancels zoom animation');
   }
 });
+
+test('visual acuity: lines thin cleanly with zoom and high-DPI ratio, glow fades when zoomed out, and resize tracks up to 3x DPR', () => {
+  // Hairline and zoom-aware stroke sizing helpers.
+  assert.ok(E.hairlineWidth(2) < E.hairlineWidth(1), '2x display allows a finer CSS hairline than 1x');
+  assert.ok(E.hairlineWidth(3) < E.hairlineWidth(2), '3x display allows a finer CSS hairline than 2x');
+  assert.ok(E.hairlineWidth(2) * 2 >= 1 && E.hairlineWidth(3) * 3 >= 1, 'HiDPI hairlines stay at least 1 physical pixel');
+  assert.equal(E.zoomLineWidth(1.15, 1.2, 2), 1.15, 'zoomed in keeps the look lineWidth');
+  assert.ok(E.zoomLineWidth(1.15, 0.25, 2) < 0.6, 'zoomed out thins edges on 2x displays');
+  assert.ok(E.zoomLineWidth(1.15, 0.25, 3) < E.zoomLineWidth(1.15, 0.25, 2), '3x renders thinner zoomed-out CSS lines than 2x');
+  assert.equal(E.glowStroke(0.55, 0.4), null, 'glow turns off when zoomed out to prevent color bleed');
+  const nearGlow = E.glowStroke(1.15, 1.1);
+  assert.ok(nearGlow && nearGlow.alpha > 0 && nearGlow.width > 1.15, 'glow remains present when zoomed in');
+
+  // Rendered scene: zooming out thins mesh edge strokes and drops glow halos; higher DPR produces even finer lines.
+  const model = M.create();
+  session(model, 'acuity-0001', { model: 'claude-opus-5-5', title: 'Acuity check' });
+  const sc = strokeScene(model, LOOKS.nexus);
+  const agentColor = LOOKS.nexus.palette.provider.claude;
+  const agentEdges = () => sc.strokes.filter(s => s.color === agentColor && s.alpha === 1 && s.lines >= 12);
+  const agentGlows = () => sc.strokes.filter(s => s.color === agentColor && s.alpha > 0 && s.alpha < .2 && s.lines >= 12);
+
+  sc.view.setSize(1280, 720, 2);
+  sc.view.camera.distance = 650;
+  sc.frame();
+  const nearW = agentEdges()[0].width;
+  assert.ok(agentGlows().length >= 1, 'zoomed-in NEXUS agent keeps its edge glow');
+
+  sc.view.camera.distance = 3600;
+  sc.frame();
+  const farW2x = agentEdges()[0].width;
+  assert.ok(farW2x < nearW * 0.6, 'zoomed-out agent edges thin sharply (' + farW2x + ' vs ' + nearW + ')');
+  assert.equal(agentGlows().length, 0, 'zoomed-out NEXUS drops glow halos so colors do not bleed');
+
+  sc.view.setSize(1280, 720, 3);
+  sc.frame();
+  const farW3x = agentEdges()[0].width;
+  assert.ok(farW3x < farW2x, '3x HiDPI renders thinner zoomed-out lines than 2x (' + farW3x + ' vs ' + farW2x + ')');
+
+  // resize() supports up to 3x native DPR instead of capping at 2x.
+  const prevDpr = globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio = 2.5;
+    sc.view.canvas.getBoundingClientRect = () => ({ width: 1000, height: 600 });
+    sc.view.resize();
+    assert.equal(sc.view.ratio, 2.5);
+    assert.equal(sc.view.canvas.width, 2500);
+    globalThis.devicePixelRatio = 4;
+    sc.view.resize();
+    assert.equal(sc.view.ratio, 3);
+  } finally {
+    if (prevDpr === undefined) delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio = prevDpr;
+  }
+});

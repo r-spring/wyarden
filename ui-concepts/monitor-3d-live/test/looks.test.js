@@ -814,9 +814,9 @@ function meshFillOf(palette, color, emphasis = 1) {
 test('the contract: an outline colour apart from the fill, faces, and a caption size', () => {
   const { view, drawn } = sceneIn(KNOBS), pal = KNOBS.palette;
   // Every mesh edge is stroked in the outline colour; the class's colour is the fill.
-  const edges = drawn.strokes.filter(s => s.color === pal.outline && s.width === KNOBS.lineWidth);
+  const edges = drawn.strokes.filter(s => s.color === pal.outline && s.alpha === 1 && s.width > 0 && s.width <= KNOBS.lineWidth);
   assert.ok(edges.length >= view.stats.nodes, 'each node\'s edges are in the outline colour: ' + edges.length);
-  assert.ok(!drawn.strokes.some(s => s.width === KNOBS.lineWidth && Object.values(pal.cls).includes(s.color) && s.alpha === 1 && s.dash.length === 0 && s.lines > 2), 'no mesh is outlined in its class\'s colour');
+  assert.ok(!drawn.strokes.some(s => s.width > 0 && s.width <= KNOBS.lineWidth && Object.values(pal.cls).includes(s.color) && s.alpha === 1 && s.dash.length === 0 && s.lines > 2), 'no mesh is outlined in its class\'s colour');
   const hasFill = cls => {
     const paint = meshFillOf(pal, pal.cls[cls]);
     return f => f.color === paint.color && f.alpha === paint.alpha;

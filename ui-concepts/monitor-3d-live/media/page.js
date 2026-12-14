@@ -348,8 +348,9 @@
 
   const countOf = {};
   function sample(draw) {
-    const c = el('canvas'); c.width = 68; c.height = 28; c.style.width = '34px'; c.style.height = '14px'; c.setAttribute('aria-hidden', 'true');
-    const ctx = c.getContext('2d'); ctx.scale(2, 2); ctx.lineCap = 'round'; draw(ctx);
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 2), 3);
+    const c = el('canvas'); c.width = Math.round(34 * dpr); c.height = Math.round(14 * dpr); c.style.width = '34px'; c.style.height = '14px'; c.setAttribute('aria-hidden', 'true');
+    const ctx = c.getContext('2d'); ctx.scale(dpr, dpr); ctx.lineCap = 'round'; draw(ctx);
     return backed(c);
   }
   function buildLegend() {
@@ -744,6 +745,15 @@
   countLegend(); renderInspector(); renderEmpty(); renderChips(); renderStatus(); renderFilters();
   keepClear();
   new ResizeObserver(() => { view.resize(); keepClear(); }).observe(canvas.parentElement);
+  // Moving between displays or zooming the editor can change devicePixelRatio without changing CSS size.
+  if (typeof window.matchMedia === 'function') {
+    const watchDpr = () => {
+      const mq = window.matchMedia('(resolution: ' + (window.devicePixelRatio || 1) + 'dppx)');
+      const onChange = () => { view.resize(); keepClear(); watchDpr(); };
+      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onChange, { once: true });
+    };
+    watchDpr();
+  }
   const clear = new ResizeObserver(keepClear);
   clear.observe(document.querySelector('.scopes'));
   clear.observe($('view-buttons'));        // its buttons can change width without a resize: a look's font that loads late

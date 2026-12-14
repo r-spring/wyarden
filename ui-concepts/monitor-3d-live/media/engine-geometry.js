@@ -345,8 +345,23 @@
   }
   /* How much larger than 10 px a look's captions are: look.captionSize is the resting caption's size, from 10 to 20. */
   const captionScale = look => Math.max(1, Math.min(2, (Number(look.captionSize) || 10) / 10));
+  /* Thinnest crisp stroke in CSS px for this display ratio: ~1.05 physical px on HiDPI (2x–3x), 0.65 px at 1x. */
+  const hairlineWidth = ratio => Math.max(0.35, Math.min(0.65, 1.05 / Math.max(1, Number(ratio) || 1)));
+  /* Scale a stroke width down cleanly as the camera zooms out, keeping razor-thin lines on high-DPI displays. */
+  function zoomLineWidth(base, scale, ratio, floorScale = 1) {
+    const w = Number.isFinite(base) && base > 0 ? base : 1;
+    const s = Number.isFinite(scale) && scale > 0 ? Math.min(1, scale) : 1;
+    const floor = Math.min(w, hairlineWidth(ratio) * floorScale);
+    return Math.max(floor, w * s);
+  }
+  /* Attenuate neon edge glow when zoomed out so closely packed models stay sharp and never bleed into neighbors. */
+  function glowStroke(edgeWidth, scale) {
+    const t = Math.max(0, Math.min(1, ((Number.isFinite(scale) ? scale : 0) - 0.52) / 0.55));
+    if (t <= 0) return null;
+    return { alpha: 0.14 * t, width: edgeWidth * (1.8 + 1.1 * t) };
+  }
 
   const api = { TAU, NO_DASH, DATA_GAP, GLOW_MS, DOT_ROOM, MIN_HIT, MAX_GROWTH, CAMERA, SCENERY, EMPTY_BOX, FLOORS, WORDS, PROVIDERS, TITLE_SHOWN, TITLE_RESTING, ZOOMED,
-    modelName, project, projectSpace, frameProjection, arch, hull, inHull, overlap, shapes, TOOL_KINDS, toolKind, FILE_TYPES, FILE_ACTIVITY, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf, lookMesh, filled, trace, captionScale };
+    modelName, project, projectSpace, frameProjection, arch, hull, inHull, overlap, shapes, TOOL_KINDS, toolKind, FILE_TYPES, FILE_ACTIVITY, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf, lookMesh, filled, trace, captionScale, hairlineWidth, zoomLineWidth, glowStroke };
   if (inNode) module.exports = api; else root.MonitorEngineGeometry = api;
 })(typeof window === 'undefined' ? globalThis : window);

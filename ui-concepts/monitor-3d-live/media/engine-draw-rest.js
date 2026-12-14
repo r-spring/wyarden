@@ -10,8 +10,8 @@
   const M = inNode ? require('./model.js') : root.MonitorModel;
   const G = inNode ? require('./engine-geometry.js') : root.MonitorEngineGeometry;
   const Nodes = inNode ? require('./engine-nodes.js') : root.MonitorEngineNodes;
-  const { TAU, NO_DASH, GLOW_MS, ZOOMED, TITLE_RESTING, FILE_ACTIVITY, arch, overlap, filled, trace } = G;
-  const { captionColor, nodeFill, badgeSize, BADGE_OUT, drawBadge, dotSprites, plinthRadiusOf, contextGauge } = Nodes;
+  const { TAU, NO_DASH, GLOW_MS, ZOOMED, TITLE_RESTING, FILE_ACTIVITY, arch, overlap, filled, trace, zoomLineWidth, glowStroke } = G;
+  const { captionColor, nodeFill, badgeSize, badgeDiscRadius, BADGE_OUT, drawBadge, dotSprites, plinthRadiusOf, contextGauge } = Nodes;
 
   const CULL_MARGIN = 120;
   const boxInView = (minX, minY, maxX, maxY, w, h, m = CULL_MARGIN) =>
@@ -49,7 +49,7 @@
   }
 
   /** Draw a clockwise context-pressure arc from 12 o'clock around the agent plinth / ring. */
-  function drawContextGauge(ctx, P, item, gauge, camera, middle, stroke) {
+  function drawContextGauge(ctx, P, item, gauge, camera, middle, stroke, ratio) {
     const r = (item.mesh.plinthRadius || plinthRadiusOf(item.mesh)) * item.k;
     const basis = gaugeBasis(item, camera, middle);
     const rx = r, ry = basis.flat ? Math.max(12, Math.min(r, item.mesh.height * item.k / 2 + 4.5)) : r;
@@ -69,11 +69,11 @@
       if (pen) { ctx.lineTo(q.x, q.y); segments++; }
       else { ctx.moveTo(q.x, q.y); pen = true; }
     }
-    if (segments > 0) stroke(gauge.color, gauge.alpha, gauge.width, NO_DASH);
+    if (segments > 0) stroke(gauge.color, gauge.alpha, zoomLineWidth(gauge.width, item.c.scale, ratio, gauge.urgent ? 1.45 : 1.05), NO_DASH);
   }
 
   /** Draw a concentric 3D docking ring plinth around an MCP server base. */
-  function drawMcpPlinth(ctx, P, item, camera, middle, stroke, color, active, lineWidth) {
+  function drawMcpPlinth(ctx, P, item, camera, middle, stroke, color, active, lineWidth, ratio) {
     const r = (item.mesh.plinthRadius || plinthRadiusOf(item.mesh)) * item.k * .92;
     const basis = gaugeBasis(item, camera, middle);
     const rx = r, ry = basis.flat ? Math.max(12, Math.min(r, item.mesh.height * item.k / 2 + 4)) : r;
@@ -94,13 +94,14 @@
       }
       if (segments > 0) stroke(color, alpha, width, dash);
     };
-    const w = Math.max(.9, (lineWidth || 1) * .85);
-    drawRing(1, active ? .82 : .42, w, active ? NO_DASH : [4, 4]);
-    if (active) drawRing(.74, .55, Math.max(.8, w * .8), NO_DASH);
+    const s = item.c.scale, w = zoomLineWidth((lineWidth || 1) * .8, s, ratio, .9);
+    const dashLen = Math.max(1.5, Math.min(4, 4 * s));
+    drawRing(1, active ? .82 : .42, w, active ? NO_DASH : [dashLen, dashLen]);
+    if (active && s >= .3) drawRing(.74, .55, zoomLineWidth(w * .8, s, ratio, .8), NO_DASH);
   }
 
   /** Draw four angular 3D corner bracket pads around a tool node base. */
-  function drawToolBrackets(ctx, P, item, camera, middle, stroke, color, active, lineWidth) {
+  function drawToolBrackets(ctx, P, item, camera, middle, stroke, color, active, lineWidth, ratio) {
     const s = (item.mesh.plinthRadius || plinthRadiusOf(item.mesh)) * item.k * .72;
     const arm = s * .38;
     const basis = gaugeBasis(item, camera, middle);
@@ -120,11 +121,11 @@
         if (corner && b) { ctx.moveTo(corner.x, corner.y); ctx.lineTo(b.x, b.y); segments++; }
       }
     }
-    if (segments > 0) stroke(color, active ? .82 : .42, Math.max(.9, (lineWidth || 1) * .85), NO_DASH);
+    if (segments > 0) stroke(color, active ? .82 : .42, zoomLineWidth((lineWidth || 1) * .8, item.c.scale, ratio, .9), NO_DASH);
   }
 
   /** Draw viewfinder corner brackets around the double-clicked inspected 3D asset. */
-  function drawInspectReticle(ctx, item, stroke, color) {
+  function drawInspectReticle(ctx, item, stroke, color, ratio) {
     const pad = 7, arm = Math.max(8, Math.min(16, (item.maxX - item.minX) * .3));
     const x0 = item.minX - pad, x1 = item.maxX + pad, y0 = item.minY - pad, y1 = item.maxY + pad;
     ctx.beginPath();
@@ -132,7 +133,7 @@
     ctx.moveTo(x1 - arm, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + arm);
     ctx.moveTo(x0, y1 - arm); ctx.lineTo(x0, y1); ctx.lineTo(x0 + arm, y1);
     ctx.moveTo(x1 - arm, y1); ctx.lineTo(x1, y1); ctx.lineTo(x1, y1 - arm);
-    stroke(color, .92, 1.8, NO_DASH);
+    stroke(color, .92, zoomLineWidth(1.8, item.c.scale, ratio, 1.4), NO_DASH);
   }
 
   class ViewDrawRest {
@@ -144,7 +145,7 @@
      */
     drawRest(reasons, S, f) {
       let ctx = this.ctx;          // the canvas, or with motion on the under layer until step 4 and the over layer from there
-      const w = this.width, h = this.height, model = this.model, look = this.look, pal = look.palette;
+      const w = this.width, h = this.height, ratio = this.ratio, model = this.model, look = this.look, pal = look.palette;
       const { started, P, vis, offscreen, placed, k, px, middle, portAt } = f;
       const seg = (a, b) => { if (a && b) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); } };
       const stroke = (color, alpha, width, dash) => { ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || NO_DASH); ctx.stroke(); };
@@ -161,7 +162,8 @@
         if (!a || !b || a === b) return;
         const color = pal.cls[link.kind === 'touch' ? 'resource' : link.kind];
         const dash = faded ? [2, 6] : link.kind === 'touch' ? (link.op === 'read' ? [5, 4] : link.op === 'search' ? [1, 4] : link.op === 'unknown' ? [7, 3, 1, 3] : NO_DASH) : NO_DASH;
-        const width = faded ? 1 : link.kind === 'touch' ? 1.5 : 1.9, pulse = faded ? undefined : this.pulses.get(link.id), moving = pulse !== undefined && now - pulse < GLOW_MS;
+        const width = faded ? 1 : link.kind === 'touch' ? 1.5 : 1.9, linkScale = (a.c.scale + b.c.scale) / 2;
+        const pulse = faded ? undefined : this.pulses.get(link.id), moving = pulse !== undefined && now - pulse < GLOW_MS;
         const route = S ? S.routeFor(link, a.rec, b.rec) : null;                              /* space: 6 */
         if (!faded) { links++; busy.add(a.n.id); busy.add(b.n.id); this.drawnLinks.push(link.id); }
         let mid = null, end, before, along = null;      // along(ms): where the pulse stands that long after it set out
@@ -180,7 +182,7 @@
           for (let i = 1; i <= steps; i++) seg(pts[i - 1], pts[i]);
           const half = Math.ceil(steps / 2);
           mid = pts[half - 1] && pts[half] ? { x: (pts[half - 1].x + pts[half].x) / 2, y: (pts[half - 1].y + pts[half].y) / 2 } : null;
-          stroke(color, faded ? .55 : .95, width, dash);
+          stroke(color, faded ? .55 : .95, zoomLineWidth(width, linkScale, ratio, faded ? .85 : 1.1), dash);
           end = pts[steps]; before = pts[steps - 1];
           if (moving) along = ms => P(curved ? arch(from, to, ms / GLOW_MS, lift) : from.map((value, i) => value + (to[i] - value) * ms / GLOW_MS));
         } else {
@@ -190,7 +192,7 @@
           ctx.beginPath();
           for (let i = 1; i < count; i++) seg(on[i - 1], on[i]);
           if (on[half - 1] && on[half]) mid = { x: (on[half - 1].x + on[half].x) / 2, y: (on[half - 1].y + on[half].y) / 2 };
-          stroke(color, faded ? .55 : .95, width * route.weight, dash);
+          stroke(color, faded ? .55 : .95, zoomLineWidth(width * route.weight, linkScale, ratio, faded ? .85 : Math.min(2, route.weight)), dash);
           end = on[count - 1]; before = on[count - 2];
           if (moving) {
             const far = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
@@ -209,9 +211,10 @@
         }
         if (!faded && link.kind === 'touch' && link.op === 'write' && end && before) {          // a write points at what it wrote
           const ang = Math.atan2(end.y - before.y, end.x - before.x), back = Math.min(14, Math.hypot(end.x - before.x, end.y - before.y) * .4);
+          const head = Math.max(3.5, Math.min(7, 2.5 + linkScale * 6));
           const tip = { x: end.x - Math.cos(ang) * back, y: end.y - Math.sin(ang) * back };
           ctx.setLineDash(NO_DASH); ctx.fillStyle = color; ctx.globalAlpha = 1; ctx.beginPath();
-          ctx.moveTo(tip.x, tip.y); ctx.lineTo(tip.x - Math.cos(ang - .5) * 7, tip.y - Math.sin(ang - .5) * 7); ctx.lineTo(tip.x - Math.cos(ang + .5) * 7, tip.y - Math.sin(ang + .5) * 7); ctx.closePath(); ctx.fill();
+          ctx.moveTo(tip.x, tip.y); ctx.lineTo(tip.x - Math.cos(ang - .5) * head, tip.y - Math.sin(ang - .5) * head); ctx.lineTo(tip.x - Math.cos(ang + .5) * head, tip.y - Math.sin(ang + .5) * head); ctx.closePath(); ctx.fill();
         }
         if (mid && faded && link.ok === false) drawBadge(ctx, 'cross', mid.x, mid.y, 4, pal.state.failed, pal.bg);
         if (mid && !faded && link.unclear) drawBadge(ctx, 'diamond', mid.x, mid.y, 4, pal.state.unclear, pal.bg);
@@ -235,14 +238,16 @@
           weight = route.weight;
         }
         if (!pointsInView(on, w, h)) continue;
+        const arcScale = (a.c.scale + b.c.scale) / 2;
         ctx.beginPath();
         for (let i = 1; i < on.length; i++) seg(on[i - 1], on[i]);
-        stroke(pal.clash, .8, 1.2 * weight, [6, 4]);
+        stroke(pal.clash, .8, zoomLineWidth(1.2 * weight, arcScale, ratio, .95), [6, 4]);
         const mid = route ? on[Math.floor((on.length - 1) / 2)] : on[7];
         if (mid) {
-          ctx.setLineDash(NO_DASH); ctx.globalAlpha = 1; ctx.fillStyle = pal.bg; ctx.strokeStyle = pal.clash; ctx.lineWidth = 1.2;
-          ctx.beginPath(); ctx.arc(mid.x, mid.y, 5.5, 0, TAU); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = pal.clash; ctx.font = 'bold 9px ' + look.font; ctx.textAlign = 'center'; ctx.fillText('!', mid.x, mid.y + 3.2);
+          const cr = Math.max(3.6, Math.min(5.5, 2.4 + arcScale * 5)), fontPx = Math.max(6.5, Math.round(cr * 1.65 * 2) / 2);
+          ctx.setLineDash(NO_DASH); ctx.globalAlpha = 1; ctx.fillStyle = pal.bg; ctx.strokeStyle = pal.clash; ctx.lineWidth = zoomLineWidth(1.2, arcScale, ratio, .95);
+          ctx.beginPath(); ctx.arc(mid.x, mid.y, cr, 0, TAU); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = pal.clash; ctx.font = 'bold ' + fontPx + 'px ' + look.font; ctx.textAlign = 'center'; ctx.fillText('!', mid.x, mid.y + cr * .58);
         }
       }
       if (this.motion) {
@@ -270,13 +275,14 @@
         this.hit.push({ id: n.id, hull: item.hull, x: item.c.x, y: item.c.y, depth: item.c.depth, base: item.base, minX: item.minX, maxX: item.maxX, minY: item.minY, maxY: item.maxY, scale: item.c.scale });
         if (!itemInView(item, w, h)) continue;
         const chosen = n.id === this.selected, hovered = n.id === this.hover, inspected = n.id === this.inspected, lit = !!S && S.lit.has(n.id);   /* space: 8 */
-        if (n.cls === 'mcp') drawMcpPlinth(ctx, P, item, this.camera, middle, stroke, v.color, n.open > 0 || chosen || hovered || inspected, look.lineWidth);
-        else if (n.cls === 'tool' && item.c.scale > .24) drawToolBrackets(ctx, P, item, this.camera, middle, stroke, v.color, n.open > 0 || chosen || hovered || inspected, look.lineWidth);
+        const s = item.c.scale;
+        if (n.cls === 'mcp') drawMcpPlinth(ctx, P, item, this.camera, middle, stroke, v.color, n.open > 0 || chosen || hovered || inspected, look.lineWidth, ratio);
+        else if (n.cls === 'tool' && s > .24) drawToolBrackets(ctx, P, item, this.camera, middle, stroke, v.color, n.open > 0 || chosen || hovered || inspected, look.lineWidth, ratio);
         if (v.elevate > 0 && item.foot) {
           const fPt = P(item.foot), bPt = P(item.base);
           if (fPt && bPt) {
             ctx.beginPath(); seg(fPt, bPt);
-            stroke(v.folderColor || v.color, .62, 1.2, NO_DASH);
+            stroke(v.folderColor || v.color, .62, zoomLineWidth(1.1, s, ratio, .9), NO_DASH);
           }
         }
         const bold = chosen || hovered || lit || inspected || v.activity === 'edit';
@@ -293,27 +299,34 @@
         }
         if (chosen || hovered) {
           if (item.mesh.faces || (!pal.solid && !opacity)) trace(ctx, [item.hull]);
-          stroke(pal.ink, chosen ? 1 : .6, chosen ? 2.6 : 1.4, chosen ? NO_DASH : [3, 3]);
+          const hoverDash = Math.max(1.5, Math.min(3, 3 * s));
+          stroke(pal.ink, chosen ? 1 : .6, chosen ? zoomLineWidth(2.4, s, ratio, 1.8) : zoomLineWidth(1.4, s, ratio, 1.1), chosen ? NO_DASH : [hoverDash, hoverDash]);
         }
-        if (n.file && !chosen && !hovered && !inspected && !item.mesh.faces && Math.max(item.maxX - item.minX, item.maxY - item.minY) < 10) {
-          // Interior edges merge at this size. Keep the hit area and the outer edge until zoom or focus brings the detail back.
+        const boxPx = Math.max(item.maxX - item.minX, item.maxY - item.minY);
+        const simple = !chosen && !hovered && !inspected && !item.mesh.faces && ((n.file && boxPx * ratio < 10) || (item.mesh.lines.length >= 24 && boxPx * ratio < 11));
+        if (simple) {
+          // Interior edges merge when the shape spans fewer than ~10 physical pixels. Keep the outer outline until zoom or focus brings the detail back.
           if (!pal.solid && !opacity) trace(ctx, [item.hull]);
         } else {
           ctx.beginPath();
           for (const [a, b] of item.mesh.lines) seg(item.pts[a], item.pts[b]);
         }
         // The edges: the class's colour, or the look's one outline colour (palette.outline) over a fill in the class's colour.
-        const dash = v.outline === 'dashed' ? [4, 4] : NO_DASH, edge = pal.outline || v.color;
-        if (look.glow) stroke(v.color, .16, look.lineWidth * 3.4, dash);
-        stroke(edge, 1, look.lineWidth * (chosen || lit || inspected ? 1.5 : 1), dash);
-        if (n.cls === 'resource' && v.folderColor && item.c.scale > .24) {
+        const dashUnit = Math.max(1.8, Math.min(4, 4 * s));
+        const dash = v.outline === 'dashed' ? [dashUnit, dashUnit] : NO_DASH, edge = pal.outline || v.color;
+        const focusEdge = chosen || lit || inspected;
+        const edgeW = zoomLineWidth(look.lineWidth * (focusEdge ? 1.5 : 1), s, ratio, focusEdge ? 1.35 : 1);
+        const glow = look.glow ? glowStroke(edgeW, s) : null;
+        if (glow) stroke(v.color, glow.alpha, glow.width, dash);
+        stroke(edge, 1, edgeW, dash);
+        if (n.cls === 'resource' && v.folderColor && s > .24) {
           // Folder identity accent: crisp horizontal base bar + subtle left spine stripe at closer zoom.
-          const barW = Math.max(1.8, Math.min(3.4, 2.2 * item.c.scale));
-          ctx.beginPath(); ctx.moveTo(item.minX + 1, item.maxY + 1.5); ctx.lineTo(item.maxX - 1, item.maxY + 1.5);
+          const barW = zoomLineWidth(2.2, s, ratio, 1.25), barY = item.maxY + Math.max(.8, Math.min(1.6, 2.5 * s));
+          ctx.beginPath(); ctx.moveTo(item.minX + 1, barY); ctx.lineTo(item.maxX - 1, barY);
           stroke(v.folderColor, .88, barW, NO_DASH);
-          if (item.c.scale > .45 && item.maxY - item.minY >= 12) {
+          if (s > .45 && item.maxY - item.minY >= 12) {
             ctx.beginPath(); ctx.moveTo(item.minX - 2, item.minY + 3); ctx.lineTo(item.minX - 2, item.maxY - 2);
-            stroke(v.folderColor, .82, 2, NO_DASH);
+            stroke(v.folderColor, .82, zoomLineWidth(1.8, s, ratio, 1.1), NO_DASH);
           }
         }
         if (n.cls === 'mcp') {                              // the server's tools are ports on its rim
@@ -322,42 +335,44 @@
             if (!at) break;
             const a = P(at[0]), b = P(at[1]);
             if (!a || !b) continue;
-            ctx.beginPath(); seg(a, b); stroke(edge, 1, look.lineWidth);
-            ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(2, 3.2 * b.scale + 1.2), 0, TAU);
-            ctx.globalAlpha = 1; ctx.fillStyle = port.open ? v.color : pal.bg; ctx.fill(); stroke(edge, 1, look.lineWidth);
+            const portW = zoomLineWidth(look.lineWidth, b.scale, ratio);
+            ctx.beginPath(); seg(a, b); stroke(edge, 1, portW);
+            ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(1, 2.8 * b.scale + .45), 0, TAU);
+            ctx.globalAlpha = 1; ctx.fillStyle = port.open ? v.color : pal.bg; ctx.fill(); stroke(edge, 1, portW);
           }
         }
-        if (n.cls === 'resource' && item.c.scale > .22) {   // read: hollow ring left; search: dot centre; edit: solid diamond right
-          const y = item.maxY + (v.folderColor ? 6.5 : 4.5), r = 2.6;
+        if (n.cls === 'resource' && s > .22) {   // read: hollow ring left; search: dot centre; edit: solid diamond right
+          const ms = Math.min(1, s / .72);
+          const y = item.maxY + (v.folderColor ? Math.max(2.6, 6.5 * ms) : Math.max(2, 4.5 * ms)), r = Math.max(1, 2.5 * ms), dx = Math.max(2.5, 5.5 * ms);
           const isFile = n.kind === 'file';
-          ctx.setLineDash(NO_DASH); ctx.globalAlpha = 1; ctx.lineWidth = 1.2;
+          ctx.setLineDash(NO_DASH); ctx.globalAlpha = 1; ctx.lineWidth = zoomLineWidth(1.1, s, ratio, .9);
           if (n.reads) {
             ctx.strokeStyle = isFile ? FILE_ACTIVITY.read.color : v.color;
-            ctx.beginPath(); ctx.arc(item.c.x - 5.5, y, r, 0, TAU); ctx.stroke();
+            ctx.beginPath(); ctx.arc(item.c.x - dx, y, r, 0, TAU); ctx.stroke();
           }
           if (n.searches) {
             ctx.fillStyle = isFile ? FILE_ACTIVITY.search.color : v.color;
-            ctx.beginPath(); ctx.arc(item.c.x, y, 1.8, 0, TAU); ctx.fill();
+            ctx.beginPath(); ctx.arc(item.c.x, y, Math.max(.8, 1.7 * ms), 0, TAU); ctx.fill();
           }
           if (n.writes) {
-            const wx = item.c.x + 5.5;
+            const wx = item.c.x + dx, dr = r + Math.max(.2, .4 * ms);
             ctx.fillStyle = isFile ? FILE_ACTIVITY.edit.color : v.color;
             ctx.beginPath();
-            ctx.moveTo(wx, y - r - .4); ctx.lineTo(wx + r + .4, y); ctx.lineTo(wx, y + r + .4); ctx.lineTo(wx - r - .4, y);
+            ctx.moveTo(wx, y - dr); ctx.lineTo(wx + dr, y); ctx.lineTo(wx, y + dr); ctx.lineTo(wx - dr, y);
             ctx.closePath(); ctx.fill();
           }
         }
-        if (inspected) drawInspectReticle(ctx, item, stroke, pal.ink);
+        if (inspected) drawInspectReticle(ctx, item, stroke, pal.ink, ratio);
         const gauge = contextGauge(n, pal, look.lineWidth);
-        if (gauge) drawContextGauge(ctx, P, item, gauge, this.camera, middle, stroke);
+        if (gauge) drawContextGauge(ctx, P, item, gauge, this.camera, middle, stroke, ratio);
         if (v.badge && n.status === 'failed' && (n.cls === 'tool' || n.cls === 'mcp')) {
           // A failed tool or server has its cross in its middle (owner, 2026-11-29), a little smaller than a mark beside.
-          drawBadge(ctx, v.badge, (item.minX + item.maxX) / 2, (item.minY + item.maxY) / 2, badgeSize(item.c.scale) * .8, pal.state.failed, pal.bg);
+          drawBadge(ctx, v.badge, (item.minX + item.maxX) / 2, (item.minY + item.maxY) / 2, badgeSize(s) * .8, pal.state.failed, pal.bg);
         } else if (v.badge) {
           // The mark stands clear of the shape, up and to the right. On the shape's corner its backdrop hid half of a small node.
-          const s = badgeSize(item.c.scale), out = (s + 2.5) * BADGE_OUT;
+          const bs = badgeSize(s), out = badgeDiscRadius(v.badge, bs) * BADGE_OUT;
           const x = item.maxX + out, y = item.minY - out, color = pal.state[n.status];
-          if (v.badge !== 'dot' || !quietDots?.draw(ctx, x, y, s, color)) drawBadge(ctx, v.badge, x, y, s, color, pal.bg);
+          if (v.badge !== 'dot' || !quietDots?.draw(ctx, x, y, bs, color)) drawBadge(ctx, v.badge, x, y, bs, color, pal.bg);
         }
       }
 
@@ -403,7 +418,7 @@
         // Four places to try, the side that f.third gives first (0 left, 2 right): a full cell, or a space's `side`, can be read.
         const at = (x, y) => ({ x, y, w: bw, h: bh, id: n.id });
         // A state mark takes room up and to the right of its shape (see where it is drawn): a caption there starts beyond it.
-        const mark = item.v.badge ? (badgeSize(s) + 2.5) * (1 + BADGE_OUT) : 0;
+        const mark = item.v.badge ? badgeDiscRadius(item.v.badge, badgeSize(s)) * (1 + BADGE_OUT) : 0;
         const below = at(item.c.x - bw / 2, item.maxY + marks), above = at(item.c.x - bw / 2, item.minY - bh - (mark ? mark + 2 : 4));
         const right = at(item.maxX + (mark ? mark + 3 : 5), item.c.y - bh / 2), left = at(item.minX - bw - 5, item.c.y - bh / 2);
         const third = f.third(item), tries = third === 0 ? [left, below, above, right] : third === 2 ? [right, below, above, left] : [below, above, right, left];   /* space: 10 */

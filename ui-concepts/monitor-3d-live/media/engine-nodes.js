@@ -75,26 +75,30 @@
     return pair[highlighted ? 1 : 0];
   }
 
-  /** How big a state mark is drawn beside a node at this scale, and how far out from the node's corner its centre stands (in mark radii). */
-  const badgeSize = scale => Math.max(4.5, Math.min(8, 3.5 + scale * 5));
+  /** How big a state mark is drawn beside a node at this scale, its backdrop disc radius, and how far out from the node's corner its centre stands (in disc radii). */
+  const BADGE_MIN = 2.5;
+  const badgeSize = scale => Math.max(2.6, Math.min(8, 1.5 + scale * 8.5));
+  const badgeDiscRadius = (shape, s) => (shape === 'dot'
+    ? s * .42 + Math.max(.9, Math.min(1.6, s * .28))
+    : s + Math.max(1, Math.min(2.5, s * .42)));
   const BADGE_OUT = .72;
   function drawBadge(ctx, shape, x, y, s, color, backdrop) {
     if (!shape) return;
     ctx.setLineDash(NO_DASH); ctx.globalAlpha = .92; ctx.fillStyle = backdrop;
-    ctx.beginPath(); ctx.arc(x, y, s + 2.5, 0, TAU); ctx.fill();
-    ctx.globalAlpha = 1; ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineWidth = Math.max(1.4, s * .28);
+    ctx.beginPath(); ctx.arc(x, y, badgeDiscRadius(shape, s), 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1; ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineWidth = Math.max(.75, s * .24);
     ctx.beginPath();
     if (shape === 'pyramid') { ctx.moveTo(x, y - s); ctx.lineTo(x + s, y + s * .8); ctx.lineTo(x - s, y + s * .8); ctx.closePath(); ctx.fill(); }
-    else if (shape === 'cross') { ctx.moveTo(x - s * .8, y - s * .8); ctx.lineTo(x + s * .8, y + s * .8); ctx.moveTo(x + s * .8, y - s * .8); ctx.lineTo(x - s * .8, y + s * .8); ctx.lineWidth = Math.max(2, s * .42); ctx.stroke(); }
+    else if (shape === 'cross') { ctx.moveTo(x - s * .8, y - s * .8); ctx.lineTo(x + s * .8, y + s * .8); ctx.moveTo(x + s * .8, y - s * .8); ctx.lineTo(x - s * .8, y + s * .8); ctx.lineWidth = Math.max(1.1, s * .36); ctx.stroke(); }
     else if (shape === 'globe') { ctx.arc(x, y, s * .9, 0, TAU); ctx.moveTo(x - s * .9, y); ctx.lineTo(x + s * .9, y); ctx.moveTo(x + s * .4, y); ctx.ellipse(x, y, s * .4, s * .9, 0, 0, TAU); ctx.stroke(); }
     else if (shape === 'diamond') { ctx.moveTo(x, y - s); ctx.lineTo(x + s * .8, y); ctx.lineTo(x, y + s); ctx.lineTo(x - s * .8, y); ctx.closePath(); ctx.fill(); }
     else if (shape === 'hourglass') { ctx.moveTo(x - s * .7, y - s * .9); ctx.lineTo(x + s * .7, y - s * .9); ctx.lineTo(x - s * .7, y + s * .9); ctx.lineTo(x + s * .7, y + s * .9); ctx.closePath(); ctx.stroke(); }
     else if (shape === 'dot') { ctx.arc(x, y, s * .42, 0, TAU); ctx.fill(); }
   }
   function dotSprites(palette, ratio) {
-    if (typeof root.OffscreenCanvas !== 'function' || !(ratio > 0 && ratio <= 3)) return null;
+    if (typeof root.OffscreenCanvas !== 'function' || !(ratio > 0 && ratio <= 4)) return null;
     // The quiet mark repeats on most nodes. Round radii to eighths of a CSS pixel in one strip per colour.
-    const cell = Math.ceil(24 * ratio), width = cell / ratio, count = 29;
+    const cell = Math.ceil(14 * ratio), width = cell / ratio, count = 45;
     const strips = new Map();
     return { palette, ratio, draw(ctx, x, y, radius, color) {
       let strip = strips.get(color);
@@ -104,10 +108,10 @@
         strip = { canvas, source, ready: new Uint8Array(count) };
         strips.set(color, strip);
       }
-      const slot = Math.round((radius - 4.5) * 8), offset = slot * cell;
+      const slot = Math.max(0, Math.min(count - 1, Math.round((radius - BADGE_MIN) * 8))), offset = slot * cell;
       if (!strip.ready[slot]) {
         strip.source.setTransform(ratio, 0, 0, ratio, offset, 0);
-        drawBadge(strip.source, 'dot', width / 2, width / 2, 4.5 + slot / 8, color, palette.bg);
+        drawBadge(strip.source, 'dot', width / 2, width / 2, BADGE_MIN + slot / 8, color, palette.bg);
         strip.ready[slot] = 1;
       }
       ctx.globalAlpha = 1;
@@ -293,6 +297,6 @@
     }
   }
 
-  const api = { CAPTION_FLOOR, CONTEXT_WARN, CONTEXT_URGENT, rgbOf, luminance, contrast, captionColor, nodeFill, badgeSize, BADGE_OUT, drawBadge, dotSprites, ICON, iconCamera, drawIcon, plinthRadiusOf, contextGauge, ViewNodes };
+  const api = { CAPTION_FLOOR, CONTEXT_WARN, CONTEXT_URGENT, rgbOf, luminance, contrast, captionColor, nodeFill, badgeSize, badgeDiscRadius, BADGE_OUT, drawBadge, dotSprites, ICON, iconCamera, drawIcon, plinthRadiusOf, contextGauge, ViewNodes };
   if (inNode) module.exports = api; else root.MonitorEngineNodes = api;
 })(typeof window === 'undefined' ? globalThis : window);
