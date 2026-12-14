@@ -1067,5 +1067,5 @@ test('Combo 1 (Active Front Row + Collapsible Folder Drawers): compacts large fi
   assert.equal(fanned.length, 6, 'all 6 archived src/api files fan out into the shelf');
   const shelfSc = scene(expanded, LOOKS.nexus);
   assert.ok(shelfSc.view.hit.some(h => h.id === collapsedId), 'expanded file is pickable in 3D');
-  assert.equal(shelfSc.drawn.rects.length, 1, 'expanded shelf draws zero extra fillRect plates');
+  assert.equal(shelfSc.drawn.rects.filter(r => r.w !== 1280 || r.h !== 720).length, 0, 'expanded shelf draws zero non-background fillRect plates');
 });
