@@ -1258,3 +1258,30 @@ test('module boundary: hub-alerts-state encapsulates alert tracking and hub-core
   assert.equal(hubCore.MAX_DUPES, 500);
   assert.equal(hubCore.MAX_TAILS, 24);
 });
+
+test('Discovery-to-hook handoff clears a stale discovery wait once live hooks report tool activity', () => {
+  const h = harness();
+  h.win('A', [P], 'all');
+  h.core.setLiveSessions([{ agent: 'codex', session: 'handoff', cwd: P, status: 'waiting', waitingFor: 'permission' }], h.clock.now(), 'codex');
+  assert.equal(h.core.models.get('all').nodes.get('a:codex:handoff').status, 'needs');
+  h.core.ingest({ agent: 'codex', session: 'handoff', cwd: P, events: [{ ev: 'tool.end', call: 'c1', tool: 'Bash', ok: true }] });
+  const node = h.core.models.get('all').nodes.get('a:codex:handoff');
+  assert.equal(node.status, 'idle');
+  assert.equal(node.wait, null);
+});
+
+test('Duplicates: a wait.end for a new wait.start in the same second is not dropped', () => {
+  const h = harness();
+  h.win('A', [P], 'all');
+  h.hook('s1', P, { ev: 'turn.start', turn: 't1' });
+  h.hook('s1', P, { ev: 'wait.start', why: 'permission' });
+  h.clock.add(100);
+  h.hook('s1', P, { ev: 'wait.end' });
+  h.clock.add(100);
+  h.hook('s1', P, { ev: 'wait.start', why: 'permission' });
+  h.clock.add(100);
+  h.hook('s1', P, { ev: 'wait.end' });
+  const node = h.core.models.get('all').nodes.get('a:claude:s1');
+  assert.equal(node.status, 'working');
+  assert.equal(node.wait, null);
+});

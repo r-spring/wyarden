@@ -10,7 +10,7 @@ const test = require('node:test');
 const contract = require('../lib/contract.js');
 const { createNormaliser } = require('../lib/normalise.js');
 const { startHub } = require('../lib/hub-server.js');
-const { createAdapter, configDirs, liveCodexSessions, codexTitles, planConfig, status, EVENTS } = require('../lib/providers/codex.js');
+const { createAdapter, configDirs, liveCodexSessions, codexTitles, planConfig, status, approvalsReviewer, EVENTS } = require('../lib/providers/codex.js');
 const { inspectCodexHooks } = require('../lib/providers/codex-app-server.js');
 
 const cwd = '/work/codex-fixture';
@@ -318,4 +318,55 @@ test('the setup preview says when Codex rewrites the rest of hooks.json in one i
   assert.match(collectors.preview('codex', change, 'add', bridge).after, /rewrites the rest of the file/);
   change.reformatted = false;
   assert.doesNotMatch(collectors.preview('codex', change, 'add', bridge).after, /rewrites/, 'and only then');
+});
+
+test('Codex PermissionRequest under auto_review, dontAsk, or bypassPermissions does not mark needs you', () => {
+  const auto = createNormaliser({ rootInfo: () => root, adapters: [createAdapter({ salt: 'fixture', reviewerOf: () => 'auto_review' })] });
+  assert.deepEqual(feed(auto, native('PermissionRequest', { tool_name: 'Bash', tool_input: { command: privateMarker } }), 1).events, []);
+  const user = createNormaliser({ rootInfo: () => root, adapters: [createAdapter({ salt: 'fixture', reviewerOf: () => 'user' })] });
+  assert.deepEqual(feed(user, native('PermissionRequest', { tool_name: 'Bash', tool_input: { command: privateMarker } }), 2).events.map(e => [e.ev, e.why]), [['wait.start', 'permission']]);
+  for (const mode of ['dontAsk', 'bypassPermissions']) {
+    const n = normaliser();
+    assert.deepEqual(feed(n, native('PermissionRequest', { permission_mode: mode, tool_name: 'Bash', tool_input: { command: privateMarker } }), 3).events, []);
+  }
+});
+
+test('Codex PermissionRequest clears on its open call PostToolUse even when tool_input differs, and review_only PreToolUse is ignored', () => {
+  const n = normaliser();
+  const reviewOnly = feed(n, tool('PreToolUse', 'Bash', 'review-1', { review_only: true }), 1);
+  assert.deepEqual(reviewOnly.events, []);
+  feed(n, tool('PreToolUse', 'Bash', 'exec-1', { tool_input: { command: 'raw-cmd' } }), 2);
+  const wait = feed(n, native('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'wrapped-cmd', workdir: cwd } }), 3);
+  assert.deepEqual(wait.events.map(e => [e.ev, e.why]), [['wait.start', 'permission']]);
+  const post = feed(n, tool('PostToolUse', 'Bash', 'exec-1', { tool_input: { command: 'raw-cmd' }, tool_response: '' }), 4);
+  assert.deepEqual(post.events.map(e => [e.ev, e.answer]), [['wait.end', 'allowed'], ['tool.end', undefined]]);
+});
+
+test('approvalsReviewer reads thread_settings_applied incrementally and stays inside Codex sessions', t => {
+  const home = temporaryHome(t);
+  const day = path.join(home, 'sessions', '2026', '12', '14');
+  fs.mkdirSync(day, { recursive: true });
+  const rollout = path.join(day, 'rollout-2026-12-14T00-00-00-' + session + '.jsonl');
+  const outside = path.join(home, 'outside.jsonl');
+  const setting = reviewer => JSON.stringify({ type: 'event_msg', payload: { type: 'thread_settings_applied', thread_settings: { approvals_reviewer: reviewer } } }) + '\n';
+  fs.writeFileSync(outside, setting('auto_review'));
+  fs.writeFileSync(rollout, setting('auto_review') + JSON.stringify({ type: 'event_msg', payload: { type: 'token_count' } }) + '\n');
+  const state = {};
+  assert.equal(approvalsReviewer(outside, session, {}, { dirs: [home] }), '', 'files outside sessions are never read');
+  assert.equal(approvalsReviewer(rollout, session, state, { dirs: [home] }), 'auto_review');
+  assert.equal(approvalsReviewer(rollout, session, state, { dirs: [home] }), 'auto_review');
+  fs.appendFileSync(rollout, setting('user'));
+  assert.equal(approvalsReviewer(rollout, session, state, { dirs: [home] }), 'user');
+  fs.appendFileSync(rollout, JSON.stringify({ type: 'response_item', payload: { type: 'reasoning' } }) + '\n');
+  assert.equal(approvalsReviewer(rollout, session, state, { dirs: [home] }), 'user');
+  fs.appendFileSync(rollout, setting('guardian_subagent'));
+  assert.equal(approvalsReviewer(rollout, session, state, { dirs: [home] }), 'guardian_subagent');
+});
+
+test('app-server fallback ignores stale activeFlags on idle threads', async () => {
+  const rows = await liveCodexSessions({ run: (_args, _options, read) => read(async (method, params) => {
+    if (method === 'thread/loaded/list') return { data: [session] };
+    return { thread: { id: params.threadId, cwd, status: { type: 'idle', activeFlags: ['waitingOnApproval'] } } };
+  }) });
+  assert.deepEqual(rows, [{ agent: 'codex', session, cwd, status: 'idle' }]);
 });

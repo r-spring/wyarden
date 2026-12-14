@@ -297,7 +297,7 @@
       if (e.ev === 'session.start') kept.start = e;
       else if (e.ev === 'session.info') kept.info = Object.assign({}, kept.info, e);
       else if (e.ev === 'wait.start' && e.why !== 'idle') kept.wait = e;
-      else if (e.ev === 'wait.end' || e.ev === 'turn.start') delete kept.wait;
+      else if (e.ev === 'wait.end' || e.ev === 'turn.start' || (e.ev === 'turn.end' && !e.asks)) delete kept.wait;
       this.overflow.set(key, kept);
       if (this.overflow.size > OVERFLOW_CAP) this.overflow.delete(this.overflow.keys().next().value);
     }
@@ -597,9 +597,9 @@
               const tool = this.links.get(call.links[0])?.what || call.port;
               this.endCall(s, { ...e, call: id, tool, ok: null, grade: 'derived' }, call.kind);
             }
-            if (agent.turn && agent.turn !== e.turn) break;
+            if (s.turnOpen && agent.turn && agent.turn !== e.turn) break;
           }
-          s.turnOpen = false; agent.outcome = e.outcome;
+          s.turnOpen = false; agent.outcome = e.outcome; agent.wait = null;
           if (e.outcome === 'failed') this.setStatus(agent, 'failed', e);
           else if (e.outcome === 'interrupted') this.setStatus(agent, 'unclear', e);
           else if (e.asks) { agent.wait = { why: 'question', tool: '', since: e.t, grade: 'derived' }; this.setStatus(agent, 'needs', e); }
@@ -611,7 +611,7 @@
           break;
         case 'wait.end':
           agent.wait = null; agent.answer = e.answer || '';
-          if (s.turnOpen) this.setStatus(agent, 'working', e); else if (agent.status === 'needs') this.setStatus(agent, 'idle', e);
+          if (s.turnOpen || s.calls.size > 0) this.setStatus(agent, 'working', e); else if (agent.status === 'needs') this.setStatus(agent, 'idle', e);
           break;
         case 'tool.start': this.openCall(s, e, 'tool', this.tool(s, e.tool, e)); break;
         case 'tool.end': this.endCall(s, e, 'tool'); break;

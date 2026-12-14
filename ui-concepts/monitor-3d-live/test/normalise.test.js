@@ -547,3 +547,20 @@ test('a transcript end marked lost gives a tool.end with ok null, which the mode
   const plain = n.feed({ ...base, tool_use_id: 'toolu_ok1', hook_event_name: 'PostToolUse', _wy: { src: 'transcript' } }, { t: 3000, source: 'transcript' });
   assert.equal(plain.events.find(e => e.ev === 'tool.end').ok, true, 'without the mark it is a success as before');
 });
+
+test('Stop and StopFailure clear any lingering permission or question wait before turn.end', () => {
+  const n = fresh();
+  n.feed(load('pre-bash'), { t: 1000 });
+  n.feed(load('permission-request'), { t: 1100 });
+  const stop = n.feed(Object.assign(load('stop'), { last_assistant_message: 'Done.' }), { t: 1200 });
+  assert.deepEqual(stop.events.map(e => [e.ev, e.why, e.answer, e.outcome]), [
+    ['wait.end', 'permission', 'unknown', undefined],
+    ['turn.end', undefined, undefined, 'done']
+  ]);
+  n.feed(load('pre-ask'), { t: 2000 });
+  const fail = n.feed(load('stop-failure'), { t: 2100 });
+  assert.deepEqual(fail.events.map(e => [e.ev, e.why, e.answer, e.outcome]), [
+    ['wait.end', 'question', 'unknown', undefined],
+    ['turn.end', undefined, undefined, 'failed']
+  ]);
+});

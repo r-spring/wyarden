@@ -173,3 +173,25 @@ test('Antigravity sessions with the same native step keep both drawable tool and
     assert.equal(loaded.nodes.get(expected[3][4]).open, 0);
   }
 });
+
+test('a Codex follow-up turn without UserPromptSubmit clears permission waits and closes cleanly on Stop', () => {
+  const send = fixture(), model = M.create();
+  const apply = e => send(model, 'codex', e);
+  apply(codex('UserPromptSubmit', 'turn-1'));
+  apply(codex('Stop', 'turn-1'));
+  assert.equal(agentOf(model).status, 'idle');
+  assert.equal(agentOf(model).turn, 'turn-1');
+  // Autonomous follow-up turn (e.g. turn_trigger: "goal") without UserPromptSubmit.
+  apply(shell('PreToolUse', 'turn-2', 'exec-1', { tool_input: { command: 'raw-cmd' } }));
+  apply(codex('PermissionRequest', 'turn-2', { tool_name: 'Bash', tool_input: { command: 'wrapped-cmd' } }));
+  assert.equal(agentOf(model).status, 'needs');
+  apply(shell('PostToolUse', 'turn-2', 'exec-1', { tool_input: { command: 'raw-cmd' }, tool_response: '' }));
+  assert.equal(agentOf(model).status, 'working');
+  assert.equal(agentOf(model).wait, null);
+  // Even if a wait remained when Stop arrives for turn-2, the previous finished turn-1 must not block turn-2 Stop.
+  apply(codex('PermissionRequest', 'turn-2', { tool_name: 'Bash', tool_input: { command: 'denied-cmd' } }));
+  assert.equal(agentOf(model).status, 'needs');
+  apply(codex('Stop', 'turn-2'));
+  assert.equal(agentOf(model).status, 'idle');
+  assert.equal(agentOf(model).wait, null);
+});

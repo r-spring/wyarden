@@ -209,7 +209,7 @@ function createNormaliser(options) {
     const endWait = (call, withTurn) => {
       const w = s.wait;
       if (!w) return null;
-      if (w.call && event !== 'UserPromptSubmit' && call !== w.call) return null;
+      if (w.call && event !== 'UserPromptSubmit' && event !== 'Stop' && event !== 'StopFailure' && call !== w.call) return null;
       s.wait = null;
       let answer = 'unknown';
       if (event === 'PermissionDenied') answer = 'refused';
@@ -253,6 +253,10 @@ function createNormaliser(options) {
       }
       case 'Stop':
       case 'StopFailure': {
+        if (s.wait) {
+          if (s.wait.why === 'idle') s.wait = null;
+          else { const done = endWait('', turn); if (done) events.push(done); }
+        }
         const e = base('turn.end', grade, src, false);
         e.outcome = event === 'Stop' ? 'done' : 'failed';
         const reply = own(payload, 'last_assistant_message');

@@ -302,6 +302,7 @@ function createHubCore(options = {}) {
     if (out.source === 'hook') { lastHookAt = t; hookAt[out.agent] = t; }
     if (!s) s = makeSession(out.agent, out.session, out.key, t);
     const moved = setCwd(s, out.cwd, out.root);
+    const handoffWaiting = out.source === 'hook' && !s.hookSeen && s.status === 'waiting';
     if (out.source === 'hook' && !s.hookSeen) { s.hookSeen = true; markWorkspaces(); }
     better(s, out.source);
     if ((moved || !s.owners.length) && s.cwdNorm) {
@@ -310,10 +311,20 @@ function createHubCore(options = {}) {
       // shortcut: that re-owns every session, O(sessions x folders), only when this one's owners change; split out a per-session step if it shows in a profile.
       if (!sameKeys(owners, s.owners)) { if (s.in.size) refreshWorkspaces(t); else { s.owners = owners; markWorkspaces(); } }
     }
-    for (const e of Array.isArray(out.events) ? out.events : []) {
+    const incoming = Array.isArray(out.events) ? out.events : [];
+    if (handoffWaiting) {
+      s.status = undefined; s.waitingFor = undefined;
+      const keepsOrClears = incoming.some(e => e && ['wait.start', 'wait.end', 'turn.start', 'session.end'].includes(e.ev));
+      const hasProgress = incoming.some(e => e && e.ev && e.ev !== 'session.info');
+      if (!keepsOrClears && hasProgress && s.in.size) {
+        hubEvent(s, t, 'wait.end', 'hub:hook-handoff', { answer: 'unknown' });
+      }
+    }
+    for (const e of incoming) {
       if (!e || typeof e !== 'object' || e.agent + ':' + e.session !== s.key) { counts.rejected++; continue; }
       try { Model.validate(e); } catch { counts.rejected++; continue; }
       if (seenBefore(s, e)) { counts.duplicates++; continue; }
+      if (e.ev === 'wait.start') s.dupes.delete('wait.end|' + Math.round(e.t / 1000));
       onEvent(s, e, t);
       if (!sessions.has(s.key)) break;
     }

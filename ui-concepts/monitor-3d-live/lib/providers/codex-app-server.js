@@ -172,7 +172,7 @@ async function liveCodexSessions({ executable, env = process.env, run = appServe
           !isAbsolute(thread.cwd) || thread.cwd !== cleanText(thread.cwd, MAX_PATH)) return [];
       const status = thread.status?.type;
       if (status !== 'idle' && status !== 'active') return [];
-      const flags = Array.isArray(thread.status.activeFlags) ? thread.status.activeFlags : [];
+      const flags = status === 'active' && Array.isArray(thread.status.activeFlags) ? thread.status.activeFlags : [];
       const permission = flags.includes('waitingOnApproval');
       const question = flags.includes('waitingOnUserInput');
       const title = typeof thread.name === 'string' ? cleanText(thread.name, 80) : '';
