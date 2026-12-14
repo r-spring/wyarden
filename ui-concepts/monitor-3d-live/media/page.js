@@ -127,7 +127,7 @@
   /* What the page's parts share (page-find.js, page-inspector.js, page-settings.js, page-chips.js). Each part is called
      once below, where its section stood, and what it gives back is added to P. A value this file sets again later (the
      model, the look applied, the themes, the timestamp settings) is read through P each time, so no part keeps an old one. */
-  const P = { $, el, plural, setText, state, feed, view, canvas, chips, SHIPPED, ELSEWHERE, select, setIsolated, collectorStep, refreshLook, editThemeFile,
+  const P = { $, el, plural, setText, state, feed, view, canvas, chips, SHIPPED, ELSEWHERE, select, act, reducedMotion, setIsolated, collectorStep, refreshLook, editThemeFile,
     togglePin, setFilters, resetFilters, isFiltered,
     get rawModel() { return model; },
     get model() { return shownModel; }, get applied() { return applied; },
@@ -141,6 +141,7 @@
     try { next = M.load(text); } catch (error) { model.counts.rejected++; view.dataChanged(); return; }
     const first = state.snapshots === 0, changed = scope !== state.scope;
     const iso = view.isolated, back = view.savedCamera;
+    if (changed && isAssetSurfaceOpen()) closeAssetSurface({ zoomOut: false });
     // The "needs you" memory is kept: a reconnect's snapshot must not announce every agent that was already waiting.
     model = next; state.scope = scope; state.snapshots++; state.memo = {};
     shownModel = buildShownModel();
@@ -234,6 +235,10 @@
   function select(id, from) {
     const n = id ? shownModel.nodes.get(id) : null, before = state.selected;
     state.selected = n ? id : '';
+    if (isAssetSurfaceOpen() && state.selected !== view.inspected) {
+      if (from === 'scene' && !state.selected) closeAssetSurface({ zoomOut: true, instant: reducedMotion });
+      else closeAssetSurface({ zoomOut: false, keepSaved: from === 'scene' });
+    }
     // A click in the scene gives the whole readout at once.
     if (state.selected !== before) state.expanded = from === 'scene' ? state.selected : '';
     state.owner = n ? (n.owner || '') : '';
@@ -276,7 +281,14 @@
     state.expanded = id;
     renderInspector();
     $('inspector').scrollIntoView({ block: 'nearest' });
-    if (node.cls === 'agent' || node.cls === 'subagent') act(id);
+    if (node.cls === 'agent' || node.cls === 'subagent') {
+      if (isAssetSurfaceOpen()) closeAssetSurface({ zoomOut: false });
+      act(id);
+      return;
+    }
+    view.zoomToNode(id, { instant: reducedMotion });
+    openAssetSurface(id);
+    $('live').textContent = 'Inspecting ' + N.line(node, shownModel) + '. Press Escape to zoom back out.';
   }
   function onKey(e) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) { if (state.selected) act(state.selected); return true; }
@@ -294,7 +306,11 @@
       return true;
     }
     if (e.key.toLowerCase() === 'i' && state.selected) { inspect(state.selected, 'keys'); return true; }
-    if (e.key === 'Escape') { if (view.isolated != null) setIsolated(false); else select('', 'keys'); return true; }
+    if (e.key === 'Escape') {
+      if (isAssetSurfaceOpen()) { closeAssetSurface({ zoomOut: true, instant: reducedMotion }); return true; }
+      if (view.isolated != null) setIsolated(false); else select('', 'keys');
+      return true;
+    }
     if (e.key === 'Enter') { setIsolated(view.isolated == null); return true; }
     // F and R hand the camera back to the page, as Frame all does, so new sessions are framed in again.
     // Either case: with Caps Lock on the key is "F" or "R".
@@ -305,6 +321,15 @@
   canvas.addEventListener('dblclick', e => {
     const r = canvas.getBoundingClientRect(), id = view.pick(e.clientX - r.left, e.clientY - r.top);
     if (id) inspect(id, 'scene');
+    else if (isAssetSurfaceOpen()) closeAssetSurface({ zoomOut: true, instant: reducedMotion });
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented || !isAssetSurfaceOpen()) return;
+    if (e.target && e.target.closest && e.target.closest('#asset-surface')) {
+      e.preventDefault();
+      closeAssetSurface({ zoomOut: true, instant: reducedMotion });
+      canvas.focus();
+    }
   });
 
   /* ---------- find a node by name: Ctrl+F, or / outside a text box (page-find.js) ---------- */
@@ -313,7 +338,7 @@
 
   /* ---------- the side panel: the inspector, its times and the selected session's thinking (page-inspector.js) ---------- */
 
-  const { renderInspector, followThinking, buildThinking, icon, badge, backed, toolName } = Object.assign(P, window.MonitorPageInspector(P));
+  const { renderInspector, followThinking, buildThinking, icon, badge, backed, toolName, openAssetSurface, closeAssetSurface, positionAssetSurface, isAssetSurfaceOpen } = Object.assign(P, window.MonitorPageInspector(P));
 
   /* ---------- the settings: the gear in the top right corner, after Motion (page-settings.js) ---------- */
 
@@ -353,6 +378,9 @@
     const tools = el('div', 'legend-grid');
     for (const [kind, k] of Object.entries(E.TOOL_KINDS)) tools.append(item(icon('tool.' + kind, k.color, 22), k.name));
     tools.append(item(icon('tool', pal.cls.tool, 22), 'Any other tool'));
+    const files = el('div', 'legend-grid');
+    for (const [act, a] of Object.entries(E.FILE_ACTIVITY || {})) files.append(item(icon('file.code', a.color, 22), a.name));
+    for (const [type, f] of Object.entries(E.FILE_TYPES || {})) files.append(item(icon('file.' + type, neutral, 22), f.name));
     const states = el('div', 'legend-grid');
     for (const key of Object.keys(M.STATES)) if (M.STATES[key].shape) states.append(item(badge(key, 18), M.STATES[key].name));
     const calls = el('div', 'legend-grid legend-wide');
@@ -360,15 +388,16 @@
       item(line(pal.cls.tool, []), 'Tool call, while it is open'),
       item(line(pal.cls.mcp, [], ctx => { ctx.beginPath(); ctx.arc(31, 7, 2.5, 0, 7); ctx.fill(); }), 'MCP call, to the tool’s port on the server'),
       item(line(pal.cls.resource, [5, 4], ctx => { ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(4, 7, 2.6, 0, 7); ctx.fillStyle = K.swatchBack(look) || pal.panel; ctx.fill(); ctx.stroke(); }), 'Read (dashed); a ring marks a resource that was read'),
-      item(line(pal.cls.resource, [], ctx => { ctx.beginPath(); ctx.moveTo(33, 7); ctx.lineTo(26, 3.5); ctx.lineTo(26, 10.5); ctx.closePath(); ctx.fill(); ctx.fillRect(1.4, 4.4, 5.2, 5.2); }), 'Write (solid, with a head); a square marks a resource that was written'),
+      item(line(pal.cls.resource, [], ctx => { ctx.beginPath(); ctx.moveTo(33, 7); ctx.lineTo(26, 3.5); ctx.lineTo(26, 10.5); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.moveTo(4, 4); ctx.lineTo(7, 7); ctx.lineTo(4, 10); ctx.lineTo(1, 7); ctx.closePath(); ctx.fill(); }), 'Write (solid, with a head); a diamond marks a file that was edited'),
       item(line(pal.cls.resource, [1, 4]), 'Search (dotted)'),
       item(line(pal.cls.tool, [2, 6]), 'A call that has just ended; a cross if it failed'),
       item(line(pal.clash, [6, 4], ctx => { ctx.font = 'bold 9px sans-serif'; ctx.fillText('!', 15, 6); }), 'Two agents wrote the same file'));
     body.replaceChildren(el('h3', '', 'Classes (files, URLs and context are resources)'), classes,
       ...(byProvider ? [el('h3', '', 'Providers (the colour of an agent and its subagents)'), providers] : []),
       el('h3', '', 'Tools (a shape and a colour for each kind of call)'), tools,
+      el('h3', '', 'Files (shape by type, colour by activity, stripe by folder)'), files,
       el('h3', '', 'States (a mark beside the shape; a failed tool has its cross inside)'), states, el('h3', '', 'Calls'), calls,
-      el('p', 'hint', 'A resource grows with the number of times it was touched. A dashed agent is a session that has ended; it leaves 20 seconds later. "exact" came from a hook; "derived" was read from a transcript or a session file.'));
+      el('p', 'hint', 'Files are ordered newest first. Double-click a resource to zoom in and inspect its diff or command on the asset (Esc zooms back out). A resource grows with the number of times it was touched. A dashed agent is a session that has ended; it leaves 20 seconds later.'));
     countLegend();
   }
   function countLegend() {
@@ -480,7 +509,8 @@
 
   function onFrame(stats, reasons) {
     if (reasons.has('data')) syncPanels();
-    if (reasons.has('input') || reasons.has('size')) save();        // the camera moves only by input
+    if (isAssetSurfaceOpen()) positionAssetSurface();
+    if (!view.cameraAnim && (reasons.has('input') || reasons.has('size'))) save();        // the camera moves only by input
   }
   /** Bring the inspector, the legend and the status announcements up to date. */
   function syncPanels() {
@@ -549,6 +579,7 @@
       the view has released Isolate and switched Separate off, and the camera goes to the new space's starting view.
       Not at start and not on a theme refresh (the look is the same one), nor between two looks of one space. */
   function newSpace() {
+    if (isAssetSurfaceOpen()) closeAssetSurface({ zoomOut: false });
     setSpread(false);
     $('isolate').setAttribute('aria-pressed', 'false');
     const n = shownModel.nodes.get(state.selected);
@@ -720,7 +751,7 @@
   feed.start();
 
   window.Monitor3D = {
-    view, feed, state, select, chooseLook, chooseTheme, togglePin, setFilters, resetFilters,
+    view, feed, state, select, inspect, openAssetSurface, closeAssetSurface, chooseLook, chooseTheme, togglePin, setFilters, resetFilters,
     filteredModel: (m = model, f = state.filters, p = state.pinned) => filterModel(m, f, p),
     get themes() { return themes; }, get model() { return shownModel; }, get rawModel() { return model; }, get times() { return times; }
   };      // for the measuring script and the tests

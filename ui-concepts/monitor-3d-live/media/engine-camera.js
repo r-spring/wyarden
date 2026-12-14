@@ -16,17 +16,153 @@
 
   class ViewCamera {
     /* ----- camera: moved by the owner only, never by data ----- */
+    cameraPose(cam = this.camera) {
+      const pose = { yaw: cam.yaw, pitch: cam.pitch, distance: cam.distance, target: cam.target.slice() };
+      if (cam.lens !== undefined) pose.lens = cam.lens;
+      return pose;
+    }
+    cancelCameraAnimation() {
+      this.cameraAnim = null;
+    }
+    animateCamera(to, opts = {}) {
+      this.cancelCameraAnimation();
+      const duration = opts.instant ? 0 : (Number.isFinite(opts.duration) ? Math.max(0, opts.duration) : 260);
+      const applyPose = pose => {
+        this.camera.yaw = pose.yaw;
+        this.camera.pitch = pose.pitch;
+        this.camera.distance = pose.distance;
+        this.camera.target = pose.target.slice();
+        if (pose.lens !== undefined) this.camera.lens = pose.lens;
+        else delete this.camera.lens;
+      };
+      if (duration <= 0) {
+        applyPose(to);
+        this.redraw.request('input');
+        if (typeof opts.onDone === 'function') opts.onDone();
+        return;
+      }
+      const from = this.cameraPose();
+      const start = this.redraw.now();
+      const dYaw = ((to.yaw - from.yaw) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
+      const dPitch = to.pitch - from.pitch;
+      const logDist = from.distance > 0 && to.distance > 0;
+      const logFromD = logDist ? Math.log(from.distance) : 0, logToD = logDist ? Math.log(to.distance) : 0;
+      const hasLens = from.lens !== undefined && to.lens !== undefined && from.lens > 0 && to.lens > 0;
+      const logFromL = hasLens ? Math.log(from.lens) : 0, logToL = hasLens ? Math.log(to.lens) : 0;
+      const token = {};
+      this.cameraAnim = token;
+      const step = () => {
+        if (this.cameraAnim !== token) return;
+        const t = Math.min(1, Math.max(0, (this.redraw.now() - start) / duration));
+        const ease = 1 - Math.pow(1 - t, 3);
+        this.camera.yaw = from.yaw + dYaw * ease;
+        this.camera.pitch = from.pitch + dPitch * ease;
+        this.camera.distance = logDist ? Math.exp(logFromD + (logToD - logFromD) * ease) : from.distance + (to.distance - from.distance) * ease;
+        this.camera.target = [
+          from.target[0] + (to.target[0] - from.target[0]) * ease,
+          from.target[1] + (to.target[1] - from.target[1]) * ease,
+          from.target[2] + (to.target[2] - from.target[2]) * ease
+        ];
+        if (hasLens) this.camera.lens = Math.exp(logFromL + (logToL - logFromL) * ease);
+        else if (to.lens !== undefined) this.camera.lens = to.lens;
+        if (t >= 1) {
+          applyPose(to);
+          this.cameraAnim = null;
+          this.redraw.request('input');
+          if (typeof opts.onDone === 'function') opts.onDone();
+          return;
+        }
+        this.redraw.request('input');
+        this.redraw.raf(step);
+      };
+      this.redraw.raf(step);
+    }
+    /** Screen-space box and centre of a currently projected node, or null if not drawn. */
+    nodeScreenBox(id) {
+      const h = this.hit.find(item => item.id === id);
+      if (!h) return null;
+      return { x: h.x, y: h.y, minX: h.minX, maxX: h.maxX, minY: h.minY, maxY: h.maxY, scale: h.scale };
+    }
+    /** World-space centre, height and radius of a standing node (floors or custom space), or null. */
+    nodeWorldCenter(id) {
+      const visId = this.model && typeof this.model.visibleId === 'function' ? this.model.visibleId(id) : id;
+      const n = visId ? this.model.nodes.get(visId) : null;
+      if (!n || n.folded) return null;
+      if (this.look.space !== undefined) {
+        const S = this.builtNow() || this.spaced();
+        if (S) {
+          const rec = S.nodes.get(n.id);
+          if (!rec) return null;
+          return { mid: rec.mid.slice(), height: rec.mesh.height * rec.k, radius: (rec.mesh.plinthRadius || 20) * rec.k, S };
+        }
+      }
+      const v = this.visual(n), mesh = this.meshFor(v.mesh), foot = L.position(n, this.spread, this.model);
+      const baseY = foot[1] + (v.elevate || 0), height = mesh.height * v.size, radius = (mesh.plinthRadius || 20) * v.size;
+      return { mid: [foot[0], baseY + height / 2, foot[2]], height, radius, S: null };
+    }
+    /** Close-up camera pose aimed directly at `id` for on-asset inspection. */
+    nodeFocusPose(id) {
+      const info = this.nodeWorldCenter(id);
+      if (!info) return null;
+      const c = this.camera, S = info.S, W = S ? S.camera : null;
+      if (W && W.wheel === 'widen') {
+        const dx = info.mid[0] - c.target[0], dy = info.mid[1] - c.target[1], dz = info.mid[2] - c.target[2];
+        const horiz = Math.hypot(dx, dz);
+        let yaw = horiz > 1e-6 ? Math.atan2(dx, dz) : c.yaw;
+        let pitch = (horiz > 1e-6 || Math.abs(dy) > 1e-6) ? Math.atan2(-dy, horiz) : c.pitch;
+        if (W.turn === 'locked') yaw = c.yaw;
+        else if (Array.isArray(W.turn)) yaw = within(yaw, W.turn);
+        if (W.tilt === 'locked') pitch = c.pitch;
+        else if (Array.isArray(W.tilt)) pitch = within(pitch, W.tilt);
+        const lens = within(Math.max(c.lens || 1, 2.8), W.lens);
+        return { yaw, pitch, distance: c.distance, target: c.target.slice(), lens };
+      }
+      const yaw = c.yaw;
+      const pitch = W ? c.pitch : Math.max(.18, Math.min(.55, c.pitch));
+      const baseDist = Math.max(185, Math.min(240, Math.max(info.height, info.radius * 2) * 5.2));
+      const distance = W && W.flat ? Math.max(240, Math.min(320, baseDist * 1.25)) : baseDist;
+      const pose = { yaw, pitch, distance, target: info.mid.slice() };
+      if (c.lens !== undefined) pose.lens = c.lens;
+      return pose;
+    }
+    /** Smoothly zoom right in on a node for on-asset inspection, saving the overview pose once. */
+    zoomToNode(id, opts = {}) {
+      const pose = this.nodeFocusPose(id);
+      if (!pose) return false;
+      if (!this.inspectSavedCamera) this.inspectSavedCamera = this.cameraPose();
+      this.inspected = id;
+      this.animateCamera(pose, { duration: opts.instant ? 0 : (opts.duration ?? 260), instant: opts.instant, onDone: opts.onDone });
+      return true;
+    }
+    /** Smoothly zoom back out to the pre-inspection camera pose. */
+    zoomOut(opts = {}) {
+      const back = this.inspectSavedCamera;
+      this.inspected = '';
+      this.inspectSavedCamera = null;
+      if (!back) {
+        this.cancelCameraAnimation();
+        this.redraw.request('input');
+        if (typeof opts.onDone === 'function') opts.onDone();
+        return false;
+      }
+      this.animateCamera(back, { duration: opts.instant ? 0 : (opts.duration ?? 240), instant: opts.instant, onDone: opts.onDone });
+      return true;
+    }
+
     orbit(yaw, pitch) {
+      this.cancelCameraAnimation();
       const W = this.activeWords(); if (W) return this.orbitBy(W, yaw, pitch);      // a space says how far its view turns
       this.camera.yaw += yaw; this.camera.pitch = Math.max(-.1, Math.min(1.5, this.camera.pitch + pitch)); this.redraw.request('input');
     }
     zoom(factor) {
+      this.cancelCameraAnimation();
       const W = this.activeWords(); if (W) return this.zoomBy(W, factor);           // and how near it comes
       this.camera.distance = Math.max(260, Math.min(14000, this.camera.distance * factor)); this.redraw.request('input');
     }
     /** Zoom toward the point under the pointer, as a map does (the owner, 30 November 2026): the picture grows round
         (x, y), so zooming in is also a way to reach any part of the scene. With no point, round the middle. */
     zoomAt(factor, x, y) {
+      this.cancelCameraAnimation();
       const c = this.camera, before = this.navigationDepth() / (c.lens || 1);
       // An eye inside a scene zooms with its lens. The other views dolly without changing the orbit target.
       if (this.activeWords()?.wheel === 'widen') this.zoom(factor);
@@ -37,6 +173,7 @@
       this.freePan((x - this.width / 2) * (1 - grew), (y - this.height / 2) * (1 - grew));
     }
     pan(dx, dy) {
+      this.cancelCameraAnimation();
       const W = this.activeWords(); if (W) return this.panBy(W, dx, dy);            // and its lens
       const k = this.camera.distance / (Math.min(this.width, this.height) * 1.28), c = this.camera;
       c.target[0] -= dx * k * Math.cos(c.yaw); c.target[2] += dx * k * Math.sin(c.yaw); c.target[1] += dy * k;
@@ -44,6 +181,7 @@
     }
     /** Fit the floors of the given columns (default: the columns in use) and the dock into the canvas. */
     frame(cols, withDock) {
+      this.cancelCameraAnimation();
       if (this.look.space !== undefined) { const S = this.spaced(); if (S) return this.fitSpace(S); }      // a space says its own box
       const b = L.bounds(cols || this.model.columnsInUse(), this.spread, withDock, this.model), c = this.camera, pad = Math.min(46, this.width * .06);
       c.target = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
@@ -59,6 +197,7 @@
       this.redraw.request('input');
     }
     resetCamera(cols) {
+      this.cancelCameraAnimation();
       if (this.look.space !== undefined) {
         const S = this.spaced();
         if (S) {
@@ -103,6 +242,7 @@
     }
     /** Show one session's column and the dock alone, framed on the column; `release` goes back to the camera as it was. */
     isolate(col) {
+      this.cancelCameraAnimation();
       if (this.isolated == null) {
         this.savedCamera = { yaw: this.camera.yaw, pitch: this.camera.pitch, distance: this.camera.distance, target: this.camera.target.slice() };
         if (this.camera.lens !== undefined) this.savedCamera.lens = this.camera.lens;
@@ -111,6 +251,7 @@
       this.isolated = col; this.frame([col], false);
     }
     release() {
+      this.cancelCameraAnimation();
       if (this.isolated == null) return false;
       this.isolated = null; this.camera = this.savedCamera; this.savedCamera = null; this.fitDistance = this.savedFit; this.redraw.request('input');
       return true;
@@ -201,6 +342,7 @@
     }
     /** A non-mouse drag of (dx, dy) pixels, with the look's alternate action when Shift is held. */
     dragBy(dx, dy, alt) {
+      this.cancelCameraAnimation();
       const W = this.activeWords();
       if (!W) { if (alt) this.pan(dx, dy); else this.orbit(dx * .006, dy * .005); return; }
       this.moveBy(W, alt ? W.altDrag : W.drag, dx, dy);
@@ -229,6 +371,7 @@
     }
     /** A camera key: Shift with an arrow, or + = -. With no words, today's keys to the digit. */
     keyStep(key) {
+      this.cancelCameraAnimation();
       const W = this.activeWords();
       if (!W) {
         if (key === 'ArrowLeft') this.orbit(-.1, 0); else if (key === 'ArrowRight') this.orbit(.1, 0); else if (key === 'ArrowUp') this.orbit(0, .08); else if (key === 'ArrowDown') this.orbit(0, -.08);
@@ -270,6 +413,7 @@
      * Right and forward are the screen's own directions (`faceBasis`); up is world up.
      */
     freeOrbit(yaw, pitch) {
+      this.cancelCameraAnimation();
       const c = this.camera;
       c.yaw += yaw;
       c.pitch = Math.max(-1.55, Math.min(1.55, c.pitch + pitch));
@@ -283,16 +427,19 @@
       return centre?.depth ?? Math.max(20, Math.hypot(...S.center.map((value, i) => value - c.target[i])));
     }
     freePan(dx, dy) {
+      this.cancelCameraAnimation();
       const c = this.camera, b = faceBasis(c), t = c.target;
       const k = this.navigationDepth() / (Math.min(this.width, this.height) * 1.28 * (c.lens || 1));
       for (let i = 0; i < 3; i++) t[i] += k * (-dx * b.r[i] + dy * b.u[i]);
       this.redraw.request('input');
     }
     freeZoom(factor) {
+      this.cancelCameraAnimation();
       this.camera.distance = Math.max(20, Math.min(100000, this.camera.distance * factor));
       this.redraw.request('input');
     }
     freeFly(right, up, forward) {
+      this.cancelCameraAnimation();
       const c = this.camera, b = faceBasis(c), k = this.navigationDepth() * 0.08, t = c.target;
       for (let i = 0; i < 3; i++) t[i] += k * (right * b.r[i] + forward * b.f[i]);
       t[1] += k * up;
@@ -304,6 +451,7 @@
      * list): never for one that comes from data. A look without a space, and the word 'none', move nothing.
      */
     focus(id) {
+      this.cancelCameraAnimation();
       if (this.look.space === undefined) return;
       const S = this.spaced();
       if (!S || S.camera.select === 'none') return;

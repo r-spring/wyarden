@@ -330,7 +330,7 @@ for (const id of BUILT) {
     const seen = new Map();
     for (const n of model.nodes.values()) {
       if (n.folded) continue;
-      const v = view.visual(n), key = v.mesh + (n.cls === 'agent' || n.cls === 'subagent' ? ' ' + view.providerOf(n) : '');
+      const v = view.visual(n), key = v.mesh + (n.cls === 'agent' || n.cls === 'subagent' ? ' ' + view.providerOf(n) : n.cls === 'resource' && v.activity ? ' ' + v.activity : '');
       if (!seen.has(key)) seen.set(key, { mesh: v.mesh, color: v.color, states: new Set() });
       const first = seen.get(key);
       assert.equal(v.color, first.color, id + ': ' + n.id + ' (' + n.status + ') has another colour than its class');
@@ -986,7 +986,12 @@ test('the contract: a caption in its node\'s colour: the first line at rest, nev
   assert.ok(by.agent.states.size >= 2, 'agents in ' + by.agent.states.size + ' states have the one colour: a state never colours a caption');
   assert.deepEqual([...by.tool.colors], [pal.caption], 'a tool\'s amber is under the floor: its caption keeps palette.caption');
   if (by.mcp) assert.deepEqual([...by.mcp.colors], [pal.cls.mcp]);
-  if (by.resource) assert.deepEqual([...by.resource.colors], [pal.cls.resource]);
+  for (const line of lines) {
+    const n = model.nodes.get(line.id);
+    if (n && n.cls === 'resource' && line.id !== FIXED.SELECTED) {
+      assert.equal(line.color, E.captionColor(pal, view.colorOf(n)), line.id + ' caption matches contrast-checked node colour');
+    }
+  }
   // The second line (the state's word) keeps palette.muted, and the workspace names on the tiles keep palette.caption.
   assert.ok(drawn.texts.some(t => t.color === pal.muted), 'a second line in palette.muted');
   for (const tile of view.tileLabels) assert.equal(drawn.texts.find(t => t.text === tile.text && Math.abs(t.x - (tile.x + 2)) < .01).color, pal.caption, 'a tile\'s name');
@@ -1103,6 +1108,8 @@ function coloursOf(look) {
   for (const key of TH.COLOURS) add(look.palette[key]);
   for (const key of TH.PAGE_COLOURS) add(look.page && look.page[key]);
   for (const kind of Object.values(E.TOOL_KINDS)) add(kind.color);
+  for (const act of Object.values(E.FILE_ACTIVITY)) add(act.color);
+  for (const c of E.FOLDER_COLORS) add(c);
   for (let i = 0; i < 12; i++) add(E.decor(look.palette, i));
   return out;
 }
@@ -1187,7 +1194,8 @@ for (const id of IDS) {
       assert.equal(look.glow, !!LOOKS[id].glow && theme.kind === 'dark', what + ': a glow on a dark theme only');
       const allowed = coloursOf(look), out = new Set();
       const tintColours = [...Object.values(look.palette.cls), ...Object.values(look.palette.provider || {}),
-        ...Object.values(E.TOOL_KINDS).map(kind => kind.color)];
+        ...Object.values(E.TOOL_KINDS).map(kind => kind.color),
+        ...Object.values(E.FILE_ACTIVITY).map(act => act.color)];
       const blended = new Set(tintColours.flatMap(color => [1, 2].map(emphasis => {
         const fill = meshFillOf(look.palette, color, emphasis);
         return fill.color.toLowerCase() + '|' + fill.alpha;

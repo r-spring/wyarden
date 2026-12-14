@@ -10,7 +10,7 @@
   const M = inNode ? require('./model.js') : root.MonitorModel;
   const G = inNode ? require('./engine-geometry.js') : root.MonitorEngineGeometry;
   const Nodes = inNode ? require('./engine-nodes.js') : root.MonitorEngineNodes;
-  const { TAU, NO_DASH, GLOW_MS, ZOOMED, TITLE_RESTING, arch, overlap, filled, trace } = G;
+  const { TAU, NO_DASH, GLOW_MS, ZOOMED, TITLE_RESTING, FILE_ACTIVITY, arch, overlap, filled, trace } = G;
   const { captionColor, nodeFill, badgeSize, BADGE_OUT, drawBadge, dotSprites, plinthRadiusOf, contextGauge } = Nodes;
 
   const CULL_MARGIN = 120;
@@ -70,6 +70,69 @@
       else { ctx.moveTo(q.x, q.y); pen = true; }
     }
     if (segments > 0) stroke(gauge.color, gauge.alpha, gauge.width, NO_DASH);
+  }
+
+  /** Draw a concentric 3D docking ring plinth around an MCP server base. */
+  function drawMcpPlinth(ctx, P, item, camera, middle, stroke, color, active, lineWidth) {
+    const r = (item.mesh.plinthRadius || plinthRadiusOf(item.mesh)) * item.k * .92;
+    const basis = gaugeBasis(item, camera, middle);
+    const rx = r, ry = basis.flat ? Math.max(12, Math.min(r, item.mesh.height * item.k / 2 + 4)) : r;
+    const drawRing = (scale, alpha, width, dash) => {
+      ctx.beginPath();
+      let pen = false, segments = 0;
+      const steps = 20;
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * TAU, u = Math.cos(a) * rx * scale, v = Math.sin(a) * ry * scale;
+        const q = P([
+          basis.center[0] + u * basis.right[0] + v * basis.forward[0],
+          basis.center[1] + u * basis.right[1] + v * basis.forward[1],
+          basis.center[2] + u * basis.right[2] + v * basis.forward[2]
+        ]);
+        if (!q) { pen = false; continue; }
+        if (pen) { ctx.lineTo(q.x, q.y); segments++; }
+        else { ctx.moveTo(q.x, q.y); pen = true; }
+      }
+      if (segments > 0) stroke(color, alpha, width, dash);
+    };
+    const w = Math.max(.9, (lineWidth || 1) * .85);
+    drawRing(1, active ? .82 : .42, w, active ? NO_DASH : [4, 4]);
+    if (active) drawRing(.74, .55, Math.max(.8, w * .8), NO_DASH);
+  }
+
+  /** Draw four angular 3D corner bracket pads around a tool node base. */
+  function drawToolBrackets(ctx, P, item, camera, middle, stroke, color, active, lineWidth) {
+    const s = (item.mesh.plinthRadius || plinthRadiusOf(item.mesh)) * item.k * .72;
+    const arm = s * .38;
+    const basis = gaugeBasis(item, camera, middle);
+    const sy = basis.flat ? Math.max(10, Math.min(s, item.mesh.height * item.k / 2 + 3)) : s;
+    const army = sy * .38;
+    const pt = (u, v) => P([
+      basis.center[0] + u * basis.right[0] + v * basis.forward[0],
+      basis.center[1] + u * basis.right[1] + v * basis.forward[1],
+      basis.center[2] + u * basis.right[2] + v * basis.forward[2]
+    ]);
+    ctx.beginPath();
+    let segments = 0;
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const corner = pt(sx * s, sz * sy), a = pt(sx * (s - arm), sz * sy), b = pt(sx * s, sz * (sy - army));
+        if (corner && a) { ctx.moveTo(a.x, a.y); ctx.lineTo(corner.x, corner.y); segments++; }
+        if (corner && b) { ctx.moveTo(corner.x, corner.y); ctx.lineTo(b.x, b.y); segments++; }
+      }
+    }
+    if (segments > 0) stroke(color, active ? .82 : .42, Math.max(.9, (lineWidth || 1) * .85), NO_DASH);
+  }
+
+  /** Draw viewfinder corner brackets around the double-clicked inspected 3D asset. */
+  function drawInspectReticle(ctx, item, stroke, color) {
+    const pad = 7, arm = Math.max(8, Math.min(16, (item.maxX - item.minX) * .3));
+    const x0 = item.minX - pad, x1 = item.maxX + pad, y0 = item.minY - pad, y1 = item.maxY + pad;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 + arm); ctx.lineTo(x0, y0); ctx.lineTo(x0 + arm, y0);
+    ctx.moveTo(x1 - arm, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + arm);
+    ctx.moveTo(x0, y1 - arm); ctx.lineTo(x0, y1); ctx.lineTo(x0 + arm, y1);
+    ctx.moveTo(x1 - arm, y1); ctx.lineTo(x1, y1); ctx.lineTo(x1, y1 - arm);
+    stroke(color, .92, 1.8, NO_DASH);
   }
 
   class ViewDrawRest {
@@ -204,14 +267,24 @@
       this.hit = [];
       for (const item of order) {
         const n = item.n, v = item.v;
-        this.hit.push({ id: n.id, hull: item.hull, x: item.c.x, y: item.c.y, depth: item.c.depth, base: item.base });
+        this.hit.push({ id: n.id, hull: item.hull, x: item.c.x, y: item.c.y, depth: item.c.depth, base: item.base, minX: item.minX, maxX: item.maxX, minY: item.minY, maxY: item.maxY, scale: item.c.scale });
         if (!itemInView(item, w, h)) continue;
-        const chosen = n.id === this.selected, hovered = n.id === this.hover, lit = !!S && S.lit.has(n.id);   /* space: 8 */
-        const opacity = Math.min(1, pal.fill * (chosen || hovered || lit ? 2 : 1));
+        const chosen = n.id === this.selected, hovered = n.id === this.hover, inspected = n.id === this.inspected, lit = !!S && S.lit.has(n.id);   /* space: 8 */
+        if (n.cls === 'mcp') drawMcpPlinth(ctx, P, item, this.camera, middle, stroke, v.color, n.open > 0 || chosen || hovered || inspected, look.lineWidth);
+        else if (n.cls === 'tool' && item.c.scale > .24) drawToolBrackets(ctx, P, item, this.camera, middle, stroke, v.color, n.open > 0 || chosen || hovered || inspected, look.lineWidth);
+        if (v.elevate > 0 && item.foot) {
+          const fPt = P(item.foot), bPt = P(item.base);
+          if (fPt && bPt) {
+            ctx.beginPath(); seg(fPt, bPt);
+            stroke(v.folderColor || v.color, .62, 1.2, NO_DASH);
+          }
+        }
+        const bold = chosen || hovered || lit || inspected || v.activity === 'edit';
+        const opacity = Math.min(1, pal.fill * (bold ? 2 : 1));
         const faces = filled(item.mesh, item.pts, item.hull);
         if (faces.length && (pal.solid || opacity)) {
           trace(ctx, faces);
-          const composite = nodeFill(pal, v.color, chosen || hovered || lit);
+          const composite = nodeFill(pal, v.color, bold);
           if (composite) { ctx.globalAlpha = composite.alpha; ctx.fillStyle = composite.color; ctx.fill(); }
           else {
             if (pal.solid) { ctx.globalAlpha = pal.solid; ctx.fillStyle = pal.bg; ctx.fill(); }
@@ -222,7 +295,7 @@
           if (item.mesh.faces || (!pal.solid && !opacity)) trace(ctx, [item.hull]);
           stroke(pal.ink, chosen ? 1 : .6, chosen ? 2.6 : 1.4, chosen ? NO_DASH : [3, 3]);
         }
-        if (n.file && !chosen && !hovered && !item.mesh.faces && Math.max(item.maxX - item.minX, item.maxY - item.minY) < 10) {
+        if (n.file && !chosen && !hovered && !inspected && !item.mesh.faces && Math.max(item.maxX - item.minX, item.maxY - item.minY) < 10) {
           // Interior edges merge at this size. Keep the hit area and the outer edge until zoom or focus brings the detail back.
           if (!pal.solid && !opacity) trace(ctx, [item.hull]);
         } else {
@@ -232,7 +305,17 @@
         // The edges: the class's colour, or the look's one outline colour (palette.outline) over a fill in the class's colour.
         const dash = v.outline === 'dashed' ? [4, 4] : NO_DASH, edge = pal.outline || v.color;
         if (look.glow) stroke(v.color, .16, look.lineWidth * 3.4, dash);
-        stroke(edge, 1, look.lineWidth * (chosen || lit ? 1.5 : 1), dash);
+        stroke(edge, 1, look.lineWidth * (chosen || lit || inspected ? 1.5 : 1), dash);
+        if (n.cls === 'resource' && v.folderColor && item.c.scale > .24) {
+          // Folder identity accent: crisp horizontal base bar + subtle left spine stripe at closer zoom.
+          const barW = Math.max(1.8, Math.min(3.4, 2.2 * item.c.scale));
+          ctx.beginPath(); ctx.moveTo(item.minX + 1, item.maxY + 1.5); ctx.lineTo(item.maxX - 1, item.maxY + 1.5);
+          stroke(v.folderColor, .88, barW, NO_DASH);
+          if (item.c.scale > .45 && item.maxY - item.minY >= 12) {
+            ctx.beginPath(); ctx.moveTo(item.minX - 2, item.minY + 3); ctx.lineTo(item.minX - 2, item.maxY - 2);
+            stroke(v.folderColor, .82, 2, NO_DASH);
+          }
+        }
         if (n.cls === 'mcp') {                              // the server's tools are ports on its rim
           for (const [name, port] of n.ports) {
             const at = portAt(item, name);
@@ -244,12 +327,27 @@
             ctx.globalAlpha = 1; ctx.fillStyle = port.open ? v.color : pal.bg; ctx.fill(); stroke(edge, 1, look.lineWidth);
           }
         }
-        if (n.cls === 'resource' && item.c.scale > .22) {   // read: a hollow ring on the left; write: a solid square on the right
-          const y = item.maxY + 4.5, r = 2.6;
-          ctx.setLineDash(NO_DASH); ctx.globalAlpha = 1; ctx.lineWidth = 1.2; ctx.strokeStyle = v.color; ctx.fillStyle = v.color;
-          if (n.reads) { ctx.beginPath(); ctx.arc(item.c.x - 5, y, r, 0, TAU); ctx.stroke(); }
-          if (n.writes) ctx.fillRect(item.c.x + 5 - r, y - r, r * 2, r * 2);
+        if (n.cls === 'resource' && item.c.scale > .22) {   // read: hollow ring left; search: dot centre; edit: solid diamond right
+          const y = item.maxY + (v.folderColor ? 6.5 : 4.5), r = 2.6;
+          const isFile = n.kind === 'file';
+          ctx.setLineDash(NO_DASH); ctx.globalAlpha = 1; ctx.lineWidth = 1.2;
+          if (n.reads) {
+            ctx.strokeStyle = isFile ? FILE_ACTIVITY.read.color : v.color;
+            ctx.beginPath(); ctx.arc(item.c.x - 5.5, y, r, 0, TAU); ctx.stroke();
+          }
+          if (n.searches) {
+            ctx.fillStyle = isFile ? FILE_ACTIVITY.search.color : v.color;
+            ctx.beginPath(); ctx.arc(item.c.x, y, 1.8, 0, TAU); ctx.fill();
+          }
+          if (n.writes) {
+            const wx = item.c.x + 5.5;
+            ctx.fillStyle = isFile ? FILE_ACTIVITY.edit.color : v.color;
+            ctx.beginPath();
+            ctx.moveTo(wx, y - r - .4); ctx.lineTo(wx + r + .4, y); ctx.lineTo(wx, y + r + .4); ctx.lineTo(wx - r - .4, y);
+            ctx.closePath(); ctx.fill();
+          }
         }
+        if (inspected) drawInspectReticle(ctx, item, stroke, pal.ink);
         const gauge = contextGauge(n, pal, look.lineWidth);
         if (gauge) drawContextGauge(ctx, P, item, gauge, this.camera, middle, stroke);
         if (v.badge && n.status === 'failed' && (n.cls === 'tool' || n.cls === 'mcp')) {

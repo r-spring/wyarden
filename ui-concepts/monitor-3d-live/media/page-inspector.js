@@ -460,7 +460,8 @@ function MonitorPageInspector(P) {
   const K = root.MonitorLookRegistry || nodeK;      // looks.js: the list of looks, what a look may set on the page, the switchers
   const { $, el, plural, setText, state, feed, view, collectorStep } = P;
   const callReadout = { context: '', choice: '', key: '', request: 0, pending: false, details: {} };
-  const fileReadout = { context: '', revision: 0, request: 0, panel: null };
+  const fileReadout = { context: '', revision: 0, request: 0, panel: null, edits: undefined, loading: false };
+  const assetSurface = { id: '', editIndex: 0, el: null };
   const contextPeaks = new Map();
   const SESSION_PAGE = 30;                 // show older recorded entries on request, keeping live redraws small
   /* `content` is the newest part of the session's record, which the host keeps current. `earlier` is the parts before it,
@@ -534,7 +535,8 @@ function MonitorPageInspector(P) {
       // WARNING: large patches keep their exact text without per-line DOM highlighting.
       if (text.length > 65536) diff.textContent = text;
       else for (const line of text.split(/(?<=\n)/)) {
-        diff.append(el('span', line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '', line));
+        const cls = line.startsWith('@@') ? 'hunk' : line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '';
+        diff.append(el('span', cls, line));
       }
       section.append(diff);
     } else if (['code', 'add', 'remove'].includes(kind)) {
@@ -581,7 +583,11 @@ function MonitorPageInspector(P) {
     fileReadout.revision = revision;
     // A file outside the workspace has its edit history too, when the hub kept its whole path (node.whole).
     const nameOnly = !!node?.outside && !node.whole;
-    if (changed) fileReadout.panel = node ? renderFileHistory(undefined, nameOnly) : null;
+    if (changed) {
+      fileReadout.edits = undefined;
+      fileReadout.panel = node ? renderFileHistory(undefined, nameOnly) : null;
+    }
+    fileReadout.loading = !!(node && !nameOnly);
     const request = ++fileReadout.request;
     feed.post(node && !nameOnly ? { type: 'file-history', target: node.id, request } : { type: 'file-history', target: null });
   }
@@ -589,6 +595,8 @@ function MonitorPageInspector(P) {
   feed.onFileHistory = message => {
     if (!fileReadout.context || message.request !== fileReadout.request ||
         (message.edits !== null && !Array.isArray(message.edits))) return;
+    fileReadout.edits = message.edits;
+    fileReadout.loading = false;
     fileReadout.panel = renderFileHistory(message.edits);
     renderInspector();
   };
@@ -788,8 +796,298 @@ function MonitorPageInspector(P) {
     renderInspector();
   };
 
+  /* ---------- on-asset 3D inspection surface (loaded only on double-click during zoom-in) ---------- */
+
+  function ensureAssetSurface() {
+    if (assetSurface.el) return assetSurface.el;
+    const stage = P.canvas?.parentElement || document.querySelector('.stage');
+    if (!stage) return null;
+    const surface = el('section', 'asset-surface');
+    surface.id = 'asset-surface';
+    surface.hidden = true;
+    surface.setAttribute('aria-label', 'Inspected 3D resource details');
+    surface.addEventListener('wheel', e => e.stopPropagation(), { passive: true });
+    surface.addEventListener('pointerdown', e => e.stopPropagation());
+    surface.addEventListener('dblclick', e => e.stopPropagation());
+    stage.append(surface);
+    assetSurface.el = surface;
+    return surface;
+  }
+
+  function isAssetSurfaceOpen() {
+    return !!(assetSurface.id && assetSurface.el && !assetSurface.el.hidden);
+  }
+
+  function closeAssetSurface(opts = {}) {
+    const wasOpen = !!assetSurface.id;
+    assetSurface.id = '';
+    assetSurface.editIndex = 0;
+    if (assetSurface.el) {
+      assetSurface.el.hidden = true;
+      assetSurface.el.replaceChildren();
+      delete assetSurface.el.dataset.assetId;
+      delete assetSurface.el.dataset.assetKind;
+      delete assetSurface.el.dataset.loading;
+    }
+    if (opts.zoomOut !== false) {
+      view.zoomOut({ instant: !!opts.instant });
+    } else if (wasOpen || view.inspected) {
+      view.setInspected('');
+      if (!opts.keepSaved) view.inspectSavedCamera = null;
+    }
+  }
+
+  function positionAssetSurface() {
+    const surface = assetSurface.el;
+    if (!surface || surface.hidden || !assetSurface.id) return;
+    const stage = surface.parentElement;
+    if (!stage) return;
+    const stageW = stage.clientWidth || view.width || 640;
+    const stageH = stage.clientHeight || view.height || 480;
+    const box = typeof view.nodeScreenBox === 'function' ? view.nodeScreenBox(assetSurface.id) : null;
+    const panelW = surface.offsetWidth || Math.min(430, stageW - 24);
+    const panelH = surface.offsetHeight || 220;
+    const cx = box ? box.x : stageW / 2;
+    const cy = box ? box.y : stageH / 2;
+    const left = Math.round(Math.max(10, Math.min(stageW - panelW - 10, cx - panelW / 2)));
+    const top = Math.round(Math.max(40, Math.min(stageH - panelH - 10, cy - panelH * .42)));
+    surface.style.left = left + 'px';
+    surface.style.top = top + 'px';
+  }
+
+  function surfaceButton(label, key, action, title) {
+    const button = el('button', 'asset-surface-btn', label);
+    button.type = 'button';
+    button.dataset.surfaceControl = key;
+    if (title) button.title = title;
+    button.addEventListener('click', action);
+    return button;
+  }
+
+  function renderAssetSurface() {
+    if (!assetSurface.id) return;
+    const surface = ensureAssetSurface();
+    if (!surface) return;
+    const n = P.model.nodes.get(assetSurface.id);
+    if (!n || n.folded) { closeAssetSurface({ zoomOut: false }); return; }
+
+    const d = N.describe(n, P.model, true);
+    const v = view.visual(n);
+    const replay = document.documentElement.dataset.replay === 'on';
+    const accent = v.folderColor || v.color || 'var(--accent)';
+
+    surface.hidden = false;
+    surface.dataset.assetId = n.id;
+    surface.dataset.assetKind = n.cls === 'resource' ? (n.file ? 'file' : n.kind) : n.cls;
+    surface.style.setProperty('--asset-accent', accent);
+    surface.style.setProperty('--asset-color', v.color || accent);
+
+    const header = el('header', 'asset-surface-head');
+    const titleWrap = el('div', 'asset-surface-title');
+    const nameRow = el('div', 'asset-surface-name-row');
+    nameRow.append(el('h3', '', n.cls === 'resource' && n.file ? (n.short || d.title) : d.title));
+    const badges = el('div', 'asset-surface-pills');
+    const addPill = (text, cls, color) => {
+      if (!text) return;
+      const pill = el('span', 'asset-pill' + (cls ? ' ' + cls : ''), text);
+      if (color) pill.style.setProperty('--pill-color', color);
+      badges.append(pill);
+    };
+    addPill(d.className, 'asset-pill-cat', v.color);
+    if (n.cls === 'resource' && n.kind === 'file') {
+      if (v.folder) addPill(v.folder === '.' ? 'root' : v.folder, 'asset-pill-folder', v.folderColor);
+      if (v.fileType && E.FILE_TYPES?.[v.fileType]) addPill(E.FILE_TYPES[v.fileType].name, 'asset-pill-type');
+      if (v.activity && E.FILE_ACTIVITY?.[v.activity]) addPill(E.FILE_ACTIVITY[v.activity].name, 'asset-pill-act', v.color);
+    } else if (n.cls === 'tool') {
+      const kind = n.toolClass && E.TOOL_KINDS?.[n.toolClass];
+      if (kind) addPill(kind.name, 'asset-pill-type', kind.color);
+      addPill(plural(n.calls, 'call', 'calls') + (n.failed ? ' · ' + n.failed + ' failed' : ''));
+    } else if (n.cls === 'mcp') {
+      addPill(plural(n.ports.size, 'port', 'ports'));
+      addPill(plural(n.calls, 'call', 'calls'));
+    }
+    titleWrap.append(nameRow, badges);
+
+    const actions = el('div', 'asset-surface-actions');
+    if (typeof P.act === 'function' && N.act(n, P.model)) {
+      actions.append(surfaceButton('Open', 'open', () => P.act(n.id), 'Open in editor (Ctrl+Enter)'));
+    }
+    actions.append(surfaceButton('×', 'close', () => {
+      closeAssetSurface({ zoomOut: true, instant: !!P.reducedMotion });
+      P.canvas?.focus?.();
+    }, 'Zoom back out (Esc)'));
+    header.append(icon(v.mesh, v.color, 26), titleWrap, actions);
+
+    const body = el('div', 'asset-surface-body');
+    let loading = false;
+
+    if (n.cls === 'resource' && n.file) {
+      const clashes = clashTimeline(n, P.model);
+      if (clashes.length) body.append(renderClashTimeline(clashes));
+      const nameOnly = !!n.outside && !n.whole;
+      if (nameOnly) {
+        body.append(el('p', 'empty', 'Outside the workspace — only its file name was recorded.'));
+      } else if (replay) {
+        body.append(el('p', 'empty', 'Exact diffs are not stored in replay files.'));
+      } else if (fileReadout.loading && fileReadout.edits === undefined) {
+        loading = true;
+        body.append(el('p', 'asset-loading', 'Loading file diff…'));
+      } else if (Array.isArray(fileReadout.edits) && fileReadout.edits.length) {
+        const edits = fileReadout.edits;
+        if (assetSurface.editIndex >= edits.length) assetSurface.editIndex = edits.length - 1;
+        if (assetSurface.editIndex < 0) assetSurface.editIndex = 0;
+        const idx = assetSurface.editIndex, edit = edits[idx];
+        const bar = el('div', 'asset-step-bar');
+        const meta = el('span', 'asset-step-meta');
+        meta.append(el('strong', '', edit.label || 'Edit'));
+        if (N.validTime(edit.at)) meta.append(' · ', stamp(edit.at));
+        bar.append(meta);
+        if (edits.length > 1) {
+          const nav = el('div', 'asset-step-nav');
+          const prev = surfaceButton('‹ Earlier', 'edit-earlier', () => {
+            if (assetSurface.editIndex + 1 < edits.length) { assetSurface.editIndex++; renderAssetSurface(); }
+          });
+          prev.disabled = idx + 1 >= edits.length;
+          const next = surfaceButton('Later ›', 'edit-later', () => {
+            if (assetSurface.editIndex > 0) { assetSurface.editIndex--; renderAssetSurface(); }
+          });
+          next.disabled = idx <= 0;
+          nav.append(prev, el('span', 'asset-step-count', (idx + 1) + ' / ' + edits.length), next);
+          bar.append(nav);
+        }
+        body.append(bar, activityField('', edit.diff, 'diff', 'Diff not recorded.'));
+      } else {
+        const summary = n.reads || n.searches
+          ? [n.reads ? 'Read ' + n.reads + '×' : '', n.searches ? 'Searched ' + n.searches + '×' : ''].filter(Boolean).join(' · ') + ' (no edits recorded)'
+          : fileReadout.edits === null ? 'The session record is unavailable.' : 'No edits were recorded for this file.';
+        body.append(el('p', 'empty', summary));
+      }
+      const accesses = Array.isArray(n.access) ? n.access.slice().reverse().slice(0, 8) : [];
+      if (accesses.length && (!Array.isArray(fileReadout.edits) || !fileReadout.edits.length)) {
+        const list = el('ul', 'asset-access-list');
+        for (const a of accesses) {
+          const li = el('li', 'asset-access-row');
+          li.append(el('span', 'asset-access-op asset-op-' + (a.op || 'unknown'), a.op || 'touch'));
+          if (a.tool) li.append(el('span', 'asset-access-tool', a.tool));
+          if (N.validTime(a.t)) li.append(stamp(a.t));
+          list.append(li);
+        }
+        body.append(list);
+      }
+    } else if (n.cls === 'stack') {
+      const items = P.model.foldedIn(n).slice().sort((a, b) => b.last - a.last);
+      if (!items.length) body.append(el('p', 'empty', 'No folded items remembered.'));
+      else {
+        const list = el('div', 'asset-stack-list');
+        for (const item of items.slice(0, 20)) {
+          list.append(surfaceButton(item.short || item.label, 'stack-item', () => {
+            closeAssetSurface({ zoomOut: false });
+            P.select(item.id, 'scene');
+          }, item.label));
+        }
+        body.append(list);
+      }
+    } else {
+      if (n.cls === 'mcp' && n.ports.size) {
+        const ports = el('div', 'asset-ports');
+        for (const [name, port] of n.ports) {
+          const chip = el('span', 'asset-port' + (port.open ? ' open' : '') + (port.failed ? ' failed' : ''), name + ' · ' + port.calls);
+          ports.append(chip);
+        }
+        body.append(ports);
+      }
+      if (n.cls === 'resource' && !n.file && n.members?.size) {
+        const members = el('div', 'asset-ports');
+        for (const [name] of [...n.members.entries()].sort((a, b) => b[1].last - a[1].last).slice(0, 12)) {
+          members.append(el('span', 'asset-port', name));
+        }
+        body.append(members);
+      }
+      const rows = d.lists.flatMap(list => list.items).filter(item => typeof item !== 'string').sort((a, b) => b.at - a.at);
+      const active = followCall(n, rows);
+      if (!active) {
+        body.append(el('p', 'empty', 'No call activity was recorded for this resource.'));
+      } else {
+        const idx = rows.indexOf(active);
+        const bar = el('div', 'asset-step-bar');
+        const meta = el('span', 'asset-step-meta');
+        const label = active.tool || active.op || 'Call';
+        meta.append(el('strong', '', label));
+        if (active.member && active.member !== d.title) meta.append(' · ', active.member);
+        const open = active.state === 'open', took = Number.isFinite(active.ms) ? active.ms : undefined;
+        if (open || N.validTime(active.at)) meta.append(' · ', open ? stamp(active.at, { live: 'Running now' }) : stamp(took === undefined ? active.at : active.at - took, { ms: took }));
+        bar.append(meta);
+        if (rows.length > 1) {
+          const nav = el('div', 'asset-step-nav');
+          const earlier = rows[idx + 1], later = rows[idx - 1];
+          const prev = surfaceButton('‹ Earlier', 'call-earlier', () => {
+            if (earlier) { callReadout.choice = earlier.key; renderInspector(); }
+          });
+          prev.disabled = !earlier;
+          const next = surfaceButton('Later ›', 'call-later', () => {
+            if (later) { callReadout.choice = later.key; renderInspector(); }
+          });
+          next.disabled = !later;
+          nav.append(prev, el('span', 'asset-step-count', (idx + 1) + ' / ' + rows.length), next);
+          bar.append(nav);
+        }
+        body.append(bar);
+        if (!open && (active.state?.startsWith('failed') || active.state === 'end not observed')) {
+          body.append(el('p', 'activity-outcome', active.state));
+        }
+        if (replay) {
+          body.append(el('p', 'empty', 'Command and call payloads are not stored in replay files.'));
+        } else if (callReadout.pending) {
+          loading = true;
+          body.append(el('p', 'asset-loading', 'Loading details…'));
+        } else {
+          const { input, output, presentation } = callReadout.details;
+          for (const section of presentation?.sections || []) {
+            body.append(activityField(section.label, section.text, section.kind));
+          }
+          if (Array.isArray(presentation?.links) && presentation.links.length) {
+            const links = el('section', 'activity-field activity-results');
+            links.append(el('h4', '', 'Returned URLs'));
+            for (const result of presentation.links.slice(0, 8)) {
+              const item = el('div', 'activity-result');
+              if (result.title) item.append(el('strong', '', result.title));
+              item.append(el('div', 'activity-url', result.url));
+              if (result.snippet) item.append(el('p', '', result.snippet));
+              links.append(item);
+            }
+            body.append(links);
+          }
+          if (!presentation && input !== undefined) body.append(activityField('Input', input, 'code'));
+          if (!presentation && output !== undefined) body.append(activityField('Result', output, 'code'));
+          if (!presentation && input === undefined && output === undefined) {
+            body.append(el('p', 'empty', 'No recorded payload for this call.'));
+          }
+        }
+      }
+    }
+
+    if (loading) surface.dataset.loading = 'true';
+    else delete surface.dataset.loading;
+    surface.replaceChildren(header, body);
+    tick();
+    positionAssetSurface();
+  }
+
+  function openAssetSurface(id) {
+    const n = id ? P.model.nodes.get(id) : null;
+    if (!n || n.folded || n.cls === 'agent' || n.cls === 'subagent') return false;
+    if (assetSurface.id !== id) assetSurface.editIndex = 0;
+    assetSurface.id = id;
+    renderAssetSurface();
+    return true;
+  }
+
   /** The inspector, then its times brought up to the second. */
-  function renderInspector() { drawInspector(); tick(); }
+  function renderInspector() {
+    drawInspector();
+    if (assetSurface.id) renderAssetSurface();
+    tick();
+  }
   /** What an agent or subagent is doing and since when, under its name: "Working now · since 14:02:10 (3 min)". */
   const NOW_WORDS = { working: 'Working now', needs: 'Waiting for you' };
   function sessionWhen(n) {
@@ -1034,7 +1332,7 @@ function MonitorPageInspector(P) {
   let ticker = null;                          // the side panel's clock (keepTicking)
   /** Write every time on the side panel again, then run the clock only while one of them changes by itself. */
   function tick() {
-    const now = Date.now(), all = document.querySelectorAll('.side time.stamp');
+    const now = Date.now(), all = document.querySelectorAll('.side time.stamp, #asset-surface time.stamp');
     for (const t of all) paint(t, now);
     const moving = [...all].some(t => t.dataset.live || (t.dataset.at !== undefined && (P.times.style === 'age' || P.times.style === 'time-and-age')));
     if (moving && ticker === null) ticker = setInterval(tick, 1000);
@@ -1174,7 +1472,8 @@ function MonitorPageInspector(P) {
     } catch (error) { /* not counted with its message: feed.lastError and the console must never hold any of it */ }
   };
 
-  return { renderInspector, followThinking, buildThinking, icon, badge, backed, tick, toolName, summarizeSession, clashTimeline };
+  return { renderInspector, followThinking, buildThinking, icon, badge, backed, tick, toolName, summarizeSession, clashTimeline,
+    openAssetSurface, closeAssetSurface, positionAssetSurface, isAssetSurfaceOpen };
 }
   MonitorPageInspector.summarizeSession = summarizeSession;
   MonitorPageInspector.clashTimeline = clashTimeline;

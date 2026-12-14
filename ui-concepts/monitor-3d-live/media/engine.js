@@ -31,7 +31,7 @@
   const { ViewDrawRest } = inNode ? require('./engine-draw-rest.js') : root.MonitorEngineDrawRest;
   const { ViewInput } = inNode ? require('./engine-input.js') : root.MonitorEngineInput;
   const { DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, SCENERY, EMPTY_BOX, FLOORS, WORDS, PROVIDERS, TITLE_SHOWN, TITLE_RESTING, ZOOMED, modelName,
-    project, projectSpace, arch, hull, inHull, overlap, shapes, TOOL_KINDS } = G;
+    project, projectSpace, arch, hull, inHull, overlap, shapes, TOOL_KINDS, FILE_TYPES, FILE_ACTIVITY, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf } = G;
   const { BACKDROP, strokes, seeded, backdropScene, compileBackdrop, GROUND, groundProblem, paintGround, groundColors } = B;
   const { CAPTION_FLOOR, luminance, contrast, captionColor, drawBadge, ICON, iconCamera, drawIcon, ViewNodes } = Nodes;
   const { spaceOf, spaceId, within, wordsOf, askSpace, compileScenery, basis, faceBasis, groups, spaceKit } = Space;
@@ -99,7 +99,8 @@
       this.spaceKept = null; this.spaceGeometry = null; this.spaceBackdropKept = null; this.drawnLinks = []; this.drawnArcs = [];
       this.spaceInfo = { id: spaceId(options.look), asked: 0, ms: 0, places: 0, error: '', over: {}, routeErrors: 0 };
       this.width = 1; this.height = 1; this.ratio = 1;
-      this.selected = ''; this.hover = ''; this.spread = 1; this.motion = false; this.isolated = null; this.savedCamera = null;
+      this.selected = ''; this.hover = ''; this.inspected = ''; this.spread = 1; this.motion = false; this.isolated = null; this.savedCamera = null;
+      this.cameraAnim = null; this.inspectSavedCamera = null;
       this.keepClear = [];        // boxes, in canvas px, that no caption may cover (the page's overlays)
       this.hit = []; this.labels = []; this.tileLabels = []; this.afterglow = []; this.pulses = new Map(); this.seenLinks = new Set(); this.glowTimer = null;
       this.meshes = new Map();
@@ -110,13 +111,14 @@
     }
 
     /* ----- what the page may ask for ----- */
-    setModel(model) { this.model = model; this.afterglow = []; this.pulses.clear(); this.seenLinks.clear(); this.isolated = null; this.spaceKept = null; this.spaceGeometry = null; this.redraw.request('data'); }
+    setModel(model) { this.cancelCameraAnimation(); this.inspected = ''; this.inspectSavedCamera = null; this.model = model; this.afterglow = []; this.pulses.clear(); this.seenLinks.clear(); this.isolated = null; this.spaceKept = null; this.spaceGeometry = null; this.redraw.request('data'); }
     /** Returns whether the look's space is another one than before. Then Isolate is released and Separate is off: the page
         goes to the new space's starting view. Between two looks of one space (NEXUS and Glasshouse) nothing else changes. */
     setLook(look) {
+      this.cancelCameraAnimation();
       const changed = spaceId(look) !== spaceId(this.look);
       this.look = look; this.meshes.clear(); this.backdropKept = null; this.spaceKept = null; this.spaceGeometry = null; this.spaceBackdropKept = null;
-      if (changed) { this.release(); this.spread = 1; delete this.camera.lens; this.rest = { turn: 0 }; this.fitDistance = null; }
+      if (changed) { this.release(); this.inspected = ''; this.inspectSavedCamera = null; this.spread = 1; delete this.camera.lens; this.rest = { turn: 0 }; this.fitDistance = null; }
       this.spaceInfo = Object.assign({}, this.spaceInfo, { id: spaceId(look), error: '' });
       this.redraw.request('input');
       return changed;
@@ -139,6 +141,7 @@
       return r.S;
     }
     setSelected(id) { if (id === this.selected) return; this.selected = id || ''; this.redraw.request('input'); }
+    setInspected(id) { if (id === this.inspected) return; this.inspected = id || ''; this.redraw.request('input'); }
     setSpread(spread) { this.spread = spread; this.redraw.request('input'); }
     setMotion(on) { this.motion = !!on; this.pulses.clear(); this.redraw.request('input'); }
     dataChanged() { this.redraw.request('data'); }
@@ -163,6 +166,6 @@
 
   const api = { View, Redraw, project, arch, hull, inHull, overlap, shapes, strokes, seeded, decor, BACKDROP, backdropScene, compileBackdrop, drawBadge, drawIcon,
     SCENERY, EMPTY_BOX, FLOORS, WORDS, spaceOf, spaceId, askSpace, compileScenery, basis, faceBasis, groups, spaceKit, projectSpace, wordsOf,
-    GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, luminance, contrast, captionColor, ICON, iconCamera, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, PROVIDERS, TOOL_KINDS, TITLE_SHOWN, TITLE_RESTING, ZOOMED, modelName };
+    GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, luminance, contrast, captionColor, ICON, iconCamera, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, PROVIDERS, TOOL_KINDS, FILE_TYPES, FILE_ACTIVITY, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf, TITLE_SHOWN, TITLE_RESTING, ZOOMED, modelName };
   if (inNode) module.exports = api; else root.MonitorEngine = api;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -191,7 +191,8 @@ test('an agent and its subagents take their provider\'s colour; a tool, a file a
     assert.equal(view.colorOf(node('s:claude:one-0001:sub1')), pal.provider.claude, 'a subagent has its agent\'s provider colour');
     assert.equal(view.colorOf(node('s:codex:two-0002:sub1')), pal.provider.codex);
     assert.equal(view.colorOf(node('t:claude:one-0001:Read')), pal.cls.tool);
-    assert.equal(view.colorOf(node('r:claude:one-0001:file:src/a.js')), pal.cls.resource);
+    assert.equal(view.colorOf(node('r:claude:one-0001:file:src/a.js')), E.FILE_ACTIVITY.read.color, 'a read file takes its activity colour');
+    assert.equal(view.colorOf({ cls: 'resource', kind: 'url', reads: 1, writes: 0, searches: 0 }), pal.cls.resource, 'a non-file resource keeps the class colour');
     assert.equal(view.visual(node(claude)).color, pal.provider.claude, 'the legend and the inspector draw with the same colour');
     // A subagent from a snapshot made before subagents carried their provider: its session's is used.
     const old = Object.assign({}, node('s:codex:two-0002:sub1')); delete old.kind;
@@ -890,4 +891,107 @@ test('in-scene context gauge draws 0 clutter below 75 %, warm at 75-84 %, urgent
   offSc.view.camera.target = [0, 250, 0]; offSc.view.camera.distance = 600;
   offSc.frame();
   assert.equal(gaugeStrokes(offSc, LOOKS.nexus.palette.state.needs).length, 0, 'culled off-screen high-context agent draws 0 gauge strokes');
+});
+
+test('resource differentiation: recency ordering, distinct file-type meshes within slot bounds, folder stripes/rails, and edit vs. read visuals', () => {
+  const model = M.create(), b = base('diff-0001');
+  model.apply({ ...b, t: 1000, ev: 'session.start' });
+  model.apply({ ...b, t: 1001, ev: 'tool.start', call: 'c1', tool: 'Read', class: 'read' });
+  model.apply({ ...b, t: 1002, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'src/app.js' });
+  model.apply({ ...b, t: 1003, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'test/app.test.js' });
+  model.apply({ ...b, t: 1004, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'package.json' });
+  model.apply({ ...b, t: 1005, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'docs/README.md' });
+  model.apply({ ...b, t: 1006, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'src/style.css' });
+  model.apply({ ...b, t: 1007, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'assets/logo.png' });
+  model.apply({ ...b, t: 1008, ev: 'resource.touch', call: 'c1', kind: 'dir', op: 'search', path: 'src/' });
+  model.apply({ ...b, t: 1009, ev: 'tool.end', call: 'c1', ok: true });
+
+  // Most recent touch stands at slot 0; re-touching an older file promotes it to slot 0 deterministically.
+  const idOf = path => 'r:claude:diff-0001:file:' + path;
+  assert.equal(model.nodes.get(idOf('src/')).slot, 0, 'newest resource starts at slot 0');
+  model.apply({ ...b, t: 2000, ev: 'tool.start', call: 'c2', tool: 'Edit', class: 'edit' });
+  model.apply({ ...b, t: 2001, ev: 'resource.touch', call: 'c2', kind: 'file', op: 'write', path: 'src/app.js' });
+  model.apply({ ...b, t: 2002, ev: 'tool.end', call: 'c2', ok: true });
+  assert.equal(model.nodes.get(idOf('src/app.js')).slot, 0, 'edited file promotes to slot 0');
+  assert.equal(model.nodes.get(idOf('src/')).slot, 1, 'previous newest shifts to slot 1');
+  assert.equal(M.load(model.serialize()).nodes.get(idOf('src/app.js')).slot, 0, 'recency slot survives snapshot');
+
+  // All 7 file-type silhouettes are distinct and fit resource slot bounds (|x|,|z| <= 17, y in [0, 80]).
+  const { view } = scene(model);
+  const expectedTypes = [
+    ['src/app.js', 'code', 'edit', 'src'],
+    ['test/app.test.js', 'test', 'read', 'test'],
+    ['package.json', 'config', 'read', '.'],
+    ['docs/README.md', 'doc', 'read', 'docs'],
+    ['src/style.css', 'style', 'read', 'src'],
+    ['assets/logo.png', 'media', 'read', 'assets'],
+    ['src/', 'dir', 'search', 'src']
+  ];
+  const shapesSeen = new Set();
+  for (const [path, fileType, activity, folder] of expectedTypes) {
+    const n = model.nodes.get(idOf(path)), v = view.visual(n);
+    assert.equal(v.fileType, fileType, path + ' fileType');
+    assert.equal(v.mesh, 'file.' + fileType, path + ' mesh');
+    assert.equal(v.activity, activity, path + ' activity');
+    assert.equal(v.color, E.FILE_ACTIVITY[activity].color, path + ' activity colour');
+    assert.equal(v.folder, folder, path + ' folder');
+    assert.ok(E.FOLDER_COLORS.includes(v.folderColor), path + ' folderColor');
+    assert.equal(v.elevate, activity === 'edit' ? 5 : 0, path + ' edit elevation');
+    const mesh = view.meshFor(v.mesh);
+    assert.ok(mesh.vertices.length <= 120 && mesh.lines.length <= 120, fileType + ' complexity');
+    const xs = mesh.vertices.map(p => p[0]), ys = mesh.vertices.map(p => p[1]), zs = mesh.vertices.map(p => p[2]);
+    assert.ok(Math.min(...ys) >= 0 && Math.max(...ys) <= 80, fileType + ' height');
+    assert.ok(Math.max(...xs.map(Math.abs), ...zs.map(Math.abs)) <= 17, fileType + ' radius');
+    assert.ok(Math.abs(Math.min(...xs) + Math.max(...xs)) <= 12 && Math.abs(Math.min(...zs) + Math.max(...zs)) <= 12, fileType + ' centred');
+    shapesSeen.add(JSON.stringify(mesh.vertices));
+  }
+  assert.equal(shapesSeen.size, 7, 'all 7 file types have distinct silhouettes');
+  assert.equal(view.visual(model.nodes.get(idOf('src/app.js'))).folderColor, view.visual(model.nodes.get(idOf('src/style.css'))).folderColor, 'same folder shares folder colour');
+  assert.match(view.detailOf(model.nodes.get(idOf('src/app.js'))), /src · edited \(1w, 1r\)/);
+
+  // Sibling files in the same folder draw a folder-colored connecting rail on the resource floor.
+  const railSc = strokeScene(model);
+  const srcColor = E.folderColorOf('src');
+  assert.ok(railSc.strokes.some(s => s.color === srcColor && s.dash.length === 2), 'folder connecting rail strokes sibling files in src');
+});
+
+test('camera zoomToNode and zoomOut glide smoothly across floors, flat spaces and widen domes, stop with 0 idle frames, and cancel on manual input', () => {
+  const model = M.create();
+  session(model, 'zoom-0001');
+  const fileId = 'r:claude:zoom-0001:file:src/a.js';
+
+  for (const look of [LOOKS.nexus, require('../media/look-apiary.js'), require('../media/look-paper-dark.js')]) {
+    const { canvas } = fakeCanvas(), queue = [];
+    let clock = 0;
+    const view = new E.View(canvas, { model, look, env: { raf: fn => queue.push(fn), setTimeout: fn => { queue.push(fn); return 1; }, now: () => (clock += 100) } });
+    view.setSize(1280, 720, 1);
+    view.frame();
+    while (queue.length) queue.shift()();
+
+    const before = view.cameraPose();
+    assert.equal(view.zoomToNode(fileId, { duration: 250 }), true, look.id + ': zoomToNode starts');
+    assert.equal(view.inspected, fileId);
+    let ticks = 0;
+    while (queue.length && ticks < 20) { queue.shift()(); ticks++; }
+    assert.equal(view.cameraAnim, null, look.id + ': animation finished');
+    assert.equal(queue.length, 0, look.id + ': 0 idle frames after zoom-in');
+    if (look.space?.camera?.wheel === 'widen') {
+      assert.ok(view.camera.lens > (before.lens || 1), look.id + ': widen lens zoomed in');
+    } else {
+      assert.ok(view.camera.distance < before.distance, look.id + ': camera zoomed closer');
+    }
+
+    assert.equal(view.zoomOut({ duration: 200 }), true, look.id + ': zoomOut restores');
+    while (queue.length && ticks < 40) { queue.shift()(); ticks++; }
+    assert.equal(view.inspected, '');
+    assert.equal(queue.length, 0, look.id + ': 0 idle frames after zoom-out');
+    assert.ok(Math.abs(view.camera.distance - before.distance) < 1e-6, look.id + ': distance restored');
+    assert.ok(Math.abs(view.camera.yaw - before.yaw) < 1e-6, look.id + ': yaw restored');
+
+    // Manual camera input immediately cancels an in-flight zoom animation.
+    view.zoomToNode(fileId, { duration: 400 });
+    assert.ok(view.cameraAnim !== null);
+    view.orbit(.15, 0);
+    assert.equal(view.cameraAnim, null, look.id + ': manual orbit cancels zoom animation');
+  }
 });

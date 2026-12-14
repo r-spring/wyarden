@@ -265,18 +265,29 @@ describe('the live page in a headless browser', () => {
 
     const file = await h.eval(findNode("n => n.cls === 'resource' && n.file"));
     assert.ok(file, 'a file resource to double-click');
+    const distBefore = await h.eval('Monitor3D.view.camera.distance');
     await h.clearPosted();
     await h.dblclick(file.x, file.y);
-    await sleep(400);
+    await sleep(450);
     let posted = await h.posted();
     const acts = posted.filter(m => m.type === 'act');
     assert.deepEqual(acts, []);
     assert.equal(await h.eval('Monitor3D.state.expanded'), file.id);
+    assert.equal(await h.eval('Monitor3D.view.inspected'), file.id);
+    assert.ok(await h.eval(`Monitor3D.view.camera.distance < ${distBefore}`), 'double-click zooms in on the file');
+    assert.equal(await h.eval("!!document.getElementById('asset-surface') && !document.getElementById('asset-surface').hidden"), true, 'on-asset surface opens on double-click');
     assert.equal(await h.eval(text('#inspector .insp-class')), 'File');
     assert.doesNotMatch(await h.eval(text('#inspector')), /First observed|Last observed|UTC/);
     assert.ok(posted.filter(m => m.type === 'select').length <= 1, 'one select for the two clicks of a double-click');
     assert.deepEqual(posted.filter(m => m.type === 'file-history').map(m => m.target), [file.id]);
     assert.equal(posted.filter(m => !['act', 'select', 'call-details', 'file-history'].includes(m.type)).length, 0);
+    // Escape zooms back out and closes the on-asset surface.
+    await h.eval("document.getElementById('scene').focus()");
+    await h.key('Escape', 'Escape', 27);
+    await sleep(400);
+    assert.equal(await h.eval('Monitor3D.view.inspected'), '');
+    assert.equal(await h.eval("document.getElementById('asset-surface').hidden"), true);
+    assert.ok(Math.abs((await h.eval('Monitor3D.view.camera.distance')) - distBefore) < 5, 'Escape restores camera distance');
 
     const agent = await h.eval(findNode("n => n.cls === 'agent'"));
     assert.ok(agent, 'an agent to double-click');
@@ -1167,6 +1178,97 @@ describe('the live page in a headless browser', () => {
       assert.equal((await at()).sessions, 1, 'and forward again');
       assert.deepEqual(h.errors, []);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('30. on-demand double-click inspection zooms in and displays exact diffs, shell commands and MCP payloads directly on the 3D asset, then clears on close', T, async () => {
+    await h.open({ width: 1280, height: 720 });
+    const M = require('../media/model.js'), m = M.create();
+    const b = { v: 1, agent: 'claude', session: 'insp-0001', ws: 'w1', grade: 'exact', src: 'hook:PreToolUse' };
+    m.apply({ ...b, t: 1000, ev: 'session.start', root: { name: 'demo' }, model: 'claude-opus-5-5' });
+    m.apply({ ...b, t: 1001, ev: 'turn.start', turn: 't1' });
+    m.apply({ ...b, t: 1002, ev: 'tool.start', call: 'c-edit', tool: 'Edit', class: 'edit' });
+    m.apply({ ...b, t: 1003, ev: 'resource.touch', call: 'c-edit', kind: 'file', op: 'write', path: 'src/cart/total.js' });
+    m.apply({ ...b, t: 1004, ev: 'tool.end', call: 'c-edit', tool: 'Edit', ok: true, ms: 42 });
+    m.apply({ ...b, t: 1005, ev: 'tool.start', call: 'c-bash', tool: 'Bash', class: 'execute' });
+    m.apply({ ...b, t: 1006, ev: 'tool.end', call: 'c-bash', tool: 'Bash', ok: true, ms: 310 });
+    m.apply({ ...b, t: 1007, ev: 'mcp.start', call: 'c-mcp', server: 'browser', tool: 'screenshot' });
+    m.apply({ ...b, t: 1008, ev: 'mcp.end', call: 'c-mcp', server: 'browser', tool: 'screenshot', ok: true, ms: 190 });
+    await h.deliver({ v: 1, type: 'records', scope: K.shop, records: [{ ctl: 'snapshot', epoch: 'e1', seq: 9, scope: K.shop, state: m.serialize() }] });
+    await sleep(500);
+
+    // Single-click does NOT open the on-asset 3D surface.
+    const file = await h.eval(findNode("n => n.cls === 'resource' && n.file"));
+    assert.ok(file, 'file node visible');
+    await h.click(file.x, file.y);
+    await sleep(250);
+    assert.equal(await h.eval("!document.getElementById('asset-surface') || document.getElementById('asset-surface').hidden"), true, 'single-click leaves on-asset surface closed');
+
+    // Double-clicking the file zooms in, shows loading during zoom, and renders exact diff on the asset when delivered.
+    const dist0 = await h.eval('Monitor3D.view.camera.distance');
+    await h.clearPosted();
+    await h.dblclick(file.x, file.y);
+    await sleep(450);
+    assert.ok(await h.eval(`Monitor3D.view.camera.distance < ${dist0 * .6}`), 'zoomed right in on file');
+    const histReq = (await h.posted()).find(msg => msg.type === 'file-history' && msg.target === file.id);
+    const reqId = histReq ? histReq.request : await h.eval('(() => { const p = window.__posted.filter(m => m.type === "file-history" && m.target); return p[p.length - 1]?.request || 1; })()');
+    await h.deliver({ v: 1, type: 'file-history', request: reqId, edits: [{ label: 'Edit src/cart/total.js', at: 1004, diff: '@@ -1,2 +1,2 @@\n-const tax = 0.05;\n+const tax = 0.07;\n' }] });
+    await sleep(150);
+    const fileCard = await h.eval(`(() => {
+      const s = document.getElementById('asset-surface');
+      return { hidden: s.hidden, id: s.dataset.assetId, text: s.textContent, added: s.querySelector('.added')?.textContent, removed: s.querySelector('.removed')?.textContent, hunk: s.querySelector('.hunk')?.textContent };
+    })()`);
+    assert.equal(fileCard.hidden, false);
+    assert.equal(fileCard.id, file.id);
+    assert.match(fileCard.text, /src\/cart/);
+    assert.match(fileCard.added || '', /\+const tax = 0\.07;/);
+    assert.match(fileCard.removed || '', /-const tax = 0\.05;/);
+    assert.match(fileCard.hunk || '', /@@ -1,2 \+1,2 @@/);
+
+    // Close button zooms back out and completely clears on-asset DOM.
+    await h.eval('document.querySelector("#asset-surface [data-surface-control=close]").click()');
+    await sleep(450);
+    assert.equal(await h.eval("document.getElementById('asset-surface').hidden"), true);
+    assert.equal(await h.eval("document.getElementById('asset-surface').childElementCount"), 0, 'closed surface retains zero detail DOM');
+    assert.ok(Math.abs((await h.eval('Monitor3D.view.camera.distance')) - dist0) < 5, 'zoomed back out to overview');
+
+    // Double-clicking a Bash tool zooms in and renders the exact command & output directly on the 3D asset.
+    const bash = await h.eval(findNode("n => n.cls === 'tool' && n.tool === 'Bash'"));
+    assert.ok(bash, 'Bash tool visible');
+    await h.clearPosted();
+    await h.dblclick(bash.x, bash.y);
+    await sleep(450);
+    const callReq = (await h.posted()).find(msg => msg.type === 'call-details' && msg.target);
+    assert.ok(callReq, 'call-details requested on demand');
+    await h.deliver({ v: 1, type: 'call-details', request: callReq.request, presentation: { type: 'terminal', sections: [{ label: 'Command', text: 'npm test', kind: 'code' }, { label: 'Output', text: '14 passed', kind: 'code' }] } });
+    await sleep(150);
+    const bashText = await h.eval("document.getElementById('asset-surface').textContent");
+    assert.match(bashText, /npm test/);
+    assert.match(bashText, /14 passed/);
+
+    // Close, then double-click MCP server: renders port chips + MCP payload.
+    await h.eval('document.querySelector("#asset-surface [data-surface-control=close]").click()');
+    await sleep(450);
+    const mcp = await h.eval(findNode("n => n.cls === 'mcp'"));
+    assert.ok(mcp, 'MCP server visible');
+    await h.clearPosted();
+    await h.dblclick(mcp.x, mcp.y);
+    await sleep(450);
+    const mcpReq = (await h.posted()).find(msg => msg.type === 'call-details' && msg.target);
+    assert.ok(mcpReq, 'MCP call-details requested on demand');
+    await h.deliver({ v: 1, type: 'call-details', request: mcpReq.request, input: '{"fullPage":true}', output: 'saved shot.png' });
+    await sleep(150);
+    const mcpText = await h.eval("document.getElementById('asset-surface').textContent");
+    assert.match(mcpText, /screenshot · 1/);
+    assert.match(mcpText, /saved shot\.png/);
+
+    // Escape closes cleanly and leaves 0 idle frames.
+    await h.eval("document.getElementById('scene').focus()");
+    await h.key('Escape', 'Escape', 27);
+    await sleep(450);
+    const framesBefore = await h.eval('Monitor3D.view.stats.frames');
+    await sleep(400);
+    assert.equal(await h.eval('Monitor3D.view.stats.frames'), framesBefore, '0 frames at rest after closing on-asset inspection');
+    assert.deepEqual(h.errors, []);
   });
 
   it('screenshots of NEXUS in both its themes at 1280 x 720, with 4 agents and three workspace chips', T, async () => {

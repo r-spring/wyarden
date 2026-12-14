@@ -362,6 +362,45 @@
       }
       return p;
     }
+    /**
+     * Order standing resources in a cell by recency of activity (newest at slot 0), keeping the stack slot fixed.
+     * @param {{ col: number, floor: string, slots: Array<string | null>, folded: string[], dropped: number } | undefined} cell
+     */
+    reorderResources(cell) {
+      if (!cell || cell.floor !== 'resource') return;
+      /** @type {string[]} */
+      const ids = [];
+      for (let i = 0; i < cell.slots.length; i++) {
+        if (i === L.STACK_SLOT) continue;
+        const id = cell.slots[i];
+        if (id != null && this.nodes.has(id)) ids.push(id);
+      }
+      if (!ids.length) return;
+      ids.sort((a, b) => {
+        const na = this.nodes.get(a), nb = this.nodes.get(b);
+        return (nb.last - na.last) || ((nb.lastSeq || 0) - (na.lastSeq || 0)) || (a < b ? -1 : a > b ? 1 : 0);
+      });
+      const len = ids.length > L.STACK_SLOT ? ids.length + 1 : L.SLOTS;
+      let moved = cell.slots.length !== len;
+      if (!moved) {
+        for (let i = 0; i < ids.length; i++) {
+          const slot = i < L.STACK_SLOT ? i : i + 1;
+          if (cell.slots[slot] !== ids[i] || this.nodes.get(ids[i]).slot !== slot) { moved = true; break; }
+        }
+      }
+      if (!moved) return;
+      const next = new Array(len).fill(null);
+      next[L.STACK_SLOT] = cell.slots[L.STACK_SLOT] || null;
+      for (let i = 0; i < ids.length; i++) {
+        const slot = i < L.STACK_SLOT ? i : i + 1;
+        const id = ids[i];
+        const n = this.nodes.get(id);
+        if (n.slot !== slot) { n.slot = slot; this.changed.add(id); }
+        next[slot] = id;
+      }
+      cell.slots = next;
+      this.structure = true;
+    }
     resource(s, e) {
       const g = groupOf(e), id = 'r:' + s.key + ':' + (g.outside ? 'outside:' : g.kind + ':') + g.key;
       let n = this.nodes.get(id);
@@ -395,6 +434,8 @@
       const count = n.members.size + n.more;
       if (n.kind === 'url') n.label = count > 1 ? n.group + ' (' + count + ' pages)' : n.group;
       this.touch(n);
+      n.lastSeq = this.counts.events;
+      if (!n.folded) this.reorderResources(this.cell(n.col, n.floor));
       return n;
     }
 
@@ -632,6 +673,7 @@
         cell.slots[L.STACK_SLOT] = null;
         standing.forEach((id, i) => { const n = this.nodes.get(id); n.slot = slots[i]; n.folded = false; cell.slots[slots[i]] = id; });
         this.syncStack(cell);
+        if (cell.floor === 'resource') this.reorderResources(cell);
       }
       this.placeLeftOut();
       this.structure = true; this.rev++;

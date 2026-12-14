@@ -12,7 +12,7 @@
   const G = inNode ? require('./engine-geometry.js') : root.MonitorEngineGeometry;
   const B = inNode ? require('./engine-backdrop.js') : root.MonitorEngineBackdrop;
   const Nodes = inNode ? require('./engine-nodes.js') : root.MonitorEngineNodes;
-  const { TAU, NO_DASH, CAMERA, SCENERY, EMPTY_BOX, FLOORS, MAX_GROWTH, arch, lookMesh } = G;
+  const { TAU, NO_DASH, CAMERA, SCENERY, EMPTY_BOX, FLOORS, MAX_GROWTH, arch, toolKind, fileTypeOf, lookMesh } = G;
   const { isPoint, unit } = B;
   const { ViewNodes } = Nodes;
 
@@ -92,7 +92,7 @@
     return { r: [cy, 0, -sy], u: [sy * sp, cp, cy * sp], f: [sy * cp, -sp, cy * cp] };
   }
   /* A node's mesh key and its size: the same two expressions as View.visual, for a height asked without a view. */
-  const meshKeyOf = n => (n.cls === 'stack' ? 'stack' : n.cls === 'resource' ? 'resource.' + n.kind : n.cls);
+  const meshKeyOf = n => (n.cls === 'stack' ? 'stack' : n.cls === 'resource' ? (n.kind === 'file' ? 'file.' + fileTypeOf(n) : 'resource.' + n.kind) : toolKind(n) ? 'tool.' + n.toolClass : n.cls);
   const sizeOf = n => (n.cls === 'resource' ? 1 + Math.min(MAX_GROWTH, Math.log2(1 + n.touches) * .16) : 1);
 
   /**

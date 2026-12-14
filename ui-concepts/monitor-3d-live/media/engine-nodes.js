@@ -10,7 +10,7 @@
   const M = inNode ? require('./model.js') : root.MonitorModel;
   const G = inNode ? require('./engine-geometry.js') : root.MonitorEngineGeometry;
   const B = inNode ? require('./engine-backdrop.js') : root.MonitorEngineBackdrop;
-  const { TAU, NO_DASH, MAX_GROWTH, PROVIDERS, TITLE_SHOWN, TITLE_RESTING, modelName, project, hull, TOOL_KINDS, toolKind, lookMesh, filled, trace } = G;
+  const { TAU, NO_DASH, MAX_GROWTH, PROVIDERS, TITLE_SHOWN, TITLE_RESTING, modelName, project, hull, TOOL_KINDS, toolKind, FILE_ACTIVITY, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf, lookMesh, filled, trace } = G;
   const { groundColors } = B;
 
   /* ---------- a caption in its node's colour ----------
@@ -199,21 +199,33 @@
       const key = n.owner || this.model.columns[n.col] || '';
       return String(key).split(':')[0];
     }
-    /** An agent and its subagents are coloured by provider; every other class has its own colour. */
+    /** An agent and its subagents are coloured by provider; tools by kind, files by activity, others by class. */
     colorOf(n) {
       const pal = this.look.palette, cls = n.cls === 'stack' ? n.of : n.cls;
       if (toolKind(n)) return TOOL_KINDS[n.toolClass].color;
+      const act = fileActivityOf(n);
+      if (act) return FILE_ACTIVITY[act].color;
       if (cls !== 'agent' && cls !== 'subagent') return pal.cls[cls];
       const kind = this.providerOf(n);
       return (pal.provider && Object.prototype.hasOwnProperty.call(pal.provider, kind) && pal.provider[kind]) || pal.cls[cls];
     }
     visual(n) {
+      const isFile = n.cls === 'resource' && n.kind === 'file';
+      const fileType = isFile ? fileTypeOf(n) : '';
+      const activity = isFile ? fileActivityOf(n) : '';
+      const folder = isFile ? folderOf(n) : '';
       return {
-        mesh: n.cls === 'stack' ? 'stack' : n.cls === 'resource' ? 'resource.' + n.kind : toolKind(n) ? 'tool.' + n.toolClass : n.cls,
+        mesh: n.cls === 'stack' ? 'stack' : fileType ? 'file.' + fileType : n.cls === 'resource' ? 'resource.' + n.kind : toolKind(n) ? 'tool.' + n.toolClass : n.cls,
         color: this.colorOf(n),
         badge: M.STATES[n.status] ? M.STATES[n.status].shape : '',
         outline: n.cls === 'agent' && n.status === 'done' ? 'dashed' : 'solid',
-        size: n.cls === 'resource' ? 1 + Math.min(MAX_GROWTH, Math.log2(1 + n.touches) * .16) : 1      // a resource grows with its touch count
+        size: n.cls === 'resource' ? 1 + Math.min(MAX_GROWTH, Math.log2(1 + n.touches) * .16) : 1,      // a resource grows with its touch count
+        fileType,
+        activity,
+        folder,
+        folderColor: folder ? folderColorOf(folder) : '',
+        ext: isFile ? fileExtOf(n) : '',
+        elevate: activity === 'edit' ? 5 : 0
       };
     }
     meshFor(key) {
@@ -263,7 +275,20 @@
       if (n.cls === 'subagent') return state;
       if (n.cls === 'tool') return n.calls + (n.calls === 1 ? ' call' : ' calls') + (n.status === 'rest' ? '' : ' / ' + state);
       if (n.cls === 'mcp') return n.calls + (n.calls === 1 ? ' call' : ' calls') + ' / ' + n.ports.size + (n.ports.size === 1 ? ' tool' : ' tools') + (n.status === 'rest' ? '' : ' / ' + state);
-      if (n.cls === 'resource') return 'read ' + n.reads + ' / write ' + n.writes + (n.searches ? ' / search ' + n.searches : '');
+      if (n.cls === 'resource') {
+        if (n.kind === 'file') {
+          const folder = folderOf(n), act = fileActivityOf(n), parts = [];
+          if (folder && folder !== '.') parts.push(folder.length > 22 ? '…' + folder.slice(-21) : folder);
+          const counts = [];
+          if (n.writes) counts.push(n.writes + 'w');
+          if (n.reads) counts.push(n.reads + 'r');
+          if (n.searches) counts.push(n.searches + 's');
+          const verb = act === 'edit' ? 'edited' : act === 'search' ? 'searched' : act === 'read' ? 'read' : 'touched';
+          parts.push(counts.length ? verb + ' (' + counts.join(', ') + ')' : verb);
+          return parts.join(' · ');
+        }
+        return 'read ' + n.reads + ' / write ' + n.writes + (n.searches ? ' / search ' + n.searches : '');
+      }
       return 'folded' + (n.open ? ' / ' + n.open + ' in use' : '');
     }
   }

@@ -118,6 +118,40 @@
         ctx.beginPath();
         for (const t of tiles) for (let i = 0; i < 4; i++) seg(t[i], t[(i + 1) % 4]);
         stroke(color, pal.floorLine, 1);
+        if (floor === 'mcp') {
+          // Outer dashed boundary frame distinguishes the MCP dock from session floors.
+          ctx.beginPath();
+          for (const col of cols) {
+            if (!L.floorsOf(col).includes(floor)) continue;
+            const world = L.tile(col, floor, spread, model), pad = 7;
+            const ring = [
+              [world[0][0] - pad, world[0][1], world[0][2] - pad],
+              [world[1][0] + pad, world[1][1], world[1][2] - pad],
+              [world[2][0] + pad, world[2][1], world[2][2] + pad],
+              [world[3][0] - pad, world[3][1], world[3][2] + pad]
+            ].map(P);
+            for (let i = 0; i < 4; i++) seg(ring[i], ring[(i + 1) % 4]);
+          }
+          stroke(color, pal.floorLine * .7, 1, [5, 4]);
+        } else if (floor === 'tool') {
+          // Corner-bracket ticks mark the Tool workbench floor.
+          ctx.beginPath();
+          for (const col of cols) {
+            if (!L.floorsOf(col).includes(floor)) continue;
+            const world = L.tile(col, floor, spread, model), arm = 18;
+            for (let i = 0; i < 4; i++) {
+              const a = world[i], prev = world[(i + 3) % 4], next = world[(i + 1) % 4];
+              const step = (from, to) => {
+                const dx = to[0] - from[0], dz = to[2] - from[2], d = Math.hypot(dx, dz) || 1;
+                return [from[0] + dx / d * arm, from[1], from[2] + dz / d * arm];
+              };
+              const p0 = P(a);
+              seg(p0, P(step(a, prev)));
+              seg(p0, P(step(a, next)));
+            }
+          }
+          stroke(color, Math.min(1, pal.floorLine * 1.4), 1.3);
+        }
         ctx.beginPath();                                   // the slot grid, faint
         for (const col of cols) {
           if (!L.floorsOf(col).includes(floor)) continue;
@@ -177,7 +211,8 @@
       let offscreen = 0;
       for (const n of model.nodes.values()) {
         if (n.folded || !shown(n.col)) continue;
-        const v = this.visual(n), mesh = this.meshFor(v.mesh), base = L.position(n, spread, model, origins.get(n.col)), k = v.size;
+        const v = this.visual(n), mesh = this.meshFor(v.mesh), foot = L.position(n, spread, model, origins.get(n.col)), k = v.size;
+        const base = v.elevate ? [foot[0], foot[1] + v.elevate, foot[2]] : foot;
         // A live update often moves just one node. Keep the projected corners and hit area of its stationary neighbours.
         let item = this.floorGeometry.get(n);
         if (!item || item.mesh !== mesh || item.k !== k || base.some((coordinate, axis) => coordinate !== item.base[axis])) {
@@ -186,12 +221,42 @@
           if (!c || pts.some(q => !q)) continue;
           let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
           for (const q of pts) { if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x; if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y; }
-          item = { n, mesh, base, k, pts, c, hull: hull(pts), minX, maxX, minY, maxY };
+          item = { n, mesh, base, foot, k, pts, c, hull: hull(pts), minX, maxX, minY, maxY };
           this.floorGeometry.set(n, item);
         }
         item.v = v;
         if (item.c.x < 0 || item.c.x > w || item.c.y < 0 || item.c.y > h) offscreen++;
         vis.set(n.id, item);
+      }
+      // Folder connecting rails on the resource floor: join sibling files in the same folder by recency order.
+      const folderGroups = new Map();
+      for (const item of vis.values()) {
+        if (item.n.cls !== 'resource' || !item.v.folder || !item.v.folderColor) continue;
+        const key = item.n.col + '|' + item.v.folder;
+        let list = folderGroups.get(key);
+        if (!list) { list = []; folderGroups.set(key, list); }
+        list.push(item);
+      }
+      const railMargin = 120;
+      for (const list of folderGroups.values()) {
+        if (list.length < 2) continue;
+        list.sort((a, b) => a.n.slot - b.n.slot);
+        const railPts = list.map(it => P(it.foot || it.base));
+        let rMinX = Infinity, rMaxX = -Infinity, rMinY = Infinity, rMaxY = -Infinity, any = false;
+        for (const q of railPts) {
+          if (!q) continue;
+          any = true;
+          if (q.x < rMinX) rMinX = q.x; if (q.x > rMaxX) rMaxX = q.x;
+          if (q.y < rMinY) rMinY = q.y; if (q.y > rMaxY) rMaxY = q.y;
+        }
+        if (!any || rMaxX < -railMargin || rMinX > w + railMargin || rMaxY < -railMargin || rMinY > h + railMargin) continue;
+        ctx.beginPath();
+        let pen = false;
+        for (const q of railPts) {
+          if (!q) { pen = false; continue; }
+          if (pen) ctx.lineTo(q.x, q.y); else { ctx.moveTo(q.x, q.y); pen = true; }
+        }
+        stroke(list[0].v.folderColor, .5, 1.5, [4, 3]);
       }
       const middle = item => [item.base[0], item.base[1] + item.mesh.height * item.k / 2, item.base[2]];
       const portAt = (item, name) => {

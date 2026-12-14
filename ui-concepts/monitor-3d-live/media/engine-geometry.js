@@ -203,10 +203,138 @@
     mcp: { name: 'MCP resource', color: '#9c755f', mesh: () => S0.merge(S0.box(16, 14, 12), S0.path([[-4, 14, 0], [-4, 24, 0]]), S0.path([[4, 14, 0], [4, 24, 0]])) }  // a plug
   };
   const toolKind = n => (n.cls === 'tool' && Object.prototype.hasOwnProperty.call(TOOL_KINDS, n.toolClass) ? n.toolClass : '');
-  /** A look's mesh for a key. A tool kind's ('tool.read') is the engine's own; a look is never asked for one. */
+
+  /* Distinct 3D silhouettes for file resources by file type (all centred, y in [0, 27], |x|,|z| <= 11 so even 1.8x
+     growth stays well inside a resource slot). Matched with FILE_ACTIVITY hues and FOLDER_COLORS accents. */
+  const FILE_TYPES = {
+    code: {
+      name: 'Code file',
+      mesh: () => S0.merge(
+        S0.box(16, 26, 6),
+        S0.path([[-1.5, 17, -3.2], [-5.2, 13, -3.2], [-1.5, 9, -3.2]]),
+        S0.path([[1.5, 17, -3.2], [5.2, 13, -3.2], [1.5, 9, -3.2]])
+      )
+    },
+    test: {
+      name: 'Test file',
+      mesh: () => S0.merge(
+        S0.box(16, 24, 6),
+        S0.box(10, 3, 4, 24),
+        S0.path([[-4.8, 12.5, -3.2], [-1.2, 8.5, -3.2], [5.2, 17.5, -3.2]])
+      )
+    },
+    config: {
+      name: 'Config / data',
+      mesh: () => S0.merge(
+        S0.prism(6, 11, 18),
+        S0.box(10, 5, 10, 18)
+      )
+    },
+    doc: {
+      name: 'Document / notes',
+      mesh: () => S0.merge(
+        S0.path([[0, 0, 2.5], [-10, 0, -2.5], [-10, 24, -2.5], [0, 24, 2.5]], true),
+        S0.path([[0, 0, 2.5], [10, 0, -2.5], [10, 24, -2.5], [0, 24, 2.5]], true),
+        S0.path([[-2, 17, 1.5], [-8, 17, -1.5]]),
+        S0.path([[-2, 11, 1.5], [-8, 11, -1.5]]),
+        S0.path([[2, 17, 1.5], [8, 17, -1.5]]),
+        S0.path([[2, 11, 1.5], [8, 11, -1.5]])
+      )
+    },
+    style: {
+      name: 'UI / style',
+      mesh: () => S0.merge(
+        S0.box(18, 20, 4),
+        S0.path([[0, 15, -2.2], [4.5, 10, -2.2], [0, 5, -2.2], [-4.5, 10, -2.2]], true)
+      )
+    },
+    media: {
+      name: 'Media / binary',
+      mesh: () => S0.merge(
+        S0.box(20, 16, 5),
+        S0.path([[-7, 4, -2.7], [-2.5, 11, -2.7], [1, 7, -2.7], [4.5, 12.5, -2.7], [7.5, 4, -2.7]])
+      )
+    },
+    dir: {
+      name: 'Folder',
+      mesh: () => {
+        const tab = S0.box(9, 4, 6, 15);
+        tab.vertices = tab.vertices.map(([x, y, z]) => [x - 5, y, z]);
+        return S0.merge(S0.box(20, 15, 8), tab);
+      }
+    }
+  };
+  const FILE_ACTIVITY = {
+    edit: { name: 'Edited file', color: '#f28e2b' },
+    read: { name: 'Read file', color: '#4e79a7' },
+    search: { name: 'Searched file', color: '#76b7b2' }
+  };
+  /* Eight mid-tone folder accent colours (none red, so none collides with failure/clash). */
+  const FOLDER_COLORS = ['#57a0d3', '#66bb6a', '#ab7fd6', '#e6b84c', '#4db6ac', '#e88d67', '#7986cb', '#a3b85b'];
+  const CODE_EXT = new Set(['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'py', 'pyi', 'rs', 'go', 'java', 'kt', 'kts', 'c', 'cc', 'cpp', 'cxx', 'h', 'hh', 'hpp', 'cs', 'rb', 'php', 'swift', 'sh', 'bash', 'zsh', 'ps1', 'psm1', 'bat', 'cmd', 'sql', 'lua', 'zig', 'vue', 'svelte', 'dart', 'ex', 'exs', 'r', 'scala', 'ml', 'mli', 'hs', 'clj', 'erl', 'nim', 'v', 'sol']);
+  const CONFIG_EXT = new Set(['json', 'jsonc', 'json5', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'env', 'lock', 'xml', 'plist', 'properties', 'editorconfig', 'gitignore', 'gitattributes', 'dockerignore', 'npmrc', 'nvmrc']);
+  const CONFIG_NAME = /^(dockerfile|makefile|justfile|rakefile|gemfile|procfile|brewfile|cmakelists\.txt|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|\.env(\..+)?|\.[a-z0-9-]+rc(\.(js|cjs|mjs|json|yaml|yml))?)$/i;
+  const DOC_EXT = new Set(['md', 'mdx', 'txt', 'rst', 'adoc', 'pdf', 'doc', 'docx', 'rtf', 'org', 'tex', 'csv', 'tsv', 'log']);
+  const DOC_NAME = /^(readme|license|licence|changelog|contributing|authors|notice|todo|notes)(\..+)?$/i;
+  const STYLE_EXT = new Set(['css', 'scss', 'sass', 'less', 'styl', 'html', 'htm', 'xhtml', 'svg', 'xaml']);
+  const MEDIA_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'bmp', 'avif', 'tif', 'tiff', 'mp4', 'mov', 'webm', 'mkv', 'mp3', 'wav', 'ogg', 'flac', 'woff', 'woff2', 'ttf', 'otf', 'eot', 'glb', 'gltf', 'obj', 'fbx', 'stl', 'bin', 'wasm', 'zip', 'tar', 'gz', 'tgz', '7z', 'rar', 'vsix', 'exe', 'dll', 'so', 'dylib']);
+  const TEST_BASE = /(^|[._-])(test|spec|e2e)([._-]|$)/i;
+  const TEST_DIR = /(^|\/)(__tests__|tests?|specs?|e2e)\//i;
+
+  function fileExtOf(n) {
+    if (!n || n.cls !== 'resource' || n.kind !== 'file') return '';
+    const raw = String(n.group || '').replace(/\\/g, '/');
+    if (!n.file || raw.endsWith('/')) return 'dir';
+    const base = String(n.short || raw.slice(raw.lastIndexOf('/') + 1));
+    const dot = base.lastIndexOf('.');
+    return dot > 0 && dot < base.length - 1 ? base.slice(dot + 1).toLowerCase() : '';
+  }
+  function fileTypeOf(n) {
+    if (!n || n.cls !== 'resource' || n.kind !== 'file') return '';
+    const raw = String(n.group || '').replace(/\\/g, '/');
+    if (!n.file || raw.endsWith('/')) return 'dir';
+    const base = String(n.short || raw.slice(raw.lastIndexOf('/') + 1));
+    const ext = fileExtOf(n);
+    if (TEST_BASE.test(base) || (TEST_DIR.test(raw) && CODE_EXT.has(ext))) return 'test';
+    if (CONFIG_NAME.test(base) || CONFIG_EXT.has(ext)) return 'config';
+    if (DOC_NAME.test(base) || DOC_EXT.has(ext)) return 'doc';
+    if (STYLE_EXT.has(ext)) return 'style';
+    if (MEDIA_EXT.has(ext)) return 'media';
+    return 'code';
+  }
+  function fileActivityOf(n) {
+    if (!n || n.cls !== 'resource' || n.kind !== 'file') return '';
+    if (n.writes > 0) return 'edit';
+    if (n.searches > 0 && !n.reads) return 'search';
+    if (n.reads > 0) return 'read';
+    return '';
+  }
+  function folderOf(n) {
+    if (!n || n.cls !== 'resource' || n.kind !== 'file') return '';
+    if (n.outside && !n.whole) return '(outside)';
+    const raw = String(n.group || '').replace(/\\/g, '/').replace(/^\.\//, '');
+    if (!raw) return '.';
+    if (!n.file || raw.endsWith('/')) return raw.replace(/\/+$/, '') || '.';
+    const slash = raw.lastIndexOf('/');
+    return slash > 0 ? raw.slice(0, slash) : '.';
+  }
+  function folderColorOf(folder) {
+    if (!folder) return '';
+    let h = 2166136261;
+    for (let i = 0; i < folder.length; i++) { h ^= folder.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return FOLDER_COLORS[(h >>> 0) % FOLDER_COLORS.length];
+  }
+
+  /** A look's mesh for a key. Tool kinds ('tool.read') and file types ('file.code') are the engine's own. */
   const lookMesh = (look, key) => {
-    const kind = key.startsWith('tool.') ? key.slice(5) : '';
-    return kind && Object.prototype.hasOwnProperty.call(TOOL_KINDS, kind) ? TOOL_KINDS[kind].mesh() : look.mesh(key);
+    if (key.startsWith('tool.')) {
+      const kind = key.slice(5);
+      if (Object.prototype.hasOwnProperty.call(TOOL_KINDS, kind)) return TOOL_KINDS[kind].mesh();
+    } else if (key.startsWith('file.')) {
+      const type = key.slice(5);
+      if (Object.prototype.hasOwnProperty.call(FILE_TYPES, type)) return FILE_TYPES[type].mesh();
+    }
+    return look.mesh(key);
   };
 
   /* What a mesh is filled by: its own faces when it has them (`faces: []` fills nothing), else the hull of its outline. */
@@ -219,6 +347,6 @@
   const captionScale = look => Math.max(1, Math.min(2, (Number(look.captionSize) || 10) / 10));
 
   const api = { TAU, NO_DASH, DATA_GAP, GLOW_MS, DOT_ROOM, MIN_HIT, MAX_GROWTH, CAMERA, SCENERY, EMPTY_BOX, FLOORS, WORDS, PROVIDERS, TITLE_SHOWN, TITLE_RESTING, ZOOMED,
-    modelName, project, projectSpace, frameProjection, arch, hull, inHull, overlap, shapes, TOOL_KINDS, toolKind, lookMesh, filled, trace, captionScale };
+    modelName, project, projectSpace, frameProjection, arch, hull, inHull, overlap, shapes, TOOL_KINDS, toolKind, FILE_TYPES, FILE_ACTIVITY, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf, lookMesh, filled, trace, captionScale };
   if (inNode) module.exports = api; else root.MonitorEngineGeometry = api;
 })(typeof window === 'undefined' ? globalThis : window);
