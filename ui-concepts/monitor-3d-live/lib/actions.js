@@ -48,6 +48,9 @@ const CODEX_EDITOR = 'chatgpt.conversationEditor';
 const CODEX_HEAD = 8192;
 /** The name each tool goes by in a message. */
 const LABELS = Object.freeze({ claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity', gemini: 'Gemini CLI' });
+/** What the window that comes forward says when the session itself could not be shown. */
+const windowOnly = agent => '3D Monitor: no terminal or chat of this ' + LABELS[agent] + ' session is open in VS Code. ' +
+  'It runs in the background or outside VS Code, or it has ended. Only its folder\'s window was brought forward.';
 
 /** Read one property once without letting a throwing getter fail the caller. */
 function readOnce(object, key) {
@@ -301,8 +304,7 @@ async function focus(vscode, deps, request) {
     if (ownsWorkspace && (!deps.claim || await deps.claim())) {
       await deps.focusWindow();
       // Said in the window that comes forward: here only this window acts (a claim is granted once), so it is said once.
-      void vscode.window.showInformationMessage('3D Monitor: this ' + LABELS[agent] + ' session has no terminal or chat to show. ' +
-        'It runs in the background, or it has ended, so only its folder\'s window was brought forward.');
+      void vscode.window.showInformationMessage(windowOnly(agent));
       return 'workspace';
     }
     if (!deps.claim) {
@@ -601,4 +603,4 @@ function terminalByProvider(vscode, agent, cwd) {
   return match;
 }
 
-module.exports = { checkAct, open, focus, ACTIONS, CLASSES, PANEL_COMMAND };
+module.exports = { checkAct, open, focus, windowOnly, ACTIONS, CLASSES, PANEL_COMMAND };

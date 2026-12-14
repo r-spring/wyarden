@@ -267,7 +267,8 @@ test('the floating monitor opens local and peer resources, shows a peer terminal
   t.after(() => { procs.ancestors = realAncestors; });
   let before = vscode.calls.length;
   panel.handlers.message({ v: 1, type: 'act', action: 'focus', target: { class: 'agent', id: 'a:claude:' + session } });
-  const activateWindow = [['command', 'workbench.action.switchToMainWindow'], ['command', 'workbench.action.focusWindow']];
+  const activateWindow = [['command', 'workbench.action.switchToMainWindow'], ['command', 'workbench.action.focusWindow'],
+    ['info', '3D Monitor: no terminal or chat of this Claude Code session is open in VS Code. It runs in the background or outside VS Code, or it has ended. Only its folder\'s window was brought forward.']];
   await until('activate the local workspace', () => vscode.calls.length >= before + activateWindow.length);
   assert.deepEqual(vscode.calls.slice(before), activateWindow);
   assert.equal(listed, 0, 'the process list was not read');
