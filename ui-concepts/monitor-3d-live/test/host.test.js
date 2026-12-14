@@ -999,7 +999,7 @@ test('focus: a Codex CLI or exec run, a record with no source, or a window witho
     assert.equal(got.outcome, 'workspace', JSON.stringify(over));
     assert.deepEqual(got.opened, [], JSON.stringify(over));
     assert.deepEqual(got.calls.filter(c => c[0] === 'showInformationMessage'), [['showInformationMessage',
-      '3D Monitor: no terminal or chat of this Codex session is open in VS Code. It runs in the background or outside VS Code, or it has ended. Only its folder\'s window was brought forward.']]);
+      '3D Monitor: this Codex session has no terminal or chat to show. It runs in the background, or it has ended, so only its folder\'s window was brought forward.']]);
   }
 });
 
@@ -1008,7 +1008,7 @@ test('focus: a window asked only to come forward says why the session itself is 
   const deps = { ...focusDeps({ answer: codexAnswer({ agent: 'grok', ownsWorkspace: true }), entry: null }), workspaceOnly: true, claim: async () => true, focusWindow: async () => {} };
   assert.equal(await actions.focus(vscode, deps, { action: 'focus', target: { class: 'agent', id: 'a:grok:' + SID } }), 'workspace');
   assert.deepEqual(vscode.calls, [['showInformationMessage',
-    '3D Monitor: no terminal or chat of this Grok Build session is open in VS Code. It runs in the background or outside VS Code, or it has ended. Only its folder\'s window was brought forward.']]);
+    '3D Monitor: this Grok Build session has no terminal or chat to show. It runs in the background, or it has ended, so only its folder\'s window was brought forward.']]);
   assert.deepEqual(deps.asked.session, [], 'no process is looked for');
 });
 

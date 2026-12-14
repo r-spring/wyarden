@@ -124,8 +124,104 @@ function touches(name, args, fields, root, cwd) {
   return touch ? [touch] : [];
 }
 
-function createAdapter(_options = {}) {
+/*
+ * Which conversation started a subagent's. Antigravity keeps parentConversationId out of what its hooks are sent
+ * (agy names it an internal field), so each subagent came in as an agent of its own: on 8 December 2026 one panel
+ * conversation and the five subagents it started showed as six agents. The subagent's own record names its caller:
+ * its first step is the caller's message, "[Message] timestamp=<time> sender=<caller's conversation id> ...".
+ * <home>/.gemini/<root>/brain/<id>/ is made about 0.4 s before the subagent's SessionStart hook runs, and its
+ * transcript about 0.2 s after it, so the adapter holds that start (and a model call's events) until it can tell.
+ * Only the id is kept; nothing else of the message.
+ */
+const BRAIN_ROOTS = ['antigravity', 'antigravity-cli', 'antigravity-ide'];
+const RECORDS = ['transcript.jsonl', 'transcript_full.jsonl'];
+const HEAD = 16 * 1024;                // transcript.jsonl cuts long strings near 4 KB: its first line fits
+const SENDER = /(?:^|\n)\[Message\] timestamp=\S{1,64} sender=(\S{1,128}) /;
+const RAW_SENDER = /\\n\[Message\] timestamp=[^\s"\\]{1,64} sender=([^\s"\\]{1,128}) /;
+const HOLD_MS = 10 * 1000;             // longest a conversation's first events wait for its record
+const HOLDABLE = new Set(['SessionStart', 'PreInvocation', 'PostInvocation']);
+const MAX_HELD = 8;                    // events held for one conversation
+const MAX_WAITING = 64;                // conversations waiting at once
+const MAX_LINKS = 1000;                // conversations whose caller (or none) is remembered
+
+/** The record's first line; its first HEAD bytes when the line is longer; undefined while it is missing or still being written. */
+function firstLine(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const head = Buffer.alloc(HEAD);
+    const read = fs.readSync(fd, head, 0, HEAD, 0);
+    const text = head.subarray(0, read).toString('utf8');
+    const cut = text.indexOf('\n');
+    return cut >= 0 ? text.slice(0, cut) : read === HEAD ? text : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* closed already */ } }
+  }
+}
+
+/** The caller a record's first line names, or '' for a conversation of its own. */
+function senderOf(line, id) {
+  let row = null;
+  try { row = JSON.parse(line); } catch { /* a line longer than HEAD: read as text */ }
+  const match = row ? (isObject(row) && row.step_index === 0 && row.type === 'SYSTEM_MESSAGE' && typeof row.content === 'string'
+    ? SENDER.exec(row.content) : null)
+    : /"step_index":0[,}]/.test(line) && line.includes('"SYSTEM_MESSAGE"') ? RAW_SENDER.exec(line) : null;
+  const sender = match ? match[1] : '';
+  return contract.isSessionId(sender) && sender !== id ? sender : '';
+}
+
+/**
+ * The conversation that started conversation `id` as its subagent: its id, '' when none did (or no record of it is
+ * on this machine), undefined while its record is not written yet. Reads at most one file's first 16 KB.
+ * @param {string} id @param {{ home?: string, env?: NodeJS.ProcessEnv }} [options]
+ */
+function recordParent(id, { home, env = process.env } = {}) {
+  if (!contract.isSessionId(id)) return '';
+  const base = path.join(home || (process.platform === 'win32' ? env.USERPROFILE : env.HOME) || os.homedir(), '.gemini');
+  let known = false;
+  for (const root of BRAIN_ROOTS) {
+    const dir = path.join(base, root, 'brain', id);
+    try { if (!fs.statSync(dir).isDirectory()) continue; } catch { continue; }
+    known = true;
+    for (const name of RECORDS) {
+      const line = firstLine(path.join(dir, '.system_generated', 'logs', name));
+      if (line !== undefined) return senderOf(line, id);
+    }
+  }
+  return known ? undefined : '';
+}
+
+/** @param {{ linkOf?: (id: string) => string | undefined }} [options] linkOf: recordParent for the live hub; left out, no record is read */
+function createAdapter(options = {}) {
   const sessions = new Map();
+  const linkOf = typeof options.linkOf === 'function' ? options.linkOf : null;
+  const links = new Map();             // conversation -> the conversation that started it, or ''
+  const waiting = new Map();           // conversation -> { since, held: [[payload, context]] }
+  const remember = (id, parent) => {
+    links.delete(id);
+    links.set(id, parent);
+    if (links.size > MAX_LINKS) links.delete(links.keys().next().value);
+  };
+  const linkFor = id => {
+    let parent = links.get(id);
+    if (parent === undefined) {
+      try { parent = linkOf(id); } catch { parent = ''; }
+      if (parent !== undefined) remember(id, parent);
+    }
+    return parent;
+  };
+  /** The top of the chain of callers above `parent` (a subagent's own subagent shows under the first conversation). */
+  const topOf = (id, parent) => {
+    let at = parent;
+    for (let i = 0; i < 4; i++) {
+      const up = linkFor(at);
+      if (!up || up === id || up === at) break;
+      at = up;
+    }
+    return at;
+  };
   return {
     provider,
     routes: [provider],
@@ -133,10 +229,46 @@ function createAdapter(_options = {}) {
       return source === 'hook' && isObject(payload) && contract.isSessionId(payload.conversationId) &&
         Array.isArray(payload.workspacePaths) && EVENTS.includes(payload.hookEventName);
     },
-    normalise(payload, { t, source, rootInfo }) {
+    normalise(payload, context) {
+      const id = payload.conversationId;
+      if (!linkOf || contract.isSessionId(own(payload, 'parentConversationId'))) return normaliseOne(payload, context, '');
+      let parent = linkFor(id);
+      if (parent === undefined) {
+        // Its record is not written yet. A start and a model call wait for it (null: nothing reaches the hub yet);
+        // a tool call, a stop or the end of the wait goes on as a conversation of its own, as before.
+        const w = waiting.get(id) || { since: context.t, held: [] };
+        if (HOLDABLE.has(payload.hookEventName) && context.t - w.since < HOLD_MS && w.held.length < MAX_HELD) {
+          w.held.push([payload, context]);
+          if (!waiting.has(id)) {
+            waiting.set(id, w);
+            if (waiting.size > MAX_WAITING) waiting.delete(waiting.keys().next().value);
+          }
+          return null;
+        }
+        parent = '';
+        remember(id, parent);
+      }
+      const top = parent ? topOf(id, parent) : '';
+      const held = waiting.get(id)?.held || [];
+      waiting.delete(id);
+      let out = null;
+      const events = [];
+      for (const [p, c] of [...held, [payload, context]]) {
+        const one = normaliseOne(p, c, top);
+        if (one) { out = one; events.push(...one.events); }
+      }
+      return out && { ...out, events };
+    },
+    planConfig,
+    forget: key => sessions.delete(key),
+    size: () => sessions.size
+  };
+
+  function normaliseOne(payload, { t, source, rootInfo }, linked) {
       const event = payload.hookEventName;
       const rawParent = own(payload, 'parentConversationId');
-      const parentSession = contract.isSessionId(rawParent) && rawParent !== payload.conversationId ? rawParent : '';
+      const parentSession = contract.isSessionId(rawParent) && rawParent !== payload.conversationId ? rawParent :
+        linked && linked !== payload.conversationId ? linked : '';
       const session = parentSession || payload.conversationId;
       const childBy = parentSession ? contract.safeId(payload.conversationId) : '';
       const key = provider + ':' + session;
@@ -174,7 +306,9 @@ function createAdapter(_options = {}) {
           const open = state.calls.get(callKey);
           const named = toolFields(toolName, args);
           const fields = open?.fields || named;
-          const tool = { ...base, ...fields, call: id, by: childBy,
+          // Each subagent numbers its own steps from 0, as its caller does: the call names the subagent too, or
+          // two subagents' step-5 would be one call in the caller's session (lib/call-details.js takes it off again).
+          const tool = { ...base, ...fields, call: callKey, by: childBy,
             ev: (fields.server ? 'mcp.' : 'tool.') + (start ? 'start' : 'end') };
           if (fields.server) tool.grade = 'derived';
           if (state.turn) tool.turn = state.turn;
@@ -196,7 +330,7 @@ function createAdapter(_options = {}) {
           events.push(tool);
           if (start || !open) {
             for (const touch of touches(toolName, args, fields, root, cwd)) {
-              events.push({ ...base, ...touch, ev: 'resource.touch', call: id, by: childBy, grade: 'derived', src: 'args:' + toolName });
+              events.push({ ...base, ...touch, ev: 'resource.touch', call: callKey, by: childBy, grade: 'derived', src: 'args:' + toolName });
             }
           }
         }
@@ -274,11 +408,7 @@ function createAdapter(_options = {}) {
       }
       // PostInvocation and non-idle Stop are observations of an execution that can still be running.
       return { agent: provider, session, key, cwd, root, source, events };
-    },
-    planConfig,
-    forget: key => sessions.delete(key),
-    size: () => sessions.size
-  };
+  }
 }
 
 /** @param {{ home?: string, env?: NodeJS.ProcessEnv }} [options] */
@@ -414,4 +544,4 @@ function status(dirs, hub, options = {}) {
   return rollUp(planConfig(hub, { ...options, dirs, mode: 'remove' }));
 }
 
-module.exports = { createAdapter, configDirs, status, EVENTS, hookAcknowledgement, tagHookPayload };
+module.exports = { createAdapter, configDirs, status, recordParent, EVENTS, hookAcknowledgement, tagHookPayload };

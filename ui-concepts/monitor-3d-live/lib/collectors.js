@@ -26,7 +26,10 @@ const providers = Object.freeze({
     restart: 'Restart Gemini CLI to load the Wyarden hooks. It runs them only in folders it trusts.' }
 });
 
-const adapters = () => [codex, grok, antigravity, gemini].map(provider => provider.createAdapter());
+// `live`: the hub's own adapters. Its Antigravity adapter reads a subagent's record for the conversation that started it
+// (recordParent in lib/providers/antigravity.js); a replay's reads nothing of the kind.
+const adapters = ({ live = false } = {}) => [codex.createAdapter(), grok.createAdapter(),
+  antigravity.createAdapter(live ? { linkOf: id => antigravity.recordParent(id) } : {}), gemini.createAdapter()];
 let configRouter;
 function planConfig(...args) {
   configRouter ??= createProviderRouter(adapters());
