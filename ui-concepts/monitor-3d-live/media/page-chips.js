@@ -11,6 +11,11 @@
   const inNode = typeof module !== 'undefined' && module.exports;
   const L = inNode ? require('./layout.js') : root.MonitorLayout;
   const M = inNode ? require('./model.js') : root.MonitorModel;
+  const G = inNode ? require('./engine-geometry.js') : root.MonitorEngineGeometry;
+
+  const DRAWER_TRIGGER = 8;    // group a session's archive files into folder drawers once it exceeds 8 standing files
+  const HOT_FILES = 6;         // active front row (rows 0-1, slots 0..5): newest / currently active files stay exposed
+  const SINGLETON_COLLAPSE = 4; // collapse standalone 1-file archive folders into "other folders" once >= 4 accumulate
 
   const VALID_STATUS = ['all', 'active', 'attention'];
   const VALID_PROVIDERS = ['claude', 'codex', 'grok', 'antigravity', 'gemini'];
@@ -212,6 +217,195 @@
     out.structure = sourceModel.structure;
     out.changed = new Set();
     out.closed = [];
+    return out;
+  }
+
+  /**
+   * Combo 1 (Active Front Row + Collapsible Folder Drawers):
+   * Non-destructive scene projection for large multi-file jobs. When a column has more than `DRAWER_TRIGGER` standing
+   * file resources, the hottest `HOT_FILES` stay individually in the front two rows (slots 0..5) while older files
+   * collapse by folder into compact 3D Folder Drawers right behind them. Expanding a drawer fans its files out into a
+   * dedicated folder shelf behind the drawer row without disturbing the drawer slots.
+   * Collapsed files remain in `out.nodes` with `folded: true` and `drawerId` so `Ctrl+F`, call links, clash arcs, and
+   * session summaries stay complete while `sourceModel` is never mutated.
+   */
+  function groupFileDrawers(sourceModel, openDrawers, options = {}) {
+    if (!sourceModel || options.enabled === false) return sourceModel;
+    const trigger = Number.isInteger(options.trigger) && options.trigger >= 2 ? options.trigger : DRAWER_TRIGGER;
+    const hotLimit = Number.isInteger(options.hot) && options.hot >= 1 ? Math.min(options.hot, trigger) : HOT_FILES;
+    const openSet = openDrawers instanceof Set ? openDrawers : new Set(Array.isArray(openDrawers) ? openDrawers : []);
+
+    /** @type {Array<{ cellKey: string, cell: any, fileNodes: any[], otherNodes: any[] }>} */
+    const groupedCols = [];
+    for (const [cellKey, cell] of sourceModel.cells) {
+      if (cell.floor !== 'resource') continue;
+      const fileNodes = [], otherNodes = [];
+      for (let i = 0; i < cell.slots.length; i++) {
+        if (i === L.STACK_SLOT) continue;
+        const id = cell.slots[i];
+        if (id == null) continue;
+        const n = sourceModel.nodes.get(id);
+        if (!n || n.folded) continue;
+        if (n.cls === 'resource' && n.kind === 'file' && !n.drawer) fileNodes.push(n);
+        else otherNodes.push(n);
+      }
+      if (fileNodes.length > trigger) groupedCols.push({ cellKey, cell, fileNodes, otherNodes });
+    }
+    if (!groupedCols.length) return sourceModel;
+
+    const out = Object.create(sourceModel);
+    out.nodes = new Map(sourceModel.nodes);
+    out.cells = new Map(sourceModel.cells);
+    out.visibleId = id => {
+      const n = out.nodes.get(id);
+      return !n ? null : n.folded ? (n.drawerId || out.stackId(n.col, n.floor)) : id;
+    };
+    out.classCounts = () => {
+      const counts = { agent: 0, subagent: 0, tool: 0, resource: 0, mcp: 0 };
+      for (const n of out.nodes.values()) if (!n.drawer && n.cls in counts) counts[n.cls]++;
+      return counts;
+    };
+
+    const folderOf = n => (G && typeof G.folderOf === 'function' ? G.folderOf(n) : '.');
+    const folderColorOf = f => (G && typeof G.folderColorOf === 'function' ? G.folderColorOf(f) : '#57a0d3');
+    const maxSlots = L.SLOTS + M.STACK_CAP;
+
+    for (const { cellKey, cell, fileNodes, otherNodes } of groupedCols) {
+      const col = cell.col;
+      const sessionKey = sourceModel.columns[col] || ('col-' + col);
+
+      // 1. Active Front Row: currently open files first, then most recently active files up to `hotLimit`.
+      const hot = [];
+      const hotSet = new Set();
+      for (const n of fileNodes) {
+        if (hot.length >= hotLimit) break;
+        if (n.open > 0) { hot.push(n); hotSet.add(n.id); }
+      }
+      for (const n of fileNodes) {
+        if (hot.length >= hotLimit) break;
+        if (!hotSet.has(n.id)) { hot.push(n); hotSet.add(n.id); }
+      }
+      const archiveFiles = fileNodes.filter(n => !hotSet.has(n.id));
+
+      // 2. Group archive files by folder in order of most recent folder activity.
+      const byFolder = new Map();
+      for (const n of archiveFiles) {
+        const folder = folderOf(n) || '.';
+        let list = byFolder.get(folder);
+        if (!list) { list = []; byFolder.set(folder, list); }
+        list.push(n);
+      }
+
+      const drawerSpecs = [];
+      const singletons = [];
+      for (const [folder, list] of byFolder) {
+        if (list.length >= 2) drawerSpecs.push({ folder, list });
+        else singletons.push(list[0]);
+      }
+      const standaloneSingletons = singletons.length >= SINGLETON_COLLAPSE ? [] : singletons;
+      if (singletons.length >= SINGLETON_COLLAPSE) {
+        drawerSpecs.push({ folder: '(other folders)', list: singletons });
+      }
+
+      // 3. Create Folder Drawer nodes and prepare open-shelf vs. collapsed children.
+      const drawers = [];
+      const expandedShelves = [];
+      for (const { folder, list } of drawerSpecs) {
+        const drawerKey = sessionKey + '|' + folder;
+        const id = 'd:' + sessionKey + ':' + folder;
+        const isOpen = openSet.has(drawerKey);
+        let reads = 0, writes = 0, searches = 0, unknowns = 0, touches = 0, open = 0, editedCount = 0;
+        let first = Infinity, last = 0, lastSeq = 0;
+        const members = new Map();
+        for (const item of list) {
+          reads += item.reads || 0;
+          writes += item.writes || 0;
+          searches += item.searches || 0;
+          unknowns += item.unknowns || 0;
+          touches += item.touches || 0;
+          open += item.open || 0;
+          if ((item.writes || 0) > 0) editedCount++;
+          if (item.first < first) first = item.first;
+          if (item.last > last) last = item.last;
+          if ((item.lastSeq || 0) > lastSeq) lastSeq = item.lastSeq || 0;
+          members.set(item.short || item.label, {
+            reads: item.reads || 0, writes: item.writes || 0, searches: item.searches || 0,
+            unknowns: item.unknowns || 0, last: item.last || 0
+          });
+        }
+        const fullFolder = folder === '.' ? 'root' : folder === '(other folders)' ? 'other folders' : folder;
+        const shortFolder = fullFolder.length > 16 && fullFolder.includes('/')
+          ? '…/' + fullFolder.slice(fullFolder.lastIndexOf('/') + 1)
+          : fullFolder;
+        const drawer = {
+          id, cls: 'resource', kind: 'file', file: false, drawer: true,
+          drawerKey, drawerOpen: isOpen, drawerItems: list.map(x => x.id),
+          folder, folderColor: folderColorOf(folder),
+          group: folder === '(other folders)' ? '(other folders)/' : folder + '/',
+          label: fullFolder + ' (' + list.length + ')',
+          short: shortFolder + ' (' + list.length + ')',
+          count: list.length, editedCount,
+          col, floor: 'resource', slot: 0, folded: false, owner: sessionKey,
+          status: open > 0 ? 'working' : 'rest', open,
+          reads, writes, searches, unknowns, touches,
+          first: Number.isFinite(first) ? first : 0, last, lastSeq,
+          members, more: 0
+        };
+        drawers.push(drawer);
+        out.nodes.set(id, drawer);
+
+        if (isOpen) {
+          expandedShelves.push({ drawer, list });
+        } else {
+          for (const item of list) {
+            out.nodes.set(item.id, { ...item, folded: true, slot: -1, drawerId: id, drawerKey, drawerFolder: fullFolder });
+          }
+        }
+      }
+
+      // 4. Assign slots: Active Front Row (0..5), Archive Dock (6, 7, 9..), then Expanded Shelf rows cleanly below.
+      const nextSlots = new Array(L.SLOTS).fill(null);
+      nextSlots[L.STACK_SLOT] = cell.slots[L.STACK_SLOT] || null;
+      const placeAt = (node, slot) => {
+        const clone = node.drawer ? node : { ...node, folded: false, slot };
+        clone.slot = slot;
+        clone.folded = false;
+        out.nodes.set(clone.id, clone);
+        while (nextSlots.length <= slot) nextSlots.push(null);
+        nextSlots[slot] = clone.id;
+      };
+      const nextSlot = idx => (idx === L.STACK_SLOT ? idx + 1 : idx);
+
+      hot.forEach((n, i) => placeAt(n, i));
+
+      let cursor = HOT_FILES; // starts at row 2 (slot 6) directly behind the Active Front Row
+      for (const n of [...otherNodes, ...standaloneSingletons, ...drawers]) {
+        cursor = nextSlot(cursor);
+        if (cursor >= maxSlots) break;
+        placeAt(n, cursor);
+        cursor++;
+      }
+
+      for (const { drawer, list } of expandedShelves) {
+        // Align each open folder shelf cleanly to its own 3-wide row when space allows so its 3D frame never collides with drawers.
+        const aligned = cursor <= L.SLOTS ? L.SLOTS : (cursor % 3 === 0 ? cursor : cursor + (3 - (cursor % 3)));
+        if (aligned + list.length <= maxSlots) cursor = aligned;
+        for (const item of list) {
+          cursor = nextSlot(cursor);
+          if (cursor >= maxSlots) {
+            out.nodes.set(item.id, { ...item, folded: true, slot: -1, drawerId: drawer.id, drawerKey: drawer.drawerKey, drawerFolder: drawer.folder });
+            continue;
+          }
+          const clone = { ...item, folded: false, slot: cursor, fromDrawerId: drawer.id, drawerKey: drawer.drawerKey, drawerFolder: drawer.folder };
+          out.nodes.set(clone.id, clone);
+          while (nextSlots.length <= cursor) nextSlots.push(null);
+          nextSlots[cursor] = clone.id;
+          cursor++;
+        }
+      }
+
+      out.cells.set(cellKey, { ...cell, slots: nextSlots });
+    }
     return out;
   }
 
@@ -609,6 +803,9 @@
   }
 
   MonitorPageChips.filterModel = filterModel;
+  MonitorPageChips.groupFileDrawers = groupFileDrawers;
+  MonitorPageChips.DRAWER_TRIGGER = DRAWER_TRIGGER;
+  MonitorPageChips.HOT_FILES = HOT_FILES;
   MonitorPageChips.normalizeFilters = normalizeFilters;
   MonitorPageChips.normalizePinned = normalizePinned;
   MonitorPageChips.activeFilterCount = activeFilterCount;

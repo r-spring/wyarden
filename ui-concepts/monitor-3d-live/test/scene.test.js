@@ -995,3 +995,77 @@ test('camera zoomToNode and zoomOut glide smoothly across floors, flat spaces an
     assert.equal(view.cameraAnim, null, look.id + ': manual orbit cancels zoom animation');
   }
 });
+
+test('Combo 1 (Active Front Row + Collapsible Folder Drawers): compacts large file lists, expands shelves cleanly, routes links/search, and fits both floors and custom spaces', () => {
+  const Chips = require('../media/page-chips.js');
+  const Nav = require('../media/nav.js');
+  const model = M.create(), b = base('combo-0001');
+  model.apply({ ...b, t: 1000, ev: 'session.start' });
+  model.apply({ ...b, t: 1001, ev: 'tool.start', call: 'c1', tool: 'Edit', class: 'edit' });
+  let t = 1010;
+  // Touch 24 files across 4 folders (older first, newest last).
+  const paths = [
+    ...Array.from({ length: 6 }, (_, i) => ['docs/guide-' + i + '.md', 'read']),
+    ...Array.from({ length: 6 }, (_, i) => ['test/unit-' + i + '.test.js', i === 0 ? 'write' : 'read']),
+    ...Array.from({ length: 6 }, (_, i) => ['src/api/route-' + i + '.js', i < 2 ? 'write' : 'read']),
+    ...Array.from({ length: 6 }, (_, i) => ['src/ui/view-' + i + '.tsx', 'write'])
+  ];
+  for (const [p, op] of paths) {
+    model.apply({ ...b, t: t++, ev: 'resource.touch', call: 'c1', kind: 'file', op, path: p });
+  }
+  model.apply({ ...b, t: t++, ev: 'tool.end', call: 'c1', ok: true });
+  // Open call touching an archived file routes cleanly to its collapsed drawer.
+  model.apply({ ...b, t: t++, ev: 'tool.start', call: 'c-live', tool: 'Read', class: 'read' });
+  model.apply({ ...b, t: t++, ev: 'resource.touch', call: 'c-live', kind: 'file', op: 'read', path: 'docs/guide-0.md' });
+
+  // Small model (<= 8 files) is returned untouched.
+  const small = M.create();
+  session(small, 'small-0001');
+  assert.strictEqual(Chips.groupFileDrawers(small, new Set()), small, 'small job stays flat');
+
+  const grouped = Chips.groupFileDrawers(model, new Set());
+  assert.notStrictEqual(grouped, model);
+  assert.equal(model.standing().filter(n => n.cls === 'resource').length, 24, 'source model is never mutated');
+  assert.equal(grouped.classCounts().resource, 24, 'classCounts keeps true file count without double-counting drawers');
+
+  const standingRes = grouped.standing().filter(n => n.cls === 'resource');
+  const hotFiles = standingRes.filter(n => n.file && n.slot < 6);
+  const drawers = standingRes.filter(n => n.drawer);
+  assert.equal(hotFiles.length, 6, '6 hottest files stand in the Active Front Row');
+  assert.ok(hotFiles.some(n => n.label === 'docs/guide-0.md'), 'actively open file is promoted into Active Front Row');
+  assert.equal(drawers.length, 3, 'remaining 3 multi-file archive folders collapse into 3 drawers: ' + drawers.map(d => d.label).join(', '));
+  assert.equal(standingRes.length, 10, '24 sprawling files compacted into 10 standing nodes (6 hot + 1 src/ui singleton + 3 drawers)');
+
+  // Collapsed files remain searchable via Ctrl+F (Nav.find) and visibleId routes to their drawer.
+  const apiDrawer = drawers.find(d => d.folder === 'src/api');
+  assert.ok(apiDrawer && apiDrawer.count === 6 && apiDrawer.editedCount === 2, 'src/api drawer aggregates counts and edits');
+  const collapsedId = 'r:claude:combo-0001:file:src/api/route-0.js';
+  assert.equal(grouped.visibleId(collapsedId), apiDrawer.id, 'collapsed file visibleId resolves to its folder drawer');
+  const hits = Nav.find(grouped, 'route-0.js');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].id, collapsedId, 'Ctrl+F still finds collapsed files by name');
+
+  // Drawer meshes fit resource slot bounds and render cleanly on both floors and custom spaces.
+  for (const look of [LOOKS.nexus, require('../media/look-skyline.js')]) {
+    const sc = scene(grouped, look);
+    for (const key of ['file.drawer', 'file.drawer-open']) {
+      const mesh = sc.view.meshFor(key);
+      assert.ok(mesh.vertices.length <= 120 && mesh.lines.length <= 120, key + ' complexity');
+      const xs = mesh.vertices.map(p => p[0]), ys = mesh.vertices.map(p => p[1]), zs = mesh.vertices.map(p => p[2]);
+      assert.ok(Math.min(...ys) >= 0 && Math.max(...ys) <= 80 && Math.max(...xs.map(Math.abs), ...zs.map(Math.abs)) <= 17, key + ' bounds');
+    }
+    assert.ok(sc.view.hit.some(h => h.id === apiDrawer.id), look.id + ': collapsed drawer is pickable');
+    assert.ok(!sc.view.hit.some(h => h.id === collapsedId), look.id + ': collapsed file is hidden');
+  }
+
+  // Opening a drawer fans its files out into a clean folder shelf without mutating drawer slots.
+  const expanded = Chips.groupFileDrawers(model, new Set([apiDrawer.drawerKey]));
+  const openDrawer = expanded.nodes.get(apiDrawer.id);
+  assert.equal(openDrawer.drawerOpen, true);
+  assert.equal(openDrawer.slot, apiDrawer.slot, 'drawer header stays in the same slot when expanded');
+  const fanned = expanded.standing().filter(n => n.fromDrawerId === apiDrawer.id);
+  assert.equal(fanned.length, 6, 'all 6 archived src/api files fan out into the shelf');
+  const shelfSc = scene(expanded, LOOKS.nexus);
+  assert.ok(shelfSc.view.hit.some(h => h.id === collapsedId), 'expanded file is pickable in 3D');
+  assert.equal(shelfSc.drawn.rects.length, 1, 'expanded shelf draws zero extra fillRect plates');
+});

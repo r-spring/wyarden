@@ -264,6 +264,23 @@
       }
     }
   };
+  /* 3D folder drawer silhouettes for Combo 1 (collapsed file cabinet stack vs. open pulled-out drawer). */
+  const shiftMesh = (m, dx, dy, dz) => ({ ...m, vertices: m.vertices.map(([x, y, z]) => [x + dx, y + dy, z + dz]) });
+  const DRAWER_MESHES = {
+    drawer: () => S0.merge(
+      S0.box(22, 12, 14),
+      shiftMesh(S0.box(18, 4, 2, 12), 0, 0, -3.5),
+      shiftMesh(S0.box(18, 6, 2, 12), 0, 0, 0),
+      shiftMesh(S0.box(18, 8, 2, 12), 0, 0, 3.5),
+      shiftMesh(S0.box(9, 4, 2, 20), -4.5, 0, 3.5)
+    ),
+    'drawer-open': () => S0.merge(
+      shiftMesh(S0.box(22, 10, 10), 0, 0, 2),
+      shiftMesh(S0.box(20, 7, 8), 0, 0, -6),
+      S0.path([[-4, 4, -10.3], [4, 4, -10.3]]),
+      shiftMesh(S0.box(9, 4, 2, 10), -4.5, 0, 5)
+    )
+  };
   const FILE_ACTIVITY = {
     edit: { name: 'Edited file', color: '#f28e2b' },
     read: { name: 'Read file', color: '#4e79a7' },
@@ -333,6 +350,7 @@
     } else if (key.startsWith('file.')) {
       const type = key.slice(5);
       if (Object.prototype.hasOwnProperty.call(FILE_TYPES, type)) return FILE_TYPES[type].mesh();
+      if (Object.prototype.hasOwnProperty.call(DRAWER_MESHES, type)) return DRAWER_MESHES[type]();
     }
     return look.mesh(key);
   };

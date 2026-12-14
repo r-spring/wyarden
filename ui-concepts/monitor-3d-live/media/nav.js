@@ -115,6 +115,10 @@
     if (n.cls === 'subagent') return 'Subagent of ' + providerName(providerOf(n, model)) + ': ' + n.label + '. ' + state + '. ' + plural(n.calls, 'call') + '.';
     if (n.cls === 'tool') return 'Tool: ' + n.label + '. ' + state + '. ' + plural(n.calls, 'call') + ', ' + n.open + ' open, ' + n.failed + ' failed.';
     if (n.cls === 'mcp') return 'MCP server: ' + n.label + '. ' + state + '. ' + plural(n.calls, 'call') + ', ' + n.open + ' open, ' + plural(n.ports.size, 'tool') + '.';
+    if (n.cls === 'resource' && n.drawer) {
+      return 'Folder drawer: ' + n.label + (n.drawerOpen ? ', expanded' : ', collapsed') + '. ' +
+        plural(n.count || 0, 'file') + (n.editedCount ? ', ' + n.editedCount + ' edited' : '') + '.';
+    }
     if (n.cls === 'resource' && n.file) return 'File: ' + n.label + '. Edit history.';
     if (n.cls === 'resource') return 'Resource, ' + kindName(n) + ': ' + n.label + '. ' + (n.open ? 'in use. ' : '') + 'read ' + n.reads + ', write ' + n.writes + (n.searches ? ', search ' + n.searches : '') + (n.unknowns ? ', unknown ' + n.unknowns : '') + '.';
     const what = { subagent: 'subagent', tool: 'tool', resource: 'resource', mcp: 'MCP server' }[n.of];
@@ -132,7 +136,7 @@
   /** What a match says in the list. */
   function findLabel(n) {
     if (n.cls === 'agent') return providerName(n.kind) + (text(n.title) ? ' “' + text(n.title) + '”' : '') + (text(n.root) ? ' · ' + text(n.root) : '');
-    const what = n.cls === 'resource' ? (n.file ? 'File' : 'Resource') : { subagent: 'Subagent', tool: 'Tool', mcp: 'MCP server' }[n.cls];
+    const what = n.cls === 'resource' ? (n.drawer ? 'Folder' : n.file ? 'File' : 'Resource') : { subagent: 'Subagent', tool: 'Tool', mcp: 'MCP server' }[n.cls];
     return what + ': ' + n.label;
   }
   /**
@@ -149,9 +153,10 @@
       const hay = findText(n).toLowerCase();
       if (!words.every(w => hay.includes(w))) continue;
       const label = String(n.label || '').toLowerCase();
-      const id = n.folded ? model.stackId(n.col, n.floor) : n.id;
+      const id = n.folded ? (n.drawerId ? n.id : model.stackId(n.col, n.floor)) : n.id;
       if (!id) continue;
-      hits.push({ id, node: n.id, text: findLabel(n) + (n.folded ? ' (in a stack)' : ''), first: label.startsWith(words[0]) || hay.startsWith(words[0]) ? 0 : 1, rank: FIND_RANK[n.cls], label });
+      const suffix = n.folded ? (n.drawerFolder ? ' (in ' + n.drawerFolder + ')' : ' (in a stack)') : '';
+      hits.push({ id, node: n.id, text: findLabel(n) + suffix, first: label.startsWith(words[0]) || hay.startsWith(words[0]) ? 0 : 1, rank: FIND_RANK[n.cls], label });
     }
     hits.sort((a, b) => a.first - b.first || a.rank - b.rank || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
     return hits.slice(0, max).map(({ id, node, text }) => ({ id, node, text }));
@@ -160,7 +165,7 @@
   /* ---------- the inspector ---------- */
 
   /** Whether a double-click or Ctrl+Enter on this node asks the host to open something. */
-  const opens = n => !!n && n.cls === 'resource' && (n.kind === 'file' || n.kind === 'url');
+  const opens = n => !!n && n.cls === 'resource' && !n.drawer && (n.kind === 'file' || n.kind === 'url');
   /**
    * What a double-click or Ctrl+Enter on this node asks the host for, or null when it asks for nothing.
    * A file, directory or URL group is opened. An agent is shown (its terminal or chat panel), and a subagent
@@ -282,6 +287,13 @@
       fact('Calls', n.calls + ', ' + n.open + ' open, ' + n.failed + ' failed'); fact('Last call', result(n));
       fact('Used by', [...n.usedBy].map(key => { const s = model.sessions.get(key), a = s && model.nodes.get(s.agentId); return a ? sessionName(a) : ''; }).filter(Boolean).join(', '));
       out.lists.push({ title: 'Tools (' + (n.ports.size + n.morePorts) + ')', items: [...n.ports.values()].map(p => p.name + '  ' + plural(p.calls, 'call') + (p.open ? ', ' + p.open + ' open' : '') + (p.failed ? ', ' + p.failed + ' failed' : '')) });
+    } else if (n.cls === 'resource' && n.drawer) {
+      out.className = 'Folder drawer';
+      out.title = n.folder === '.' ? 'root' : n.folder === '(other folders)' ? 'Other folders' : n.folder;
+      fact('Files', plural(n.count || 0, 'file'));
+      if (n.editedCount) fact('Edited', plural(n.editedCount, 'file'));
+      fact('State', n.drawerOpen ? 'Expanded in 3D' : 'Collapsed');
+      fact('Agent', ownerLabel(n, model));
     } else if (n.cls === 'resource' && n.file) {
       out.className = 'File';
     } else if (n.cls === 'resource') {

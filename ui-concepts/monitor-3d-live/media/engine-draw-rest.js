@@ -315,6 +315,11 @@
             ctx.beginPath(); ctx.moveTo(item.minX - 2, item.minY + 3); ctx.lineTo(item.minX - 2, item.maxY - 2);
             stroke(v.folderColor, .82, 2, NO_DASH);
           }
+          // Collapsed folder drawer containing edited files gets an amber top-lip accent so edits stand out.
+          if (n.drawer && n.writes > 0 && !n.drawerOpen) {
+            ctx.beginPath(); ctx.moveTo(item.minX + 2, item.minY - 2); ctx.lineTo(item.maxX - 2, item.minY - 2);
+            stroke(FILE_ACTIVITY.edit.color, .95, Math.max(1.8, Math.min(3.2, 2 * item.c.scale)), NO_DASH);
+          }
         }
         if (n.cls === 'mcp') {                              // the server's tools are ports on its rim
           for (const [name, port] of n.ports) {
@@ -375,6 +380,7 @@
         else if (n.cls === 'stack') priority = 3;
         else if (n.status === 'needs' || n.status === 'failed') priority = 4;
         else if (busy.has(n.id)) priority = 5;
+        else if (n.drawer) priority = 5.5;
         else if (n.cls === 'mcp') priority = 6;
         else if (f.near(n)) priority = 6.5;                                                      /* space: 9 */
         else priority = 7 + rank / 10;
