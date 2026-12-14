@@ -203,10 +203,11 @@
       const key = n.owner || this.model.columns[n.col] || '';
       return String(key).split(':')[0];
     }
-    /** An agent and its subagents are coloured by provider; tools by kind, files by activity, others by class. */
+    /** An agent and its subagents are coloured by provider; tools by kind, folder drawers by folder, files by activity, others by class. */
     colorOf(n) {
       const pal = this.look.palette, cls = n.cls === 'stack' ? n.of : n.cls;
       if (toolKind(n)) return TOOL_KINDS[n.toolClass].color;
+      if (n.drawer) return n.folderColor || folderColorOf(n.folder) || pal.cls.resource;
       const act = fileActivityOf(n);
       if (act) return FILE_ACTIVITY[act].color;
       if (cls !== 'agent' && cls !== 'subagent') return pal.cls[cls];
@@ -214,6 +215,26 @@
       return (pal.provider && Object.prototype.hasOwnProperty.call(pal.provider, kind) && pal.provider[kind]) || pal.cls[cls];
     }
     visual(n) {
+      if (n.drawer) {
+        const folder = n.folder || '.';
+        const folderColor = n.folderColor || folderColorOf(folder);
+        const activity = n.writes > 0 ? 'edit' : n.searches > 0 && !n.reads ? 'search' : n.reads > 0 ? 'read' : '';
+        return {
+          mesh: n.drawerOpen ? 'file.drawer-open' : 'file.drawer',
+          color: folderColor,
+          badge: M.STATES[n.status] ? M.STATES[n.status].shape : '',
+          outline: 'solid',
+          size: 1 + Math.min(.45, Math.log2(1 + (n.count || 1)) * .12),
+          fileType: 'dir',
+          activity,
+          folder,
+          folderColor,
+          ext: 'dir',
+          elevate: n.writes > 0 ? 4 : 0,
+          drawer: true,
+          drawerOpen: !!n.drawerOpen
+        };
+      }
       const isFile = n.cls === 'resource' && n.kind === 'file';
       const fileType = isFile ? fileTypeOf(n) : '';
       const activity = isFile ? fileActivityOf(n) : '';
@@ -249,7 +270,8 @@
       // An agent is named by its model and effort, never its provider. Until its model is known, by its tab's title, else
       // "session" (its folder's name is a code more often than a word). The title shows under the model once zoomed in.
       const header = n.cls === 'agent' ? this.headerOf(n) || (this.titleOf(n) ? '' : 'session') : '';
-      const name = n.cls === 'agent' ? header : full ? n.label : n.short || n.label;
+      const rawName = n.drawer ? (n.drawerOpen ? '▾ ' : '▸ ') + (full ? n.label : n.short || n.label) : full ? n.label : n.short || n.label;
+      const name = n.cls === 'agent' ? header : rawName;
       const text = n.cls === 'agent' && !header ? this.titleOf(n, TITLE_RESTING) : this.look.caption(name || ''), max = full ? 64 : n.cls === 'agent' ? 40 : 22;
       return text.length > max ? text.slice(0, max - 1) + '…' : text;
     }
@@ -280,6 +302,14 @@
       if (n.cls === 'tool') return n.calls + (n.calls === 1 ? ' call' : ' calls') + (n.status === 'rest' ? '' : ' / ' + state);
       if (n.cls === 'mcp') return n.calls + (n.calls === 1 ? ' call' : ' calls') + ' / ' + n.ports.size + (n.ports.size === 1 ? ' tool' : ' tools') + (n.status === 'rest' ? '' : ' / ' + state);
       if (n.cls === 'resource') {
+        if (n.drawer) {
+          const parts = [];
+          if (n.editedCount) parts.push(n.editedCount + ' edited');
+          const readOnly = Math.max(0, (n.count || 0) - (n.editedCount || 0));
+          if (readOnly) parts.push(readOnly + ' read');
+          parts.push(n.drawerOpen ? 'click to collapse' : 'click to open');
+          return parts.join(' · ');
+        }
         if (n.kind === 'file') {
           const folder = folderOf(n), act = fileActivityOf(n), parts = [];
           if (folder && folder !== '.') parts.push(folder.length > 22 ? '…' + folder.slice(-21) : folder);

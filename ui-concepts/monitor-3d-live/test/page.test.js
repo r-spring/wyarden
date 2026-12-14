@@ -497,9 +497,16 @@ describe('the live page in a headless browser', () => {
     await h.open();
     await h.deliver(S.scene({ agents: 12, ms: 360000 }).message);
     await sleep(600);
+    // With Combo 1 folder drawers active by default, the 497-node multi-file scene compacts significantly (>100 fewer nodes).
+    const groupedNodes = await h.eval('Monitor3D.view.stats.nodes');
+    assert.ok(groupedNodes < 400, 'Combo 1 compacts the 12-agent multi-file scene: ' + groupedNodes);
+    // Disable drawer grouping to keep exercising the full ~500-node raw engine frame budget.
+    await h.eval('Monitor3D.setDrawerGrouping(false)');
+    await sleep(250);
     // Five frames first, not counted: the script engine compiles the drawing code on its first runs, and a cold frame is not a frame at rest.
     const ms = await h.eval(`(() => { const v = Monitor3D.view, out = []; for (let i = 0; i < 5; i++) v.draw(new Set(['input'])); for (let i = 0; i < 41; i++) { v.draw(new Set(['input'])); out.push(v.stats.ms); } return out; })()`);
     const nodes = await h.eval('Monitor3D.view.stats.nodes');
+    assert.ok(nodes - groupedNodes >= 100, 'Combo 1 removed at least 100 raw file nodes: ' + nodes + ' -> ' + groupedNodes);
     measured.frame200 = { nodes, frames: ms.length, medianMs: +median(ms).toFixed(2), worstMs: +Math.max(...ms).toFixed(2) };
     assert.ok(nodes >= 450 && nodes <= 500, 'about 500 nodes: ' + nodes);
     // The plan's budget is 8 ms at 200 nodes and 16 ms at 500. The 12-agent stress fixture above exercises more nodes.
@@ -1268,6 +1275,78 @@ describe('the live page in a headless browser', () => {
     const framesBefore = await h.eval('Monitor3D.view.stats.frames');
     await sleep(400);
     assert.equal(await h.eval('Monitor3D.view.stats.frames'), framesBefore, '0 frames at rest after closing on-asset inspection');
+    assert.deepEqual(h.errors, []);
+  });
+
+  it('31. Combo 1 folder drawers: compacts a 20-file job into 6 active front files + drawers, click fans out in 3D, double-click inspects folder/files, and Ctrl+F auto-expands collapsed files', T, async () => {
+    await h.open({ width: 1280, height: 720 });
+    const M = require('../media/model.js'), m = M.create();
+    const b = { v: 1, agent: 'claude', session: 'drawer-0001', ws: 'w1', grade: 'exact', src: 'hook:PreToolUse' };
+    m.apply({ ...b, t: 1000, ev: 'session.start', root: { name: 'big-repo' }, model: 'claude-opus-5-5' });
+    m.apply({ ...b, t: 1001, ev: 'turn.start', turn: 't1' });
+    m.apply({ ...b, t: 1002, ev: 'tool.start', call: 'c1', tool: 'Edit', class: 'edit' });
+    let t = 1010;
+    const files = [
+      ...Array.from({ length: 5 }, (_, i) => ['docs/doc-' + i + '.md', 'read']),
+      ...Array.from({ length: 5 }, (_, i) => ['test/spec-' + i + '.test.js', 'read']),
+      ...Array.from({ length: 5 }, (_, i) => ['src/api/handler-' + i + '.js', i === 0 ? 'write' : 'read']),
+      ...Array.from({ length: 5 }, (_, i) => ['src/ui/card-' + i + '.tsx', 'write'])
+    ];
+    for (const [p, op] of files) m.apply({ ...b, t: t++, ev: 'resource.touch', call: 'c1', kind: 'file', op, path: p });
+    m.apply({ ...b, t: t++, ev: 'tool.end', call: 'c1', ok: true, ms: 90 });
+    await h.deliver({ v: 1, type: 'records', scope: K.shop, records: [{ ctl: 'snapshot', epoch: 'e1', seq: 30, scope: K.shop, state: m.serialize() }] });
+    await sleep(500);
+
+    // 20 files compacted: 6 hot front files + 3 collapsed drawers (9 standing resources total), Legend still counts all 20 files.
+    const summary = await h.eval(`(() => {
+      const res = Monitor3D.model.standing().filter(n => n.cls === 'resource');
+      const legendFiles = [...document.querySelectorAll('#legend-body .legend-item')].find(r => r.textContent.startsWith('Files'))?.textContent;
+      return { total: res.length, hot: res.filter(n => n.file).length, drawers: res.filter(n => n.drawer).map(d => d.label), legendFiles };
+    })()`);
+    assert.equal(summary.hot, 6);
+    assert.equal(summary.drawers.length, 3, 'three collapsed folder drawers: ' + summary.drawers.join(', '));
+    assert.equal(summary.total, 9);
+    assert.equal(summary.legendFiles, 'Files (20)', 'legend preserves full file count across collapsed drawers');
+
+    // Single-clicking a collapsed drawer fans its files out into the 3D scene and lists them in the inspector.
+    const apiDrawer = await h.eval(findNode("n => n.drawer && n.folder === 'src/api'"));
+    assert.ok(apiDrawer, 'src/api drawer visible');
+    await h.click(apiDrawer.x, apiDrawer.y);
+    await sleep(300);
+    assert.equal(await h.eval(`Monitor3D.model.nodes.get(${JSON.stringify(apiDrawer.id)}).drawerOpen`), true, 'click expanded src/api drawer');
+    assert.ok(await h.eval("Monitor3D.view.hit.some(x => x.id.endsWith('src/api/handler-0.js'))"), 'fanned-out file is pickable in 3D');
+    assert.match(await h.eval(text('#inspector')), /Folder drawer.*handler-0\.js/);
+
+    // Double-clicking a drawer zooms in, displays its files on #asset-surface, and clicking a file jumps right into its diff.
+    await h.dblclick(apiDrawer.x, apiDrawer.y);
+    await sleep(450);
+    assert.equal(await h.eval("document.getElementById('asset-surface').dataset.assetId"), apiDrawer.id);
+    assert.match(await h.eval("document.getElementById('asset-surface').textContent"), /handler-0\.js/);
+    await h.clearPosted();
+    await h.eval('document.querySelector("#asset-surface [data-file-id$=\\"src/api/handler-0.js\\"]").click()');
+    await sleep(450);
+    const targetId = 'r:claude:drawer-0001:file:src/api/handler-0.js';
+    assert.equal(await h.eval("document.getElementById('asset-surface').dataset.assetId"), targetId, 'clicking file inside drawer jumps to on-asset diff');
+    const histReq = (await h.posted()).find(msg => msg.type === 'file-history' && msg.target === targetId);
+    assert.ok(histReq, 'file-history requested on demand when jumping into file');
+    await h.deliver({ v: 1, type: 'file-history', request: histReq.request, edits: [{ label: 'Edit handler-0.js', at: 1020, diff: '-old()\n+new()\n' }] });
+    await sleep(150);
+    assert.match(await h.eval("document.getElementById('asset-surface').textContent"), /\+new\(\)/);
+
+    // Close inspection, then Ctrl+F a file inside a STILL-COLLAPSED drawer (docs/doc-0.md) -> auto-expands docs drawer!
+    await h.eval("document.getElementById('scene').focus()");
+    await h.key('Escape', 'Escape', 27);
+    await sleep(400);
+    const docsId = 'r:claude:drawer-0001:file:docs/doc-0.md';
+    assert.equal(await h.eval(`Monitor3D.model.nodes.get(${JSON.stringify(docsId)}).folded`), true, 'docs/doc-0.md starts collapsed');
+    await h.key('f', 'KeyF', 70, 2);
+    await h.eval("const i = document.getElementById('find-input'); i.value = 'doc-0.md'; i.dispatchEvent(new Event('input'));");
+    await sleep(150);
+    await h.key('Enter', 'Enter', 13);
+    await sleep(300);
+    assert.equal(await h.eval('Monitor3D.state.selected'), docsId, 'Ctrl+F selected collapsed file');
+    assert.equal(await h.eval(`Monitor3D.model.nodes.get(${JSON.stringify(docsId)}).folded`), false, 'Ctrl+F auto-expanded its folder drawer');
+    assert.equal(await h.eval('document.querySelectorAll("select, input:not([type=color]):not(#find-input), textarea, form, [contenteditable]").length'), 0);
     assert.deepEqual(h.errors, []);
   });
 

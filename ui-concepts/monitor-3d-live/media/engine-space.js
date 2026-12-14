@@ -92,8 +92,8 @@
     return { r: [cy, 0, -sy], u: [sy * sp, cp, cy * sp], f: [sy * cp, -sp, cy * cp] };
   }
   /* A node's mesh key and its size: the same two expressions as View.visual, for a height asked without a view. */
-  const meshKeyOf = n => (n.cls === 'stack' ? 'stack' : n.cls === 'resource' ? (n.kind === 'file' ? 'file.' + fileTypeOf(n) : 'resource.' + n.kind) : toolKind(n) ? 'tool.' + n.toolClass : n.cls);
-  const sizeOf = n => (n.cls === 'resource' ? 1 + Math.min(MAX_GROWTH, Math.log2(1 + n.touches) * .16) : 1);
+  const meshKeyOf = n => (n.cls === 'stack' ? 'stack' : n.drawer ? (n.drawerOpen ? 'file.drawer-open' : 'file.drawer') : n.cls === 'resource' ? (n.kind === 'file' ? 'file.' + fileTypeOf(n) : 'resource.' + n.kind) : toolKind(n) ? 'tool.' + n.toolClass : n.cls);
+  const sizeOf = n => (n.drawer ? 1 + Math.min(.45, Math.log2(1 + (n.count || 1)) * .12) : n.cls === 'resource' ? 1 + Math.min(MAX_GROWTH, Math.log2(1 + n.touches) * .16) : 1);
 
   /**
    * A space's scenery as flat arrays of doubles, cut to SCENERY's limits. Five kinds of item:

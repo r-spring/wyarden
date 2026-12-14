@@ -353,3 +353,12 @@ pre.activity-text { padding: 5px 7px; background: color-mix(in srgb, var(--panel
 .asset-op-search { color: #76b7b2; }
 .asset-access-tool { flex: 1 1 auto; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asset-stack-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.asset-drawer-list { display: flex; flex-direction: column; gap: 4px; }
+.asset-drawer-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; min-height: 26px; padding: 3px 8px; text-align: left; font-size: 11px;
+  background: color-mix(in srgb, var(--panel) 88%, var(--ink));
+}
+.asset-drawer-row.edited { border-left: 3px solid #f28e2b; }
+.asset-drawer-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-family: var(--font); }
+.asset-drawer-meta { flex: none; font-size: 10px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }

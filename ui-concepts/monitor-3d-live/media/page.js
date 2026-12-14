@@ -57,8 +57,10 @@
     scope: null, snapshots: 0,                                          // the scope the scene shows, from the last snapshot
     workspaces: null, hub: null, pending: '', pendingTimer: null,
     chipsSignature: '', announced: '',
-    filters: saved.filters, pinned: saved.pinned
+    filters: saved.filters, pinned: saved.pinned,
+    openDrawers: new Set(), groupDrawers: true
   };
+  let lastOpenedDrawer = { key: '', at: 0 };
   const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let times = N.timeSettings(null);           // how a time is written: the owner's settings, from the host (wyardenMonitor.timestamps.*)
 
@@ -81,15 +83,48 @@
   let applied = dressed(state.look);
   const view = new E.View(canvas, { model: shownModel, look: applied, onSelect: id => select(id, 'scene'), onFrame, onKey });
   const filterModel = window.MonitorPageChips.filterModel;
+  const groupFileDrawers = window.MonitorPageChips.groupFileDrawers;
   const normalizeFilters = window.MonitorPageChips.normalizeFilters;
   const normalizePinned = window.MonitorPageChips.normalizePinned;
   const isFiltered = () => window.MonitorPageChips.activeFilterCount(state.filters) > 0;
   function buildShownModel(source = model) {
-    const next = filterModel(source, state.filters, state.pinned);
+    const filtered = filterModel(source, state.filters, state.pinned);
+    const next = state.groupDrawers ? groupFileDrawers(filtered, state.openDrawers) : filtered;
     if (next !== source) {
       next.takeClosed = () => source.takeClosed().filter(link => (!link.session || next.sessions.has(link.session)) && next.nodes.has(link.from) && next.nodes.has(link.to));
     }
     return next;
+  }
+  function toggleDrawer(drawerKey, opts = {}) {
+    if (typeof drawerKey !== 'string' || !drawerKey) return false;
+    const isOpen = state.openDrawers.has(drawerKey);
+    const want = typeof opts.force === 'boolean' ? opts.force : !isOpen;
+    if (want === isOpen) return isOpen;
+    if (want) {
+      // Accordion per session column: keep at most one expanded folder shelf per column unless multi is requested.
+      if (!opts.multi) {
+        const prefix = drawerKey.slice(0, drawerKey.indexOf('|') + 1);
+        for (const k of [...state.openDrawers]) if (prefix && k.startsWith(prefix)) state.openDrawers.delete(k);
+      }
+      state.openDrawers.add(drawerKey);
+      lastOpenedDrawer = { key: drawerKey, at: Date.now() };
+    } else {
+      state.openDrawers.delete(drawerKey);
+    }
+    syncShownModel();
+    view.redraw.request('input');
+    renderInspector();
+    refreshFind();
+    return want;
+  }
+  function setDrawerGrouping(on) {
+    const want = !!on;
+    if (state.groupDrawers === want) return;
+    state.groupDrawers = want;
+    syncShownModel();
+    keepSelection(false);
+    view.redraw.request('input');
+    countLegend(); renderInspector(); refreshFind();
   }
   function applyFilterView() {
     const iso = view.isolated, back = view.savedCamera;
@@ -127,7 +162,7 @@
   /* What the page's parts share (page-find.js, page-inspector.js, page-settings.js, page-chips.js). Each part is called
      once below, where its section stood, and what it gives back is added to P. A value this file sets again later (the
      model, the look applied, the themes, the timestamp settings) is read through P each time, so no part keeps an old one. */
-  const P = { $, el, plural, setText, state, feed, view, canvas, chips, SHIPPED, ELSEWHERE, select, act, reducedMotion, setIsolated, collectorStep, refreshLook, editThemeFile,
+  const P = { $, el, plural, setText, state, feed, view, canvas, chips, SHIPPED, ELSEWHERE, select, inspect, act, toggleDrawer, reducedMotion, setIsolated, collectorStep, refreshLook, editThemeFile,
     togglePin, setFilters, resetFilters, isFiltered,
     get rawModel() { return model; },
     get model() { return shownModel; }, get applied() { return applied; },
@@ -232,8 +267,25 @@
 
   /* ---------- selection ---------- */
 
-  function select(id, from) {
-    const n = id ? shownModel.nodes.get(id) : null, before = state.selected;
+  function select(id, from, opts = {}) {
+    let n = id ? shownModel.nodes.get(id) : null;
+    const before = state.selected;
+    // Selecting a file tucked inside a collapsed folder drawer automatically expands its drawer so the file appears in 3D.
+    if (n && n.folded && n.drawerKey && (from === 'scene' || from === 'keys')) {
+      toggleDrawer(n.drawerKey, { force: true });
+      n = shownModel.nodes.get(id);
+    }
+    // Single-clicking a folder drawer toggles its 3D shelf open/closed (skipping rapid click 2 of a double-click).
+    if (n && n.drawer && from === 'scene' && !opts.noToggle) {
+      const justOpened = lastOpenedDrawer.key === n.drawerKey && (Date.now() - lastOpenedDrawer.at) < 450;
+      if (!n.drawerOpen) {
+        toggleDrawer(n.drawerKey, { force: true });
+        n = shownModel.nodes.get(id);
+      } else if (!justOpened) {
+        toggleDrawer(n.drawerKey, { force: false });
+        n = shownModel.nodes.get(id);
+      }
+    }
     state.selected = n ? id : '';
     if (isAssetSurfaceOpen() && state.selected !== view.inspected) {
       if (from === 'scene' && !state.selected) closeAssetSurface({ zoomOut: true, instant: reducedMotion });
@@ -250,12 +302,12 @@
     updatePinSelected();
     $('isolate').disabled = view.isolated == null && !(n && n.col !== L.DOCK);
     if (from === 'scene' || from === 'keys') $('live').textContent = n ? 'Selected. ' + N.line(n, shownModel) : 'Nothing selected.';
-    // The owner's own selection is told to the host; one the model made (a node left) is not.
-    if (n && state.selected !== before && (from === 'scene' || from === 'keys')) feed.post({ type: 'select', target: { class: n.cls, id: n.id } });
+    // The owner's own selection is told to the host; synthetic folder drawers stay local to the view.
+    if (n && !n.drawer && state.selected !== before && (from === 'scene' || from === 'keys')) feed.post({ type: 'select', target: { class: n.cls, id: n.id } });
     if (state.selected !== before) save();
     followThinking(from);
   }
-  /** The selection is kept by id. A selected node that folds becomes its stack; one that leaves becomes its agent.
+  /** The selection is kept by id. A selected node that folds becomes its drawer or stack; one that leaves becomes its agent.
       After a snapshot (`fresh`), a node that is gone clears the selection. */
   function keepSelection(fresh) {
     const wanted = state.selected || (fresh && state.snapshots === 1 ? saved.selected : '');
@@ -263,7 +315,7 @@
     const n = shownModel.nodes.get(wanted);
     if (n && !n.folded) { if (wanted !== state.selected || fresh) select(wanted, 'model'); return; }
     if (fresh && !n) { select('', 'model'); return; }
-    const next = n ? shownModel.stackId(n.col, n.floor) : shownModel.nodes.has('a:' + state.owner) ? 'a:' + state.owner : '';
+    const next = n ? (n.drawerId || shownModel.stackId(n.col, n.floor)) : shownModel.nodes.has('a:' + state.owner) ? 'a:' + state.owner : '';
     select(next, 'model');
   }
   /** A double-click or Ctrl+Enter: a file, folder or URL is opened, a session (or a subagent's
@@ -277,7 +329,7 @@
   function inspect(id, from) {
     const node = shownModel.nodes.get(id);
     if (!node) return;
-    select(id, from);
+    select(id, from, { noToggle: true });
     state.expanded = id;
     renderInspector();
     $('inspector').scrollIntoView({ block: 'nearest' });
@@ -286,9 +338,10 @@
       act(id);
       return;
     }
+    const fresh = shownModel.nodes.get(id) || node;
     view.zoomToNode(id, { instant: reducedMotion });
     openAssetSurface(id);
-    $('live').textContent = 'Inspecting ' + N.line(node, shownModel) + '. Press Escape to zoom back out.';
+    $('live').textContent = 'Inspecting ' + N.line(fresh, shownModel) + '. Press Escape to zoom back out.';
   }
   function onKey(e) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) { if (state.selected) act(state.selected); return true; }
@@ -382,6 +435,7 @@
     const files = el('div', 'legend-grid');
     for (const [act, a] of Object.entries(E.FILE_ACTIVITY || {})) files.append(item(icon('file.code', a.color, 22), a.name));
     for (const [type, f] of Object.entries(E.FILE_TYPES || {})) files.append(item(icon('file.' + type, neutral, 22), f.name));
+    files.append(item(icon('file.drawer', neutral, 22), 'Folder drawer (click to expand)'));
     const states = el('div', 'legend-grid');
     for (const key of Object.keys(M.STATES)) if (M.STATES[key].shape) states.append(item(badge(key, 18), M.STATES[key].name));
     const calls = el('div', 'legend-grid legend-wide');
@@ -398,13 +452,14 @@
       el('h3', '', 'Tools (a shape and a colour for each kind of call)'), tools,
       el('h3', '', 'Files (shape by type, colour by activity, stripe by folder)'), files,
       el('h3', '', 'States (a mark beside the shape; a failed tool has its cross inside)'), states, el('h3', '', 'Calls'), calls,
-      el('p', 'hint', 'Files are ordered newest first. Double-click a resource to zoom in and inspect its diff or command on the asset (Esc zooms back out). A resource grows with the number of times it was touched. A dashed agent is a session that has ended; it leaves 20 seconds later.'));
+      el('p', 'hint', 'Newest files stand in the front row; older files collapse into folder drawers (click to fan out). Double-click any resource to zoom in and inspect its diff or command on the asset (Esc zooms back out). A resource grows with the number of times it was touched.'));
     countLegend();
   }
   function countLegend() {
     const counts = Object.assign(shownModel.classCounts(), { file: 0, url: 0, context: 0 });
     for (const kind of Object.keys(E.PROVIDERS || {})) counts['provider:' + kind] = 0;
     for (const n of shownModel.nodes.values()) {
+      if (n.drawer) continue;
       if (n.cls === 'resource') counts[n.kind]++;
       else if (n.cls === 'agent' && ('provider:' + view.providerOf(n)) in counts) counts['provider:' + view.providerOf(n)]++;
     }
@@ -761,7 +816,7 @@
   feed.start();
 
   window.Monitor3D = {
-    view, feed, state, select, inspect, openAssetSurface, closeAssetSurface, chooseLook, chooseTheme, togglePin, setFilters, resetFilters,
+    view, feed, state, select, inspect, toggleDrawer, setDrawerGrouping, openAssetSurface, closeAssetSurface, chooseLook, chooseTheme, togglePin, setFilters, resetFilters,
     filteredModel: (m = model, f = state.filters, p = state.pinned) => filterModel(m, f, p),
     get themes() { return themes; }, get model() { return shownModel; }, get rawModel() { return model; }, get times() { return times; }
   };      // for the measuring script and the tests

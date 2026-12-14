@@ -896,7 +896,11 @@ function MonitorPageInspector(P) {
       badges.append(pill);
     };
     addPill(d.className, 'asset-pill-cat', v.color);
-    if (n.cls === 'resource' && n.kind === 'file') {
+    if (n.cls === 'resource' && n.drawer) {
+      addPill(plural(n.count || 0, 'file', 'files'));
+      if (n.editedCount) addPill(n.editedCount + ' edited', 'asset-pill-act', E.FILE_ACTIVITY?.edit?.color);
+      addPill(n.drawerOpen ? 'Expanded in 3D' : 'Collapsed');
+    } else if (n.cls === 'resource' && n.kind === 'file') {
       if (v.folder) addPill(v.folder === '.' ? 'root' : v.folder, 'asset-pill-folder', v.folderColor);
       if (v.fileType && E.FILE_TYPES?.[v.fileType]) addPill(E.FILE_TYPES[v.fileType].name, 'asset-pill-type');
       if (v.activity && E.FILE_ACTIVITY?.[v.activity]) addPill(E.FILE_ACTIVITY[v.activity].name, 'asset-pill-act', v.color);
@@ -911,6 +915,11 @@ function MonitorPageInspector(P) {
     titleWrap.append(nameRow, badges);
 
     const actions = el('div', 'asset-surface-actions');
+    if (n.drawer && typeof P.toggleDrawer === 'function') {
+      actions.append(surfaceButton(n.drawerOpen ? 'Collapse' : 'Expand', 'drawer-toggle', () => {
+        P.toggleDrawer(n.drawerKey, { force: !n.drawerOpen });
+      }, n.drawerOpen ? 'Collapse folder in 3D' : 'Fan out files in 3D'));
+    }
     if (typeof P.act === 'function' && N.act(n, P.model)) {
       actions.append(surfaceButton('Open', 'open', () => P.act(n.id), 'Open in editor (Ctrl+Enter)'));
     }
@@ -923,7 +932,34 @@ function MonitorPageInspector(P) {
     const body = el('div', 'asset-surface-body');
     let loading = false;
 
-    if (n.cls === 'resource' && n.file) {
+    if (n.cls === 'resource' && n.drawer) {
+      const files = (Array.isArray(n.drawerItems) ? n.drawerItems : []).map(id => P.model.nodes.get(id)).filter(Boolean);
+      if (!files.length) {
+        body.append(el('p', 'empty', 'No archived files in this folder.'));
+      } else {
+        const list = el('div', 'asset-drawer-list');
+        for (const item of files) {
+          const act = E.fileActivityOf ? E.fileActivityOf(item) : (item.writes ? 'edit' : item.reads ? 'read' : '');
+          const counts = [item.writes ? item.writes + 'w' : '', item.reads ? item.reads + 'r' : '', item.searches ? item.searches + 's' : ''].filter(Boolean).join(', ');
+          const row = el('button', 'asset-drawer-row');
+          row.type = 'button';
+          row.dataset.surfaceControl = 'drawer-file';
+          row.dataset.fileId = item.id;
+          row.title = 'Zoom in and inspect ' + item.label;
+          row.append(
+            el('span', 'asset-drawer-name', item.short || item.label),
+            el('span', 'asset-drawer-meta', [act === 'edit' ? 'edited' : act || 'touched', counts].filter(Boolean).join(' · '))
+          );
+          if (act === 'edit') row.classList.add('edited');
+          row.addEventListener('click', () => {
+            if (typeof P.inspect === 'function') P.inspect(item.id, 'scene');
+            else P.select(item.id, 'scene');
+          });
+          list.append(row);
+        }
+        body.append(list);
+      }
+    } else if (n.cls === 'resource' && n.file) {
       const clashes = clashTimeline(n, P.model);
       if (clashes.length) body.append(renderClashTimeline(clashes));
       const nameOnly = !!n.outside && !n.whole;
@@ -1257,6 +1293,40 @@ function MonitorPageInspector(P) {
     return panel;
   }
 
+  function renderDrawerInspector(n) {
+    const panel = el('div', 'activity-operation drawer-inspector');
+    const controls = el('div', 'activity-controls');
+    if (typeof P.toggleDrawer === 'function') {
+      controls.append(inspectorButton(n.drawerOpen ? 'Collapse in 3D' : 'Expand in 3D', 'drawer-toggle', () => {
+        P.toggleDrawer(n.drawerKey, { force: !n.drawerOpen });
+      }, !!n.drawerOpen));
+    }
+    panel.append(controls);
+    const files = (Array.isArray(n.drawerItems) ? n.drawerItems : []).map(id => P.model.nodes.get(id)).filter(Boolean);
+    if (!files.length) {
+      panel.append(el('p', 'empty', 'No archived files in this folder.'));
+      return panel;
+    }
+    const list = el('div', 'asset-drawer-list');
+    for (const item of files) {
+      const act = E.fileActivityOf ? E.fileActivityOf(item) : (item.writes ? 'edit' : item.reads ? 'read' : '');
+      const counts = [item.writes ? item.writes + 'w' : '', item.reads ? item.reads + 'r' : '', item.searches ? item.searches + 's' : ''].filter(Boolean).join(', ');
+      const row = el('button', 'asset-drawer-row');
+      row.type = 'button';
+      row.dataset.inspectorControl = 'drawer-file-' + item.id;
+      row.title = 'Select ' + item.label;
+      row.append(
+        el('span', 'asset-drawer-name', item.short || item.label),
+        el('span', 'asset-drawer-meta', [act === 'edit' ? 'edited' : act || 'touched', counts].filter(Boolean).join(' · '))
+      );
+      if (act === 'edit') row.classList.add('edited');
+      row.addEventListener('click', () => P.select(item.id, 'scene'));
+      list.append(row);
+    }
+    panel.append(list);
+    return panel;
+  }
+
   function drawInspector() {
     const box = $('inspector'), n = P.model.nodes.get(state.selected);
     followFile(n?.cls === 'resource' && n.file ? n : null);
@@ -1281,6 +1351,12 @@ function MonitorPageInspector(P) {
     const since = isSession(n) ? sessionWhen(n) : null;
     if (since) names.append(since);
     head.append(icon(v.mesh, v.color, 34), names);
+    if (n.cls === 'resource' && n.drawer) {
+      followCall(null, []);
+      box.replaceChildren(head, renderDrawerInspector(n));
+      if (focused) [...box.querySelectorAll('[data-inspector-control]')].find(el => el.dataset.inspectorControl === focused)?.focus({ preventScroll: true });
+      return;
+    }
     if (n.cls === 'resource' && n.file) {
       followCall(null, []);
       const clashes = clashTimeline(n, P.model);

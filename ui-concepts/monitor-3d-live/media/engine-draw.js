@@ -229,7 +229,64 @@
         if (item.c.x < 0 || item.c.x > w || item.c.y < 0 || item.c.y > h) offscreen++;
         vis.set(n.id, item);
       }
-      // Folder connecting rails on the resource floor: join sibling files in the same folder by recency order.
+      // Active Front Row vs. Archive Folder Drawers divider + expanded folder shelf frames on the resource floor.
+      const railMargin = 120;
+      const resY = L.floorY('resource', spread);
+      const resColor = (pal.floor && pal.floor.resource) || pal.cls.resource;
+      const openShelves = new Map();
+      const drawerCols = new Set();
+      for (const item of vis.values()) {
+        if (item.n.drawer) drawerCols.add(item.n.col);
+        if (item.n.fromDrawerId) {
+          let list = openShelves.get(item.n.fromDrawerId);
+          if (!list) { list = []; openShelves.set(item.n.fromDrawerId, list); }
+          list.push(item);
+        }
+      }
+      if (drawerCols.size) {
+        ctx.beginPath();
+        let anyDiv = false;
+        for (const col of drawerCols) {
+          const o = origins.get(col);
+          if (!o) continue;
+          const zSplit = o[1] + L.SLOT_PITCH / 2, half = L.CELL / 2 - 4;
+          const a = P([o[0] - half, resY, zSplit]), b = P([o[0] + half, resY, zSplit]);
+          if (a && b && Math.max(a.x, b.x) >= -railMargin && Math.min(a.x, b.x) <= w + railMargin && Math.max(a.y, b.y) >= -railMargin && Math.min(a.y, b.y) <= h + railMargin) {
+            seg(a, b); anyDiv = true;
+          }
+        }
+        if (anyDiv) stroke(resColor, Math.min(1, pal.floorLine * 1.45), zoomLineWidth(1.3, reference, ratio), [6, 3]);
+      }
+      for (const [drawerId, items] of openShelves) {
+        const drawerItem = vis.get(drawerId);
+        const shelfColor = drawerItem?.v.folderColor || items[0]?.v.folderColor || resColor;
+        let wx0 = Infinity, wx1 = -Infinity, wz0 = Infinity, wz1 = -Infinity;
+        for (const it of items) {
+          const f = it.foot || it.base;
+          if (f[0] < wx0) wx0 = f[0]; if (f[0] > wx1) wx1 = f[0];
+          if (f[2] < wz0) wz0 = f[2]; if (f[2] > wz1) wz1 = f[2];
+        }
+        const pad = 26;
+        const corners = [
+          P([wx0 - pad, resY, wz0 - pad]), P([wx1 + pad, resY, wz0 - pad]),
+          P([wx1 + pad, resY, wz1 + pad]), P([wx0 - pad, resY, wz1 + pad])
+        ];
+        if (!corners.every(Boolean)) continue;
+        const xs = corners.map(q => q.x), ys = corners.map(q => q.y);
+        if (Math.max(...xs) < -railMargin || Math.min(...xs) > w + railMargin || Math.max(...ys) < -railMargin || Math.min(...ys) > h + railMargin) continue;
+        ctx.beginPath();
+        ctx.moveTo(corners[0].x, corners[0].y);
+        for (let i = 1; i < 4; i++) ctx.lineTo(corners[i].x, corners[i].y);
+        ctx.closePath();
+        ctx.globalAlpha = .09; ctx.fillStyle = shelfColor; ctx.fill();
+        stroke(shelfColor, .75, zoomLineWidth(1.4, reference, ratio), [5, 3]);
+        // Tether the open drawer header directly to its fanned-out shelf tray.
+        if (drawerItem) {
+          const from = P(drawerItem.foot || drawerItem.base), to = P([(wx0 + wx1) / 2, resY, wz0 - pad]);
+          if (from && to) { ctx.beginPath(); seg(from, to); stroke(shelfColor, .7, zoomLineWidth(1.4, reference, ratio), NO_DASH); }
+        }
+      }
+      // Folder connecting rails on the resource floor: join sibling files (and their folder drawer) by recency order.
       const folderGroups = new Map();
       for (const item of vis.values()) {
         if (item.n.cls !== 'resource' || !item.v.folder || !item.v.folderColor) continue;
@@ -238,7 +295,6 @@
         if (!list) { list = []; folderGroups.set(key, list); }
         list.push(item);
       }
-      const railMargin = 120;
       for (const list of folderGroups.values()) {
         if (list.length < 2) continue;
         list.sort((a, b) => a.n.slot - b.n.slot);
