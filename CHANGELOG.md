@@ -1,5 +1,10 @@
 # Wyarden changelog
 
+## 1.2.0
+
+- **Sharper zoomed-out 3D models and high-DPI rendering.** Mesh edges, floors, grids, calls, plinths, and scenery now scale cleanly with camera zoom and display pixel ratio (down to ~1 physical pixel on 2x and 3x screens) instead of staying fixed at full thickness. Neon edge glow fades out when zoomed out so closely packed models no longer bleed into one another, state-badge discs and resource activity marks scale proportionally, and the canvas now tracks native `devicePixelRatio` up to 3x across monitor and zoom changes.
+- **3D resource differentiation, folder drawers, and on-asset inspection.** Files now render with distinct 3D silhouettes by type (code, test, config, document, style, media, folder), activity colours (edited, read, searched), folder identity accents and connecting rails, and recency-ordered slots. Large file lists compact into an Active Front Row plus collapsible 3D folder drawers that fan out into shelves on click while staying searchable with `Ctrl+F`. Double-clicking a resource, tool, or MCP server smoothly zooms in and opens an anchored on-asset inspection surface (`Esc` zooms back out).
+
 ## 1.1.5
 
 - **Antigravity subagents show under the agent that started them.** Antigravity keeps the parent's id out of what its hooks send, so each subagent an Antigravity conversation started showed as an agent of its own: one conversation with five subagents read as six agents. The hub now reads the subagent's own record, whose first step names the conversation that sent it, and shows it as a subagent of that agent. Its start waits up to 10 seconds for that record, which Antigravity writes a moment after the start. Each subagent's calls stay its own, though subagents number their steps alike. On Linux and macOS a running subagent can still show beside its caller, when its conversation file is held open.
