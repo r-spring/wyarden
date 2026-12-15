@@ -30,6 +30,7 @@
       if (!layers) return this.drawScene(reasons);
       if (layers.fresh && reasons && reasons.size === 1 && reasons.has('motion')) return this.drawDots(reasons, layers);
       const main = this.ctx, under = layers.under, over = layers.over;
+      layers.fresh = false;
       over.ctx.setTransform(1, 0, 0, 1, 0, 0); over.ctx.clearRect(0, 0, over.canvas.width, over.canvas.height);
       this.ctx = under.ctx; this.overCtx = over.ctx; this.dots = [];
       let dots;
@@ -43,6 +44,7 @@
       main.setTransform(1, 0, 0, 1, 0, 0); main.globalAlpha = 1;
       main.drawImage(over.canvas, 0, 0);
       layers.dots = dots; layers.fresh = true;
+      if (this.onFrame) this.onFrame(this.stats, reasons || new Set());
     }
     /** The two layers of motion, the canvas's size, made once while motion is on. Null where a canvas cannot be made: then every frame draws the scene. */
     motionLayers() {
@@ -170,7 +172,7 @@
             if (!name) continue;
             const tile = L.tile(col, floor, spread, model), at = P(tile[0]), end = P(tile[1]);
             // Room: the tile's front edge and the gap to the next column, so two neighbours' names never run into each other.
-            titles.push({ floor, color, at, text: look.caption(name), room: at && end ? Math.max(24, (end.x - at.x) * (L.PITCH / L.CELL) - 8) : 0 });
+            titles.push({ floor, color, at, text: look.caption(name), room: at && end ? Math.max(24, Math.abs(end.x - at.x) * (L.PITCH / L.CELL) - 8) : 0 });
             named++;
           }
         }
@@ -187,10 +189,10 @@
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       const k = captionScale(look), px = size => size * k + 'px ';      // a look may raise the captions' size; everything of a caption grows with it
       const fit = (text, room) => {
-        if (ctx.measureText(text).width <= room) return text;
+        if (!(room > 0) || ctx.measureText(text).width <= room) return text;
         let cut = text;
         while (cut.length > 3 && ctx.measureText(cut + '…').width > room) cut = cut.slice(0, -1);
-        return cut + '…';
+        return cut.length < text.length ? cut + '…' : text;
       };
       this.tileLabels = [];
       for (const t of titles) {
@@ -449,7 +451,7 @@
             let pen = false;
             for (let i = 0; i < points; i++, at += 3) {
               const x = xyz[at] - tx, y = xyz[at + 1] - ty, z = xyz[at + 2] - tz, rx = x * cy - z * sy, rz = x * sy + z * cy, depth = -y * sp + rz * cp + far;
-              if (depth < 20) { pen = false; continue; }
+              if (!(depth >= 20)) { pen = false; continue; }
               const scale = lens / depth, sx = hw + rx * scale, sy2 = hh - (y * cp + rz * sp) * scale;
               if (pen) ctx.lineTo(sx, sy2); else { ctx.moveTo(sx, sy2); pen = true; }
             }
@@ -458,7 +460,7 @@
         } else {
           for (let at = 0; at < xyz.length; at += 3) {
             const x = xyz[at] - tx, y = xyz[at + 1] - ty, z = xyz[at + 2] - tz, rx = x * cy - z * sy, rz = x * sy + z * cy, depth = -y * sp + rz * cp + far;
-            if (depth < 20) continue;
+            if (!(depth >= 20)) continue;
             const scale = lens / depth, sx = hw + rx * scale, sy2 = hh - (y * cp + rz * sp) * scale;
             ctx.moveTo(sx + op.size, sy2); ctx.arc(sx, sy2, op.size, 0, TAU);
           }
@@ -487,10 +489,10 @@
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       const k = captionScale(look), px = size => size * k + 'px ';      // a look may raise the captions' size; everything of a caption grows with it
       const fit = (text, room) => {
-        if (ctx.measureText(text).width <= room) return text;
+        if (!(room > 0) || ctx.measureText(text).width <= room) return text;
         let cut = text;
         while (cut.length > 3 && ctx.measureText(cut + '…').width > room) cut = cut.slice(0, -1);
-        return cut + '…';
+        return cut.length < text.length ? cut + '…' : text;
       };
       this.tileLabels = [];
       this.drawLabels(S, placed, k, px, fit, P);
@@ -590,7 +592,7 @@
             let pen = false;
             for (let i = 0; i < points; i++, at += 3) {
               const x = xyz[at] - tx, y = xyz[at + 1] - ty, z = xyz[at + 2] - tz, rx = x * cy - z * sy, rz = x * sy + z * cy, depth = -y * sp + rz * cp + far;
-              if (depth < cut) { pen = false; continue; }
+              if (flat ? !Number.isFinite(depth) : !(depth >= cut)) { pen = false; continue; }
               const scale = flat ? still : lens / depth, sx = hw + rx * scale, sy2 = hh - (y * cp + rz * sp) * scale;
               if (pen) ctx.lineTo(sx, sy2); else { ctx.moveTo(sx, sy2); pen = true; }
             }
@@ -602,7 +604,7 @@
             let whole = true;
             for (let i = 0; i < points; i++, at += 3) {
               const x = xyz[at] - tx, y = xyz[at + 1] - ty, z = xyz[at + 2] - tz, rx = x * cy - z * sy, rz = x * sy + z * cy, depth = -y * sp + rz * cp + far;
-              if (depth < cut) { whole = false; continue; }
+              if (flat ? !Number.isFinite(depth) : !(depth >= cut)) { whole = false; continue; }
               const scale = flat ? still : lens / depth;
               corner[i * 2] = hw + rx * scale; corner[i * 2 + 1] = hh - (y * cp + rz * sp) * scale;
             }
@@ -615,7 +617,7 @@
         } else {
           for (let at = 0; at < xyz.length; at += 3) {
             const x = xyz[at] - tx, y = xyz[at + 1] - ty, z = xyz[at + 2] - tz, rx = x * cy - z * sy, rz = x * sy + z * cy, depth = -y * sp + rz * cp + far;
-            if (depth < cut) continue;
+            if (flat ? !Number.isFinite(depth) : !(depth >= cut)) continue;
             const scale = flat ? still : lens / depth, sx = hw + rx * scale, sy2 = hh - (y * cp + rz * sp) * scale;
             ctx.moveTo(sx + op.size, sy2); ctx.arc(sx, sy2, op.size, 0, TAU);
           }

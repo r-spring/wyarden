@@ -71,9 +71,8 @@
   function move(model, id, key, memo) {
     const all = order(model);
     if (!all.length) return '';
-    const n = model.nodes.get(id);
-    if (!n || n.folded) return key === 'End' || key === 'PageUp' || key === 'ArrowLeft' || key === 'ArrowUp' ? all[all.length - 1] : all[0];
-    const at = all.indexOf(id);
+    const n = model.nodes.get(id), at = all.indexOf(id);
+    if (!n || n.folded || at < 0) return key === 'End' || key === 'PageUp' || key === 'ArrowLeft' || key === 'ArrowUp' ? all[all.length - 1] : all[0];
     if (key === 'Home') return all[0];
     if (key === 'End') return all[all.length - 1];
     if (key === 'PageDown') return all[(at + 1) % all.length];
@@ -130,7 +129,7 @@
   /** The words a node is found by: its label, and for an agent its provider, its tab's title and its folder. */
   function findText(n) {
     if (n.cls === 'agent') return [providerName(n.kind), text(n.title), text(n.root), text(n.space), n.label].join(' ');
-    if (n.cls === 'resource') return [n.label, text(n.member)].join(' ');
+    if (n.cls === 'resource') return n.drawer ? String(n.label || '') : [n.label, ...(n.members instanceof Map ? n.members.keys() : [])].join(' ');
     return String(n.label || '');
   }
   /** What a match says in the list. */
@@ -198,7 +197,7 @@
     if (!Number.isSafeInteger(n.contextMax) || n.contextMax <= 0) return kilo(n.context) + ' tokens';
     return kilo(n.context) + ' of ' + kilo(n.contextMax) + ' tokens (' + Math.round(100 * n.context / n.contextMax) + ' %)';
   };
-  const ownerLabel = (n, model) => { const s = model.sessions.get(n.owner); const a = s && model.nodes.get(s.agentId); return a ? sessionName(a) : ''; };
+  const ownerLabel = (n, model) => { if (!n) return ''; const s = model.sessions.get(n.owner); const a = s && model.nodes.get(s.agentId); return a ? sessionName(a) : ''; };
 
   const callStatus = c => c.ok == null ? 'end not observed' : c.ok ? 'ok' :
     c.error && c.error !== 'tool_error' ? 'failed: ' + c.error : 'failed';

@@ -148,6 +148,7 @@
       const wsOf = new Map(), nameOf = new Map();
       for (const n of model.nodes.values()) if (n.cls === 'agent') { wsOf.set(n.col, n.ws || ''); nameOf.set(n.col, typeof n.space === 'string' ? n.space.trim() : ''); }
       const keyOf = n => (n.cls === 'tool' ? 'tool|' + n.tool
+        : n.drawer ? 'drawer|' + n.group + '|' + (wsOf.get(n.col) || '')
         : n.kind === 'file' ? 'file|' + n.group + '|' + (wsOf.get(n.col) || '') : n.kind + '|' + n.group);
 
       // The rows, in the order the model first made a node of each name; a row is shown while a mark of it stands in a shown column.
@@ -156,7 +157,7 @@
         if (n.cls !== 'tool' && n.cls !== 'resource') continue;
         const key = keyOf(n);
         let r = rows.get(key);
-        if (!r) { r = { key, tool: n.cls === 'tool', text: n.cls === 'tool' ? String(n.tool) : String(n.group), col: n.col, marks: [], folded: [] }; rows.set(key, r); }
+        if (!r) { r = { key, tool: n.cls === 'tool', text: n.cls === 'tool' ? String(n.tool) : String(n.drawer ? (n.label || n.group) : n.group), col: n.col, marks: [], folded: [] }; rows.set(key, r); }
         if (!shown(n.col)) continue;
         (n.folded ? r.folded : r.marks).push(n);
       }

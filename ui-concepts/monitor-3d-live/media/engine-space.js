@@ -270,17 +270,20 @@
   // Continue each authored array at its own slots. Orient the extra rows in the
   // look's initial screen plane, including looks viewed from inside a sphere.
   function extendGroups(out, model, extra, isolated, selected, camera) {
+    if (!out || !(out.places instanceof Map)) return;
     const yaw = out.view?.yaw ?? camera.start.yaw, pitch = out.view?.pitch ?? camera.start.pitch;
-    const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
-    const up = [-Math.sin(yaw) * Math.sin(pitch), Math.cos(pitch), -Math.cos(yaw) * Math.sin(pitch)];
-    const occupied = [...out.places.values()].map(p => p.at);
+    const { r: right, u: up } = faceBasis({ yaw, pitch });
+    const occupied = [...out.places.values()].map(p => p?.at).filter(isVec);
     const original = [...out.places];
     const cells = new Map();
     for (const [id, place] of original) {
-      const n = model.nodes.get(id), key = n.col + '|' + n.floor;
+      const n = model.nodes.get(id);
+      if (!n || !isVec(place?.at)) continue;
+      const key = n.col + '|' + n.floor;
       if (!cells.has(key)) cells.set(key, []);
       cells.get(key).push(place);
     }
+    const fallbackAt = isVec(out.center) ? out.center : [0, 0, 0];
     const counts = new Map(), fit = [];
     for (const n of extra) {
       if (isolated !== null && n.col !== isolated && n.col !== L.DOCK) continue;
@@ -288,7 +291,7 @@
       const anchors = cells.get(key) || cells.get((n.col % 12) + '|' + n.floor) || [];
       const index = counts.get(key) || 0;
       counts.set(key, index + 1);
-      const anchor = anchors[index % anchors.length] || { at: out.center || [0, 0, 0] };
+      const anchor = anchors[index % anchors.length] || { at: fallbackAt };
       let row = 1 + Math.floor(index / Math.max(1, anchors.length));
       const col = Math.floor(Math.max(0, n.col) / 12);
       let at;
@@ -299,7 +302,15 @@
       occupied.push(at);
       out.places.set(n.id, { ...anchor, at });
       fit.push(at);
-      if (selected === n.id) out.focus = { target: at };
+      if (selected === n.id) {
+        if (camera.wheel === 'widen') {
+          const eye = isVec(out.view?.target) ? out.view.target : [0, 0, 0];
+          const dx = at[0] - eye[0], dy = at[1] - eye[1], dz = at[2] - eye[2], horiz = Math.hypot(dx, dz);
+          if (horiz > 1e-6 || Math.abs(dy) > 1e-6) out.focus = { yaw: Math.atan2(dx, dz), pitch: -Math.atan2(dy, horiz) };
+        } else {
+          out.focus = { target: at };
+        }
+      }
     }
     if (!fit.length) return;
     if (out.box && (!isVec(out.box.min) || !isVec(out.box.max))) return;

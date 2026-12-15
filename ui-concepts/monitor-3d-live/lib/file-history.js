@@ -53,9 +53,9 @@ function fileMatch({ root, realRoot, file, cwd, outside }) {
  * the command ran in, `shell` its kind when the record says.
  */
 function commandEdit(state, command, cwd, shell) {
-  const shown = commandText(command), line = Array.isArray(command) ? commandLine(command) : command;
+  const shown = commandText(command), line = Array.isArray(command) ? commandLine(command, shell) : command;
   if (typeof shown !== 'string' || typeof line !== 'string' || !state.mentions(line) || state.commands.left-- <= 0) return null;
-  const from = C.isAbsolute(cwd) ? cwd : state.cwd;
+  const from = C.isAbsolute(cwd) ? cwd : C.isAbsolute(state.cwd) ? state.cwd : state.root;
   const changes = shellPaths(line, { cwd: from, root: state.root, shell })
     .some(hit => hit.kind === 'file' && hit.op === 'write' && state.matches(hit.path, from));
   return changes ? [{ label: 'Changed by a command', diff: shown }] : null;

@@ -98,7 +98,7 @@
    * @param {any} [model]
    */
   function bounds(cols, spread, withDock, model) {
-    const all = (withDock === false ? [] : [DOCK]).concat(cols || []), h = CELL / 2;
+    const raw = (withDock === false ? [] : [DOCK]).concat(cols || []), all = raw.length ? raw : [0], h = CELL / 2;
     const min = [Infinity, 0, Infinity], max = [-Infinity, floorY('agent', spread) + 60, -Infinity];
     for (const col of all) {
       const origin = columnOrigin(col, model);

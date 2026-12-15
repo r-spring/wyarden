@@ -370,8 +370,14 @@
       const fromNode = mapGet(model.nodes, link.from);
       const sKey = link.session || fromNode?.owner || (typeof link.from === 'string' && link.from.startsWith('a:') ? link.from.slice(2) : link.from || '');
       if (!sKey) continue;
-      if (op === 'write' || op === 'edit' || direct) linkSessions.add(sKey);
+      if (!direct && !writerNodes.has(link.to)) {
+        const toNode = mapGet(model.nodes, link.to);
+        if (toNode && Boolean(toNode.outside) !== Boolean(fileNode.outside)) continue;
+        if (fileNode.outside && toNode && !toNode.whole) continue;
+        if (!fileNode.outside && ownerWs !== sessionMeta(sKey, model).ws) continue;
+      }
       if (op === 'write' || op === 'edit' || (direct && !op)) {
+        linkSessions.add(sKey);
         linkEvents.push({
           sessionKey: sKey,
           resourceId: link.to || '',
@@ -498,6 +504,7 @@ function MonitorPageInspector(P) {
     c.setAttribute('aria-hidden', 'true');
     return backed(c);
   }
+  const isReplay = () => typeof document !== 'undefined' && document.documentElement?.dataset?.replay === 'on';
   function followCall(node, rows) {
     const context = node ? JSON.stringify([state.scope, node.id]) : '';
     if (context !== callReadout.context) {
@@ -509,12 +516,16 @@ function MonitorPageInspector(P) {
     if (key !== callReadout.key) {
       callReadout.key = key;
       callReadout.request++;
-      callReadout.pending = !!key;
       callReadout.details = {};
-      feed.post(key
-        ? { type: 'call-details', request: callReadout.request, target: row.session, call: row.call, sub: row.sub,
-          finished: row.finished, tool: row.tool?.split(' / ').pop() }
-        : { type: 'call-details', target: null });
+      if (isReplay()) {
+        callReadout.pending = false;
+      } else {
+        callReadout.pending = !!key;
+        feed.post(key
+          ? { type: 'call-details', request: callReadout.request, target: row.session, call: row.call, sub: row.sub,
+            finished: row.finished, tool: row.tool?.split(' / ').pop() }
+          : { type: 'call-details', target: null });
+      }
     }
     return row;
   }
@@ -557,12 +568,13 @@ function MonitorPageInspector(P) {
     return button;
   }
 
-  function renderFileHistory(edits, outside = false) {
+  function renderFileHistory(edits, outside = false, replay = false) {
     const panel = el('div', 'activity-operation file-history');
     panel.append(el('h3', '', 'Edit history'));
     if (!edits?.length) {
       panel.append(el('p', 'empty', outside ? 'The file is outside the workspace, and its path could not be kept. Only its name was recorded.' :
-        edits === undefined ? 'Reading edits…' : edits === null ? 'The session record is unavailable.' : 'No edits were recorded for this file.'));
+        replay ? 'Exact diffs are not stored in replay files.' :
+          edits === undefined ? 'Reading edits…' : edits === null ? 'The session record is unavailable.' : 'No edits were recorded for this file.'));
       return panel;
     }
     for (const edit of edits) {
@@ -585,13 +597,14 @@ function MonitorPageInspector(P) {
     fileReadout.revision = revision;
     // A file outside the workspace has its edit history too, when the hub kept its whole path (node.whole).
     const nameOnly = !!node?.outside && !node.whole;
+    const replay = isReplay();
     if (changed) {
-      fileReadout.edits = undefined;
-      fileReadout.panel = node ? renderFileHistory(undefined, nameOnly) : null;
+      fileReadout.edits = replay ? null : undefined;
+      fileReadout.panel = node ? renderFileHistory(fileReadout.edits, nameOnly, replay) : null;
     }
-    fileReadout.loading = !!(node && !nameOnly);
+    fileReadout.loading = !!(node && !nameOnly && !replay);
     const request = ++fileReadout.request;
-    feed.post(node && !nameOnly ? { type: 'file-history', target: node.id, request } : { type: 'file-history', target: null });
+    if (!replay) feed.post(node && !nameOnly ? { type: 'file-history', target: node.id, request } : { type: 'file-history', target: null });
   }
 
   feed.onFileHistory = message => {
@@ -637,7 +650,8 @@ function MonitorPageInspector(P) {
     })));
     // "Load earlier" was pressed on the oldest call shown: when the earlier part is in, step on to the call before it.
     if (sessionReadout.step && !reading) {
-      const before = rows[rows.findIndex(row => row.key === sessionReadout.step) + 1];
+      const idx = rows.findIndex(row => row.key === sessionReadout.step);
+      const before = idx >= 0 ? rows[idx + 1] : null;
       if (before && callReadout.context === JSON.stringify([state.scope, n.id])) callReadout.choice = before.key;
       sessionReadout.step = '';
     }
@@ -686,6 +700,7 @@ function MonitorPageInspector(P) {
     }
     if (!open && (active.state?.startsWith('failed') || active.state === 'end not observed')) content.append(el('p', 'activity-outcome', active.state));
     if (callReadout.pending) content.append(el('p', 'empty', 'Reading the session record…'));
+    else if (isReplay()) content.append(el('p', 'empty', 'Command and call payloads are not stored in replay files.'));
     else {
       for (const section of presentation?.sections || []) {
         content.append(activityField(section.label, section.text, section.kind));
@@ -752,9 +767,10 @@ function MonitorPageInspector(P) {
       inspectorButton(terminal ? 'Load earlier commands' : 'Load earlier messages', 'show-older', loadEarlier));
     if (!items.length) {
       panel.append(el('p', 'empty', loading ? 'Reading the session record…' :
-        !content && n.cls === 'subagent' ? 'No separate session record is available for this subagent.' :
-          more ? (terminal ? 'No shell commands' : 'No conversation') + ' in the part of the session read so far.' :
-            terminal ? 'No shell commands were recorded.' : 'No conversation was recorded.'));
+        isReplay() ? (terminal ? 'Terminal transcripts are not stored in replay files.' : 'Conversation transcripts are not stored in replay files.') :
+          !content && n.cls === 'subagent' ? 'No separate session record is available for this subagent.' :
+            more ? (terminal ? 'No shell commands' : 'No conversation') + ' in the part of the session read so far.' :
+              terminal ? 'No shell commands were recorded.' : 'No conversation was recorded.'));
       if (more && !loading) panel.append(earlierPart());
       return panel;
     }
@@ -872,6 +888,10 @@ function MonitorPageInspector(P) {
     if (!surface) return;
     const n = P.model.nodes.get(assetSurface.id);
     if (!n || n.folded) { closeAssetSurface({ zoomOut: false }); return; }
+
+    const activeEl = surface.contains(document.activeElement) ? document.activeElement : null;
+    const focusedCtrl = activeEl?.dataset?.surfaceControl || '';
+    const focusedFile = activeEl?.dataset?.fileId || '';
 
     const d = N.describe(n, P.model, true);
     const v = view.visual(n);
@@ -1019,7 +1039,7 @@ function MonitorPageInspector(P) {
         const list = el('div', 'asset-stack-list');
         for (const item of items.slice(0, 20)) {
           list.append(surfaceButton(item.short || item.label, 'stack-item', () => {
-            closeAssetSurface({ zoomOut: false });
+            closeAssetSurface({ zoomOut: true, instant: !!P.reducedMotion });
             P.select(item.id, 'scene');
           }, item.label));
         }
@@ -1107,6 +1127,12 @@ function MonitorPageInspector(P) {
     if (loading) surface.dataset.loading = 'true';
     else delete surface.dataset.loading;
     surface.replaceChildren(header, body);
+    if (focusedCtrl) {
+      const candidates = [...surface.querySelectorAll('[data-surface-control]')];
+      let target = candidates.find(el => el.dataset.surfaceControl === focusedCtrl && (!focusedFile || el.dataset.fileId === focusedFile) && !el.disabled);
+      if (!target) target = candidates.find(el => el.dataset.surfaceControl === 'close');
+      target?.focus({ preventScroll: true });
+    }
     tick();
     positionAssetSurface();
   }
@@ -1334,7 +1360,7 @@ function MonitorPageInspector(P) {
     const sessionContext = isSession(n) ? JSON.stringify([state.scope, n.id]) : '';
     if (sessionContext !== sessionReadout.context) {
       sessionReadout.context = sessionContext;
-      sessionReadout.content = null; sessionReadout.loading = true; sessionReadout.visible = SESSION_PAGE;
+      sessionReadout.content = null; sessionReadout.loading = canWatchSession(n); sessionReadout.visible = SESSION_PAGE;
       sessionReadout.panel = null; sessionReadout.lists = null;
       sessionReadout.earlier = null; sessionReadout.olderPending = false; sessionReadout.step = '';
       sessionReadout.mode = n?.wait?.why === 'question' ? 'tools' : 'conversation';
@@ -1412,7 +1438,7 @@ function MonitorPageInspector(P) {
   function tick() {
     const now = Date.now(), all = document.querySelectorAll('.side time.stamp, #asset-surface time.stamp');
     for (const t of all) paint(t, now);
-    const moving = [...all].some(t => t.dataset.live || (t.dataset.at !== undefined && (P.times.style === 'age' || P.times.style === 'time-and-age')));
+    const moving = [...all].some(t => t.dataset.at !== undefined && ((t.dataset.live && P.times.style !== 'off') || P.times.style === 'age' || P.times.style === 'time-and-age'));
     if (moving && ticker === null) ticker = setInterval(tick, 1000);
     else if (!moving && ticker !== null) { clearInterval(ticker); ticker = null; }
   }
@@ -1424,11 +1450,17 @@ function MonitorPageInspector(P) {
    * selection leaves the agent. Nothing here asks for a frame or starts a timer: the host polls. */
   const THINKING_STATES = ['recorded', 'unrecorded', 'none', 'not-yet', 'ended', 'gone', 'unreadable'];
   const AGENT_ID = /^a:[a-z]+:[A-Za-z0-9_-]{1,128}$/;     // what the host takes (lib/thinking-watch.js checkThinking)
-  const SUBAGENT_ID = /^s:(?:claude|codex|grok|antigravity):[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/;
+  const SUBAGENT_ID = /^s:(?:claude|codex|grok|antigravity|gemini):[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/;
   const THOUGHTS_MAX = 40, THOUGHT_MAX = 12000;            // lib/thinking.js LIMITS: a message past them is not the host's
   const DATE_MAX = 8.64e15;                                // the latest time a Date holds; a later one would make N.clock throw
   /** The tools whose thinking the host reads: Claude Code's transcript, and the others' own records. */
   const THINKING_KINDS = ['claude', 'codex', 'grok', 'antigravity', 'gemini'];
+  function canWatchSession(n) {
+    if (!isSession(n) || isReplay()) return false;
+    const kind = N.providerOf(n, P.model);
+    const pattern = n.cls === 'subagent' ? SUBAGENT_ID : AGENT_ID;
+    return THINKING_KINDS.includes(kind) && typeof n.id === 'string' && pattern.test(n.id);
+  }
   let thinkingBox = null, thinkingStatus = null, thinkingList = null;
   let watched = '';                                         // the agent whose thinking is asked for, or ''
   let watchedScope = null;
@@ -1451,8 +1483,7 @@ function MonitorPageInspector(P) {
     if (!thinkingBox) return;
     const n = state.selected ? P.model.nodes.get(state.selected) : null;
     const kind = isSession(n) ? N.providerOf(n, P.model) : '';
-    const pattern = n?.cls === 'subagent' ? SUBAGENT_ID : AGENT_ID;
-    const want = THINKING_KINDS.includes(kind) && typeof n.id === 'string' && pattern.test(n.id) ? n.id : '';
+    const want = canWatchSession(n) ? n.id : '';
     if (want === watched && (!want || watchedScope === state.scope)) return;
     watched = want;
     watchedScope = state.scope;
@@ -1464,7 +1495,7 @@ function MonitorPageInspector(P) {
       setText(thinkingStatus, watchedKind === 'claude' ? 'Reading this session\'s transcript…' : 'Reading this session\'s record…');
       thinkingBox.hidden = false;
     } else {
-      feed.post({ type: 'thinking', target: null });
+      if (!isReplay()) feed.post({ type: 'thinking', target: null });
       setText(thinkingStatus, '');
       thinkingBox.hidden = true;
     }

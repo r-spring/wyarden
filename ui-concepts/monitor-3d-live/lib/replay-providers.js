@@ -581,11 +581,11 @@ async function discoverClaudeSubagents(parentFile) {
 
 async function readClaude(file, session, st) {
   const from = Math.max(0, st.size - RECORD_CAP);
-  const tail = followFile(file, { session, from, cap: RECORD_CAP });
+  const tail = followFile(file, { session, from, cap: RECORD_CAP, lookback: RECORD_CAP, replay: Number.MAX_SAFE_INTEGER, skipFirst: from > 0 });
   let parentPayloads;
-  try { parentPayloads = tail.poll() || []; } finally { tail.close(); }
+  try { parentPayloads = [...(tail.poll() || []), ...(tail.flush() || [])]; } finally { tail.close(); }
   let skipped = tail.skipped;
-  let cut = from > 0;
+  let cut = from > 0 || tail.jumps > 0;
   let remaining = Math.max(0, RECORD_CAP - Math.min(st.size, RECORD_CAP));
 
   let parentCwd;
@@ -616,9 +616,10 @@ async function readClaude(file, session, st) {
     if (subFrom > 0) cut = true;
     remaining -= subCap;
 
-    const subTail = followFile(sub.file, { session, cwd: parentCwd, from: subFrom, cap: subCap, agent: sub.id });
+    const subTail = followFile(sub.file, { session, cwd: parentCwd, from: subFrom, cap: subCap, lookback: subCap, replay: Number.MAX_SAFE_INTEGER, skipFirst: subFrom > 0, agent: sub.id });
     let subPayloads;
-    try { subPayloads = subTail.poll() || []; } finally { subTail.close(); }
+    try { subPayloads = [...(subTail.poll() || []), ...(subTail.flush() || [])]; } finally { subTail.close(); }
+    if (subTail.jumps > 0) cut = true;
     skipped += subTail.skipped;
     if (!subPayloads.length) continue;
 
@@ -717,10 +718,11 @@ async function readCodex(file, session, st) {
   const seenCalls = new Set();       // call_ids already started
   const closedCalls = new Set();     // call_ids already ended
   let sessionStarted = false;
-  let turnNum = 0;
+  let turnNum = 1;
   let turnId = 'turn-1';
   let seq = 0;
   let lastAt = firstTimestamp(rows, r => r.timestamp, st.mtimeMs);
+  const localShellPending = new Map(); // call_id -> { at } for local_shell_call with status completed awaiting output
 
   const push = (event, at, extra = {}) => {
     /** @type {Record<string, any>} */
@@ -748,12 +750,19 @@ async function readCodex(file, session, st) {
   };
   const endCall = (callId, at, response, fallbackTool, fallbackInput, fallbackCwd) => {
     if (!callId || closedCalls.has(callId)) return;
+    localShellPending.delete(callId);
     if (!seenCalls.has(callId) && fallbackTool) startCall(callId, fallbackTool, fallbackInput || {}, at, fallbackCwd);
     const open = openCalls.get(callId);
     if (!open) return;
     openCalls.delete(callId);
     closedCalls.add(callId);
-    push('PostToolUse', at, { tool_name: open.tool, tool_use_id: callId, tool_input: open.input, tool_response: response || {}, cwd: open.cwd });
+    const input = open.input && Object.keys(open.input).length ? open.input : (fallbackInput || {});
+    push('PostToolUse', at, { tool_name: open.tool, tool_use_id: callId, tool_input: input, tool_response: response || {}, cwd: open.cwd });
+  };
+  const flushLocalShells = () => {
+    for (const [callId, meta] of [...localShellPending]) {
+      endCall(callId, meta.at, {});
+    }
   };
 
   for (const row of rows) {
@@ -785,9 +794,11 @@ async function readCodex(file, session, st) {
         push('UserPromptSubmit', at);
       } else if (p.type === 'task_complete') {
         ensureSession(at);
+        flushLocalShells();
         push('Stop', at);
       } else if (p.type === 'turn_aborted') {
         ensureSession(at);
+        flushLocalShells();
         push('Interrupt', at);
       } else if (p.type === 'token_count') {
         const info = p.info;
@@ -859,7 +870,7 @@ async function readCodex(file, session, st) {
         const callCwd = isAbsCwd(p.action?.working_directory) ? p.action.working_directory : cwd;
         const input = { command: p.action?.command };
         startCall(callId, 'Bash', input, at, callCwd);
-        if (p.status === 'completed') endCall(callId, at, {}, 'Bash', input, callCwd);
+        if (p.status === 'completed') localShellPending.set(callId, { at });
       } else if (p.type === 'web_search_call') {
         const callId = (typeof p.call_id === 'string' && p.call_id) || (typeof p.id === 'string' && p.id) || 'wsc-' + (++seq);
         startCall(callId, 'WebSearch', {}, at, cwd);
@@ -880,6 +891,7 @@ async function readCodex(file, session, st) {
       }
     }
   }
+  flushLocalShells();
   return { items, source: 'hook', cut, skipped };
 }
 
@@ -983,8 +995,9 @@ async function readGrok(file, session, st) {
       }
 
       const status = typeof u.status === 'string' ? u.status.toLowerCase() : '';
+      const inProgress = ['pending', 'running', 'in_progress'].includes(status);
       const terminal = ['completed', 'failed', 'error', 'cancelled', 'canceled', 'denied'].includes(status) ||
-        (u.sessionUpdate === 'tool_call_update' && u.rawOutput !== undefined);
+        (u.sessionUpdate === 'tool_call_update' && !inProgress && u.rawOutput !== undefined && u.rawOutput !== null);
       if (terminal && !state.ended && state.name) {
         state.ended = true;
         const outObj = isObject(u.rawOutput) ? u.rawOutput : null;
@@ -1051,7 +1064,7 @@ async function readAntigravity(file, session, st) {
   const openTurn = (at, stepIdx) => {
     if (turnOpen) return;
     turnOpen = true;
-    push('PreInvocation', at, { invocationNum: 0, initialNumSteps: Number.isSafeInteger(stepIdx) && stepIdx >= 0 ? stepIdx : stepCounter });
+    push('PreInvocation', at, { invocationNum: 0, initialNumSteps: Number.isSafeInteger(stepIdx) && stepIdx >= 0 ? stepIdx : ++stepCounter });
   };
   const closeTurn = at => {
     if (!turnOpen) return;
@@ -1132,6 +1145,7 @@ async function readGemini(file, session, st) {
   const toolStates = new Map();      // tcId -> { started, finished }
   let sessionStarted = false;
   let turnOpen = false;
+  let msgIndex = 0;
   let lastAt = firstTimestamp(rows, r => r.startTime ?? r.timestamp, st.mtimeMs);
 
   const push = (event, at, extra = {}) => {
@@ -1183,14 +1197,17 @@ async function readGemini(file, session, st) {
         continue;
       }
 
+      const thisMsg = msgIndex++;
       const facts = {};
       if (typeof m.model === 'string' && m.model) facts.model = m.model;
       if (isObject(m.tokens)) {
-        const total = Number.isSafeInteger(m.tokens.total) ? m.tokens.total
-          : Number.isSafeInteger(m.tokens.totalTokens) ? m.tokens.totalTokens
+        const total = Number.isSafeInteger(m.tokens.total) && m.tokens.total > 0 ? m.tokens.total
+          : Number.isSafeInteger(m.tokens.totalTokens) && m.tokens.totalTokens > 0 ? m.tokens.totalTokens
           : (Number.isSafeInteger(m.tokens.input) ? m.tokens.input : 0) +
             (Number.isSafeInteger(m.tokens.output) ? m.tokens.output : 0) +
-            (Number.isSafeInteger(m.tokens.cached) ? m.tokens.cached : 0);
+            (Number.isSafeInteger(m.tokens.cached) ? m.tokens.cached : 0) +
+            (Number.isSafeInteger(m.tokens.thoughts) ? m.tokens.thoughts : 0) +
+            (Number.isSafeInteger(m.tokens.tool) ? m.tokens.tool : 0);
         if (Number.isSafeInteger(total) && total > 0 && total < 1e9) facts.context = total;
       }
       if (Object.keys(facts).length) items.push({ facts, at });
@@ -1198,7 +1215,7 @@ async function readGemini(file, session, st) {
       const tcs = Array.isArray(m.toolCalls) ? m.toolCalls : [];
       tcs.forEach((tc, idx) => {
         if (!isObject(tc) || typeof tc.name !== 'string' || !tc.name) return;
-        const tcId = typeof tc.id === 'string' && tc.id ? tc.id : (typeof m.id === 'string' ? m.id : 'm') + ':' + idx;
+        const tcId = typeof tc.id === 'string' && tc.id ? tc.id : (typeof m.id === 'string' && m.id ? m.id : 'm-' + thisMsg) + ':' + idx;
         const state = toolStates.get(tcId) || { started: false, finished: false };
         const tcAt = timeOf(tc.timestamp) ?? at;
         lastAt = Math.max(lastAt, tcAt);

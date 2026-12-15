@@ -82,7 +82,8 @@ function touches(name, input, info, root, cwd) {
   if (name === 'run_shell_command') {
     // The command's text is not kept: only the files and folders it names that are on disk (lib/shell-paths.js).
     const dir = own(input, 'dir_path');
-    const from = cwdOf(dir) || (hasText(dir) && !contract.isAbsolute(dir) ? path.join(cwd, dir) : cwd);
+    const validRel = hasText(dir) && dir.length <= contract.MAX_PATH && !dir.includes('\0') && !contract.isAbsolute(dir);
+    const from = cwdOf(dir) || (validRel ? contract.flavour(cwd).join(cwd, dir) : cwd);
     return shellPaths(commandLine(own(input, 'command')), { cwd: from, root: root.root }).flatMap(hit => {
       const kept = contract.keptPath(root, from, hit.path);
       return kept == null ? [] : [{ kind: hit.kind, op: hit.op, path: kept }];
@@ -96,7 +97,8 @@ function touches(name, input, info, root, cwd) {
   const kept = contract.keptPath(root, cwd, value);
   if (kept == null) return [];
   // A search of one file is a search of that file, not of a folder: what is on disk says which.
-  const file = kind === 'dir' && cwdOf(value) && onDisk(value) === 'file';
+  const whole = contract.isAbsolute(value) ? value : contract.flavour(cwd).join(cwd, value);
+  const file = kind === 'dir' && cwdOf(whole) && onDisk(whole) === 'file';
   return [{ kind: file ? 'file' : kind, op, path: kept }];
 }
 
@@ -180,9 +182,10 @@ function createAdapter(options = {}) {
       const name = payload.tool_name, input = payload.tool_input;
       const info = describe(name, own(payload, 'mcp_context'));
       const hash = contract.inputHash(name, input, salt);
+      const payloadSub = own(payload, 'subagent_id') ?? own(payload, 'agent_id');
+      const by = name !== 'invoke_agent' && hasText(payloadSub) && payloadSub !== session ? contract.safeId(payloadSub) : '';
       const subagentOf = callId => {
-        const payloadSub = own(payload, 'subagent_id') ?? own(payload, 'agent_id');
-        if (name !== 'invoke_agent' && !hasText(payloadSub)) return null;
+        if (name !== 'invoke_agent') return null;
         const inputSub = own(input, 'agent_id') ?? own(input, 'subagent_id');
         const response = own(payload, 'tool_response');
         const responseSub = own(response, 'agent_id') ?? own(response, 'subagent_id');
@@ -195,10 +198,10 @@ function createAdapter(options = {}) {
       if (event === 'BeforeTool') {
         const call = nextId('call');
         const subInfo = subagentOf(call);
-        remember(s.calls, call, { t, at, hash, name, info, ...(subInfo && { sub: subInfo.sub, subType: subInfo.type }) }, MAX_CALLS);
-        emit(info.server ? 'mcp.start' : 'tool.start', { call, ...fieldsOf(info), hash });
+        remember(s.calls, call, { t, at, hash, name, info, ...(by && { by }), ...(subInfo && { sub: subInfo.sub, subType: subInfo.type }) }, MAX_CALLS);
+        emit(info.server ? 'mcp.start' : 'tool.start', { call, ...fieldsOf(info), hash, ...(by && { by }) });
         if (subInfo) emit('subagent.start', { sub: subInfo.sub, type: subInfo.type, parentCall: call }, 'derived');
-        for (const touch of touches(name, input, info, root, cwd)) emit('resource.touch', { call, ...touch }, 'derived');
+        for (const touch of touches(name, input, info, root, cwd)) emit('resource.touch', { call, ...touch, ...(by && { by }) }, 'derived');
       } else {
         let call = null, exact = true;
         for (const [id, open] of s.calls) if (open.hash === hash) { call = id; break; }
@@ -206,13 +209,16 @@ function createAdapter(options = {}) {
         const open = call ? s.calls.get(call) : null;
         if (call) s.calls.delete(call);
         else call = nextId('call');
+        const actor = by || open?.by || '';
         if (s.wait && (s.wait.call === call || !s.wait.call)) endWait('allowed');
         const error = own(own(payload, 'tool_response'), 'error');
         const failed = error !== undefined && error !== null && error !== false;
         const ms = !open ? null : at !== undefined && open.at !== undefined ? at - open.at : t - open.t;
-        emit(info.server ? 'mcp.end' : 'tool.end', {
-          call, ...fieldsOf(open ? open.info : info), ok: !failed, ...(failed && { error: 'tool_error' }),
-          ...(Number.isFinite(ms) && ms >= 0 && { ms, msGrade: 'derived' })
+        const endInfo = open ? open.info : info;
+        emit(endInfo.server ? 'mcp.end' : 'tool.end', {
+          call, ...fieldsOf(endInfo), ok: !failed, ...(failed && { error: 'tool_error' }),
+          ...(Number.isFinite(ms) && ms >= 0 && { ms, msGrade: 'derived' }),
+          ...(actor && { by: actor })
         }, exact && open ? 'exact' : 'derived');
         const subInfo = subagentOf(call);
         if (open?.sub || subInfo) {
@@ -224,7 +230,7 @@ function createAdapter(options = {}) {
           }, 'derived');
         }
         // A call whose start was not seen (the hub started after it): what it names, from its end.
-        if (!open) for (const touch of touches(name, input, info, root, cwd)) emit('resource.touch', { call, ...touch }, 'derived');
+        if (!open) for (const touch of touches(name, input, info, root, cwd)) emit('resource.touch', { call, ...touch, ...(actor && { by: actor }) }, 'derived');
       }
     }
     return { agent: provider, session, key, cwd, root, source, events };

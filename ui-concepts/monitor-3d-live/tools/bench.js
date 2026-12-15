@@ -371,7 +371,7 @@ function buildSceneModel(targetNodes = 500) {
     const call = 'c-res-' + resIdx;
     const open = resIdx < 12;
     const write = resIdx % 5 === 0;
-    const filePath = resIdx === 0 || resIdx === 12
+    const filePath = resIdx === 0 || resIdx === 5
       ? 'src/shared-clash.js'
       : 'src/dir-' + (resIdx % 8) + '/file-' + resIdx + '.js';
     push(agent, sid, { ev: 'tool.start' }, { call, tool: write ? 'Edit' : 'Read' });

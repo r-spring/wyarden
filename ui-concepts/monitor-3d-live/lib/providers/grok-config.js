@@ -59,8 +59,19 @@ function planConfig(hub, { dirs = configDirs(), mode = 'add', commandFor } = {})
   if (mode !== 'add' && mode !== 'remove') throw new TypeError('Invalid Grok hook install mode');
   const url = hub && contract.hookUrl(hub, 'grok');
   if (mode === 'add' && !isGrokUrl(url)) throw new TypeError('Grok hooks need a valid loopback hub');
-  const desired = commandFor ? document(event => command(commandFor('grok', event))) :
-    isGrokUrl(url) ? document(legacy(url)) : null;
+  let desired = null;
+  if (typeof commandFor === 'function') {
+    const cmds = EVENTS.map(event => /** @type {[string, string]} */ ([event, commandFor('grok', event)]));
+    const allValid = cmds.every(([, cmd]) => typeof cmd === 'string' && cmd.trim().length > 0 && !/[\r\n\0]/.test(cmd));
+    if (allValid) {
+      const map = new Map(cmds);
+      desired = document(event => command(map.get(event)));
+    } else if (mode === 'add') {
+      throw new TypeError('The stable Grok hook command is unavailable.');
+    }
+  } else if (isGrokUrl(url)) {
+    desired = document(legacy(url));
+  }
   return Array.from(new Set(dirs), dir => {
     const file = ownFile(dir);
     const current = read(file);

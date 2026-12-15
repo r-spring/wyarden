@@ -154,7 +154,9 @@ async function readReplay(file, session, options = {}) {
   core.attach({ id: 'replay', app: 'replay', name: 'replay', pid: 0, folders: [], scope: C.ALL });
 
   const key = agent + ':' + session;
-  const facts = o.facts === false ? {} : await readFacts(file, agent);
+  const rawFacts = o.facts === false ? {} : await readFacts(file, agent);
+  const hasPerTurnContext = plan.items.some(i => i.facts && i.facts.context !== undefined);
+  const facts = hasPerTurnContext ? Object.fromEntries(Object.entries(rawFacts).filter(([k]) => k !== 'context' && k !== 'contextMax')) : rawFacts;
   const pendingFacts = {};
   let told = false;
 

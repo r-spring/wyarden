@@ -57,7 +57,17 @@
       if (reason === 'data' || reason === 'decay') {
         const wait = this.lastData + this.gap - this.now();
         if (wait > 0) {
-          if (this.timer === null) this.timer = this.setTimeout(() => { this.timer = null; if (this.reasons.size) this.queue(); }, wait);
+          const arm = ms => {
+            this.timer = this.setTimeout(() => {
+              this.timer = null;
+              if (!this.reasons.size || this.pending) return;
+              const slowOnly = [...this.reasons].every(r => r === 'data' || r === 'decay');
+              const left = slowOnly ? this.lastData + this.gap - this.now() : 0;
+              if (left > 0) { arm(left); return; }
+              this.queue();
+            }, ms);
+          };
+          if (this.timer === null) arm(wait);
           return;
         }
       }

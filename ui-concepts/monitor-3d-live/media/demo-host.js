@@ -35,7 +35,9 @@
   let watch = '', fileWatch = null, lastContent = '', lastThinking = '', lastFiles = '';
   // The website's camera drifts and glides on its own; the editor's stays where its owner puts it.
   let auto = !editor && !reduced && params.get('auto') !== '0', chapter = '', camTween = 0, driftFrame = 0;
-  let simFeed = null, simOptions = { seed: 11, agents: 4, load: 'busy' };
+  let simFeed = null, simOptions = { seed: 11, agents: 4, load: 'busy' }, simGen = 0, injSeq = 0;
+  const injTimers = new Set();
+  let demoOwn = {};
   const listeners = { event: new Set(), state: new Set(), ready: new Set() };
   const out = (kind, payload) => { for (const fn of listeners[kind]) { try { fn(payload); } catch (error) { console.warn(error); } } };
 
@@ -124,12 +126,13 @@
   function sessionContent(id) {
     const parts = id.split(':'), who = whoOf(parts[1] + ':' + parts[2]), sub = parts[3] || '';
     if (mode !== 'story' || !who) return { messages: [], commands: [], tools: [], whole: true };
-    const messages = (S.talk[sub || who] || []).filter(m => m[0] <= T).map(m => ({ role: m[1], text: m[2] })).reverse();
+    const messages = (S.talk[sub || who] || []).filter(m => m[0] <= T).map(m => ({ role: m[1], text: m[2], at: base + Math.round(m[0] * 1000) })).reverse();
     const commands = [];
     for (const [call, c] of S.calls) {
       const r = S.recorded[call];
       if (c.who !== who || c.by !== sub || c.start > T || !r || !r.shell) continue;
-      commands.unshift({ command: r.command, output: c.end <= T ? r.output : undefined });
+      commands.unshift({ call, command: r.command, output: c.end <= T ? r.output : undefined, at: base + Math.round(c.start * 1000),
+        ...(c.end <= T ? { end: base + Math.round(c.end * 1000) } : {}) });
     }
     return { messages, commands, tools: [], whole: true };
   }
@@ -203,6 +206,26 @@
       case 'theme-edit':
         toast((editor ? 'This is a demo: open the monitor itself to edit a theme.' : 'In your editor, this copies the theme into wyardenMonitor.themes in your settings, ready to edit.'));
         break;
+      case 'theme-colours':
+        if (typeof m.theme === 'string' && m.colours && typeof m.colours === 'object') {
+          const prev = demoOwn[m.theme] && typeof demoOwn[m.theme] === 'object' ? demoOwn[m.theme] : {};
+          const next = Object.assign({}, prev);
+          for (const [k, v] of Object.entries(m.colours)) next[k] = v && typeof v === 'object' && !Array.isArray(v) ? Object.assign({}, prev[k], v) : v;
+          demoOwn = Object.assign({}, demoOwn, { [m.theme]: next });
+          send({ type: 'themes', themes: demoOwn });
+        }
+        break;
+      case 'theme-reset':
+        if (typeof m.theme === 'string') {
+          const next = Object.assign({}, demoOwn);
+          delete next[m.theme];
+          demoOwn = next;
+          send({ type: 'themes', themes: demoOwn });
+        }
+        break;
+      case 'settings-open':
+        toast((editor ? 'This is a demo: open the monitor itself to change settings.' : 'In your editor, this opens Wyarden Monitor settings.'));
+        break;
       case 'select': state(); break;
     }
   }
@@ -254,6 +277,7 @@
   function play() { playing = true; chapter = ''; wake(); state(); }
   function pause() { playing = false; wake(); state(); }
   function seek(to) {
+    if (!Number.isFinite(to)) return;
     if (mode !== 'story') story();
     rebuild(Math.max(0, Math.min(S.DURATION, to)));
     state();
@@ -341,7 +365,7 @@
     chapter = key;
     const id = c.node || (c.find && c.find(page().model)) || '';
     select(id, c.tab);
-    if (c.thinking) { const box = $('thinking'); if (box) box.open = true; }
+    if (c.thinking) queueMicrotask(() => { const box = $('thinking'); if (box && chapter === key) box.open = true; });
     if (c.isolate) press('isolate', true);
     else if (c.spread) press('spread', true);
     else shot(c.pair ? { nodes: c.pair } : c.wide || !id ? { wide: true } : { node: id }, 850);
@@ -361,7 +385,7 @@
   /* ---------- the sandbox: the project's own seeded simulator ---------- */
 
   const SIM_WS = { w1: S.WS.store, w2: S.WS.app, w3: S.WS.docs };
-  const SIM_MODEL = { claude: ['claude-opus-5-5', 'xhigh'], codex: ['gpt-6.2-astra', 'high'], grok: ['grok-4.7-build-fast', 'high'], antigravity: ['gemini-4-carbon-high', ''] };
+  const SIM_MODEL = { claude: ['claude-opus-5-5', 'xhigh'], codex: ['gpt-6.2-astra', 'high'], grok: ['grok-4.7-build-fast', 'high'], antigravity: ['gemini-4-carbon-high', ''], gemini: ['gemini-4-carbon-high', ''] };
   const SIM_TITLES = ['Fix the checkout total', 'Add dark mode to settings', 'Rewrite the install guide', 'Retry failed jobs once', 'Speed up the search index', 'Migrate auth to sessions',
     'Tidy the release script', 'Cover the queue with tests', 'Trace the flaky login test', 'Update the API reference', 'Cache the theme tokens', 'Rename the events module'];
   let simCount = 0;
@@ -369,7 +393,7 @@
     const w = SIM_WS[e.ws] || S.WS.store;
     e.ws = w.key;
     if (e.ev === 'session.start') {
-      const [model, effort] = SIM_MODEL[e.agent];
+      const [model, effort] = SIM_MODEL[e.agent] || ['claude-opus-5-5', ''];
       Object.assign(e, { root: { name: w.name }, space: w.name, title: SIM_TITLES[simCount++ % SIM_TITLES.length], model }, effort && { effort });
     }
     return e;
@@ -389,7 +413,22 @@
     snapshot(model);
     workspaces();
   }
+  function clearInjected() {
+    simGen++;
+    for (const h of injTimers) clearTimeout(h);
+    injTimers.clear();
+  }
+  function later(fn, ms) {
+    const gen = simGen;
+    const h = setTimeout(() => {
+      injTimers.delete(h);
+      if (gen !== simGen || !simFeed || mode !== 'sim') return;
+      fn();
+    }, ms);
+    injTimers.add(h);
+  }
   function startSim(options) {
+    clearInjected();
     simOptions = Object.assign({}, simOptions, options);
     mode = 'sim'; chapter = ''; watch = ''; fileWatch = null;
     clearTimeout(timer);
@@ -406,37 +445,38 @@
     state();
   }
   function story() {
+    clearInjected();
     if (simFeed) { simFeed.pause(); simFeed = null; }
     mode = 'story'; base = Date.now();
   }
   function backToStory() { story(); rebuild(PREROLL); play(); if (auto) shot({ wide: true }, 600); }
   /** One thing made to happen now, in the sandbox: a failure, a wait for approval, or a subagent. */
   function inject(kind) {
-    if (mode !== 'sim' || !world) return;
+    if (mode !== 'sim' || !world || !simFeed) return;
     const live = [...world.sessions.values()].filter(s => !s.ended);
     if (!live.length) return;
     const s = live[Math.floor(Math.random() * live.length)], agent = world.nodes.get(s.agentId);
     const t = () => SIM_EPOCH + Math.round(simFeed.simTime());
     const e = extra => Object.assign({ v: 1, t: t(), agent: s.kind, session: s.session, ws: agent.ws, grade: 'exact', src: 'hook:PreToolUse' }, extra);
-    const id = 'inj_' + Date.now().toString(36);
-    const shell = { claude: 'Bash', codex: 'Bash', grok: 'run_terminal_command', antigravity: 'run_command' }[s.kind];
+    const id = 'inj_' + Date.now().toString(36) + '_' + (++injSeq);
+    const shell = { claude: 'Bash', codex: 'Bash', grok: 'run_terminal_command', antigravity: 'run_command', gemini: 'run_shell_command' }[s.kind] || 'Bash';
     if (kind === 'fail') {
       deliver(e({ ev: 'tool.start', call: id, tool: shell, class: 'execute' }));
-      setTimeout(() => deliver(e({ ev: 'tool.end', src: 'hook:PostToolUseFailure', call: id, tool: shell, ok: false, error: 'exit 1', ms: 900, msGrade: 'exact' })), 900);
+      later(() => deliver(e({ ev: 'tool.end', src: 'hook:PostToolUseFailure', call: id, tool: shell, ok: false, error: 'exit 1', ms: 900, msGrade: 'exact' })), 900);
     } else if (kind === 'approval') {
       deliver(e({ ev: 'wait.start', src: 'hook:PermissionRequest', why: 'permission', tool: shell }));
-      setTimeout(() => deliver(e({ ev: 'wait.end', grade: 'derived', src: 'hook:PostToolUse', why: 'permission', answer: 'allowed' })), 6000);
+      later(() => deliver(e({ ev: 'wait.end', grade: 'derived', src: 'hook:PostToolUse', why: 'permission', answer: 'allowed' })), 6000);
     } else if (kind === 'subagent') {
-      const sub = 'a-' + id.slice(-3), read = { claude: 'Read', codex: 'Bash', grok: 'read_file', antigravity: 'view_file' }[s.kind];
+      const sub = 'a-' + injSeq, read = { claude: 'Read', codex: 'Bash', grok: 'read_file', antigravity: 'view_file', gemini: 'read_file' }[s.kind] || 'Read';
       deliver(e({ ev: 'subagent.start', src: 'hook:SubagentStart', sub, type: 'Explore' }));
       [0, 1, 2].forEach(i => {
-        setTimeout(() => {
-          deliver(e({ ev: 'tool.start', call: id + i, tool: read, class: 'read', by: sub }));
-          deliver(e({ ev: 'resource.touch', grade: 'derived', call: id + i, kind: 'file', op: 'read', path: ['src/app/router.ts', 'src/app/store.ts', 'test/router.test.ts'][i], by: sub }));
+        later(() => {
+          deliver(e({ ev: 'tool.start', call: id + '_' + i, tool: read, class: 'read', by: sub }));
+          deliver(e({ ev: 'resource.touch', grade: 'derived', call: id + '_' + i, kind: 'file', op: 'read', path: ['src/app/router.ts', 'src/app/store.ts', 'test/router.test.ts'][i], by: sub }));
         }, 400 + i * 900);
-        setTimeout(() => deliver(e({ ev: 'tool.end', src: 'hook:PostToolUse', call: id + i, tool: read, ok: true, ms: 700, msGrade: 'exact', by: sub })), 1100 + i * 900);
+        later(() => deliver(e({ ev: 'tool.end', src: 'hook:PostToolUse', call: id + '_' + i, tool: read, ok: true, ms: 700, msGrade: 'exact', by: sub })), 1100 + i * 900);
       });
-      setTimeout(() => deliver(e({ ev: 'subagent.stop', src: 'hook:SubagentStop', sub, type: 'Explore', calls: 3, ms: 3300 })), 3600);
+      later(() => deliver(e({ ev: 'subagent.stop', src: 'hook:SubagentStop', sub, type: 'Explore', calls: 3, ms: 3300 })), 3600);
     }
     return agent.id;
   }

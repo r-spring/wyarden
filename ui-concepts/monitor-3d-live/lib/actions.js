@@ -78,8 +78,16 @@ async function open(vscode, deps, request) {
     if (!deps.claim) void vscode.window.showWarningMessage('3D Monitor: the hub did not answer.');
     return 'no-answer';
   }
-  const here = file => deps.folders().some(folder => C.isInside(folder, file));
-  const roots = file => [found.root, ...deps.folders()].filter(root => typeof root === 'string' && C.isInside(root, file));
+  const inside = (base, file) => {
+    if (C.isInside(base, file)) return true;
+    if (!local(base) || !local(file)) return false;
+    try {
+      const a = localReal(base), b = localReal(file);
+      return !!a && !!b && C.isInside(a, b);
+    } catch { return false; }
+  };
+  const here = file => deps.folders().some(folder => inside(folder, file));
+  const roots = file => [found.root, ...deps.folders()].filter(root => typeof root === 'string' && inside(root, file));
   // A file the session touched outside its own folder has no folder to stay inside: it must be on this machine, and be there.
   const outside = found.outside === true;
   const verify = (file, kind) => (outside ? localEntry(file, kind) : localTarget(file, roots(file), kind));
@@ -182,7 +190,7 @@ function localTarget(file, roots, kind) {
     if (!resolved || !local(resolved)) return false;
     for (const base of roots.filter(local)) {
       const root = localReal(base);
-      if (root && local(root) && (resolved === root || resolved.startsWith(root.endsWith(path.sep) ? root : root + path.sep))) {
+      if (root && local(root) && C.isInside(root, resolved)) {
         const entry = fs.lstatSync(resolved);
         return (kind === 'dir' ? entry.isDirectory() : entry.isFile()) ? resolved : null;
       }
@@ -245,11 +253,13 @@ async function focus(vscode, deps, request) {
   const ownsWorkspace = readOnce(found, 'ownsWorkspace');
 
   if (typeof ownsWorkspace === 'boolean') {
+    /** @type {{ pid?: number, title?: string }} */
+    const detail = {};
+    let localResult = '';
     if (ownsWorkspace) {
       if (!deps.workspaceOnly) {
-        /** @type {{ pid?: number, title?: string }} */
-        const detail = {};
         const result = await revealSession(vscode, deps, agent, session, () => {}, async () => null, detail);
+        localResult = result;
         if (result === 'terminal' || result === 'panel') return result;
         if (FALLBACK_OUTCOMES.has(result)) {
           const fallback = terminalByProvider(vscode, agent, cwd);
@@ -272,24 +282,26 @@ async function focus(vscode, deps, request) {
             }
           }
         }
-        // Another extension of this window may know how to show it (a board that runs the session on a card).
-        const command = await showCommand(vscode, deps);
-        if (command) {
-          if (deps.claim && !await deps.claim()) return 'nothing';
-          await deps.focusWindow();
-          const showTitle = title || detail.title;
-          const showPid = result === 'stale' ? undefined : (detail.pid ?? hubPid);
-          const payload = {
-            agent,
-            session,
-            ...(cwd ? { cwd } : {}),
-            ...(showTitle ? { title: showTitle } : {}),
-            ...(showPid ? { pid: showPid } : {})
-          };
-          let shown;
-          try { shown = await vscode.commands.executeCommand(command, payload); }
-          catch { shown = false; }
-          return shown === true ? 'panel' : 'workspace';   // the window is in front either way
+        // On a peer window asked by another, run showSessionCommand only if process proof did not place it elsewhere.
+        if (deps.claim && result !== 'elsewhere') {
+          const command = await showCommand(vscode, deps);
+          if (command) {
+            if (!await deps.claim()) return 'nothing';
+            await deps.focusWindow?.();
+            const showTitle = title || detail.title;
+            const showPid = result === 'stale' ? undefined : (detail.pid ?? hubPid);
+            const payload = {
+              agent,
+              session,
+              ...(cwd ? { cwd } : {}),
+              ...(showTitle ? { title: showTitle } : {}),
+              ...(showPid ? { pid: showPid } : {})
+            };
+            let shown;
+            try { shown = await vscode.commands.executeCommand(command, payload); }
+            catch { shown = false; }
+            return shown === true ? 'panel' : 'workspace';   // the window is in front either way
+          }
         }
       }
       if (deps.claim && !deps.workspaceOnly) return 'nothing';
@@ -298,8 +310,33 @@ async function focus(vscode, deps, request) {
       const shown = await forward();
       if (shown) return shown;
     }
+    if (!ownsWorkspace && !deps.claim) {
+      // An empty window or an "elsewhere" session may still live in this window's own terminal or panel.
+      const local = await revealSession(vscode, deps, agent, session, () => {}, async () => null);
+      if (local === 'terminal' || local === 'panel') return local;
+    }
+    if (ownsWorkspace && !deps.claim && !deps.workspaceOnly && localResult !== 'elsewhere') {
+      // Another extension of this window may know how to show it (a board that runs the session on a card).
+      const command = await showCommand(vscode, deps);
+      if (command) {
+        await deps.focusWindow?.();
+        const showTitle = title || detail.title;
+        const showPid = localResult === 'stale' ? undefined : (detail.pid ?? hubPid);
+        const payload = {
+          agent,
+          session,
+          ...(cwd ? { cwd } : {}),
+          ...(showTitle ? { title: showTitle } : {}),
+          ...(showPid ? { pid: showPid } : {})
+        };
+        let shown;
+        try { shown = await vscode.commands.executeCommand(command, payload); }
+        catch { shown = false; }
+        return shown === true ? 'panel' : 'workspace';   // the window is in front either way
+      }
+    }
     if (ownsWorkspace && (!deps.claim || await deps.claim())) {
-      await deps.focusWindow();
+      await deps.focusWindow?.();
       // Said in the window that comes forward: here only this window acts (a claim is granted once), so it is said once.
       void vscode.window.showInformationMessage('3D Monitor: this ' + LABELS[agent] + ' session has no terminal or chat to show. ' +
         'It runs in the background, or it has ended, so only its folder\'s window was brought forward.');

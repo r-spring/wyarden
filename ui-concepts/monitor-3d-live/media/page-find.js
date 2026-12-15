@@ -20,7 +20,7 @@ window.MonitorPageFind = function (P) {
   }
   function closeFind(back) {
     if (findBox.hidden) return;
-    findBox.hidden = true; findHits = []; findList.textContent = ''; findInput.setAttribute('aria-expanded', 'false');
+    findBox.hidden = true; findHits = []; findList.textContent = ''; findInput.setAttribute('aria-expanded', 'false'); findInput.removeAttribute('aria-activedescendant');
     if (back) canvas.focus();
   }
   function renderFind() {

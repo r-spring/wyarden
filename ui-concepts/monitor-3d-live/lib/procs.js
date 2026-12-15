@@ -26,6 +26,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawnSync } = require('node:child_process');
+const contract = require('./contract.js');
 
 /** A session's process sits 3 to 10 levels under its extension host; 16 leaves room and stays cheap. */
 const MAX_DEPTH = 16;
@@ -308,12 +309,20 @@ function macSessions(agents, lsofText) {
 }
 /** heldSessions on macOS: one `ps` for the tools' processes, then, only while one runs, one `lsof` for their open files. */
 function heldMac(run) {
-  const agents = macAgents(run(psCall()));
-  return agents.size ? macSessions(agents, run(lsofCall(macPids(agents)))) : [];
+  const psText = run(psCall());
+  if (typeof psText !== 'string') return [];
+  const agents = macAgents(psText);
+  if (!agents.size) return [];
+  const lsofText = run(lsofCall(macPids(agents)));
+  return typeof lsofText === 'string' ? macSessions(agents, lsofText) : [];
 }
 async function heldMacAsync(run) {
-  const agents = macAgents(await run(psCall()));
-  return agents.size ? macSessions(agents, await run(lsofCall(macPids(agents)))) : [];
+  const psText = await run(psCall());
+  if (typeof psText !== 'string') return [];
+  const agents = macAgents(psText);
+  if (!agents.size) return [];
+  const lsofText = await run(lsofCall(macPids(agents)));
+  return typeof lsofText === 'string' ? macSessions(agents, lsofText) : [];
 }
 /** A call's output, not waited for; null as runSync gives it. */
 function runLater({ file, args, options }) {
@@ -379,7 +388,7 @@ function transcriptCwd(root, session) {
     try { size = fs.statSync(file).size; } catch { continue; }
     const known = lockCwds.get(session);
     // Only the first CWD_HEAD bytes are read: once those are written, reading them again finds nothing new.
-    if (known && (known.cwd || known.size === size || known.size >= CWD_HEAD)) return known.cwd;
+    if (known && known.file === file && (known.cwd || known.size === size || known.size >= CWD_HEAD)) return known.cwd;
     let cwd;
     try {
       const fd = fs.openSync(file, 'r');
@@ -388,18 +397,18 @@ function transcriptCwd(root, session) {
         const read = fs.readSync(fd, head, 0, head.length, 0);
         const rowCwd = require('./replay-providers.js').antigravityRowCwd;
         // A file of Antigravity's own (a skill it read first) names no workspace.
-        const own = (path.dirname(root) + path.sep).toLowerCase();
+        const own = path.dirname(root);
         for (const line of head.subarray(0, read).toString('utf8').split('\n')) {
           if (line[0] !== '{') continue;
           let row;
           try { row = JSON.parse(line); } catch { continue; }      // the last line may be cut off
           cwd = row && typeof row === 'object' ? rowCwd(row) : undefined;
-          if (cwd && !(cwd + path.sep).toLowerCase().startsWith(own)) break;
+          if (cwd && !contract.isInside(own, cwd)) break;
           cwd = undefined;
         }
       } finally { fs.closeSync(fd); }
+      lockCwds.set(session, { file, size, cwd });
     } catch { cwd = undefined; }
-    lockCwds.set(session, { size, cwd });
     return cwd;
   }
   return undefined;
@@ -470,6 +479,7 @@ function heldSessions(procDir, options) {
     let fds, cwd;
     try { fds = fs.readdirSync(dir + '/fd'); } catch { continue; }       // ended, or another user's
     try { cwd = fs.readlinkSync(dir + '/cwd'); } catch { cwd = undefined; }
+    if (!cwd || !cwd.startsWith('/') || cwd.endsWith(' (deleted)')) cwd = undefined;
     for (const fd of fds) {
       let file;
       try { file = fs.readlinkSync(dir + '/fd/' + fd); } catch { continue; }   // closed during the scan
@@ -479,7 +489,10 @@ function heldSessions(procDir, options) {
   return out;
 }
 /** The process that holds a file of session `id` of that tool open, or undefined. */
-const holder = (agent, id, procDir, options) => heldSessions(procDir, options).find(s => s.agent === agent && s.session === id)?.pid;
+const holder = (agent, id, procDir, options) => {
+  const list = heldSessions(procDir, options);
+  return Array.isArray(list) ? list.find(s => s.agent === agent && s.session === id)?.pid : undefined;
+};
 
 /* ---------- the one call the extension makes ---------- */
 

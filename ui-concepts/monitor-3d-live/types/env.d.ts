@@ -215,7 +215,8 @@ declare module 'vscode' {
   }
 
   export interface WorkspaceConfiguration {
-    get(section: string, defaultValue?: any): any;
+    get<T = any>(section: string): T | undefined;
+    get<T>(section: string, defaultValue: T): T;
     has(section: string): boolean;
     inspect<T>(section: string): {
       key: string;
@@ -298,6 +299,10 @@ declare module 'vscode' {
     export function registerTextDocumentContentProvider(scheme: string, provider: TextDocumentContentProvider): Disposable;
   }
 
+  export namespace extensions {
+    export const all: readonly { readonly id: string; readonly packageJSON: any }[];
+  }
+
   export namespace window {
     export const activeColorTheme: { readonly kind: ColorThemeKind };
     export const terminals: readonly Terminal[];
@@ -323,6 +328,21 @@ declare module 'vscode' {
     export function showWarningMessage<T extends string>(message: string, options: MessageOptions, ...items: T[]): Thenable<T | undefined>;
     export function showErrorMessage<T extends string>(message: string, ...items: T[]): Thenable<T | undefined>;
     export function showErrorMessage<T extends string>(message: string, options: MessageOptions, ...items: T[]): Thenable<T | undefined>;
+    export function showOpenDialog(options?: {
+      defaultUri?: Uri;
+      openLabel?: string;
+      canSelectFiles?: boolean;
+      canSelectFolders?: boolean;
+      canSelectMany?: boolean;
+      filters?: { [name: string]: string[] };
+      title?: string;
+    }): Thenable<Uri[] | undefined>;
+    export function showSaveDialog(options?: {
+      defaultUri?: Uri;
+      saveLabel?: string;
+      filters?: { [name: string]: string[] };
+      title?: string;
+    }): Thenable<Uri | undefined>;
   }
 }
 
@@ -497,9 +517,9 @@ interface Window {
   MonitorLookRegistry: Record<string, any>;
   MonitorThemes: Record<string, any>;
   MonitorPageFind: (P: any) => any;
-  MonitorPageInspector: (P: any) => any;
+  MonitorPageInspector: MonitorPageInspectorApi;
   MonitorPageSettings: (P: any) => any;
-  MonitorPageChips: (P: any) => any;
+  MonitorPageChips: MonitorPageChipsApi;
   Monitor3D: Record<string, any>;
   WyInspection: Record<string, any>;
   WyScenario: Record<string, any>;
@@ -526,10 +546,28 @@ declare var MonitorEngineInput: Record<string, any>;
 declare var MonitorLooks: Record<string, any>;
 declare var MonitorLookRegistry: Record<string, any>;
 declare var MonitorThemes: Record<string, any>;
+interface MonitorPageInspectorApi {
+  (P: any): any;
+  summarizeSession: (...args: any[]) => any;
+  clashTimeline: (...args: any[]) => any;
+}
+
+interface MonitorPageChipsApi {
+  (P: any): any;
+  filterModel: (...args: any[]) => any;
+  groupFileDrawers: (...args: any[]) => any;
+  DRAWER_TRIGGER: number;
+  HOT_FILES: number;
+  normalizeFilters: (...args: any[]) => any;
+  normalizePinned: (...args: any[]) => any;
+  activeFilterCount: (...args: any[]) => any;
+  VALID_PROVIDERS: readonly string[];
+}
+
 declare var MonitorPageFind: (P: any) => any;
-declare var MonitorPageInspector: (P: any) => any;
+declare var MonitorPageInspector: MonitorPageInspectorApi;
 declare var MonitorPageSettings: (P: any) => any;
-declare var MonitorPageChips: (P: any) => any;
+declare var MonitorPageChips: MonitorPageChipsApi;
 declare var Monitor3D: Record<string, any>;
 declare var WyInspection: Record<string, any>;
 declare var WyScenario: Record<string, any>;

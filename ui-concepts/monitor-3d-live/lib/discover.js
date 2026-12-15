@@ -57,7 +57,7 @@ function claudeConfigDirs({ home = os.homedir(), env = process.env } = {}) {
 
 /** True while a process with this id exists. EPERM means it exists but belongs to someone else. */
 function pidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (!Number.isInteger(pid) || pid <= 0 || pid > 0x7fffffff) return false;
   try { process.kill(pid, 0); return true; } catch (error) { return !!error && error.code === 'EPERM'; }
 }
 

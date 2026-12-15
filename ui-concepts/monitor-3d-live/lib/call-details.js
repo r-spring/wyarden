@@ -16,6 +16,7 @@ const isLocal = C.isLocalPath;
 const sameCall = (id, call) => C.safeId(id) === call;
 
 function callRequest(message) {
+  if (!message || typeof message !== 'object') return null;
   const target = typeof message.target === 'string' && SESSION.exec(message.target);
   if (!target || !C.AGENTS.includes(target[1]) || !Number.isSafeInteger(message.request) ||
       typeof message.call !== 'string' || !CALL.test(message.call)) return null;
@@ -176,8 +177,8 @@ async function readRecords(file, match = () => true, range = {}) {
   const end = Number.isSafeInteger(range.end) && range.end >= 0 && range.end < stat.size ? range.end : stat.size;
   // WARNING: read at most 4 MiB for one window. A line larger than this may be unavailable.
   let start = Math.max(0, end - LIMITS.lookback), reset = false;
-  if (Number.isSafeInteger(range.from) && range.from >= 0 && range.from <= end) {
-    if (end - range.from <= MAX_HELD) start = range.from; else reset = true;
+  if (Number.isSafeInteger(range.from) && range.from >= 0) {
+    if (range.from <= end && end - range.from <= MAX_HELD) start = range.from; else reset = true;
   }
   const from = Math.max(0, start - 1);
   let body = await readRange(file, from, end - from);
@@ -207,8 +208,9 @@ async function readRecords(file, match = () => true, range = {}) {
 /** Read a whole local record in file order, without retaining raw rows. */
 async function* scanRecords(file, match, signal) {
   signal?.throwIfAborted();
-  if (!isLocal(file) || C.relativeIn(file, await fs.realpath(file)) !== '.') return;
-  const stat = await fs.stat(file);
+  const safe = await resolvedFile(file);
+  if (!safe) return;
+  const stat = await fs.stat(safe);
   if (!stat.isFile() || !stat.size) return;
   function parse(line) {
     if (!match(line)) return null;
@@ -216,7 +218,7 @@ async function* scanRecords(file, match, signal) {
   }
   let tail = '';
   let skipping = false;
-  for await (const chunk of createReadStream(file, { encoding: 'utf8', end: stat.size - 1, highWaterMark: 256 * 1024, signal })) {
+  for await (const chunk of createReadStream(safe, { encoding: 'utf8', end: stat.size - 1, highWaterMark: 256 * 1024, signal })) {
     const lines = chunk.split('\n');
     const remainder = lines.pop();
     for (const piece of lines) {
@@ -240,7 +242,13 @@ const MAX_WORKFLOWS = 500;
  * only: a link is not entered.
  */
 async function claudeSubagentFolders(subagents) {
+  let subSt;
+  try { subSt = await fs.lstat(subagents); } catch { return []; }
+  if (!subSt || !subSt.isDirectory()) return [];
   const folders = [subagents], runs = path.join(subagents, 'workflows');
+  let runsSt;
+  try { runsSt = await fs.lstat(runs); } catch { return folders; }
+  if (!runsSt || !runsSt.isDirectory()) return folders;
   const entries = await fs.readdir(runs, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
     if (folders.length > MAX_WORKFLOWS) break;
@@ -339,17 +347,18 @@ async function subagentRecord(first, second, third, fourth) {
     } else if (agent === 'codex') {
       if (!session || typeof record !== 'function') return null;
       const found = await record(agent, sub);
-      if (found?.format !== agent || !isLocal(found.file) || C.relativeIn(found.file, await fs.realpath(found.file)) !== '.') return null;
-      const stat = await fs.stat(found.file);
+      const safe = found?.format === agent ? await resolvedFile(found.file) : null;
+      if (!safe) return null;
+      const stat = await fs.stat(safe);
       if (!stat.isFile() || !stat.size) return null;
       // WARNING: read at most 256 KiB for the first metadata line. A larger or incomplete header is unavailable.
-      const header = await readRange(found.file, 0, Math.min(stat.size, 256 * 1024));
+      const header = await readRange(safe, 0, Math.min(stat.size, 256 * 1024));
       const newline = header.indexOf(10);
       if (newline < 0) return null;
       let row;
       try { row = JSON.parse(header.subarray(0, newline).toString('utf8')); } catch { return null; }
       if (row?.type === 'session_meta' && row.payload?.id === sub && row.payload.source?.subagent?.thread_spawn?.parent_thread_id === session) {
-        return { file: found.file, session: sub, sub, format: agent };
+        return { file: safe, session: sub, sub, format: agent };
       }
     } else if (agent === 'gemini') {
       const fileName = sub + '.jsonl';
@@ -398,7 +407,7 @@ async function subagentRecord(first, second, third, fourth) {
         const found = await record(agent, sub);
         if (found?.format === agent && isLocal(found.file)) {
           const safe = await resolvedFile(found.file);
-          if (safe && C.relativeIn(found.file, await fs.realpath(found.file)) === '.') {
+          if (safe) {
             return { file: safe, session: sub, sub, format: agent };
           }
         }
@@ -436,7 +445,7 @@ async function subagentRecord(first, second, third, fourth) {
         const found = await record(agent, sub);
         if (found?.format === agent && isLocal(found.file)) {
           const safe = await resolvedFile(found.file);
-          if (safe && C.relativeIn(found.file, await fs.realpath(found.file)) === '.') {
+          if (safe) {
             return { file: safe, session: sub, sub, format: agent };
           }
         }

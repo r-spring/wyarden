@@ -89,7 +89,8 @@ function msOf(value) {
  * @param {any} row
  * @param {{ session?: string, sub?: string, inline?: boolean }} [options]
  */
-function claudeSessionRow(row, { session, sub, inline } = {}) {
+function claudeSessionRow(row, options) {
+  const { session, sub, inline } = isObject(options) ? options : {};
   if (session && (row.sessionId ?? row.session_id) !== session) return false;
   if (!sub) return row.isSidechain !== true;
   if (inline) return row.isSidechain === true && row.agentId === sub;
@@ -124,8 +125,12 @@ function codexItems(record) {
     for (const entry of p.summary) if (isObject(entry) && typeof entry.text === 'string' && entry.text.trim()) parts.push(entry.text);
   }
   const text = parts.join('\n\n');
-  const key = typeof p.id === 'string' && p.id ? 'id\n' + p.id : 'text\n' + text;
-  return [{ key, at: msOf(record.timestamp), text }];
+  const at = msOf(record.timestamp);
+  const key = typeof p.id === 'string' && p.id ? 'id\n' + p.id
+    : !text && typeof p.encrypted_content === 'string' && p.encrypted_content ? 'enc\n' + p.encrypted_content
+    : !text ? 'at\n' + at + '\n' + text
+    : 'text\n' + text;
+  return [{ key, at, text }];
 }
 
 /** Grok Build: a `session/update` line whose update is `agent_thought_chunk`, its content's text. */

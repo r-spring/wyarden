@@ -40,7 +40,7 @@ const PICK = {
   claude: r => (r.type === 'assistant' && r.message && typeof r.message.model === 'string' ? { model: r.message.model, effort: r.effort } : null),
   codex: r => (r.type === 'turn_context' && r.payload ? { model: r.payload.model, effort: r.payload.effort } : null),
   antigravity: r => (typeof r.model === 'string' ? { model: r.model } : null),
-  grok: r => ({ model: r.current_model_id, effort: r.reasoning_effort }),
+  grok: r => (r && typeof r === 'object' ? { model: r.current_model_id, effort: r.reasoning_effort } : null),
   gemini: r => {
     const messages = geminiMessages(r);
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -162,7 +162,14 @@ async function readFacts(file, agent) {
     let out;
     if (agent === 'grok') {
       const summary = path.join(path.dirname(file), GROK_SUMMARY), sst = await fs.promises.stat(summary).catch(() => null);
-      out = Object.assign(sst && sst.isFile() && sst.size <= WINDOW ? clean(pick(JSON.parse(await fs.promises.readFile(summary, 'utf8')))) : {}, context);
+      let fromSummary = {};
+      if (sst && sst.isFile() && sst.size <= WINDOW) {
+        try {
+          const parsed = JSON.parse(await fs.promises.readFile(summary, 'utf8'));
+          fromSummary = clean(pick(parsed)) || {};
+        } catch { /* keep context from updates.jsonl if summary is mid-write or invalid */ }
+      }
+      out = Object.assign({}, fromSummary, context);
     } else {
       const found = newest(tail, pick) || (st.size > WINDOW ? newest((await readRange(file, 0, WINDOW)).toString('utf8'), pick) : null);
       out = Object.assign(found || {}, context);
@@ -224,8 +231,9 @@ async function readInstructions(file, agent, state) {
       const context = path.join(path.dirname(file), GROK_CONTEXT);
       const st = await fs.promises.stat(context), stamp = st.size + ':' + st.mtimeMs;
       if (!st.isFile() || st.size > GROK_CONTEXT_MAX || state.stamp === stamp) return out;
+      const parsed = JSON.parse(await fs.promises.readFile(context, 'utf8'));
+      const list = parsed && typeof parsed === 'object' ? parsed.agents_md_files : null;
       state.stamp = stamp;
-      const list = JSON.parse(await fs.promises.readFile(context, 'utf8')).agents_md_files;
       for (const f of Array.isArray(list) ? list.slice(0, MAX_FILES) : []) if (f && typeof f === 'object' && usable(f.file_path)) out.push({ path: f.file_path });
       return out;
     }

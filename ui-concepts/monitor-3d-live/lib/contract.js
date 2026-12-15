@@ -287,8 +287,9 @@ function relativeIn(base, file) {
   const prefix = a.endsWith(f.sep) ? a : a + f.sep;
   if (!b.startsWith(prefix)) return null;
   const own = lexical(file), ownBase = lexical(base);
+  const ownPrefix = ownBase.endsWith(f.sep) ? ownBase : ownBase + f.sep;
   // Folding can change a string's length for a few letters; then the folded tail is used as it is.
-  const tail = fold(own.slice(0, ownBase.length), f) === a ? own.slice(prefix.length) : b.slice(prefix.length);
+  const tail = fold(own.slice(0, ownPrefix.length), f) === prefix ? own.slice(ownPrefix.length) : b.slice(prefix.length);
   return tail.split(f.sep).join('/');
 }
 const isInside = (base, file) => relativeIn(base, file) !== null;

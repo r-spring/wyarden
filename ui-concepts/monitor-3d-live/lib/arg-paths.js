@@ -65,9 +65,10 @@ function argPaths(input, skip) {
  * @param {any} input
  * @param {{ root?: any, cwd?: string, server?: string, home?: string }} [options]
  */
-function mcpTouches(input, { root, cwd, server, home } = {}) {
+function mcpTouches(input, options) {
   const out = [];
   try {
+    const { root, cwd, server, home } = isObject(options) ? options : {};
     if (!isObject(input) || !root) return out;
     const disk = createDisk();
     const file = (abs, kind) => {

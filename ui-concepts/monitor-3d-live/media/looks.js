@@ -168,9 +168,15 @@
         }
         parts.push(box);
       }
+      const hadFocus = panel.contains(doc.activeElement);
+      const focusedKey = hadFocus && doc.activeElement?.dataset ? doc.activeElement.dataset[key] : '';
       if (spec.footer) parts.push(...spec.footer());
       panel.replaceChildren(...parts);
-      if (isOpen) rove(buttons().find(b => b.dataset[key] === spec.current()) || buttons()[0]);
+      if (isOpen) {
+        const next = buttons().find(b => b.dataset[key] === (focusedKey || spec.current())) || buttons()[0];
+        rove(next);
+        if (hadFocus && next) next.focus({ preventScroll: true });
+      }
     }
 
     let isOpen = false;
@@ -239,7 +245,7 @@
    *   options.choose(id)   the owner chose a look
    */
   function switcher(doc, options) {
-    const looks = options.looks || {}, has = id => Object.prototype.hasOwnProperty.call(looks, id);
+    const looks = options.looks || {}, has = id => Object.prototype.hasOwnProperty.call(looks, id) && !!looks[id] && typeof looks[id] === 'object';
     return picker(doc, {
       key: 'look', current: options.current,
       choose: id => { if (has(id)) options.choose(id); },
@@ -277,7 +283,7 @@
         const all = options.themes(), first = options.presets();
         const rest = [...all.values()].filter(t => !first.includes(t.id));
         return [
-          { name: 'For ' + options.lookName(), items: first.map(id => item(all.get(id))) },
+          { name: 'For ' + options.lookName(), items: first.map(id => all.get(id)).filter(Boolean).map(item) },
           { name: 'More themes', items: rest.filter(t => !t.own).map(item) },
           { name: 'Your themes', items: rest.filter(t => t.own).map(item) }
         ];

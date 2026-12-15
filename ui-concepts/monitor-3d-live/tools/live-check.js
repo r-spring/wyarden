@@ -46,11 +46,15 @@ const RUNNABLE = new Set(Object.keys(runsFor('README.md')));
 
 /** Parse CLI arguments and validate --within, --dir and provider names. */
 function parseArgs(argv, known = Object.keys(collectors.providers)) {
-  let within = 30, run = false, dir = null, error = null;
+  let within = 30, run = false, dir = null, error = null, help = false;
   const asked = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--within') {
+    if (argv[i] === '-h' || argv[i] === '--help') {
+      help = true;
+    } else if (argv[i] === '--within') {
       within = i + 1 < argv.length ? Number(argv[++i]) : NaN;
+    } else if (argv[i].startsWith('--within=')) {
+      within = Number(argv[i].slice('--within='.length));
     } else if (argv[i] === '--run') {
       run = true;
     } else if (argv[i] === '--dir') {
@@ -67,17 +71,17 @@ function parseArgs(argv, known = Object.keys(collectors.providers)) {
     }
   }
   const unknown = asked.filter(p => !known.includes(p));
-  if (!error && (!(Number.isFinite(within) && within > 0) || unknown.length)) {
+  if (!help && !error && (!(Number.isFinite(within) && within > 0) || unknown.length)) {
     error = 'Usage: node tools/live-check.js [' + known.join('|') + ' ...] [--within minutes] [--run] [--dir folder]' + (unknown.length ? '\nUnknown: ' + unknown.join(', ') : '');
   }
-  if (!error && dir !== null) {
+  if (!help && !error && dir !== null) {
     const resolved = path.resolve(dir);
     let st = null;
     try { st = fs.statSync(resolved); } catch { /* handled below */ }
     if (!st || !st.isDirectory()) error = 'Not an existing folder: ' + dir;
     else dir = resolved;
   }
-  return { within, run, dir, asked, error };
+  return help ? { within, run, dir, asked, error, help: true } : { within, run, dir, asked, error };
 }
 
 /** Work folder for --run: a fresh temp folder when none was named, or the caller's existing folder left intact. */
@@ -85,7 +89,7 @@ function prepareWorkDir(userDir) {
   if (!userDir) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wyarden-live-'));
     fs.writeFileSync(path.join(dir, 'README.md'), 'Wyarden live check\n');
-    return { dir, fileName: 'README.md', ownedDir: true, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+    return { dir, fileName: 'README.md', ownedDir: true, cleanup: () => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* ignore */ } } };
   }
   const readme = path.join(userDir, 'README.md');
   let hasReadme = false;
@@ -100,7 +104,7 @@ function prepareWorkDir(userDir) {
   } catch (err) {
     if (!err || err.code !== 'EEXIST') throw err;
   }
-  return { dir: userDir, fileName, ownedDir: false, cleanup: () => { if (created) fs.rmSync(target, { force: true }); } };
+  return { dir: userDir, fileName, ownedDir: false, cleanup: () => { if (created) try { fs.rmSync(target, { force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* ignore */ } } };
 }
 
 const TRUST_LEVELS = new Set(['TRUST_FOLDER', 'TRUST_PARENT', 'DO_NOT_TRUST']);
@@ -176,9 +180,10 @@ function runTasks(providers, { dir: userDir, geminiHome = geminiDir() } = {}) {
       const win = process.platform === 'win32';
       /** @type {import('node:child_process').SpawnSyncOptions} */
       const options = { cwd: work.dir, stdio: 'ignore', timeout: 180000 };
-      const r = win ? spawnSync([command, ...args.map(a => (a.includes(' ') ? '"' + a + '"' : a))].join(' '), { ...options, shell: true }) : spawnSync(command, args, options);
+      const r = win ? spawnSync([command, ...args.map(a => (/[\s"&<>|^%!()]/.test(a) ? '"' + a.replace(/"/g, '\\"') + '"' : a))].join(' '), { ...options, shell: true }) : spawnSync(command, args, options);
       const err = /** @type {NodeJS.ErrnoException | undefined} */ (r.error);
-      console.log('  ' + collectors.providers[provider].label + ': ' + (err ? 'did not start (' + (err.code || err.name) + ')' : r.status === 0 ? 'task ran' : 'task ended with ' + (r.status ?? r.signal)) +
+      const outcome = err ? (err.code === 'ETIMEDOUT' ? 'timed out' : 'did not start (' + (err.code || err.name) + ')') : r.status === 0 ? 'task ran' : 'task ended with ' + (r.status ?? r.signal);
+      console.log('  ' + collectors.providers[provider].label + ': ' + outcome +
         (provider === 'gemini' ? (geminiTrusted ? ' (trusted folder)' : ' (untrusted folder — hooks will not fire unless folder trust is disabled)') : ''));
     }
   } finally { work.cleanup(); }
@@ -186,7 +191,8 @@ function runTasks(providers, { dir: userDir, geminiHome = geminiDir() } = {}) {
 
 async function main(argv) {
   const known = Object.keys(collectors.providers);
-  const { within, run, dir, asked, error } = parseArgs(argv, known);
+  const { within, run, dir, asked, error, help } = parseArgs(argv, known);
+  if (help) { console.log('Usage: node tools/live-check.js [' + known.join('|') + ' ...] [--within minutes] [--run] [--dir folder]'); return 0; }
   if (error) { console.error(error); return 2; }
   const hub = C.readHubFile();
   if (!hub) { console.error('No hub file: open the monitor in an editor window first.'); return 2; }

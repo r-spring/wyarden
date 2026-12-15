@@ -50,7 +50,7 @@
     const cy = Math.cos(camera.yaw), sy = Math.sin(camera.yaw), cp = Math.cos(camera.pitch), sp = Math.sin(camera.pitch);
     const rx = x * cy - z * sy, rz = x * sy + z * cy;
     const ry = y * cp + rz * sp, depth = -y * sp + rz * cp + camera.distance;
-    if (depth < 20) return null;
+    if (!(depth >= 20)) return null;
     const scale = Math.min(width, height) * 1.28 / depth;
     return { x: width / 2 + rx * scale, y: height / 2 - ry * scale, depth, scale };
   }
@@ -61,7 +61,7 @@
     const cy = Math.cos(camera.yaw), sy = Math.sin(camera.yaw), cp = Math.cos(camera.pitch), sp = Math.sin(camera.pitch);
     const rx = x * cy - z * sy, rz = x * sy + z * cy;
     const ry = y * cp + rz * sp, depth = -y * sp + rz * cp + camera.distance;
-    if (!flat && depth < 20) return null;
+    if (flat ? !Number.isFinite(depth) : !(depth >= 20)) return null;
     const scale = Math.min(width, height) * 1.28 * (camera.lens || 1) / (flat ? Math.max(1, camera.distance) : depth);
     return { x: width / 2 + rx * scale, y: height / 2 - ry * scale, depth, scale };
   }
@@ -74,7 +74,7 @@
       const x = point[0] - tx, y = point[1] - ty, z = point[2] - tz;
       const rx = x * cy - z * sy, rz = x * sy + z * cy;
       const depth = -y * sp + rz * cp + distance;
-      if (!flat && depth < 20) return null;
+      if (flat ? !Number.isFinite(depth) : !(depth >= 20)) return null;
       const scale = flat ? flatScale : lens / depth;
       return { x: hw + rx * scale, y: hh - (y * cp + rz * sp) * scale, depth, scale };
     };

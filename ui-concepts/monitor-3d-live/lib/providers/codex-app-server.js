@@ -10,7 +10,7 @@ const MAX_THREADS = 64;
 const MAX_LINE = 512 * 1024;
 
 // The Codex proxy forwards raw bytes to the daemon's WebSocket, while a fresh server uses NDJSON.
-function proxyWire(child, receive, close, ready) {
+function proxyWire(child, receive, close, ready, isClosed) {
   const key = randomBytes(16).toString('base64');
   const accept = createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   let buffer = Buffer.alloc(0);
@@ -18,6 +18,7 @@ function proxyWire(child, receive, close, ready) {
   let parts = [];
   let bytes = 0;
   const frame = (data, opcode) => {
+    if (isClosed()) return;
     const size = data.length;
     const header = Buffer.alloc(size < 126 ? 6 : 8);
     header[0] = 0x80 | opcode;
@@ -29,6 +30,7 @@ function proxyWire(child, receive, close, ready) {
     child.stdin.write(Buffer.concat([header, data]));
   };
   child.stdout.on('data', chunk => {
+    if (isClosed()) return;
     buffer = Buffer.concat([buffer, chunk]);
     if (!opened) {
       const cut = buffer.indexOf('\r\n\r\n');
@@ -114,7 +116,7 @@ async function appServer(args, { executable = 'codex', env = process.env } = {},
   };
   let write;
   if (args.includes('proxy')) {
-    write = proxyWire(child, receive, close, ready);
+    write = proxyWire(child, receive, close, ready, () => closed);
   } else {
     const decoder = new StringDecoder('utf8');
     let buffer = '';

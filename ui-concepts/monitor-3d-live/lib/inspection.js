@@ -89,9 +89,12 @@ function searchResults(output, native) {
   return { links: [...links.values()], body };
 }
 
-const fieldLabel = key => ({ file_path: 'File', path: 'Path', url: 'URL', uri: 'URI', query: 'Search query',
-  pattern: 'Pattern', description: 'Purpose', prompt: 'Prompt', command: 'Command' }[key] ??
-  key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/^./, letter => letter.toUpperCase()));
+const FIELD_LABELS = Object.freeze(Object.assign(Object.create(null), {
+  file_path: 'File', path: 'Path', url: 'URL', uri: 'URI', query: 'Search query',
+  pattern: 'Pattern', description: 'Purpose', prompt: 'Prompt', command: 'Command'
+}));
+const fieldLabel = key => FIELD_LABELS[key] ??
+  key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/^./, letter => letter.toUpperCase());
 
 /** Sections contain only the selected payload's display text, never its provider envelope. */
 function presentation(fields, tool) {
@@ -102,7 +105,10 @@ function presentation(fields, tool) {
     const text = displayText(textBlocks(value));
     if (text !== undefined) sections.push({ label, text, kind });
   };
-  const purpose = fields.purpose ?? (object(input) && (input.description ?? input.Description ?? input.purpose));
+  const purposeKey = fields.purpose !== undefined ? '' : (object(input)
+    ? (input.description !== undefined ? 'description' : input.Description !== undefined ? 'Description' : input.purpose !== undefined ? 'purpose' : '')
+    : '');
+  const purpose = fields.purpose !== undefined ? fields.purpose : (purposeKey ? input[purposeKey] : undefined);
   if (typeof purpose === 'string') add('Purpose', purpose);
 
   if (fields.shell || shellTools.has(name)) {
@@ -163,7 +169,7 @@ function presentation(fields, tool) {
     // Suppress a whole structured input when a credential is detected, including keys carrying a value.
     if (displayText(input) === null) sections.push({ label: 'Input', text: null, kind: 'text' });
     else for (const [key, value] of Object.entries(input)) {
-      if (value !== purpose) add(fieldLabel(key), value, ['content', 'patch', 'code'].includes(key) ? 'code' : 'text');
+      if (key !== purposeKey) add(fieldLabel(key), value, ['content', 'patch', 'code'].includes(key) ? 'code' : 'text');
     }
     if (!Object.keys(input).length) add('Input', input);
   } else add('Input', input);

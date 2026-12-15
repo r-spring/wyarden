@@ -163,34 +163,46 @@
         (x, y), so zooming in is also a way to reach any part of the scene. With no point, round the middle. */
     zoomAt(factor, x, y) {
       this.cancelCameraAnimation();
-      const c = this.camera, before = this.navigationDepth() / (c.lens || 1);
+      const c = this.camera, W = this.activeWords(), lensBefore = c.lens || 1, before = this.navigationDepth() / lensBefore;
       // An eye inside a scene zooms with its lens. The other views dolly without changing the orbit target.
-      if (this.activeWords()?.wheel === 'widen') this.zoom(factor);
+      if (W?.wheel === 'widen') this.zoom(factor);
       else this.freeZoom(factor);
-      const grew = before / (this.navigationDepth() / (c.lens || 1));
+      const lensAfter = c.lens || 1, grew = before / (this.navigationDepth() / lensAfter);
       if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(grew - 1) < 1e-9) return;
+      if (W?.wheel === 'widen' && c.distance < 1) {
+        // Keep the eye at the dome centre; steer yaw and pitch so the ray under the pointer stays under it.
+        const focal = Math.min(this.width, this.height) * 1.28;
+        const f0 = focal * lensBefore, f1 = focal * lensAfter;
+        const dx = x - this.width / 2, dy = y - this.height / 2;
+        const dYaw = (Math.atan2(dx, f0) - Math.atan2(dx, f1)) / Math.max(.25, Math.abs(Math.cos(c.pitch)));
+        const dPitch = Math.atan2(dy, f0) - Math.atan2(dy, f1);
+        this.turnBy(W, dYaw, dPitch);
+        this.redraw.request('input');
+        return;
+      }
       // Shift the target in the screen's own plane, so what was under the pointer stays under it.
       this.freePan((x - this.width / 2) * (1 - grew), (y - this.height / 2) * (1 - grew));
     }
     pan(dx, dy) {
       this.cancelCameraAnimation();
       const W = this.activeWords(); if (W) return this.panBy(W, dx, dy);            // and its lens
-      const k = this.camera.distance / (Math.min(this.width, this.height) * 1.28), c = this.camera;
-      c.target[0] -= dx * k * Math.cos(c.yaw); c.target[2] += dx * k * Math.sin(c.yaw); c.target[1] += dy * k;
+      const c = this.camera, b = faceBasis(c), k = c.distance / (Math.min(this.width, this.height) * 1.28);
+      for (let i = 0; i < 3; i++) c.target[i] += k * (-dx * b.r[i] + dy * b.u[i]);
       this.redraw.request('input');
     }
     /** Fit the floors of the given columns (default: the columns in use) and the dock into the canvas. */
     frame(cols, withDock) {
       this.cancelCameraAnimation();
       if (this.look.space !== undefined) { const S = this.spaced(); if (S) return this.fitSpace(S); }      // a space says its own box
-      const b = L.bounds(cols || this.model.columnsInUse(), this.spread, withDock, this.model), c = this.camera, pad = Math.min(46, this.width * .06);
+      const b = L.bounds(cols || this.model.columnsInUse(), this.spread, withDock, this.model), c = this.camera;
+      const padX = Math.min(46, this.width * .06), padY = Math.min(46, this.height * .06);
       c.target = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
       const corners = [];
       for (const x of [b.min[0], b.max[0]]) for (const y of [b.min[1], b.max[1]]) for (const z of [b.min[2], b.max[2]]) corners.push([x, y, z]);
       let lo = 260, hi = 14000;
       for (let i = 0; i < 26; i++) {
         const mid = (lo + hi) / 2;
-        const fits = corners.every(p => { const q = project(p, { yaw: c.yaw, pitch: c.pitch, distance: mid, target: c.target }, this.width, this.height); return q && q.x >= pad && q.x <= this.width - pad && q.y >= pad && q.y <= this.height - pad; });
+        const fits = corners.every(p => { const q = project(p, { yaw: c.yaw, pitch: c.pitch, distance: mid, target: c.target }, this.width, this.height); return q && q.x >= padX && q.x <= this.width - padX && q.y >= padY && q.y <= this.height - padY; });
         if (fits) hi = mid; else lo = mid;
       }
       c.distance = hi;
@@ -217,14 +229,14 @@
      * searched. The search runs in the space's zoom range; a space whose wheel widens the view is fitted by its lens.
      */
     fitSpace(S) {
-      const W = S.camera, b = S.box, c = this.camera, v = S.view || {}, w = this.width, h = this.height, pad = Math.min(46, w * .06);
+      const W = S.camera, b = S.box, c = this.camera, v = S.view || {}, w = this.width, h = this.height, padX = Math.min(46, w * .06), padY = Math.min(46, h * .06);
       if (v.yaw !== undefined) c.yaw = v.yaw;
       if (v.pitch !== undefined) c.pitch = v.pitch;
       c.target = v.target ? v.target.slice() : W.wheel === 'lean' ? S.center.slice() : [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
       let corners = S.fit;
       if (!corners) { corners = []; for (const x of [b.min[0], b.max[0]]) for (const y of [b.min[1], b.max[1]]) for (const z of [b.min[2], b.max[2]]) corners.push([x, y, z]); }
       const trial = Object.assign({}, c);
-      const fits = () => corners.every(p => { const q = projectSpace(p, trial, w, h, W.flat); return q && q.x >= pad && q.x <= w - pad && q.y >= pad && q.y <= h - pad; });
+      const fits = () => corners.every(p => { const q = projectSpace(p, trial, w, h, W.flat); return q && q.x >= padX && q.x <= w - padX && q.y >= padY && q.y <= h - padY; });
       if (W.wheel === 'widen') {
         // The eye stays where it is: the lens is searched instead. A larger lens is a narrower field, so the largest that fits.
         c.distance = trial.distance = within(v.distance !== undefined ? v.distance : c.distance, W.zoom);
@@ -294,8 +306,8 @@
       this.leanIn(this.builtNow()); this.redraw.request('input');
     }
     panBy(W, dx, dy) {
-      const c = this.camera, k = c.distance / (Math.min(this.width, this.height) * 1.28 * (c.lens || 1));
-      c.target[0] -= dx * k * Math.cos(c.yaw); c.target[2] += dx * k * Math.sin(c.yaw); c.target[1] += dy * k;
+      const c = this.camera, b = faceBasis(c), k = c.distance / (Math.min(this.width, this.height) * 1.28 * (c.lens || 1));
+      for (let i = 0; i < 3; i++) c.target[i] += k * (-dx * b.r[i] + dy * b.u[i]);
       this.redraw.request('input');
     }
     /** Wheel word 'lean': the nearer the view is than the last fit, the farther its target stands from the centre toward the viewer. */

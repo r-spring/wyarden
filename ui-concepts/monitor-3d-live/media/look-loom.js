@@ -100,10 +100,13 @@
       const box = bounds(pts, 80);
       const mid = [0, 1, 2].map(i => (box.min[i] + box.max[i]) / 2);
       const beamY = 40 + 4 * g;
-      const beam = threads.length ? [[[threads[0][0][0] - 40, beamY, 0], [threads[threads.length - 1][0][0] + 40, beamY, 0]]] : [];
-      for (const band of [0, 1, 2]) {
-        if (!threads.length) break;
-        sheds.push([[threads[0][0][0], 40 + band * g, 0], [threads[threads.length - 1][0][0], 40 + band * g, 0]]);
+      let minX = Infinity, maxX = -Infinity;
+      for (const th of threads) { const tx = th[0][0]; if (tx < minX) minX = tx; if (tx > maxX) maxX = tx; }
+      const beam = threads.length ? [[[minX - 40, beamY, 0], [maxX + 40, beamY, 0]]] : [];
+      if (threads.length > 1) {
+        for (const band of [0, 1, 2]) {
+          sheds.push([[minX, 40 + band * g, 0], [maxX, 40 + band * g, 0]]);
+        }
       }
       const texts = [{ text: 'cloth beam', at: [mid[0], beamY + 28, 0], color: palette.muted, alpha: 1, size: 11, align: 'center' }];
       for (const [col, name] of names) {

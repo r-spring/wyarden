@@ -72,15 +72,19 @@ function hasForbiddenKeysDeep(root) {
     if (seen.has(cur)) continue;
     seen.add(cur);
     if (Array.isArray(cur)) {
-      for (let i = 0; i < cur.length; i++) stack.push(cur[i]);
+      for (let i = 0; i < cur.length; i++) {
+        const val = cur[i];
+        if (val !== null && typeof val === 'object') stack.push(val);
+      }
       continue;
     }
     if (hasForbiddenOwnKeys(cur)) return true;
     for (const key of Object.keys(cur)) {
-      stack.push(/** @type {Record<string, unknown>} */ (cur)[key]);
+      const val = /** @type {Record<string, unknown>} */ (cur)[key];
+      if (val !== null && typeof val === 'object') stack.push(val);
     }
   }
-  return false;
+  return stack.length > 0;
 }
 
 /** @param {unknown} value */
@@ -96,8 +100,8 @@ function sanitizeSrc(value) {
   return contract.safeName(rest) === rest ? value : null;
 }
 
-/** @param {unknown} value */
-function sanitizePath(value) {
+/** @param {unknown} value @param {boolean} [rejectOutsidePath] */
+function sanitizePath(value, rejectOutsidePath = false) {
   if (typeof value === 'string') {
     if (value !== contract.cleanText(value, contract.LIMITS.path)) return null;
     if (contract.isAbsolute(value) || value.includes('\\') || value.split('/').includes('..')) return null;
@@ -108,24 +112,19 @@ function sanitizePath(value) {
   if (obj.outside !== true || typeof obj.name !== 'string') return null;
   const name = contract.cleanName(obj.name);
   if (!name || name !== obj.name) return null;
-  /** @type {{ outside: true, name: string, path?: string }} */
-  const out = { outside: true, name };
-  if (obj.path !== undefined) {
-    if (typeof obj.path !== 'string') return null;
-    if (obj.path !== contract.cleanText(obj.path, contract.LIMITS.path)) return null;
-    if (contract.outsideAbs(obj.path, HOME_STAND_IN) === null) return null;
-    out.path = obj.path;
-  }
-  return out;
+  if (rejectOutsidePath && obj.path !== undefined) return null;
+  // Redacted bundles never carry absolute local or UNC paths for outside files; basename alone stands.
+  return { outside: true, name };
 }
 
 /**
  * Validate and rebuild one canonical hub event, stripping any non-allowlisted or unredacted fields.
  * Returns `null` when the event fails `Model.validate` or violates core privacy invariants.
  * @param {unknown} raw
+ * @param {{ strictOutside?: boolean }} [options]
  * @returns {Record<string, any> | null}
  */
-function sanitizeEvent(raw) {
+function sanitizeEvent(raw, options) {
   if (!isPlainObject(raw) || hasForbiddenOwnKeys(raw)) return null;
   const e = /** @type {Record<string, any>} */ (raw);
   try {
@@ -162,6 +161,7 @@ function sanitizeEvent(raw) {
     if (e[idField] !== undefined) {
       if (typeof e[idField] !== 'string') return null;
       if (!e[idField]) continue;
+      if (idField === 'by' && e[idField] === '?') { clean.by = '?'; continue; }
       const safe = contract.safeId(e[idField]);
       if (!safe) return null;
       clean[idField] = safe;
@@ -242,7 +242,7 @@ function sanitizeEvent(raw) {
     clean.kind = e.kind;
     clean.op = e.op;
     if (e.path !== undefined) {
-      const safePath = sanitizePath(e.path);
+      const safePath = sanitizePath(e.path, Boolean(options?.strictOutside));
       if (!safePath) return null;
       clean.path = safePath;
     }
@@ -266,13 +266,12 @@ function sanitizeEvent(raw) {
 
 /** @param {unknown} value */
 function cleanExportedAt(value) {
-  if (value === undefined) return new Date().toISOString();
-  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 8.64e15) {
     return new Date(value).toISOString();
   }
   if (typeof value === 'string' && value.length > 0 && value.length <= 40) {
     const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
+    if (Number.isFinite(parsed) && Math.abs(parsed) <= 8.64e15) return new Date(parsed).toISOString();
   }
   return null;
 }
@@ -393,9 +392,10 @@ function extractMarkers(events, options = {}) {
     }
 
     if (e.ev === 'resource.touch' && e.kind === 'file' && e.op === 'write') {
-      const filePath = typeof e.path === 'string' ? e.path : (e.path && typeof e.path.path === 'string' ? e.path.path : '');
-      if (!filePath) continue;
-      const clashKey = (typeof e.path === 'string' ? (typeof e.ws === 'string' ? e.ws : '') : '(outside)') + '|' + filePath;
+      const rawPath = typeof e.path === 'string' ? e.path : '';
+      const filePath = rawPath ? rawPath.replace(/\\/g, '/').replace(/^\.\//, '') : '';
+      if (!filePath || !e.ws) continue;
+      const clashKey = e.ws + '|' + filePath;
       let who = writers.get(clashKey);
       if (!who) {
         if (writers.size >= WRITER_CAP) writers.delete(writers.keys().next().value);
@@ -559,7 +559,7 @@ function parseReplayBundle(text, options = {}) {
   /** @type {Record<string, any>[]} */
   const cleanEvents = [];
   for (let i = 0; i < parsed.events.length; i++) {
-    const clean = sanitizeEvent(parsed.events[i]);
+    const clean = sanitizeEvent(parsed.events[i], { strictOutside: true });
     if (!clean) throw new Error('invalid event at index ' + i);
     cleanEvents.push(clean);
   }
@@ -586,7 +586,8 @@ function defaultFilename(bundle) {
     (bundle && typeof bundle.agent === 'string' && bundle.agent) ||
     'session';
   const slug = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'session';
-  return slug + '.wyarden-replay.json';
+  const safeSlug = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(slug) ? 'session-' + slug : slug;
+  return safeSlug + '.wyarden-replay.json';
 }
 
 module.exports = {

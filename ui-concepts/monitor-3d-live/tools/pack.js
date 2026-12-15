@@ -22,7 +22,7 @@ const TEXT_EXTENSIONS = new Set(['.css', '.html', '.js', '.json', '.md', '.svg',
 
 function packageBytes(name, bytes) {
   // Git on Windows can check out the same source with different line endings.
-  return TEXT_EXTENSIONS.has(path.extname(name)) ? Buffer.from(bytes.toString('utf8').replace(/\r\n/g, '\n')) : bytes;
+  return TEXT_EXTENSIONS.has(path.extname(name).toLowerCase()) ? Buffer.from(bytes.toString('utf8').replace(/\r\n/g, '\n')) : bytes;
 }
 const TYPES = { '.json': 'application/json', '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css', '.md': 'text/markdown', '.txt': 'text/plain', '.png': 'image/png', '.svg': 'image/svg+xml', '.vsixmanifest': 'text/xml' };
 
@@ -135,7 +135,12 @@ function build() {
     if (extra) throw new Error('Cannot package an untracked file: ' + extra);
   }
   const license = path.join(REPO, 'LICENSE'), changelog = path.join(REPO, 'CHANGELOG.md');
-  for (const file of [license, changelog]) if (!fs.existsSync(file)) throw new Error('the repository\'s ' + path.basename(file) + ' was not found at ' + file);
+  for (const file of [license, changelog]) {
+    let st = null;
+    try { st = fs.lstatSync(file); } catch { /* handled below */ }
+    if (!st) throw new Error('the repository\'s ' + path.basename(file) + ' was not found at ' + file);
+    if (!st.isFile()) throw new Error('Cannot package a non-regular entry: ' + path.basename(file));
+  }
   const entries = [
     { name: 'extension.vsixmanifest', data: Buffer.from(manifest(pkg), 'utf8') },
     { name: '[Content_Types].xml', data: Buffer.from(contentTypes([...names, 'LICENSE.txt']), 'utf8') },

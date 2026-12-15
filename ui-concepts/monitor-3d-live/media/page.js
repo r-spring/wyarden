@@ -128,15 +128,26 @@
   }
   function applyFilterView() {
     const iso = view.isolated, back = view.savedCamera;
+    const insp = view.inspected, inspBack = view.inspectSavedCamera;
     const wasFollowing = view.isolated == null && cameraKey() === framed.key;
     shownModel = buildShownModel();
     view.setModel(shownModel);
     const col = iso != null && isolatedKey ? shownModel.columns.indexOf(isolatedKey) : -1;
     if (col >= 0) { view.isolated = col; view.savedCamera = back; if (col !== iso) view.frame([col]); }
     else if (iso != null && back) { view.camera = back; view.savedCamera = null; }
-    if (wasFollowing) frameAll(false);
+    const inspNode = insp ? shownModel.nodes.get(insp) : null;
+    if (inspNode && !inspNode.folded && isAssetSurfaceOpen()) {
+      view.setInspected(insp);
+      view.inspectSavedCamera = inspBack;
+    } else if (insp && inspBack) {
+      view.inspectSavedCamera = inspBack;
+      closeAssetSurface({ zoomOut: true, instant: reducedMotion });
+    }
+    if (wasFollowing && !view.inspected) frameAll(false);
     $('isolate').setAttribute('aria-pressed', String(view.isolated != null));
     keepSelection(false);
+    const sel = shownModel.nodes.get(state.selected);
+    $('isolate').disabled = view.isolated == null && !(sel && sel.col !== L.DOCK);
     countLegend(); renderEmpty(); renderStatus(); renderFilters(); refreshFind();
     save();
   }
@@ -176,6 +187,7 @@
     try { next = M.load(text); } catch (error) { model.counts.rejected++; view.dataChanged(); return; }
     const first = state.snapshots === 0, changed = scope !== state.scope;
     const iso = view.isolated, back = view.savedCamera;
+    const insp = changed ? '' : view.inspected, inspBack = changed ? null : view.inspectSavedCamera;
     if (changed && isAssetSurfaceOpen()) closeAssetSurface({ zoomOut: false });
     // The "needs you" memory is kept: a reconnect's snapshot must not announce every agent that was already waiting.
     model = next; state.scope = scope; state.snapshots++; state.memo = {};
@@ -186,9 +198,17 @@
     const col = iso != null && isolatedKey ? shownModel.columns.indexOf(isolatedKey) : -1;
     if (!changed && col >= 0) { view.isolated = col; view.savedCamera = back; if (col !== iso) view.frame([col]); }
     else if (iso != null && back) { view.camera = back; view.savedCamera = null; }
+    const inspNode = insp ? shownModel.nodes.get(insp) : null;
+    if (!changed && inspNode && !inspNode.folded && isAssetSurfaceOpen()) {
+      view.setInspected(insp);
+      view.inspectSavedCamera = inspBack;
+    } else if (!changed && insp && inspBack) {
+      view.inspectSavedCamera = inspBack;
+      closeAssetSurface({ zoomOut: true, instant: reducedMotion });
+    }
     if (first && restoreView()) { /* the camera came back from the saved state */ }
     else if (first || changed) frameAll(true);
-    else followNew();
+    else if (!view.inspected) followNew();
     $('isolate').setAttribute('aria-pressed', String(view.isolated != null));
     if (state.pending && state.pending === scope) clearPending();
     keepSelection(true);
@@ -378,11 +398,12 @@
   });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || e.defaultPrevented || !isAssetSurfaceOpen()) return;
-    if (e.target && e.target.closest && e.target.closest('#asset-surface')) {
-      e.preventDefault();
-      closeAssetSurface({ zoomOut: true, instant: reducedMotion });
-      canvas.focus();
-    }
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+    if (document.querySelector('#find:not([hidden]), .settings-panel:not([hidden]), .look-panel:not([hidden]), .filter-panel:not([hidden])')) return;
+    e.preventDefault();
+    closeAssetSurface({ zoomOut: true, instant: reducedMotion });
+    canvas.focus();
   });
 
   /* ---------- find a node by name: Ctrl+F, or / outside a text box (page-find.js) ---------- */
@@ -753,7 +774,7 @@
   }
   let lastSaved = '';
   function save() {
-    const c = view.camera, b = view.savedCamera;
+    const c = view.inspectSavedCamera || view.camera, b = view.savedCamera;
     // The camera's fields, by hand: its four, and a lens only where a space gave it one (an optional field of v 1).
     const kept = cam => Object.assign({ yaw: cam.yaw, pitch: cam.pitch, distance: cam.distance, target: cam.target.slice() }, cam.lens === undefined ? {} : { lens: cam.lens });
     // Until the first snapshot the page has no selection or isolated column of its own: what was saved stands, so a

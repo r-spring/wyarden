@@ -37,8 +37,17 @@ function geminiText(content) {
  * 4 MiB before that place, or with `from` what follows that place (lib/call-details.js readRecords). The answer's
  * `start` is where its window began, which is the `end` of the window before it, and `more` says there is one.
  */
+const SUBAGENT_FILTERS = Object.freeze(Object.assign(Object.create(null), {
+  claude: line => /"(?:assistant|user)"/.test(line),
+  codex: line => /"(?:response_item|event_msg)"/.test(line),
+  grok: line => /"session\/update"/.test(line),
+  antigravity: line => /"(?:USER_INPUT|PLANNER_RESPONSE|GENERIC)"/.test(line),
+  gemini: line => /"(?:user|gemini|\$set)"/.test(line)
+}));
+
 async function readSession(file, { agent, session, sub, inline, from, end }, signal) {
-  const window = sub ? { whole: true, records: scanRecords(file, line => /"(?:assistant|user|response_item|event_msg)"/.test(line), signal) }
+  const match = SUBAGENT_FILTERS[agent] || (() => true);
+  const window = sub ? { whole: true, records: scanRecords(file, match, signal) }
     : await readRecords(file, undefined, { from, end });
   if (!window) return null;
   const messages = [], tools = new Map(), commands = new Map(), seen = new Set();
@@ -50,15 +59,16 @@ async function readSession(file, { agent, session, sub, inline, from, end }, sig
   let at;              // the time of the record being read
   let closing = false; // reading the lines after the window: they only finish what the window started
   const addMessage = (role, value, key, chunk = false) => {
-    if (closing || typeof value !== 'string' || !value.trim() || (key && seen.has(key) && !chunk)) return;
+    const last = messages[messages.length - 1];
+    const append = chunk && last?.chunk && last.role === role && last.key === key;
+    if (closing || typeof value !== 'string' || !value || (!append && !value.trim()) || (key && seen.has(key) && !chunk)) return;
     if (typeof key === 'string' && key.length > 256) key = '';
     if (key && !chunk) {
       seen.add(key);
       if (seen.size > MAX_ENTRIES) seen.delete(seen.values().next().value);
     }
     value = clip(displayText(value));
-    const last = messages[messages.length - 1];
-    if (chunk && last?.chunk && last.role === role && last.key === key) {
+    if (append) {
       last.value = value === null || last.value === null ? null : clip(displayText(last.value + value));
     }
     // Keep distinct subagent records even when a reply repeats the previous wording.
@@ -188,7 +198,7 @@ async function readSession(file, { agent, session, sub, inline, from, end }, sig
         for (const tc of m.type === 'gemini' && Array.isArray(m.toolCalls) ? m.toolCalls : []) {
           const args = tc?.args, done = tc?.status === 'success' || tc?.status === 'error';
           if (tc?.name === 'run_shell_command') addCommand(tc.id, commandText(args?.command), done ? tc.resultDisplay ?? '' : undefined);
-          else addTool(tc?.id, tc?.name, args?.file_path ?? args?.dir_path ?? args?.pattern ?? args?.query ?? args?.url ?? args?.prompt);
+          else addTool(tc?.id, tc?.name, args?.file_path ?? args?.dir_path ?? args?.pattern ?? args?.query ?? args?.url ?? args?.prompt, done);
         }
       }
     }

@@ -185,11 +185,39 @@ async function readRange(file, from, length) {
  * `opts.format` names the format ('claude' when left out); an unknown one is `unreadable` before
  * anything else is looked at, the path included, and the disk is not touched.
  */
+/** Verify no symlink along `file` points to a network share before touching the target. */
+async function hasNetworkLink(file) {
+  let target = path.normalize(file);
+  for (let hop = 0; hop < 32; hop++) {
+    if (isNetworkPath(target)) return true;
+    const drive = path.parse(target).root;
+    const parts = target.slice(drive.length).split(path.sep).filter(Boolean);
+    let at = drive, redirected = false;
+    for (let idx = 0; idx < parts.length; idx++) {
+      at = path.join(at, parts[idx]);
+      let lst;
+      try { lst = await fs.promises.lstat(at); } catch { return false; }
+      if (!lst.isSymbolicLink()) continue;
+      let link;
+      try { link = await fs.promises.readlink(at); } catch { return false; }
+      const clean = link.replace(/^\\\\\?\\(?=[a-z]:\\)/i, '');
+      const dest = path.resolve(path.dirname(at), clean);
+      if (isNetworkPath(dest)) return true;
+      target = path.join(dest, ...parts.slice(idx + 1));
+      redirected = true;
+      break;
+    }
+    if (!redirected) return false;
+  }
+  return true;
+}
+
 async function readThinking(file, opts) {
   try {
     const reader = readerOf(opts);
     if (reader === null) return failed('unreadable');
     if (typeof file !== 'string' || file.length > MAX_PATH || file.includes('\0') || !path.isAbsolute(file) || isNetworkPath(file)) return failed('missing');
+    if (await hasNetworkLink(file)) return failed('missing');
     const max = limitsOf(opts);
     let st;
     try { st = await fs.promises.stat(file); } catch (e) { return failed(gone(e) ? 'missing' : 'unreadable'); }
@@ -206,7 +234,7 @@ async function readThinking(file, opts) {
     // Decoded only after the cut, so a character split by the window start is thrown away whole.
     // The last line may have no newline yet: it is tried, and passed over if it does not parse.
     const lines = body.toString('utf8').split('\n');
-    return { ok: true, size: st.size, mtimeMs: st.mtimeMs, whole: start === 0, ...readerIn(lines, reader, max) };
+    return { ok: true, size: st.size, mtimeMs: st.mtimeMs, whole: start === 0, ...readerIn(lines, reader, opts) };
   } catch (e) {
     return failed(gone(e) ? 'missing' : 'unreadable');
   }

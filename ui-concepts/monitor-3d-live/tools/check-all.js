@@ -28,8 +28,9 @@ function makePrivateTemp() {
     ? path.join(os.homedir(), '.wyarden-check-tmp-' + process.pid + '-' + crypto.randomBytes(3).toString('hex'))
     : fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'wyarden-check-'));
   fs.mkdirSync(base, { recursive: true, mode: 0o700 });
-  if (process.platform === 'win32') {
-    const script = Buffer.from(`
+  try {
+    if (process.platform === 'win32') {
+      const script = Buffer.from(`
 $ErrorActionPreference = 'Stop'
 $dir = $env:WYARDEN_CHECK_TMP
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
@@ -42,13 +43,17 @@ foreach ($id in @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')) {
 }
 [IO.Directory]::SetAccessControl($dir, $acl)
 `, 'utf16le').toString('base64');
-    const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    execFileSync(ps, ['-NoProfile', '-NonInteractive', '-EncodedCommand', script], {
-      timeout: 20000, windowsHide: true, stdio: 'ignore',
-      env: { ...process.env, WYARDEN_CHECK_TMP: base }
-    });
+      const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      execFileSync(ps, ['-NoProfile', '-NonInteractive', '-EncodedCommand', script], {
+        timeout: 20000, windowsHide: true, stdio: 'ignore',
+        env: { ...process.env, WYARDEN_CHECK_TMP: base }
+      });
+    }
+    return fs.realpathSync.native(base);
+  } catch (err) {
+    try { fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* ignore */ }
+    throw err;
   }
-  return fs.realpathSync.native(base);
 }
 
 /** @param {string} label @param {() => void} fn */
@@ -60,14 +65,22 @@ function step(label, fn) {
   process.stdout.write('PASS ' + label + ' (' + sec + 's)\n');
 }
 
+/** @param {string} arg */
+function quoteCmdArg(arg) {
+  const s = String(arg);
+  if (/[\r\n\0]/.test(s)) throw new Error('Argument contains control characters');
+  if (!s || /[\s"&<>|^%!()]/.test(s)) return '"' + s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1').replace(/%/g, '%%') + '"';
+  return s;
+}
+
 /** @param {string} cmd @param {string[]} args @param {import('node:child_process').SpawnSyncOptions} opts */
 function runOrThrow(cmd, args, opts) {
   const win = process.platform === 'win32' && /\.(cmd|bat)$/i.test(cmd);
   const res = win
-    ? spawnSync([cmd, ...args.map(a => (a.includes(' ') ? '"' + a + '"' : a))].join(' '), { ...opts, shell: true, stdio: 'inherit' })
+    ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', '"' + [quoteCmdArg(cmd), ...args.map(quoteCmdArg)].join(' ') + '"'], { ...opts, windowsVerbatimArguments: true, stdio: 'inherit' })
     : spawnSync(cmd, args, { ...opts, stdio: 'inherit' });
   if (res.error) throw res.error;
-  if (res.status !== 0) throw new Error(cmd + ' exited with status ' + res.status);
+  if (res.status !== 0) throw new Error(cmd + ' exited with ' + (res.status ?? res.signal ?? 'error'));
 }
 
 function preflight() {
@@ -80,8 +93,19 @@ function preflight() {
 }
 
 function main(argv) {
-  const e2e = (argv.includes('--e2e') || argv.includes('--full')) && !argv.includes('--fast');
-  const noTsc = argv.includes('--no-tsc');
+  let e2e = false, fast = false, noTsc = false, help = false;
+  for (const arg of argv) {
+    if (arg === '--e2e' || arg === '--full') e2e = true;
+    else if (arg === '--fast') fast = true;
+    else if (arg === '--no-tsc') noTsc = true;
+    else if (arg === '-h' || arg === '--help') help = true;
+    else throw new Error('Unknown option: ' + arg + '\nUsage: node tools/check-all.js [--e2e|--full|--fast] [--no-tsc] [--help]');
+  }
+  if (help) {
+    console.log('Usage: node tools/check-all.js [--e2e|--full|--fast] [--no-tsc] [--help]');
+    return;
+  }
+  e2e = e2e && !fast;
   const privTmp = makePrivateTemp();
   const childEnv = { ...process.env, TEMP: privTmp, TMP: privTmp, TMPDIR: privTmp, WYARDEN_SKIP_BROWSER: e2e ? '0' : '1' };
   const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -91,8 +115,11 @@ function main(argv) {
 
     if (!noTsc) {
       step('2. Pinned TypeScript type check (tsc ' + TS_VERSION + ')', () => {
-        const typesDir = path.join(os.tmpdir(), 'wyarden-types');
-        if (!fs.existsSync(path.join(typesDir, 'node_modules', '@types', 'node'))) {
+        const typesDir = path.join(os.tmpdir(), 'wyarden-types-' + NODE_TYPES_VERSION);
+        const typesPkg = path.join(typesDir, 'node_modules', '@types', 'node', 'package.json');
+        let hasExact = false;
+        try { hasExact = JSON.parse(fs.readFileSync(typesPkg, 'utf8')).version === NODE_TYPES_VERSION; } catch { /* install below */ }
+        if (!hasExact) {
           runOrThrow(npmBin, ['install', '--no-save', '--no-audit', '--no-fund', '--ignore-scripts', '--prefix', typesDir, '@types/node@' + NODE_TYPES_VERSION], { cwd: REPO });
         }
         runOrThrow(npxBin, ['--yes', '-p', 'typescript@' + TS_VERSION, 'tsc', '-p', path.join(ROOT, 'jsconfig.json'), '--typeRoots', path.join(typesDir, 'node_modules', '@types')], { cwd: REPO });

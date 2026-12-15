@@ -384,6 +384,7 @@ function activate(context) {
     });
     for (const r of results) log('collectors', (r.written ? 'updated ' : 'not updated ') + r.file + (r.written ? '' : ': ' + r.reason));
     const done = results.filter(r => r.written).length;
+    await collectorProbe;
     await refreshCollectors();
     if (!done) return;
     const steps = [...new Set(todo.filter(item => item.provider !== 'bridge' && results[todo.indexOf(item)].written)

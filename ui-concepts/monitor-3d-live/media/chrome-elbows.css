@@ -169,6 +169,10 @@
 :where([data-chrome="elbows"]) .chip-count { min-width: 20px; padding: 0 5px; border-radius: 0; background: var(--bg); color: var(--eb-frost); font-weight: 600; line-height: 18px; }
 :where([data-chrome="elbows"]) .chip-needs { padding: 0 6px; border-radius: 0; background: var(--needs); color: var(--bg); line-height: 18px; }
 :where([data-chrome="elbows"]) .chip-note { color: var(--bg); font-style: normal; }
+:where([data-chrome="elbows"]) .filter-toggle[data-filtered="true"],
+:where([data-chrome="elbows"]) .filter-toggle[aria-expanded="true"] { background-color: var(--eb-mint); color: var(--bg); }
+:where([data-chrome="elbows"]) .filter-toggle[data-filtered="true"] .filter-badge,
+:where([data-chrome="elbows"]) .filter-toggle[aria-expanded="true"] .filter-badge { background: var(--bg); color: var(--eb-mint); }
 
 /* ---------- the stage ---------- */
 

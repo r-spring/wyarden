@@ -28,7 +28,7 @@ function configDirs({ home = os.homedir(), env = process.env } = {}) {
 const jsonTokens = text => text.replace(/"(?:[^"\\]|\\.)*"|[ \t\r\n]+/g, token =>
   token[0] === '"' ? JSON.stringify(JSON.parse(token)) : '');
 
-function readConfig(dir, commandFor) {
+function readConfig(dir, commandFor, strictBridge = false) {
   const c = { dir, file: path.join(dir, FILE), exists: false, before: '', after: '', changed: false,
     state: 'missing', error: null, reformatted: false, added: 0, replaced: 0, collapsed: 0, removed: 0 };
   try {
@@ -59,21 +59,27 @@ function readConfig(dir, commandFor) {
       groups.forEach((group, index) => {
         if (!group.hooks.some(marked)) return;
         if (group.hooks.length !== 1) throw new Error('mixed Wyarden hook group');
+        const hook = group.hooks[0];
+        if (Object.keys(group).some(key => key !== 'hooks') ||
+            Object.keys(hook).some(key => !['type', 'command', 'commandWindows', 'timeout', 'statusMessage'].includes(key))) {
+          throw new Error('the reserved Wyarden marker is in an unrelated group');
+        }
         if (commandFor) {
-          const hook = group.hooks[0], command = commandFor('codex', event);
-          const current = !!command && hook.command === command && (!Object.hasOwn(hook, 'commandWindows') || hook.commandWindows === command);
-          const earlier = !current && bridgeCommand(hook.command, event) &&
-            (!Object.hasOwn(hook, 'commandWindows') || bridgeCommand(hook.commandWindows, event));
-          if ((!current && !earlier) || Object.keys(group).some(key => key !== 'hooks') ||
-              Object.keys(hook).some(key => !['type', 'command', 'commandWindows', 'timeout', 'statusMessage'].includes(key))) {
-            throw new Error('the reserved Wyarden marker is in an unrelated group');
-          }
+          const command = commandFor('codex', event);
+          const current = !!command && hook.command === command && hook.timeout === 5 && !Object.hasOwn(hook, 'commandWindows');
+          const earlier = !current && ((!!command && hook.command === command) || bridgeCommand(hook.command, event)) &&
+            (!Object.hasOwn(hook, 'commandWindows') || (!!command && hook.commandWindows === command) || bridgeCommand(hook.commandWindows, event));
+          if (!current && !earlier) throw new Error('the reserved Wyarden marker is in an unrelated group');
           if (earlier) stale = true;
+        } else if (strictBridge) {
+          const ours = bridgeCommand(hook.command, event) &&
+            (!Object.hasOwn(hook, 'commandWindows') || bridgeCommand(hook.commandWindows, event));
+          if (!ours) throw new Error('the reserved Wyarden marker is in an unrelated group');
         }
         indices.push(index);
       });
       if (indices.length) own.set(event, indices);
-      if (indices.length && !EVENTS.includes(event)) stale = true;
+      if (indices.length > 1 || (indices.length && !EVENTS.includes(event))) stale = true;
     }
     c.state = stale ? 'stale' : own.size === EVENTS.length ? 'installed' : own.size ? 'partly' : 'missing';
     return { c, doc, hooks, own };
@@ -86,7 +92,7 @@ function readConfig(dir, commandFor) {
 }
 
 function editConfig(dir, mode, commandFor) {
-  const { c, doc, hooks, own } = readConfig(dir, commandFor);
+  const { c, doc, hooks, own } = readConfig(dir, commandFor, !commandFor);
   if (c.error) return c;
   const configured = new Map();
   if (mode === 'add') {

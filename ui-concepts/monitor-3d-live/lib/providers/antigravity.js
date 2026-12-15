@@ -137,7 +137,7 @@ const BRAIN_ROOTS = ['antigravity', 'antigravity-cli', 'antigravity-ide'];
 const RECORDS = ['transcript.jsonl', 'transcript_full.jsonl'];
 const HEAD = 16 * 1024;                // transcript.jsonl cuts long strings near 4 KB: its first line fits
 const SENDER = /(?:^|\n)\[Message\] timestamp=\S{1,64} sender=(\S{1,128}) /;
-const RAW_SENDER = /\\n\[Message\] timestamp=[^\s"\\]{1,64} sender=([^\s"\\]{1,128}) /;
+const RAW_SENDER = /(?:\\n|")\[Message\] timestamp=[^\s"\\]{1,64} sender=([^\s"\\]{1,128}) /;
 const HOLD_MS = 10 * 1000;             // longest a conversation's first events wait for its record
 const HOLDABLE = new Set(['SessionStart', 'PreInvocation', 'PostInvocation']);
 const MAX_HELD = 8;                    // events held for one conversation
@@ -300,7 +300,7 @@ function createAdapter(options = {}) {
           events.push({ ...base, ev: 'subagent.stop', sub: childBy, ...(type && { type }) });
         } else if (toolEvent) {
           const id = 'step-' + payload.stepIdx;
-          const callKey = childBy + ':' + id;
+          const callKey = contract.safeId(childBy + ':' + id);
           const start = event === 'PreToolUse';
           const args = call.args || {};
           const open = state.calls.get(callKey);

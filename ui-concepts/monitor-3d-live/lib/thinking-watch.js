@@ -46,7 +46,7 @@ const RECORD_AGENTS = ['codex', 'grok', 'antigravity', 'gemini'];
 const MAX_ID = 200;
 /** An agent node's id, exactly: no fourth part, so no path or member can ride along. */
 const AGENT_ID = /^a:[a-z]+:[A-Za-z0-9_-]{1,128}$/;
-const SUBAGENT_ID = /^s:(?:claude|codex|grok|antigravity):[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/;
+const SUBAGENT_ID = /^s:(?:claude|codex|grok|antigravity|gemini):[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/;
 /** Most thoughts passed to the page: lib/thinking.js gives at most LIMITS.thoughts (40), so more than that is not its answer. */
 const MAX_THOUGHTS = 40;
 /** The largest time a Date can hold. A later one is no time, and would make the page's clock throw. */
@@ -213,12 +213,16 @@ function createWatch(deps = {}) {
     try { kind = found.kind; agent = found.agent; sessionId = found.session; } catch { return NOTHING; }
     if (w.subagent) {
       if (kind !== 'subagent') return result(empty('gone'));
-      const child = await deps.subagentRecord(found).catch(() => null);
+      let child = null;
+      if (typeof deps.subagentRecord === 'function') {
+        try { child = await deps.subagentRecord(found); } catch { child = null; }
+      }
       if (!live(w)) return NOTHING;
-      if (!child) return result(empty('not-yet'), undefined, true);
+      if (!child || typeof child !== 'object' || !localPath(child.file)) return result(empty('not-yet'), undefined, true);
       const changed = w.file !== child.file;
       w.agent = agent; w.session = child.session; w.file = child.file;
       w.format = child.format; w.child = child;
+      w.slow = false;
       if (changed) { w.seen = ''; w.doubt = null; }
       return changed ? load(w) : again(w);
     }
@@ -301,7 +305,7 @@ function createWatch(deps = {}) {
           const options = { agent: w.agent, session: w.session, sub: w.child?.sub, inline: w.child?.inline, ...(w.held !== undefined && { from: w.held }) };
           const content = await readContent(w.file, options, w.abort?.signal);
           if (live(w) && content) {
-            if (content.reset) { w.held = undefined; w.earlier = undefined; }
+            if (content.reset) { w.held = undefined; w.earlier = undefined; w.epoch = (w.epoch || 0) + 1; }
             w.start = Number.isSafeInteger(content.start) ? content.start : undefined;
             post({ type: 'session-content', id: w.id, ...content });
           }
@@ -335,7 +339,7 @@ function createWatch(deps = {}) {
     if (typeof id !== 'string') return;
     const subagent = SUBAGENT_ID.test(id);
     const w = { id, content, subagent, abort: subagent ? new AbortController() : null,
-      file: '', format: '', seen: '', doubt: null, said: '', shownThoughts: false, slow: false, cancel: null };
+      file: '', format: '', seen: '', doubt: null, said: '', shownThoughts: false, slow: false, epoch: 0, cancel: null };
     now = w;
     next(w, subagent && immediate ? 0 : FIRST_MS);
   }
@@ -364,14 +368,21 @@ function createWatch(deps = {}) {
     if (!w.file || !Number.isSafeInteger(end)) { none(true); return; }   // nothing was read yet: the page may ask again
     if (end <= 0) { none(); return; }
     w.olderBusy = true;
+    const epoch = w.epoch || 0;
+    const hadHeld = w.held !== undefined;
+    if (!hadHeld) w.held = end;
     try {
+      while (reading) {
+        try { await reading; } catch { /* its own watch deals with it */ }
+        if (!live(w) || (w.epoch || 0) !== epoch) { if (live(w)) none(true); return; }
+      }
       const content = await readContent(w.file, { agent: w.agent, session: w.session, end }, w.abort?.signal);
       if (!live(w)) return;
-      if (!content || !Number.isSafeInteger(content.start)) { none(); return; }
-      if (w.held === undefined) w.held = end;
+      if ((w.epoch || 0) !== epoch) { none(true); return; }
+      if (!content || !Number.isSafeInteger(content.start)) { if (!hadHeld) w.held = undefined; none(); return; }
       w.earlier = content.start;
       post({ type: 'session-older', id: w.id, more: content.start > 0, messages: content.messages, commands: content.commands, tools: content.tools });
-    } catch { if (live(w)) none(); } finally { w.olderBusy = false; }
+    } catch { if (live(w)) { if (!hadHeld && (w.epoch || 0) === epoch) w.held = undefined; none(); } } finally { w.olderBusy = false; }
   }
 
   return { watch, stop, current, childRecord, older };

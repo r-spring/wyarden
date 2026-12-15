@@ -9,7 +9,9 @@
  * hub is told: a reload does not repeat what was told before it.
  */
 
-const LABELS = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity', gemini: 'Gemini CLI' };
+const LABELS = Object.freeze(Object.assign(Object.create(null), {
+  claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity', gemini: 'Gemini CLI'
+}));
 const list = value => (Array.isArray(value) ? value : []);
 const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
 
@@ -51,7 +53,7 @@ function createAlerts(options = {}) {
    */
   function next(message, context) {
     const hasAlerts = !!message && typeof message === 'object' && (
-      Array.isArray(message.waiting) || Array.isArray(message.highContext) ||
+      Array.isArray(message.waiting) || Array.isArray(message.clashes) || Array.isArray(message.highContext) ||
       Array.isArray(message.failing) || Array.isArray(message.longDone)
     );
     if (!hasAlerts) return [];
@@ -128,7 +130,7 @@ function createAlerts(options = {}) {
 /** The sentence a notification shows. */
 function sentence(alert) {
   if (alert.kind === 'clash') {
-    const [a, b] = alert.sessions.map(key => LABELS[key.slice(0, key.indexOf(':'))] || 'An agent');
+    const [a, b] = alert.sessions.map(key => { const cut = key.indexOf(':'); return (cut > 0 && LABELS[key.slice(0, cut)]) || 'An agent'; });
     return (a === b ? 'Two ' + a + ' sessions' : a + ' and ' + b) + ' both wrote ' + (alert.path || 'one file') + '.';
   }
   const who = (LABELS[alert.agent] || 'An agent') + (alert.folder ? ' in ' + alert.folder : '') + (alert.title ? ' (' + alert.title + ')' : '');

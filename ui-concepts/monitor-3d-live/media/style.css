@@ -16,7 +16,7 @@ body { margin: 0; display: flex; flex-direction: column; overflow: hidden; backg
 /* A panel may have its own ink (dark panels beside a light stage): --panel-ink and its four relatives.
    The stage's values are kept under other names on <body>, because a variable cannot fall back on itself. */
 body { --stage-ink: var(--ink); --stage-text: var(--text); --stage-muted: var(--muted); --stage-line: var(--line); --stage-accent: var(--accent); }
-.bar, .scopes, .side, .view-buttons, .empty-scene, .find, .filter-panel, .asset-surface {
+.bar, .scopes, .side, .view-buttons, .empty-scene, .find, .filter-panel, .asset-surface, .wy-toast, .demo-banner, .replay-bar {
   --ink: var(--panel-ink, var(--stage-ink)); --text: var(--panel-text, var(--stage-text)); --muted: var(--panel-muted, var(--stage-muted));
   --line: var(--panel-line, var(--stage-line)); --accent: var(--panel-accent, var(--stage-accent));
   color: var(--text);
@@ -160,7 +160,7 @@ canvas#scene:focus-visible { outline-offset: -3px; }
 /* Find a node by name (Ctrl+F or /): over the scene's top left corner, so opening it never changes the scene's size. */
 .find { position: absolute; z-index: 20; top: 8px; left: 8px; width: min(360px, calc(100% - 16px)); padding: 6px; background: var(--panel);
   border: 1px solid var(--line); border-radius: var(--radius, 3px); box-shadow: 0 8px 22px #0006; }
-.find input { box-sizing: border-box; width: 100%; padding: 4px 6px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius, 3px); }
+.find input { box-sizing: border-box; width: 100%; padding: 4px 6px; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius, 3px); }
 .find input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 #find-list { max-height: 240px; overflow: auto; margin-top: 4px; }
 #find-list li { padding: 3px 6px; border-radius: var(--radius, 3px); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

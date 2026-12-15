@@ -178,7 +178,8 @@ test('a command given as a list is read as the same words', () => {
   assert.equal(commandLine('cat notes.md'), 'cat notes.md');
   assert.deepEqual(named(commandLine(['bash', '-lc', 'cat src/a.js'])), [['src/a.js', 'file', 'read']]);
   assert.deepEqual(named(commandLine(['cat', 'My Folder/c d.txt'])), [['My Folder/c d.txt', 'file', 'read']]);
-  for (const other of [null, 7, {}, [], ['cat', 7], ["it's"]]) assert.equal(commandLine(other), '');
+  assert.ok(commandLine(['cat', "it's.txt"]).includes('it'));
+  for (const other of [null, 7, {}, [], ['cat', 7]]) assert.equal(commandLine(other), '');
 });
 
 test('a Claude Code shell call carries the paths its command names, and none of the command', () => {

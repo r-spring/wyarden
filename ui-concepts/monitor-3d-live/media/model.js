@@ -226,12 +226,20 @@
         this.forget(gone); cell.dropped++;
       }
     }
+    trimSlots(cell) {
+      while (cell.slots.length > L.SLOTS && cell.slots[cell.slots.length - 1] == null) cell.slots.pop();
+    }
     /** A folded node that is used again comes back when a slot is free, or when a node in its cell
         has been idle for STALE_MS. Otherwise it stays folded and its link goes to the stack. */
     surface(node) {
       if (!node.folded) return;
       const cell = this.cell(node.col, node.floor);
       let slot = L.slotsFor(node.cls).find(s => cell.slots[s] == null), victim = null;
+      if (slot === undefined && node.cls !== 'agent') {
+        const vacant = cell.slots.findIndex((id, i) => i >= L.SLOTS && id == null);
+        if (vacant >= 0) slot = vacant;
+        else if (cell.slots.length < L.SLOTS + STACK_CAP) slot = cell.slots.length;
+      }
       if (slot === undefined) {
         victim = this.oldestIdle(cell, node.cls, this.now - STALE_MS);
         if (!victim) return;
@@ -252,7 +260,8 @@
     }
     removeNode(node) {
       const cell = this.cell(node.col, node.floor);
-      if (node.folded) cell.folded.splice(cell.folded.indexOf(node.id), 1); else cell.slots[node.slot] = null;
+      if (node.folded) cell.folded.splice(cell.folded.indexOf(node.id), 1);
+      else { cell.slots[node.slot] = null; this.trimSlots(cell); }
       this.forget(node); this.syncStack(cell);
     }
     /** The node to draw for an id: itself, or the stack it is folded into. */
@@ -298,6 +307,7 @@
       else if (e.ev === 'session.info') kept.info = Object.assign({}, kept.info, e);
       else if (e.ev === 'wait.start' && e.why !== 'idle') kept.wait = e;
       else if (e.ev === 'wait.end' || e.ev === 'turn.start' || (e.ev === 'turn.end' && !e.asks)) delete kept.wait;
+      if (!kept.start && !kept.info && !kept.wait) { this.overflow.delete(key); return; }
       this.overflow.set(key, kept);
       if (this.overflow.size > OVERFLOW_CAP) this.overflow.delete(this.overflow.keys().next().value);
     }
@@ -316,9 +326,11 @@
     /** Freed columns go to the sessions left out longest, with what they said; that is not counted as new events. */
     placeLeftOut() {
       const now = this.now, events = this.counts.events;
-      for (const kept of [...this.overflow.values()]) {
+      for (const [key, kept] of [...this.overflow.entries()]) {
+        const list = [kept.start, kept.info, kept.wait].filter(Boolean);
+        if (!list.length) { this.overflow.delete(key); continue; }
         if (this.sessions.size >= L.MAX_COLUMNS) break;
-        for (const e of [kept.start, kept.info, kept.wait].filter(Boolean)) this.apply(e);
+        for (const e of list) this.apply(e);
       }
       this.now = now; this.counts.events = events;
     }
@@ -328,7 +340,12 @@
       for (const server of this.nodes.values()) if (server.cls === 'mcp') server.usedBy.delete(s.key);
       for (const [path, who] of this.writers) { who.delete(s.key); if (!who.size) this.writers.delete(path); }
       // The count of items no longer remembered was the session's too: without this its "+N" stack stays in the empty column.
-      for (const floor of L.floorsOf(s.col)) { const cell = this.cells.get(s.col + '|' + floor); if (cell && cell.dropped) { cell.dropped = 0; this.syncStack(cell); } }
+      for (const floor of L.floorsOf(s.col)) {
+        const cellKey = s.col + '|' + floor, cell = this.cells.get(cellKey);
+        if (!cell) continue;
+        if (cell.dropped) { cell.dropped = 0; this.syncStack(cell); }
+        if (cell.slots.every(id => id == null) && !cell.folded.length && !cell.dropped) this.cells.delete(cellKey);
+      }
       this.sessions.delete(s.key); this.columns[s.col] = null; this.structure = true;
     }
     agentOf(s) { return this.nodes.get(s.agentId); }
@@ -454,7 +471,7 @@
       target.calls++; target.open++; this.touch(target); this.setStatus(target, 'working', e);
       if (port) { port.calls++; port.open++; }
       agent.calls++; agent.open = s.calls.size; this.touch(agent);
-      if (caller !== agent) { caller.calls++; caller.open++; this.touch(caller); }
+      if (caller !== agent) { caller.calls++; caller.open++; this.touch(caller); this.syncFolded(caller); }
       this.syncFolded(target);
     }
     closeCall(s, callId, e) {
@@ -478,7 +495,7 @@
         this.syncFolded(target);
       }
       if (agent) { agent.open = s.calls.size; this.changed.add(agent.id); }
-      if (caller && caller !== agent) { caller.open = Math.max(0, caller.open - 1); this.changed.add(caller.id); }
+      if (caller && caller !== agent) { caller.open = Math.max(0, caller.open - 1); this.changed.add(caller.id); this.syncFolded(caller); }
       for (const id of call.touched) {
         const res = this.nodes.get(id);
         if (!res) continue;
@@ -490,8 +507,9 @@
     endCall(s, e, kind) {
       const open = s.calls.get(e.call);
       const previous = s.unobserved?.get(e.call);
-      // Codex posts can name a different collecting turn. Prefer a matching turn when one is known.
-      const late = e.ok !== null && previous && (previous.turn === e.turn || !open) ? previous : null;
+      // Codex posts can name a different collecting turn. Prefer a matching turn when one is known,
+      // and never let an unresolved/resolved previous entry hijack an active open call with undefined turn.
+      const late = e.ok !== null && previous && (!open || (!previous.resolved && previous.turn != null && previous.turn === e.turn && open.turn !== e.turn)) ? previous : null;
       if (late?.resolved) return;
       const call = late || this.closeCall(s, e.call, e);
       const target = call ? this.nodes.get(call.target) : kind === 'mcp' ? this.server(e.server, e) : this.tool(s, e.tool || 'unknown tool', e);
@@ -519,10 +537,11 @@
       const result = { ok: e.ok, ms, msGrade: e.msGrade || '', error };
       // The target is gone when it was born folded into a full stack and forgotten at once (trimStack).
       const what = !target ? (kind === 'mcp' ? e.server + ' / ' : '') + (e.tool || 'unknown tool') : target.cls === 'mcp' ? target.server + ' / ' + e.tool : target.tool;
+      const closedAt = late ? late.closedAt : e.t;
       if (e.ok === false) {
         // Failed calls are kept apart from the history, which forgets a failure after 50 more calls of any kind.
         const failures = s.failures ||= [];
-        failures.push({ call: e.call, what, target: call?.target || target?.id, caller: call?.caller, touched: call?.touched, error, ms, t: e.t });
+        failures.push({ call: e.call, what, target: call?.target || target?.id, caller: call?.caller, touched: call?.touched, error, ms, t: closedAt });
         if (failures.length > HISTORY) failures.shift();
       }
       if (late) {
@@ -532,7 +551,8 @@
       } else {
         if (e.ok === null) {
           s.unobserved ||= new Map();
-          s.unobserved.set(e.call, { turn: call.turn, target: call.target, port: call.port, closedAt: e.t });
+          s.unobserved.set(e.call, { turn: call?.turn ?? e.turn, target: call?.target || target?.id, caller: call?.caller, touched: call?.touched,
+            port: call?.port ?? (kind === 'mcp' ? e.tool : ''), closedAt: e.t });
           if (s.unobserved.size > UNOBSERVED_CAP) s.unobserved.delete(s.unobserved.keys().next().value);
         }
         s.history.push({ call: e.call, what, target: call?.target || target?.id, caller: call?.caller, touched: call?.touched, ...result, t: e.t });
@@ -540,10 +560,14 @@
       }
     }
     clash(s, res, e) {
+      if (!this.nodes.has(res.id)) return;
       // A file inside a workspace is the same file for every session of that workspace; one outside it, for every session that names its whole path.
-      const path = typeof e.path === 'string' ? e.path : typeof e.path?.path === 'string' ? e.path.path : '';
-      if (!path) return;
-      const key = (typeof e.path === 'string' ? e.ws || '' : '(outside)') + '|' + path;
+      const rawPath = typeof e.path === 'string' ? e.path : typeof e.path?.path === 'string' ? e.path.path : '';
+      if (!rawPath) return;
+      const outside = typeof e.path !== 'string';
+      if (!outside && !e.ws) return;
+      const path = outside ? rawPath : rawPath.replace(/\\/g, '/').replace(/^\.\//, '');
+      const key = (outside ? '(outside)' : e.ws) + '|' + path;
       let who = this.writers.get(key);
       if (!who) {
         if (this.writers.size >= WRITER_CAP) this.writers.delete(this.writers.keys().next().value);
@@ -576,7 +600,7 @@
         agent.root = e.root.name; agent.card = typeof e.root.card === 'string' ? e.root.card : ''; agent.label = e.agent + ' ' + e.root.name;
       }
       // The title of the session's tab: on its start when it is known then, and in an event of its own when it changes.
-      if (e.ev === 'session.start' || e.ev === 'session.info') for (const k of INFO) if (typeof e[k] === 'string') agent[k] = e[k];
+      if (e.ev === 'session.start' || e.ev === 'session.info') for (const k of INFO) if (typeof e[k] === 'string' && (k !== 'model' || e[k] || e.ev === 'session.info')) agent[k] = e[k];
       if (e.ev === 'session.start' || e.ev === 'session.info') for (const k of COUNTS) if (Number.isSafeInteger(e[k])) agent[k] = e[k];
       switch (e.ev) {
         case 'session.info': break;                              // a name is not a state: nothing else changes
@@ -666,12 +690,19 @@
       this.cells = cells;
       for (const cell of cells.values()) {
         const cls = cell.floor === 'agent' ? 'subagent' : cell.floor;
-        const slots = L.slotsFor(cls), standing = slots.map(slot => cell.slots[slot]).filter(id => id != null);
+        const slots = L.slotsFor(cls);
+        const agentSlot = cell.floor === 'agent' ? cell.slots[L.AGENT_SLOT] : null;
+        const extra = [];
+        for (let i = L.SLOTS; i < cell.slots.length; i++) if (cell.slots[i] != null) extra.push(cell.slots[i]);
+        const standing = slots.map(slot => cell.slots[slot]).filter(id => id != null).concat(extra);
         cell.folded.sort((a, b) => this.nodes.get(b).last - this.nodes.get(a).last);
-        while (standing.length < slots.length && cell.folded.length) standing.push(cell.folded.shift());
-        for (const slot of slots) cell.slots[slot] = null;
-        cell.slots[L.STACK_SLOT] = null;
-        standing.forEach((id, i) => { const n = this.nodes.get(id); n.slot = slots[i]; n.folded = false; cell.slots[slots[i]] = id; });
+        while (standing.length < slots.length + STACK_CAP && cell.folded.length) standing.push(cell.folded.shift());
+        cell.slots = new Array(L.SLOTS + Math.max(0, standing.length - slots.length)).fill(null);
+        if (agentSlot != null) cell.slots[L.AGENT_SLOT] = agentSlot;
+        standing.forEach((id, i) => {
+          const slot = i < slots.length ? slots[i] : L.SLOTS + (i - slots.length);
+          const n = this.nodes.get(id); n.slot = slot; n.folded = false; cell.slots[slot] = id;
+        });
         this.syncStack(cell);
         if (cell.floor === 'resource') this.reorderResources(cell);
       }
@@ -706,7 +737,7 @@
   }
 
   const SNAPSHOT = ['nodes', 'cells', 'columns', 'sessions', 'overflow', 'links', 'arcs', 'writers', 'rev', 'now', 'counts', 'leftOut'];
-  const NODE_LIMIT = 10000;        // twelve columns with every stack full stay under this; more is not a picture of this model
+  const NODE_LIMIT = 100000;       // MAX_COLUMNS (500) sessions with stacks stay under this; more is not a picture of this model
   /**
    * Why a parsed snapshot cannot be a model, or '' when it can. The view draws whatever the model
    * holds, on every frame, so a part of the wrong kind must be refused here, once, and not found
@@ -818,7 +849,7 @@
   const api = {
     Model, create: () => new Model(), load, validate, groupOf,
     VERSION, EVENTS, AGENT_KINDS, CLASSES, CLASS_NAME, RESOURCE_KINDS, TOUCH_KINDS, OPS, WHYS, OUTCOMES, STATES,
-    HISTORY, MEMBER_CAP, PORT_CAP, STACK_CAP, ARC_CAP, STALE_MS, TITLE_MAX, COUNTS
+    HISTORY, MEMBER_CAP, PORT_CAP, STACK_CAP, ARC_CAP, STALE_MS, TITLE_MAX, COUNTS, NODE_LIMIT
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MonitorModel = api;
 })(typeof window === 'undefined' ? globalThis : window);

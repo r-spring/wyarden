@@ -37,7 +37,7 @@
     const cy = Math.cos(camera.yaw), sy = Math.sin(camera.yaw), cp = Math.cos(camera.pitch), sp = Math.sin(camera.pitch);
     const fbR = [cy, 0, -sy], fbU = [sy * sp, cp, cy * sp], fbF = [sy * cp, -sp, cy * cp];
     if (rec && rec.face) {
-      if (rec.face === 'lie') return { center: item.base, right: fbR, forward: [-fbF[0], -fbF[1], -fbF[2]], flat: false };
+      if (rec.face === 'lie') return { center: item.base, right: fbR, forward: fbU, flat: false };
       return { center: middle(item), right: fbR, forward: fbU, flat: true };
     }
     const right = rec && rec.basis ? rec.basis.right : [1, 0, 0];
@@ -273,7 +273,9 @@
       for (const item of order) {
         const n = item.n, v = item.v;
         this.hit.push({ id: n.id, hull: item.hull, x: item.c.x, y: item.c.y, depth: item.c.depth, base: item.base, minX: item.minX, maxX: item.maxX, minY: item.minY, maxY: item.maxY, scale: item.c.scale });
-        if (!itemInView(item, w, h)) continue;
+        const cullMargin = (n.cls === 'agent' || n.cls === 'mcp' || n.cls === 'tool')
+          ? Math.max(CULL_MARGIN, (item.mesh.plinthRadius || 32) * item.k * item.c.scale + 16) : CULL_MARGIN;
+        if (!itemInView(item, w, h, cullMargin)) continue;
         const chosen = n.id === this.selected, hovered = n.id === this.hover, inspected = n.id === this.inspected, lit = !!S && S.lit.has(n.id);   /* space: 8 */
         const s = item.c.scale;
         if (n.cls === 'mcp') drawMcpPlinth(ctx, P, item, this.camera, middle, stroke, v.color, n.open > 0 || chosen || hovered || inspected, look.lineWidth, ratio);
@@ -463,7 +465,7 @@
       }
       if (S) this.spaceInfo.routeErrors = S.routeErrors;          // a route is asked when its line is first drawn, so its mistakes are known here
       this.stats = { frames: this.redraw.frames, ms: this.redraw.now() - started, nodes: vis.size, links, labels: this.labels.length, skipped, offscreen };
-      if (this.onFrame) this.onFrame(this.stats, reasons || new Set());
+      if (this.onFrame && !this.overCtx) this.onFrame(this.stats, reasons || new Set());
     }
   }
 

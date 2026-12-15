@@ -38,11 +38,11 @@ function createHubClient(options = {}) {
   const win = Object.assign({ id: '', app: '', name: '', pid: process.pid, folders: [] }, options.window);
   let scope = options.scope === undefined ? null : options.scope;
   const build = typeof options.build === 'string' ? options.build : contract.BUILD;      // this extension's version (tests give their own)
-  let handovers = [], takingOver = false;      // when this window asked hubs to hand over; whether the last one said yes
+  let handovers = [], takingOver = 0, handoverSeq = 0;      // when this window asked hubs to hand over; whether the last one said yes
 
   let state = null, stopped = false, started = false;
   let req = null, retryTimer = null, helloTimer = null;
-  let worker = null, localHub = null, starting = false;
+  let worker = null, localHub = null, startPending = null, starting = false;
   let failures = 0, attachVersion = 0, version = 0;
   let queue = Promise.resolve();       // updates go out one after the other, in the order made
   let stopping = null;
@@ -131,17 +131,22 @@ function createHubClient(options = {}) {
     try { ({ startHub } = require('./hub-server.js')); } catch (error) { starting = false; log('error', 'the hub cannot load: ' + className(error)); later(attach, timings.blockedMs); return; }
     let mine = null;
     const handedOver = () => { if (localHub === mine) { localHub = null; client.role = 'client'; } };
-    startHub(Object.assign({}, hubOptions, { home: options.home, hub, build, onHandover: handedOver, log: (level, message) => log(level, 'hub: ' + message) })).then(h => {
+    const pending = startHub(Object.assign({}, hubOptions, { home: options.home, hub, build, onHandover: handedOver, log: (level, message) => log(level, 'hub: ' + message) })).then(h => {
       mine = h;
       starting = false;
-      if (stopped) { h.close(); return; }
+      if (startPending === pending) startPending = null;
+      if (stopped) { return h.close().catch(() => {}); }
       localHub = h; client.role = 'hub';
       attach();
+      return h;
     }, error => {
       starting = false;
+      if (startPending === pending) startPending = null;
       if (error && error.code === 'EADDRINUSE') soon();
       else { log('error', 'the hub cannot start: ' + className(error)); later(attach, timings.blockedMs); }
+      return null;
     });
+    startPending = pending;
   }
   function closeWorker(w) {
     return new Promise(done => {
@@ -177,6 +182,7 @@ function createHubClient(options = {}) {
       ended = true;
       if (helloTimer) { clearTimeout(helloTimer); helloTimer = null; }
       if (req === r) req = null;
+      if (why !== 'bye') takingOver = 0;
       if (stopped) return;
       // Before the hello, a line that broke is tried again, a few times, as a refused connection is; one too long is no hub.
       // Without this a reset between the headers and the hello left the window "connecting" for good.
@@ -192,6 +198,7 @@ function createHubClient(options = {}) {
       if (ended || stopped) { ended = true; return; }
       if (gotHello) { lost(className(error)); return; }
       ended = true;
+      if (helloTimer) { clearTimeout(helloTimer); helloTimer = null; }
       if (req === r) req = null;
       if (error.code === 'ECONNREFUSED') { failures = 0; startLocalHub(hub); return; }
       // A port that takes the connection and then drops it: try a few times, then say it is held.
@@ -204,7 +211,7 @@ function createHubClient(options = {}) {
         return;
       }
       res.setEncoding('utf8');
-      helloTimer = setTimeout(() => { helloTimer = null; if (!gotHello) { ended = true; r.destroy(); if (req === r) req = null; blocked('no hello'); } }, timings.helloMs);
+      helloTimer = setTimeout(() => { helloTimer = null; if (!ended && !stopped && !gotHello) { ended = true; r.destroy(); if (req === r) req = null; blocked('no hello'); } }, timings.helloMs);
       res.on('data', chunk => {
         if (ended) return;
         buffer += chunk;
@@ -219,13 +226,13 @@ function createHubClient(options = {}) {
           try { message = JSON.parse(line); } catch { message = null; }
           if (!gotHello) {
             if (!message || message.type !== 'hello' || message.v !== 1 || typeof message.epoch !== 'string') {
-              ended = true; r.destroy(); if (req === r) req = null; blocked('not a hub'); return;
+              ended = true; if (helloTimer) { clearTimeout(helloTimer); helloTimer = null; } r.destroy(); if (req === r) req = null; blocked('not a hub'); return;
             }
             // Nothing from this connection is passed on unless the hello proves it holds our token.
             if (typeof message.proof !== 'string' || !contract.sameText(message.proof, contract.hubProof(hub.control, nonce))) {
-              ended = true; r.destroy(); if (req === r) req = null; blocked('not our hub'); return;
+              ended = true; if (helloTimer) { clearTimeout(helloTimer); helloTimer = null; } r.destroy(); if (req === r) req = null; blocked('not our hub'); return;
             }
-            gotHello = true; failures = 0; attachVersion = sent;
+            gotHello = true; failures = 0; attachVersion = sent; takingOver = 0;
             if (helloTimer) { clearTimeout(helloTimer); helloTimer = null; }
             setState('up');
             emit({ type: 'hello', v: 1, epoch: message.epoch, pid: message.pid, build: message.build });
@@ -241,14 +248,14 @@ function createHubClient(options = {}) {
             // A hub with no room for this window says so: asking again at once would only be refused again, several times a second.
             if (message.why === 'too-many-windows') later(attach, timings.blockedMs);
             // The window the hub handed over to starts the new hub; the others give it the time to.
-            else if (message.why === 'handover') { later(attach, takingOver ? timings.takeoverMs : timings.handoverMs); takingOver = false; }
+            else if (message.why === 'handover') { later(attach, takingOver ? timings.takeoverMs : timings.handoverMs); takingOver = 0; }
             return;
           }
           emit(message);
         }
       });
-      res.on('end', () => { if (!gotHello && !ended) { ended = true; if (req === r) req = null; blocked('closed before hello'); } else lost('end'); });
-      res.on('close', () => { if (!gotHello && !ended) { ended = true; if (req === r) req = null; if (!stopped) soon(); } else lost('close'); });
+      res.on('end', () => { if (!gotHello && !ended) { ended = true; if (helloTimer) { clearTimeout(helloTimer); helloTimer = null; } if (req === r) req = null; blocked('closed before hello'); } else lost('end'); });
+      res.on('close', () => lost('close'));
       res.on('error', () => lost('error'));
     });
     r.end(body);
@@ -269,7 +276,7 @@ function createHubClient(options = {}) {
       const r = http.request({ host: '127.0.0.1', port: hub.port, method, path, agent: false, headers, timeout }, res => {
         let text = '';
         res.setEncoding('utf8');
-        res.on('data', c => { text += c; if (text.length > 16 * 1024 * 1024) r.destroy(); });
+        res.on('data', c => { text += c; if (text.length > 16 * 1024 * 1024) { r.destroy(); finish(null); } });
         res.on('end', () => {
           if (res.statusCode !== 200) { finish(null); return; }
           // An answer that does not prove our token (a stranger on the port) is not used: no path from it is opened.
@@ -280,9 +287,11 @@ function createHubClient(options = {}) {
           }
           try { finish(JSON.parse(text)); } catch { finish(null); }
         });
+        res.on('close', () => finish(null));
         res.on('error', () => finish(null));
       });
-      r.on('timeout', () => r.destroy());
+      r.on('timeout', () => { r.destroy(); finish(null); });
+      r.on('close', () => finish(null));
       r.on('error', /** @param {NodeJS.ErrnoException} error */ error => { log('warn', path + ' failed: ' + (error.code || className(error))); finish(null); });
       r.end(body);
     });
@@ -293,10 +302,11 @@ function createHubClient(options = {}) {
     handovers = handovers.filter(at => t - at < HANDOVER_SPAN_MS);
     if (handovers.length >= MAX_HANDOVERS || takingOver) return;
     handovers.push(t);
-    takingOver = true;                 // set first: the hub's bye can arrive before its answer
+    const attempt = ++handoverSeq;
+    takingOver = attempt;                 // set first: the hub's bye can arrive before its answer
     request('POST', '/v1/handover', { build }).then(answer => {
       if (answer && answer.ok === true) log('info', 'the hub, build ' + hubBuild + ', hands over to this window, build ' + build);
-      else takingOver = false;
+      else if (takingOver === attempt) takingOver = 0;
     });
   }
   function send(change, remember) {
@@ -354,6 +364,7 @@ function createHubClient(options = {}) {
     const waits = [];
     if (worker) { waits.push(closeWorker(worker)); worker = null; }
     if (localHub) { waits.push(localHub.close().catch(() => {})); localHub = null; }
+    if (startPending) { waits.push(startPending.then(() => {}, () => {})); startPending = null; }
     client.role = 'client';
     setState('stopped');
     stopping = Promise.all(waits).then(() => {});

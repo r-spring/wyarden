@@ -65,13 +65,33 @@
     return .2126 * lin(rgb[0]) + .7152 * lin(rgb[1]) + .0722 * lin(rgb[2]);
   }
 
+  function isInvisible(text) {
+    const s = String(text || '').trim().toLowerCase();
+    if (!s || s === 'transparent') return true;
+    const hex = /^#([0-9a-f]{4}|[0-9a-f]{8})$/.exec(s);
+    if (hex) {
+      const a = hex[1].length === 4 ? parseInt(hex[1][3] + hex[1][3], 16) : parseInt(hex[1].slice(6, 8), 16);
+      return a === 0;
+    }
+    const fn = /^(?:rgba|hsla)\([^,]+,[^,]+,[^,]+,\s*([\d.]+)%?\s*\)$|^(?:rgb|hsl)\([^/]+\/\s*([\d.]+)%?\s*\)$/.exec(s);
+    if (fn) return Number(fn[1] ?? fn[2]) === 0;
+    return false;
+  }
+
   /** The whole look from the editor's variables: every value from `read` and the constants, never from what was there before. */
   function build(read) {
     const bg = read('--vscode-editor-background', FALL.dark.bg), lum = luminance(bg);
-    const kind = lum !== null && lum > .45 ? 'light' : 'dark', f = FALL[kind];
+    const kind = lum !== null && lum > .179 ? 'light' : 'dark', f = FALL[kind];
     const fg = read('--vscode-foreground', f.fg), muted = read('--vscode-descriptionForeground', f.muted);
     const chart = name => read('--vscode-charts-' + name, f[name]);
-    const line = read('--vscode-widget-border', read('--vscode-panel-border', read('--vscode-contrastBorder', f.line)));
+    const pickVisible = (...names) => {
+      for (const name of names) {
+        const v = read(name, '');
+        if (v && !isInvisible(v)) return v;
+      }
+      return f.line;
+    };
+    const line = pickVisible('--vscode-widget-border', '--vscode-panel-border', '--vscode-contrastBorder');
     const font = read('--vscode-font-family', f.font);
     return {
       theme: kind,

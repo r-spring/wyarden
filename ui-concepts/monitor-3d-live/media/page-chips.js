@@ -376,12 +376,29 @@
       };
       const nextSlot = idx => (idx === L.STACK_SLOT ? idx + 1 : idx);
 
-      hot.forEach((n, i) => placeAt(n, i));
-
-      let cursor = HOT_FILES; // starts at row 2 (slot 6) directly behind the Active Front Row
-      for (const n of [...otherNodes, ...standaloneSingletons, ...drawers]) {
+      let cursor = 0;
+      for (const n of hot) {
         cursor = nextSlot(cursor);
         if (cursor >= maxSlots) break;
+        placeAt(n, cursor);
+        cursor++;
+      }
+
+      if (cursor < HOT_FILES) cursor = HOT_FILES; // starts at row 2 (slot 6) directly behind the Active Front Row
+      for (const n of [...otherNodes, ...standaloneSingletons, ...drawers]) {
+        cursor = nextSlot(cursor);
+        if (cursor >= maxSlots) {
+          if (n.drawer) {
+            out.nodes.delete(n.id);
+            for (const cid of n.drawerItems || []) {
+              const child = out.nodes.get(cid);
+              if (child && child.drawerId === n.id) out.nodes.set(cid, { ...child, drawerId: undefined, drawerKey: undefined, drawerFolder: undefined });
+            }
+          } else {
+            out.nodes.set(n.id, { ...n, folded: true, slot: -1 });
+          }
+          continue;
+        }
         placeAt(n, cursor);
         cursor++;
       }
@@ -649,9 +666,13 @@
     function positionFilterPanel() {
       if (filterPanel.hidden || typeof filterToggle.getBoundingClientRect !== 'function') return;
       const r = filterToggle.getBoundingClientRect();
+      const vw = window.innerWidth || 800;
+      const panelW = filterPanel.offsetWidth || Math.min(340, vw - 16);
+      const maxRight = Math.max(8, vw - panelW - 8);
       filterPanel.style.top = Math.round(r.bottom + 4) + 'px';
-      filterPanel.style.right = Math.max(8, Math.round((window.innerWidth || 800) - r.right)) + 'px';
+      filterPanel.style.right = Math.max(8, Math.min(maxRight, Math.round(vw - r.right))) + 'px';
     }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('resize', positionFilterPanel);
     function openFilters(open) {
       filterPanel.hidden = !open;
       filterToggle.setAttribute('aria-expanded', String(open));
@@ -713,7 +734,12 @@
         nameBtn.disabled = !visible;
         nameBtn.title = visible ? 'Select session in scene' : 'Hidden by active filters';
         nameBtn.addEventListener('click', () => {
-          if (P.model?.nodes.has(s.agentId)) { P.select(s.agentId, 'scene'); closeFilters(false); }
+          const target = P.model?.nodes.get(s.agentId);
+          if (target) {
+            if (P.view?.isolated != null && target.col !== L.DOCK && target.col !== P.view.isolated) P.setIsolated?.(false);
+            P.select(s.agentId, 'scene');
+            closeFilters(false);
+          }
         });
         const pinBtn = el('button', 'pin-btn', pinnedSet.has(s.key) ? 'Pinned' : 'Pin');
         pinBtn.type = 'button'; pinBtn.dataset.pinSession = s.key;
@@ -724,7 +750,8 @@
       });
       sessionsList.replaceChildren(...rows);
       if (focusedKey) {
-        const sel = focusedPin ? `[data-pin-session="${CSS.escape ? CSS.escape(focusedKey) : focusedKey}"]` : `[data-select-session="${CSS.escape ? CSS.escape(focusedKey) : focusedKey}"]`;
+        const esc = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(focusedKey) : focusedKey.replace(/["\\]/g, '\\$&');
+        const sel = focusedPin ? `[data-pin-session="${esc}"]` : `[data-select-session="${esc}"]`;
         sessionsList.querySelector(sel)?.focus();
       }
     }

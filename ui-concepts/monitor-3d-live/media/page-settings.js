@@ -142,7 +142,8 @@ window.MonitorPageSettings = function (P) {
     const id = P.applied.themeId, key = input.dataset.colour, sub = input.dataset.sub || '', value = input.value;
     if (!/^#[0-9a-f]{6}$/.test(value)) return;
     const setting = withColour(state.own, id, key, sub, value), own = T.withOwn(SHIPPED, setting);
-    P.themes = own.themes; state.own = setting; state.problems = own.problems;
+    P.themes = own.themes; state.problems = own.problems;
+    if (chosen) state.own = setting;
     refreshLook();
     if (!chosen) return;
     feed.post({ type: 'theme-colours', theme: id, colours: sub ? { [key]: { [sub]: value } } : { [key]: value } });

@@ -151,8 +151,11 @@
           for (const [offset, color] of ground.stops) fill.addColorStop(offset, color);
           ctx.globalAlpha = 1; ctx.fillStyle = fill;
           // A circle of radius 1, stretched to the ellipse: the rectangle is the scene (and a pixel more), seen from inside the stretch.
-          if (round) { ctx.save(); ctx.translate(cx, cy); ctx.scale(rx, ry); ctx.fillRect((-cx - 1) / rx, (-cy - 1) / ry, (w + 2) / rx, (h + 2) / ry); ctx.restore(); }
-          else ctx.fillRect(0, 0, w, h);
+          if (round) {
+            ctx.save();
+            try { ctx.translate(cx, cy); ctx.scale(rx, ry); ctx.fillRect((-cx - 1) / rx, (-cy - 1) / ry, (w + 2) / rx, (h + 2) / ry); }
+            finally { ctx.restore(); }
+          } else ctx.fillRect(0, 0, w, h);
           return '';
         } catch (e) { error = String(e && e.message || e); }      // a look's mistake must not stop the scene
       }
@@ -194,6 +197,7 @@
       w, h, ratio, cw, ch, mode,
       look.id || '', look.themeId || '', look.theme || '', look.font || '',
       pal.bg, pal.line, pal.ink, pal.caption, pal.muted, pal.accent, pal.panel,
+      pal.cls ? Object.values(pal.cls).join(',') : '',
       groundKey, Array.isArray(pal.decor) ? pal.decor.join(',') : '',
       camera.yaw, camera.pitch, camera.distance, camera.lens || 1,
       camera.target[0], camera.target[1], camera.target[2],

@@ -116,13 +116,27 @@ const HEREDOC = /^<<-?[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|<>()'"]+))/;
  * The index of the bracket that closes the one at `at`, or the text's length when none does. Brackets in quotes and
  * in a here-document do not count: `git commit -m "$(cat <<'EOF' ... EOF)"` holds a message, and a message holds anything.
  */
-function closing(text, at) {
+function closing(text, at, posix = true) {
   const marks = [];
   let depth = 0;
   for (let j = at; j < text.length; j++) {
     const c = text[j];
-    if (c === "'") { const end = text.indexOf("'", j + 1); if (end < 0) break; j = end; }
-    else if (c === '"') { for (j++; j < text.length && text[j] !== '"'; j++) if (text[j] === '\\') j++; }
+    if (c === "'") {
+      for (j++; j < text.length; j++) {
+        if (text[j] !== "'") continue;
+        if (!posix && text[j + 1] === "'") { j++; continue; }
+        break;
+      }
+      if (j >= text.length) break;
+    } else if (c === '"') {
+      for (j++; j < text.length; j++) {
+        if (text[j] === '"') { if (!posix && text[j + 1] === '"') { j++; continue; } break; }
+        if (posix && text[j] === '\\') j++;
+        else if (!posix && text[j] === '`') j++;
+      }
+      if (j >= text.length) break;
+    } else if (posix && c === '\\') { j++; }
+    else if (!posix && c === '`') { j++; }
     else if (c === '<' && text[j + 1] === '<' && text[j + 2] !== '<') {
       const m = HEREDOC.exec(text.slice(j, j + 200));
       if (m) { marks.push(m[1] ?? m[2] ?? m[3]); j += m[0].length - 1; }
@@ -209,8 +223,16 @@ function lex(text, mode, nested) {
           else if (text[i] !== '\n') w.w += text[i];
           continue;
         }
-        if (e === '`') { w.dyn = true; if (!posix) i++; continue; }
-        if (e === '$' && text[i + 1] === '(') { const end = closing(text, i + 1); nested.push(text.slice(i + 2, end)); w.dyn = true; i = end; continue; }
+        if (e === '`') {
+          w.dyn = true;
+          if (!posix) { i++; continue; }
+          let end = i + 1;
+          while (end < n && text[end] !== '`') { if (text[end] === '\\') end++; end++; }
+          if (end < n) { nested.push(text.slice(i + 1, end)); i = end; }
+          else i = n;
+          continue;
+        }
+        if (e === '$' && text[i + 1] === '(') { const end = closing(text, i + 1, posix); nested.push(text.slice(i + 2, end)); w.dyn = true; i = end; continue; }
         w.w += e;
       }
       i++; continue;
@@ -222,15 +244,15 @@ function lex(text, mode, nested) {
       i += 2; continue;
     }
     if (c === '`') {
-      if (d === '\n') { i += 2; continue; }
-      if (d === '\r' && text[i + 2] === '\n') { i += 3; continue; }
+      if (!posix && d === '\n') { i += 2; continue; }
+      if (!posix && d === '\r' && text[i + 2] === '\n') { i += 3; continue; }
       open().dyn = true;
       if (!posix) { i += 2; continue; }
       const end = text.indexOf('`', i + 1);
       if (end < 0) i = n; else { nested.push(text.slice(i + 1, end)); i = end + 1; }
       continue;
     }
-    if (c === '$' && d === '(') { const end = closing(text, i + 1); nested.push(text.slice(i + 2, end)); open().dyn = true; i = end + 1; continue; }
+    if (c === '$' && d === '(') { const end = closing(text, i + 1, posix); nested.push(text.slice(i + 2, end)); open().dyn = true; i = end + 1; continue; }
     if (c === '#' && !word) { while (i < n && text[i] !== '\n') i++; continue; }
     if (c === '@' && !posix && !word && (d === "'" || d === '"') && /^[ \t]*\r?\n/.test(text.slice(i + 2, i + 66))) {
       const end = text.indexOf('\n' + d + '@', i + 2);                 // a PowerShell here-string: its lines are text
@@ -273,7 +295,7 @@ function lex(text, mode, nested) {
         continue;
       }
       if (d === '(') { close(); i++; continue; }
-      if (d === '&') { i += 2; while (i < n && /[\d-]/.test(text[i])) i++; continue; }
+      if (d === '&') { stream(); i += 2; while (i < n && /[\d-]/.test(text[i])) i++; continue; }
       redirect('read'); i++; continue;
     }
     if (c === '>') {
@@ -281,7 +303,7 @@ function lex(text, mode, nested) {
       if (text[i] === '&' && /[\d-]/.test(text[i + 1] || '')) {          // 2>&1: one stream into another, no file
         i++;
         while (i < n && /[\d-]/.test(text[i])) i++;
-        if (word && !word.q && /^\d+$/.test(word.w)) word = null;
+        stream();
         continue;
       }
       if (text[i] === '&') i++;
@@ -356,11 +378,13 @@ function hasFolder(abs, st, climb) {
 /* ---------- from a word to a path ---------- */
 
 /** The word with a leading home folder written out, or null when it names one that is not known here. */
-function fromHome(p, home) {
-  const m = HOME_WORD.exec(p);
-  if (!m) return p[0] === '~' ? null : p;                               // ~name is another account's folder
-  const rest = p.slice(m[0].length).replace(/^[\\/]+/, '');
-  return home && rest ? path.join(home, rest) : null;                   // the home folder itself is not worth a node
+function fromHome(p, home, allowSelf = false, st = null) {
+  const head = st ? homeLead(p, st) : ((HOME_WORD.exec(p) || [''])[0]);
+  if (!head) return p[0] === '~' ? null : p;                               // ~name is another account's folder
+  const rest = p.slice(head.length).replace(/^[\\/]+/, '');
+  if (!home) return null;
+  if (!rest) return allowSelf ? home : null;                            // the home folder itself is not worth a node unless changing dir
+  return path.join(home, rest);
 }
 
 /** The absolute path a word stands for, from the folder `base`; null when it is not a path of this machine. */
@@ -371,12 +395,14 @@ function toAbs(p, base, dots) {
     if (drive) p = drive[1].toUpperCase() + ':\\' + drive[2];
     else if (/^[\\/]/.test(p)) return null;                              // another system's path, or a share
     if (/^[A-Za-z]:/.test(p) ? (!/^[A-Za-z]:[\\/]/.test(p) || p.indexOf(':', 2) >= 0) : p.includes(':')) return null;
-    if (DEVICE.test(p.split(/[\\/]/).pop())) return null;
-  } else if (p.includes(':') || p.includes('\\') || /^\/(?:dev|proc|sys)(?:\/|$)/.test(p)) return null;
+  } else if (p.includes(':') || p.includes('\\')) return null;
   if (p === '-' || (!dots && /^\.{1,2}[\\/]*$/.test(p))) return null;   // the folder itself, or the one above it
   const abs = path.isAbsolute(p) ? p : base ? path.join(base, p) : '';
   if (!abs) return null;
   const lex = contract.lexical(abs);
+  if (WIN) {
+    if (DEVICE.test(lex.split('\\').pop() || '')) return null;
+  } else if (/^\/(?:dev|proc|sys)(?:\/|$)/.test(lex)) return null;
   return contract.isLocalPath(lex) ? lex : null;
 }
 
@@ -388,7 +414,7 @@ function locate(word, st, base, dots) {
   if (!word || word.dyn) return null;
   let p = word.w;
   if (!p || p.length > MAX_WORD || /[\0-\x1f\x7f]/.test(p) || /^-?\d+(?:\.\d+)?$/.test(p)) return null;
-  p = fromHome(p, st.home);
+  p = fromHome(p, st.home, !!dots, st);
   if (p === null || /[$`<>|"']/.test(p) || /%[A-Za-z_]\w*%/.test(p) || p.includes('://')) return null;
   const from = base === undefined ? st.cwd : base;
   const star = p.search(/[*?[\]{}]/);
@@ -547,7 +573,9 @@ function git(rest, st) {
 
 function changeDir(rest, st) {
   const a = readArgs(rest, 1, null);
-  const target = locate(a.named[0] || a.pos[0], st, undefined, true);
+  const raw = a.named[0] || a.pos[0];
+  if (!raw && st.mode === 'posix' && st.home && kindAt(st.home, st) === 'dir') { st.cwd = contract.lexical(st.home); return; }
+  const target = locate(raw, st, undefined, true);
   // A folder that cannot be worked out leaves the words after it with nothing to be relative to.
   st.cwd = target && !target.glob && kindAt(target.abs, st) === 'dir' ? target.abs : null;
 }
@@ -616,9 +644,25 @@ function valueOf(ref, st) {
  * A word with the names in it written out: one word for each value, or the word itself, untouched, when it holds
  * no name or one that is not known. A home folder at its start is left as written: fromHome reads it.
  */
+function homeLead(w, st) {
+  const lead = HOME_WORD.exec(w);
+  if (!lead) return '';
+  const head = lead[0];
+  if (head[0] !== '$') return head;
+  const ref = head.replace(/^\$\{?|\}$/g, '');
+  const posix = st.mode === 'posix';
+  if (posix) {
+    if (ref !== 'HOME' || st.vars.has('HOME')) return '';
+  } else {
+    const key = /^env:/i.test(ref) ? 'env:' + ref.slice(4).toLowerCase() : ref.toLowerCase();
+    if (st.vars.has(key)) return '';
+  }
+  return head;
+}
+
 function expanded(word, st) {
   if (!word || word.dyn || word.lit || !word.w.includes('$') || word.w.length > MAX_WORD) return [word];
-  const lead = HOME_WORD.exec(word.w), head = lead ? lead[0] : '', rest = word.w.slice(head.length);
+  const head = homeLead(word.w, st), rest = word.w.slice(head.length);
   if (!rest.includes('$')) return [word];
   const posix = st.mode === 'posix', pattern = NAME_REF[posix ? 'posix' : 'powershell'];
   let texts = [head], at = 0;
@@ -644,7 +688,7 @@ function valuesOf(words, st) {
     if (word.redir || word.dyn || !word.w) return null;
     const made = expanded(word, st);
     // Still holding a name: its value is not known. A home folder at the start is not one of those.
-    if (made.some(w => !w.lit && w.w.slice((HOME_WORD.exec(w.w) || [''])[0].length).includes('$'))) return null;
+    if (made.some(w => !w.lit && w.w.slice(homeLead(w.w, st).length).includes('$'))) return null;
     for (const w of made) out.push(w.w);
   }
   return out.length ? out.slice(0, MAX_VALUES) : null;
@@ -693,14 +737,24 @@ function declares(words, st, piped) {
     setVar(st, key, whole ? [parts.map(part => part[0]).reduce((a, b) => a.replace(/[\\/]+$/, '') + path.sep + b.replace(/^[\\/]+/, ''))] : null);
     return whole;
   }
-  setVar(st, key, null);
   return false;
 }
 
 /** One command: its redirects, then its words by what the command is. */
 function command(items, st, depth, piped) {
   if (items.every(item => !item.redir) && declares(items, st, piped)) return;
+  // Detect PowerShell `$var = <command>` before expanding so RHS sees the previous value of `$var` and LHS is not expanded.
+  let psAssignKey = null;
+  if (st.mode === 'powershell' && items.length >= 2 && !items[0].redir && !items[1].redir && !items[0].q && !items[1].q) {
+    const named = PS_NAME.exec(items[0].w);
+    if (named && /^[-+*\/]?=$/.test(items[1].w)) {
+      const name = named[1] || named[2];
+      psAssignKey = /^env:/i.test(name) ? 'env:' + name.slice(4) : name.slice(name.indexOf(':') + 1);
+      items = items.slice(2);
+    }
+  }
   items = items.flatMap(item => (item.redir ? [item] : expanded(item, st)));
+  if (psAssignKey !== null) setVar(st, psAssignKey, null);
   const words = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -802,11 +856,20 @@ function shellPaths(text, options) {
 /**
  * A shell tool's command as one line. Some agents give it as a list (["bash", "-lc", "..."]): each part is then
  * quoted, so the line reads back as the same words. '' for anything else.
+ * @param {unknown} value
+ * @param {string} [shell]
  */
-function commandLine(value) {
+function commandLine(value, shell) {
   if (typeof value === 'string') return value;
-  if (!Array.isArray(value) || !value.length || value.length > 64 || !value.every(part => typeof part === 'string' && !part.includes("'"))) return '';
-  return value.map(part => (/^[A-Za-z0-9_.\/:=@%+-]+$/.test(part) ? part : "'" + part + "'")).join(' ');
+  if (!Array.isArray(value) || !value.length || value.length > 64 || !value.every(part => typeof part === 'string')) return '';
+  const posix = shell === 'posix' || (shell !== 'powershell' && !WIN);
+  const quote = part => {
+    if (/^[A-Za-z0-9_.\/:=@%+-]+$/.test(part)) return part;
+    return posix ? "'" + part.replace(/'/g, "'\\''") + "'" : "'" + part.replace(/'/g, "''") + "'";
+  };
+  const parts = value.map(quote);
+  if (!posix && parts[0].startsWith("'")) parts[0] = '& ' + parts[0];
+  return parts.join(' ');
 }
 
 module.exports = { shellPaths, commandLine, onDisk, createDisk, MAX_TOUCHES, MAX_COMMAND };

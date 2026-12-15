@@ -92,6 +92,9 @@ function buildDemoHtml(options = {}) {
   const csp = staticPolicy();
 
   const rawPrefix = typeof options.assetPrefix === 'string' ? options.assetPrefix.replace(/^\/+|\/+$/g, '') : '';
+  if (rawPrefix && (!isSafeRelativeRef(rawPrefix) || /["'<>\s]/.test(rawPrefix))) {
+    throw new Error('Unsafe assetPrefix: ' + options.assetPrefix);
+  }
   const prefix = rawPrefix ? rawPrefix + '/' : '';
   const baseValue = rawPrefix || '.';
 
@@ -112,7 +115,7 @@ function buildDemoHtml(options = {}) {
     '<script src="' + prefix + 'demo-host.js"></script>\n' +
     pageScript;
 
-  html = html.replace(pageScript, demoScripts);
+  html = html.replace(pageScript, () => demoScripts);
   return { html, csp, inspectionBrowser };
 }
 
@@ -131,22 +134,23 @@ function extractReferences(html) {
   while ((match = scriptRe.exec(clean)) !== null) {
     const attrs = match[1];
     const body = match[2];
-    const srcMatch = /\bsrc="([^"]+)"/i.exec(attrs);
-    if (srcMatch) scripts.push(srcMatch[1]);
+    const srcMatch = /\bsrc=(?:"([^"]+)"|'([^']+)')/i.exec(attrs);
+    if (srcMatch) scripts.push(srcMatch[1] || srcMatch[2]);
     else inlineScripts.push(body);
   }
   /** @type {string[]} */
   const links = [];
   const linkRe = /<link\b([^>]*)>/gi;
   while ((match = linkRe.exec(clean)) !== null) {
-    const hrefMatch = /\bhref="([^"]+)"/i.exec(match[1]);
-    if (hrefMatch) links.push(hrefMatch[1]);
+    const hrefMatch = /\bhref=(?:"([^"]+)"|'([^']+)')/i.exec(match[1]);
+    if (hrefMatch) links.push(hrefMatch[1] || hrefMatch[2]);
   }
   return { scripts, links, inlineScripts };
 }
 
 function isSafeRelativeRef(ref) {
   return typeof ref === 'string' && ref.length > 0 &&
+    !ref.includes('\\') && !ref.includes('\0') &&
     !/^(?:[a-z]+:|\/\/|\/)/i.test(ref) &&
     !ref.split('/').includes('..');
 }
@@ -208,13 +212,19 @@ function checkDemo(options = {}) {
     errors.push('Generated ' + INSPECTION_FILE + ' does not define window.WyInspection');
   }
 
+  const resolvedMedia = path.resolve(mediaDir);
   for (const ref of [...links, ...scripts]) {
     if (!isSafeRelativeRef(ref)) {
       errors.push('Unsafe or non-relative asset reference in index.html: ' + ref);
       continue;
     }
     if (ref === INSPECTION_FILE) continue;
-    const target = path.join(mediaDir, ref);
+    const target = path.resolve(resolvedMedia, ref);
+    const relCheck = path.relative(resolvedMedia, target);
+    if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+      errors.push('Asset reference escapes media/: ' + ref);
+      continue;
+    }
     if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
       errors.push('Referenced asset missing from media/: ' + ref);
     }
@@ -325,7 +335,7 @@ function collectBundleFiles(options = {}) {
     fileMap.set(rel, normalizeBytes(rel, raw));
   }
   if (layout === 'rt') {
-    const licensePath = options.licensePath || path.join(REPO_ROOT, 'LICENSE');
+    const licensePath = options.licensePath || path.resolve(root, '..', '..', 'LICENSE');
     if (fs.existsSync(licensePath) && fs.statSync(licensePath).isFile()) {
       fileMap.set('LICENSE', normalizeBytes('LICENSE', fs.readFileSync(licensePath)));
     }

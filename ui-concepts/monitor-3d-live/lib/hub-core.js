@@ -28,7 +28,7 @@ const MAX_DUPES = 500;              // duplicate keys remembered per session
 const MAX_INSTRUCTIONS = 64;        // instruction files one session is said to have loaded
 const MAX_TAILS = 24;
 const MAX_FOLDERS = 64;             // folders one window may name
-const RANK = { 'sessions-file': 1, 'codex:app-server': 1, 'gemini:record': 1, process: 1, transcript: 2, hook: 3 };
+const RANK = { 'sessions-file': 1, process: 1, 'gemini:record': 1, 'codex:app-server': 1, transcript: 2, hook: 3 };
 const COUNTING = /^(session|turn|wait)\./;       // the events that can change a chip's counts
 const STATUSES = new Set(['busy', 'idle', 'waiting']);
 const TITLE_MAX = 120;              // a session's tab title, as the list gives it
@@ -47,6 +47,7 @@ function dupeKey(e) {
   // A turn the agent gave no id for falls back to the second it arrived in, like session and wait.
   if (/^turn\./.test(ev)) return ev + '|' + (e.turn ? 'id:' + e.turn : 't:' + sec());
   if (/^subagent\./.test(ev)) return ev + '|' + e.sub;
+  if (ev === 'wait.start') return ev + '|' + sec() + '|' + (e.why || '') + '|' + (e.tool || '') + '|' + (e.hash || '');
   return ev + '|' + sec();
 }
 /** The same key, never long: 500 of them are kept for each session. */
@@ -186,6 +187,10 @@ function createHubCore(options = {}) {
   function deliver(s, e, scopes) {
     try { Model.validate(e); } catch { counts.rejected++; return false; }
     e.seq = seq + 1;
+    const allModel = e.ev === 'resource.touch' && e.kind === 'file' && e.op === 'write' ? models.get(ALL) : null;
+    const arcsBefore = allModel ? allModel.arcs.size : 0;
+    let arcPathsBefore = 0;
+    if (allModel) for (const arc of allModel.arcs.values()) arcPathsBefore += arc.paths.length;
     const applied = [];
     for (const scope of scopes) {
       const model = models.get(scope);
@@ -196,7 +201,16 @@ function createHubCore(options = {}) {
     if (applied.length < scopes.length) counts.rejected++;
     seq = e.seq; counts.applied++;
     for (const scope of applied) sendRecords(scope, e);
-    if (COUNTING.test(e.ev)) markWorkspaces();
+    let clashChanged = false;
+    if (allModel) {
+      if (allModel.arcs.size !== arcsBefore) clashChanged = true;
+      else {
+        let arcPathsAfter = 0;
+        for (const arc of allModel.arcs.values()) arcPathsAfter += arc.paths.length;
+        clashChanged = arcPathsAfter !== arcPathsBefore;
+      }
+    }
+    if (COUNTING.test(e.ev) || clashChanged) markWorkspaces();
     return true;
   }
   function envelope(s, t, ev, src, extra) {
@@ -235,7 +249,22 @@ function createHubCore(options = {}) {
     // already in learn a new space from refreshWorkspaces' session.info.
     if (!s.in.size) s.space = spaceOf(s);
     deliver(s, envelope(s, t, 'session.start', src, startFields(s)), missing);
-    if (!s.hookSeen) for (const e of statusEvents(s, t, src, undefined, s.status)) deliver(s, e, missing);
+    if (!s.hookSeen) {
+      for (const e of statusEvents(s, t, src, undefined, s.status)) deliver(s, e, missing);
+    } else {
+      const all = models.get(ALL);
+      const allSession = all && all.sessions.get(s.key);
+      const allNode = all && all.nodes.get('a:' + s.key);
+      if (allSession?.turnOpen) {
+        deliver(s, envelope(s, t, 'turn.start', src, allNode?.turn ? { turn: allNode.turn } : {}), missing);
+      }
+      if (allNode?.status === 'needs' && allNode.wait) {
+        const w = allNode.wait;
+        const why = ['permission', 'question', 'idle'].includes(w.why) ? w.why : 'question';
+        const waitAt = Number.isFinite(w.since) && w.since >= 0 ? w.since : t;
+        deliver(s, envelope(s, waitAt, 'wait.start', src, { why, ...(w.tool ? { tool: w.tool } : {}) }), missing);
+      }
+    }
     return missing;
   }
   function dropFrom(s, scope, why) {
@@ -302,8 +331,11 @@ function createHubCore(options = {}) {
     if (out.source === 'hook') { lastHookAt = t; hookAt[out.agent] = t; }
     if (!s) s = makeSession(out.agent, out.session, out.key, t);
     const moved = setCwd(s, out.cwd, out.root);
-    const handoffWaiting = out.source === 'hook' && !s.hookSeen && s.status === 'waiting';
-    if (out.source === 'hook' && !s.hookSeen) { s.hookSeen = true; markWorkspaces(); }
+    if (out.source === 'hook' && !s.hookSeen) {
+      if (s.status === 'waiting') s.handoffWaiting = true;
+      s.hookSeen = true;
+      markWorkspaces();
+    }
     better(s, out.source);
     if ((moved || !s.owners.length) && s.cwdNorm) {
       const owners = ownersOf(s);
@@ -312,12 +344,15 @@ function createHubCore(options = {}) {
       if (!sameKeys(owners, s.owners)) { if (s.in.size) refreshWorkspaces(t); else { s.owners = owners; markWorkspaces(); } }
     }
     const incoming = Array.isArray(out.events) ? out.events : [];
-    if (handoffWaiting) {
-      s.status = undefined; s.waitingFor = undefined;
+    if (out.source === 'hook' && s.handoffWaiting) {
       const keepsOrClears = incoming.some(e => e && ['wait.start', 'wait.end', 'turn.start', 'session.end'].includes(e.ev));
       const hasProgress = incoming.some(e => e && e.ev && e.ev !== 'session.info');
-      if (!keepsOrClears && hasProgress && s.in.size) {
-        hubEvent(s, t, 'wait.end', 'hub:hook-handoff', { answer: 'unknown' });
+      if (keepsOrClears || hasProgress) {
+        s.handoffWaiting = false;
+        s.status = undefined; s.waitingFor = undefined;
+        if (!keepsOrClears && hasProgress && s.in.size) {
+          hubEvent(s, t, 'wait.end', 'hub:hook-handoff', { answer: 'unknown' });
+        }
       }
     }
     for (const e of incoming) {
@@ -325,6 +360,10 @@ function createHubCore(options = {}) {
       try { Model.validate(e); } catch { counts.rejected++; continue; }
       if (seenBefore(s, e)) { counts.duplicates++; continue; }
       if (e.ev === 'wait.start') s.dupes.delete('wait.end|' + Math.round(e.t / 1000));
+      else if (e.ev === 'wait.end') {
+        const prefix = 'wait.start|' + Math.round(e.t / 1000) + '|';
+        for (const k of [...s.dupes]) if (k.startsWith(prefix)) s.dupes.delete(k);
+      }
       onEvent(s, e, t);
       if (!sessions.has(s.key)) break;
     }
@@ -366,7 +405,7 @@ function createHubCore(options = {}) {
       const fresh = !s;
       if (fresh) s = makeSession(agent, item.session, key, t);
       // The file keeps the cwd the session started in; a hook's is the one it works in now.
-      if (!(s.hookSeen && s.cwd)) setCwd(s, item.cwd, item.root);
+      const moved = !(s.hookSeen && s.cwd) && setCwd(s, item.cwd, item.root);
       if (Number.isInteger(item.pid) && item.pid > 0) s.pid = item.pid;
       if (byProcess && item.held === true) s.held = true;
       if (typeof item.procStart === 'string' && /^\d{1,40}$/.test(item.procStart)) s.procStart = item.procStart;
@@ -380,10 +419,16 @@ function createHubCore(options = {}) {
       if (discovered) s.lastAt = t;
       if (fresh || (discovered && s.ended)) {
         s.status = localCodex ? 'present' : status; s.title = title;
-        s.owners = ownersOf(s);
+        const owners = ownersOf(s);
+        if (s.in.size) { if (!sameKeys(owners, s.owners)) refreshWorkspaces(t); }
+        else s.owners = owners;
         hubEvent(s, t, 'session.start', source, startFields(s));
         for (const e of statusEvents(s, t, source, undefined, status)) onEvent(s, e, t);
         continue;
+      }
+      if ((moved || !s.owners.length) && s.cwdNorm) {
+        const owners = ownersOf(s);
+        if (!sameKeys(owners, s.owners)) { if (s.in.size) refreshWorkspaces(t); else { s.owners = owners; markWorkspaces(); } }
       }
       // A new title, whatever source reports the session: one event. A title that goes away is "".
       if (title !== s.title) {
@@ -727,20 +772,21 @@ function createHubCore(options = {}) {
     const parsed = parseNodeId(id);
     const s = parsed && sessions.get(parsed.key);
     if (!s) return none;
+    const wid = contract.safeId(windowId);
     if (parsed.cls === 'a') {
       if (parsed.rest !== undefined) return none;
       return { kind: 'session', agent: s.agent, session: s.session, cwd: s.cwd, root: s.root ? s.root.root : null, pid: s.pid,
-        ...(windowId && { ownsWorkspace: s.owners.includes(windows.get(windowId)?.own) }) };
+        ...(wid && { ownsWorkspace: s.owners.includes(windows.get(wid)?.own) }) };
     }
     if (parsed.cls === 's' && target.class === 'subagent') {
-      const node = models.get(windows.get(windowId)?.scope)?.nodes.get(id);
+      const node = models.get(windows.get(wid)?.scope)?.nodes.get(id);
       if (node?.cls !== 'subagent' || !contract.isSessionId(node.sub)) return none;
       return { kind: 'subagent', agent: s.agent, session: s.session, sub: node.sub, cwd: s.cwd };
     }
     if (parsed.cls !== 'r' || parsed.rest === undefined) return none;
     const rest = parsed.rest;
     const history = target.class === 'file-history';
-    const node = history ? models.get(windows.get(windowId)?.scope)?.nodes.get(id) : nodeOf(s, id);
+    const node = history ? models.get(windows.get(wid)?.scope)?.nodes.get(id) : nodeOf(s, id);
     if (!node || node.cls !== 'resource') return none;
     if (history && !node.file) return none;
     if (node.outside) {
@@ -803,8 +849,12 @@ function createHubCore(options = {}) {
     const file = found.kind === 'dir' ? found.path :
       found.kind === 'file' && typeof target.member === 'string' && found.members.length === 1 ? found.members[0].path : '';
     if (!file) return [];
+    let fileNorm = file;
+    if (contract.isLocalPath(file)) {
+      try { fileNorm = contract.normPath(file); } catch { fileNorm = contract.lexical(file); }
+    }
     const depth = window => window.folders.reduce((best, folder) =>
-      contract.isInside(folder.norm, file) ? Math.max(best, folder.norm.length) : best, 0);
+      contract.isInside(folder.norm, fileNorm) || contract.isInside(folder.norm, file) ? Math.max(best, folder.norm.length) : best, 0);
     return peers.map(w => ({ id: w.id, depth: depth(w) })).filter(w => w.depth).sort((a, b) => b.depth - a.depth).map(w => w.id);
   };
   /** The server fills in what only it knows: whether it runs in a worker, its tails, the sources it lacks. */

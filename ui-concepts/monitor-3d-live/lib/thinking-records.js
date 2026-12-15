@@ -145,6 +145,7 @@ async function within(root, file) {
     const realRoot = await fs.promises.realpath(root);
     const realFile = await fs.promises.realpath(file);
     if (typeof realRoot !== 'string' || typeof realFile !== 'string') return false;
+    if (!C.isLocalPath(realRoot) || !C.isLocalPath(realFile)) return false;
     const rel = C.relativeIn(realRoot, realFile);
     return rel !== null && rel !== '.';
   } catch {
@@ -253,8 +254,12 @@ async function geminiRecord(gemini, id, cap) {
   const start = id.slice(0, 8);
   let best = null;
   for (let i = 0; i < Math.min(projects.length, cap); i++) {
+    const chatsDir = path.join(tmp, projects[i], 'chats');
+    let cst;
+    try { cst = await fs.promises.lstat(chatsDir); } catch { continue; }
+    if (!cst || !cst.isDirectory()) continue;
     let names;
-    try { names = await fs.promises.readdir(path.join(tmp, projects[i], 'chats'), { withFileTypes: true }); } catch { continue; }
+    try { names = await fs.promises.readdir(chatsDir, { withFileTypes: true }); } catch { continue; }
     if (!Array.isArray(names)) continue;
     for (const e of names) {
       if (!e || typeof e.name !== 'string' || GEMINI_RECORD.exec(e.name)?.[1] !== start || !e.isFile()) continue;
@@ -281,8 +286,12 @@ async function geminiSubagentRecord(gemini, parentId, subId, cap) {
   }
   const prefix = parentId.slice(0, 8);
   for (let i = 0; i < n; i++) {
+    const chatsDir = path.join(tmp, projects[i], 'chats');
+    let cst;
+    try { cst = await fs.promises.lstat(chatsDir); } catch { continue; }
+    if (!cst || !cst.isDirectory()) continue;
     let dirs;
-    try { dirs = await fs.promises.readdir(path.join(tmp, projects[i], 'chats'), { withFileTypes: true }); } catch { continue; }
+    try { dirs = await fs.promises.readdir(chatsDir, { withFileTypes: true }); } catch { continue; }
     if (!Array.isArray(dirs)) continue;
     const matched = [];
     for (const e of dirs) {

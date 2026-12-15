@@ -142,7 +142,7 @@
       first. A theme that reads the editor's colours suits either kind: it is light in a light editor. */
   function chosen(look, themes, picked, kind) {
     if (typeof picked === 'string' && themes.has(picked)) return picked;
-    const list = presets(look, themes), suits = t => t.kind === kind || typeof t.fromPage === 'function';
+    const list = presets(look, themes), suits = t => t.kind === kind || (typeof t.fromPage === 'function' && !t.fixedKind);
     return list.find(id => suits(themes.get(id))) || list[0];
   }
 
@@ -162,7 +162,7 @@
       glow: !!base.glow && t.kind === 'dark',              // a glow is a halo of light: on a light ground it is a smudge
       claims: {
         classes: !!(look.claims && look.claims.classes) && new Set(GROUP_KEYS.cls.map(c => String(palette.cls[c]).toLowerCase())).size === 5,
-        providers: !!palette.provider
+        providers: !!(palette.provider && Object.keys(palette.provider).length)
       },
       fromPage: undefined, samples: undefined
     });
@@ -171,16 +171,47 @@
   /* ---------- the owner's own colours: the setting wyardenMonitor.themes ---------- */
 
   const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
-  const COLOUR = /^(#[0-9a-f]{3,4}|#[0-9a-f]{6}|#[0-9a-f]{8}|(rgb|hsl)a?\([\d\s.,%/+-]{1,60}\)|[a-z]{3,24})$/i;
-  const isColour = value => typeof value === 'string' && COLOUR.test(value.trim());
+  const NAMED_COLOURS = new Set([
+    'transparent', 'aliceblue', 'antiquewhite', 'aqua', 'aquamarine', 'azure', 'beige', 'bisque', 'black', 'blanchedalmond',
+    'blue', 'blueviolet', 'brown', 'burlywood', 'cadetblue', 'chartreuse', 'chocolate', 'coral', 'cornflowerblue', 'cornsilk',
+    'crimson', 'cyan', 'darkblue', 'darkcyan', 'darkgoldenrod', 'darkgray', 'darkgreen', 'darkgrey', 'darkkhaki', 'darkmagenta',
+    'darkolivegreen', 'darkorange', 'darkorchid', 'darkred', 'darksalmon', 'darkseagreen', 'darkslateblue', 'darkslategray',
+    'darkslategrey', 'darkturquoise', 'darkviolet', 'deeppink', 'deepskyblue', 'dimgray', 'dimgrey', 'dodgerblue', 'firebrick',
+    'floralwhite', 'forestgreen', 'fuchsia', 'gainsboro', 'ghostwhite', 'gold', 'goldenrod', 'gray', 'green', 'greenyellow',
+    'grey', 'honeydew', 'hotpink', 'indianred', 'indigo', 'ivory', 'khaki', 'lavender', 'lavenderblush', 'lawngreen',
+    'lemonchiffon', 'lightblue', 'lightcoral', 'lightcyan', 'lightgoldenrodyellow', 'lightgray', 'lightgreen', 'lightgrey',
+    'lightpink', 'lightsalmon', 'lightseagreen', 'lightskyblue', 'lightslategray', 'lightslategrey', 'lightsteelblue',
+    'lightyellow', 'lime', 'limegreen', 'linen', 'magenta', 'maroon', 'mediumaquamarine', 'mediumblue', 'mediumorchid',
+    'mediumpurple', 'mediumseagreen', 'mediumslateblue', 'mediumspringgreen', 'mediumturquoise', 'mediumvioletred',
+    'midnightblue', 'mintcream', 'mistyrose', 'moccasin', 'navajowhite', 'navy', 'oldlace', 'olive', 'olivedrab', 'orange',
+    'orangered', 'orchid', 'palegoldenrod', 'palegreen', 'paleturquoise', 'palevioletred', 'papayawhip', 'peachpuff', 'peru',
+    'pink', 'plum', 'powderblue', 'purple', 'rebeccapurple', 'red', 'rosybrown', 'royalblue', 'saddlebrown', 'salmon',
+    'sandybrown', 'seagreen', 'seashell', 'sienna', 'silver', 'skyblue', 'slateblue', 'slategray', 'slategrey', 'snow',
+    'springgreen', 'steelblue', 'tan', 'teal', 'thistle', 'tomato', 'turquoise', 'violet', 'wheat', 'white', 'whitesmoke',
+    'yellow', 'yellowgreen'
+  ]);
+  const NUM = '[+-]?(?:\\d+\\.?\\d*|\\.\\d+)';
+  const PCT = NUM + '%';
+  const CHAN = '(?:' + NUM + '%?)';
+  const HUE = NUM + '(?:deg|rad|grad|turn)?';
+  const ALPHA = '(?:' + NUM + '%?)';
+  const HEX_COLOUR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+  const RGB_COLOUR = new RegExp('^rgba?\\(\\s*(?:' + CHAN + '\\s*,\\s*' + CHAN + '\\s*,\\s*' + CHAN + '(?:\\s*,\\s*' + ALPHA + ')?|' + CHAN + '\\s+' + CHAN + '\\s+' + CHAN + '(?:\\s*\\/\\s*' + ALPHA + ')?)\\s*\\)$', 'i');
+  const HSL_COLOUR = new RegExp('^hsla?\\(\\s*(?:' + HUE + '\\s*,\\s*' + PCT + '\\s*,\\s*' + PCT + '(?:\\s*,\\s*' + ALPHA + ')?|' + HUE + '\\s+' + PCT + '\\s+' + PCT + '(?:\\s*\\/\\s*' + ALPHA + ')?)\\s*\\)$', 'i');
+  const isColour = value => {
+    if (typeof value !== 'string') return false;
+    const s = value.trim();
+    return HEX_COLOUR.test(s) || RGB_COLOUR.test(s) || HSL_COLOUR.test(s) || NAMED_COLOURS.has(s.toLowerCase());
+  };
   const CSS_VALUE = value => typeof value === 'string' && !!value.trim() && value.length <= 120 && !/[;{}<>]|url\(|@import|\\/i.test(value);
 
   /**
    * One entry of the setting, read as a change: { palette, page, kind, name } with only what is valid, and `problems` for
-   * the rest. null in a colour group, in `provider`, `outline`, `ground` or `decor` takes that key away.
+   * the rest. null in a droppable colour group (`provider`, `floor`), or on `provider`, `outline`, `ground`, `decor` or `floor`, takes that key away.
    */
+  const DROPPABLE_GROUPS = new Set(['provider', 'floor']);
   function readEntry(entry) {
-    const out = { palette: {}, page: {}, drop: [], problems: [] }, bad = why => out.problems.push(why);
+    const out = { palette: {}, page: {}, drop: [], dropSub: {}, problems: [] }, bad = why => out.problems.push(why);
     for (const [key, value] of Object.entries(entry)) {
       if (key === 'name') { if (typeof value === 'string' && value.trim() && value.length <= 40) out.name = value.trim(); else bad('name must be a short text'); }
       else if (key === 'base') { /* read by withOwn */ }
@@ -189,9 +220,14 @@
       else if (value === null && ['provider', 'outline', 'ground', 'decor', 'floor'].includes(key)) out.drop.push(key);
       else if (has(GROUP_KEYS, key)) {
         if (!value || typeof value !== 'object' || Array.isArray(value)) { bad(key + ' must be an object of colours'); continue; }
-        const group = {};
-        for (const [sub, colour] of Object.entries(value)) if (GROUP_KEYS[key].includes(sub) && isColour(colour)) group[sub] = colour.trim(); else bad(key + '.' + sub + ' is not a colour of this group');
-        out.palette[key] = group;
+        const group = {}, dropList = [];
+        for (const [sub, colour] of Object.entries(value)) {
+          if (GROUP_KEYS[key].includes(sub) && colour === null && DROPPABLE_GROUPS.has(key)) dropList.push(sub);
+          else if (GROUP_KEYS[key].includes(sub) && isColour(colour)) group[sub] = colour.trim();
+          else bad(key + '.' + sub + ' is not a colour of this group');
+        }
+        if (Object.keys(group).length) out.palette[key] = group;
+        if (dropList.length) out.dropSub[key] = dropList;
       } else if (key === 'decor') {
         if (Array.isArray(value) && value.length >= 1 && value.length <= 12 && value.every(isColour)) out.palette.decor = value.map(c => c.trim()); else bad('decor must be 1 to 12 colours');
       } else if (key === 'ground') {
@@ -207,6 +243,11 @@
   function over(t, change) {
     const palette = copy(t.palette), page = Object.assign({}, t.page, change.page);
     for (const key of change.drop) delete palette[key];
+    for (const [key, subs] of Object.entries(change.dropSub || {})) {
+      if (!palette[key] || typeof palette[key] !== 'object') continue;
+      for (const sub of subs) delete palette[key][sub];
+      if (!Object.keys(palette[key]).length) delete palette[key];
+    }
     for (const [key, value] of Object.entries(change.palette)) palette[key] = has(GROUP_KEYS, key) ? Object.assign({}, palette[key], value) : value;
     return { kind: change.kind || t.kind, palette, page };
   }
@@ -229,7 +270,7 @@
       const shippedOne = themes.get(id), base = shippedOne || themes.get(typeof from === 'string' && themes.has(from) ? from : 'nexus') || themes.values().next().value;
       const change = readEntry(entry);
       problems.push(...change.problems.map(p => key + ': ' + p));
-      const theme = { id, name: change.name || (shippedOne ? base.name : id), edited: !!shippedOne, own: !shippedOne };
+      const theme = { id, name: change.name || (shippedOne ? base.name : id), edited: !!shippedOne, own: !shippedOne, fixedKind: Boolean(change.kind) };
       if (base.chrome) theme.chrome = base.chrome;          // a theme made from one that dresses the page is dressed the same
       if (typeof base.fromPage === 'function') theme.fromPage = read => over(base.fromPage(read), change);     // the editor's colours, then the owner's
       Object.assign(theme, over(base, change));

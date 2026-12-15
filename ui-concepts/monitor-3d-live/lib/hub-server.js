@@ -153,7 +153,7 @@ function startHub(options = {}) {
     const actions = new Map();       // relay id -> request and its candidate editor connections
     const sockets = new Set();
     const tails = new Map();         // session key -> { key, file, tail, watcher, debounce, watched, watchRetry, watchFailed, lastPollAt }
-    let flushQueued = false, closing = false, discoveryTimer = null, tailTimer = null, tailTimerMs = 0;
+    let flushQueued = false, closing = false, handingOver = false, discoveryTimer = null, tailTimer = null, tailTimerMs = 0;
     let api = null, byeWhy;          // what startHub gives back, once it listens; why the windows are told bye
     let wsCancel = null, lastWsFlush = 0;
 
@@ -255,10 +255,12 @@ function startHub(options = {}) {
       if (typeof heldSessions === 'function') {
         try {
           held = heldSessions(undefined, { later: true, home: userHome });     // on a Mac, the last answer: the hub never waits for lsof
-          for (const provider of ['grok', 'antigravity']) {
-            const list = (Array.isArray(held) ? held : []).filter(item => item && item.agent === provider);
-            for (const item of list) if (typeof item.cwd === 'string' && !item.root) { try { item.root = contract.rootInfo(item.cwd); } catch { /* no root */ } }
-            core.setLiveSessions(list, t, provider);
+          if (Array.isArray(held)) {
+            for (const provider of ['grok', 'antigravity']) {
+              const list = held.filter(item => item && item.agent === provider);
+              for (const item of list) if (typeof item.cwd === 'string' && !item.root) { try { item.root = contract.rootInfo(item.cwd); } catch { /* no root */ } }
+              core.setLiveSessions(list, t, provider);
+            }
           }
         } catch (error) { log('warn', 'the process list failed: ' + className(error)); }
       }
@@ -578,7 +580,7 @@ function startHub(options = {}) {
       readBody(req, CONTROL_BODY, buffer => {
         const body = buffer && parse(buffer);
         if (!body || typeof body !== 'object' || !body.window || typeof body.window !== 'object') { json(res, 400, {}); return; }
-        if (closing) { notFound(res); return; }
+        if (closing || res.destroyed || res.closed) { if (!res.destroyed && !res.closed) notFound(res); return; }
         const win = body.window;
         const scope = body.scope === undefined ? null : body.scope;
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -607,6 +609,7 @@ function startHub(options = {}) {
           syncTimers();
         };
         res.on('close', gone);
+        if (res.destroyed || res.closed) gone();
       });
     };
     const control = (req, res, nonce, fn) => {
@@ -623,7 +626,7 @@ function startHub(options = {}) {
       readBody(req, CONTROL_BODY, buffer => {
         if (!buffer || pathname !== contract.actionPath(buffer)) return notFound(res);
         const body = parse(buffer);
-        const conn = conns.get(body?.window);
+        const conn = conns.get(contract.safeId(body?.window));
         if (!conn?.actions || closing) return json(res, 200, {}, nonce);
         if (typeof body.id === 'string') {
           const pending = actions.get(body.id);
@@ -700,10 +703,18 @@ function startHub(options = {}) {
         // A window with a newer build: this hub closes, after its answer has gone, and that window starts the hub.
         if (req.method === 'POST' && pathname === '/v1/handover') {
           return control(req, res, nonce, body => {
-            if (closing || !api || !contract.newerBuild(body.build, build)) return { ok: false };
+            if (closing || handingOver || !api || !contract.newerBuild(body.build, build)) return { ok: false };
+            handingOver = true;
             log('info', 'a window with build ' + body.build + ' takes over the hub from build ' + build);
-            byeWhy = 'handover';
-            res.once('finish', () => api.close().then(() => { if (typeof options.onHandover === 'function') options.onHandover(); }));
+            let startedClose = false;
+            const doClose = () => {
+              if (startedClose) return;
+              startedClose = true;
+              byeWhy = 'handover';
+              api.close().then(() => { if (typeof options.onHandover === 'function') options.onHandover(); });
+            };
+            res.once('finish', doClose);
+            res.once('close', doClose);
             return { ok: true };
           });
         }

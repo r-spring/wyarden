@@ -149,12 +149,25 @@
         if (n.col < 0) { servers.push(n); continue; }
         let p = panels.get(n.col);
         if (!p) {
-          const more = floor => Math.max(0, slotsOf(n.col, floor) - 9);
-          p = { col: n.col, agent: null, name: '', rows: Math.max(MIN_ROWS, more('agent') ? 8 + more('agent') : 0, more('tool') ? 4 + Math.ceil(more('tool') / 3) : 0, more('resource') ? 2 + Math.ceil(more('resource') / 9) : 0) };
+          p = { col: n.col, agent: null, name: '', rows: MIN_ROWS, counts: { agent: 0, tool: 0, resource: 0 }, maxRow: { agent: 0, tool: 0, resource: 0 } };
           panels.set(n.col, p);
         }
         if (n.cls === 'agent') { p.agent = n; p.name = typeof n.space === 'string' ? n.space.trim() : ''; }
-        p.rows = Math.max(p.rows, n.floor === 'agent' ? sideRow(n.slot) : n.floor === 'tool' ? Math.floor(n.slot / 3) + 1 : 1);
+        const row = n.floor === 'agent' ? sideRow(n.slot) : n.floor === 'tool' ? Math.floor(n.slot / 3) + 1 : 1;
+        if (n.floor in p.counts) {
+          p.counts[n.floor]++;
+          p.maxRow[n.floor] = Math.max(p.maxRow[n.floor], row);
+        }
+        p.rows = Math.max(p.rows, row);
+      }
+      for (const p of panels.values()) {
+        for (const floor of ['agent', 'tool', 'resource']) {
+          const more = Math.max(0, slotsOf(p.col, floor) - 9);
+          if (!more) continue;
+          const anchors = Math.max(1, p.counts[floor]);
+          const baseRow = p.maxRow[floor] || (floor === 'resource' ? 1 : floor === 'tool' ? 3 : 8);
+          p.rows = Math.max(p.rows, baseRow + Math.ceil(more / anchors));
+        }
       }
       // Its site: three to a row, the first row lowest. A row is as tall as its tallest panel, and never lower than an empty one.
       const topOf = rows => PY * (rows + 1) + 6 + CAP, heights = [];

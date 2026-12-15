@@ -81,6 +81,8 @@ const PLAIN_PATH = /^[a-z]:\/[a-z0-9_.~/-]+$/i;
 
 /** The short (8.3) form of a Windows path, as cmd gives it, or '' when cmd cannot. */
 function shortName(file) {
+  if (typeof file !== 'string' || !file || /["%\r\n\0*?<>|]/.test(file)) return '';
+  try { if (!fs.existsSync(file)) return ''; } catch { return ''; }
   const cmd = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
   // /s: cmd runs the text between the outer quotes as it is. %~sI is the short form of the quoted path.
   const run = spawnSync(cmd, ['/d', '/s', '/c', `"for %I in ("${file}") do @echo %~sI"`], { encoding: 'utf8', windowsHide: true,
@@ -93,8 +95,9 @@ function shortName(file) {
  * short form. null when there is none (short names can be switched off) or the short form names another file.
  */
 function plainPath(file) {
-  let plain = file.replaceAll('\\', '/');
-  if (!PLAIN_PATH.test(plain)) plain = shortName(file).replaceAll('\\', '/');
+  const direct = file.replaceAll('\\', '/');
+  if (PLAIN_PATH.test(direct)) return direct;
+  const plain = shortName(file).replaceAll('\\', '/');
   if (!PLAIN_PATH.test(plain)) return null;
   try {
     const a = fs.statSync(file, { bigint: true }), b = fs.statSync(plain, { bigint: true });

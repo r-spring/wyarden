@@ -258,7 +258,7 @@ class MonitorView {
       if (!page.includes(script)) throw new Error('the replay page cannot be made');
       // A data block is not run. Every "<" is written as <, so no text in it can end the block.
       const data = JSON.stringify(demo.replay).replace(/</g, '\\u003c');
-      return page.replace(script, '<script type="application/json" id="replay-data">' + data + '</script>\n' +
+      return page.replace(script, () => '<script type="application/json" id="replay-data">' + data + '</script>\n' +
         '<script nonce="' + nonce + '" src="' + base + '/replay-host.js"></script>\n' + script);
     }
     // The demo plays its story through demo-host.js, which stands where the extension stands, ahead of page.js.
@@ -266,7 +266,7 @@ class MonitorView {
     const inspection = fs.readFileSync(path.join(this.context.extensionPath, 'lib', 'inspection.js'), 'utf8');
     const pageScript = '<script nonce="' + nonce + '" src="' + base + '/page.js"></script>';
     if (!page.includes(pageScript) || /<\/script/i.test(inspection)) throw new Error('the demo page cannot be made');
-    return page.replace(pageScript, '<script nonce="' + nonce + '">window.WyInspection = (function () { const module = { exports: {} };\n' + inspection + '\nreturn module.exports; })();</script>\n' +
+    return page.replace(pageScript, () => '<script nonce="' + nonce + '">window.WyInspection = (function () { const module = { exports: {} };\n' + inspection + '\nreturn module.exports; })();</script>\n' +
       '<script nonce="' + nonce + '" src="' + base + '/demo-scenario.js"></script>\n<script nonce="' + nonce + '" src="' + base + '/demo-host.js"></script>\n' + pageScript);
   }
   /**
@@ -376,9 +376,10 @@ class MonitorView {
     const filename = replayExport.defaultFilename(bundle);
     const folders = typeof this.deps?.folders === 'function' ? this.deps.folders() : [];
     const baseDir = Array.isArray(folders) && folders[0] && typeof folders[0].path === 'string' ? folders[0].path : '';
+    const saveDir = baseDir || (C.isAbsolute(C.HOME) ? C.HOME : '');
     const uriHelper = this.vscode.Uri;
-    const defaultUri = uriHelper && typeof uriHelper.file === 'function'
-      ? uriHelper.file(baseDir ? path.join(baseDir, filename) : filename)
+    const defaultUri = saveDir && uriHelper && typeof uriHelper.file === 'function'
+      ? uriHelper.file(path.join(saveDir, filename))
       : undefined;
     const target = await this.vscode.window.showSaveDialog({
       ...(defaultUri ? { defaultUri } : {}),
@@ -635,7 +636,10 @@ class MonitorView {
     if (message.type === 'records') this.post({ type: 'records', scope: message.scope, records: message.records });
     else if (message.type === 'workspaces') {
       this.workspaces = message;
-      if (message.scope === null || message.scope === this.wanted()) this.pendingScope = false;
+      const wanted = this.wanted();
+      const listed = wanted === C.ALL || wanted === C.ELSEWHERE ||
+        (Array.isArray(message.list) && message.list.some(w => w && w.key === wanted));
+      if (message.scope === null || message.scope === wanted || !listed) this.pendingScope = false;
       this.sendWorkspaces();
     }
     else if (message.type === 'action') void this.fromPeer(message);
@@ -866,10 +870,16 @@ class MonitorView {
   }
   /** Put a theme's colours into the setting when it has no entry for that theme yet, then open the settings file there. */
   async editTheme({ theme, colours }) {
-    const config = this.vscode.workspace.getConfiguration();
-    const mine = (config.inspect(THEMES_SETTING) || {}).globalValue;
-    const all = mine && typeof mine === 'object' && !Array.isArray(mine) ? mine : {};
-    if (!Object.prototype.hasOwnProperty.call(all, theme)) await config.update(THEMES_SETTING, Object.assign({}, all, { [theme]: colours }), this.vscode.ConfigurationTarget.Global);
+    const prev = this.themeChange || Promise.resolve();
+    const seed = prev.then(async () => {
+      const config = this.vscode.workspace.getConfiguration();
+      const all = this.ownThemes();
+      if (!Object.prototype.hasOwnProperty.call(all, theme)) {
+        await config.update(THEMES_SETTING, Object.assign({}, all, { [theme]: colours }), this.vscode.ConfigurationTarget.Global);
+      }
+    });
+    this.themeChange = seed.catch(() => {});
+    await seed;
     try { await this.vscode.commands.executeCommand('workbench.action.openSettingsJson', { revealSetting: { key: THEMES_SETTING, edit: true } }); }
     catch { await this.vscode.commands.executeCommand('workbench.action.openSettingsJson'); }      // an editor that takes no argument
   }

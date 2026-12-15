@@ -52,7 +52,10 @@ function matches(payload, { source }) {
 function describe(name) {
   const tool = contract.safeName(name);
   const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
-  if (mcp) return { tool: contract.safeName(mcp[2]), server: contract.safeName(mcp[1]), class: 'mcp' };
+  if (mcp) {
+    const server = contract.safeName(mcp[1]), mcpTool = contract.safeName(mcp[2]);
+    if (server && mcpTool) return { tool: mcpTool, server, class: 'mcp' };
+  }
   return { tool, class: name === 'Bash' ? 'execute' : name === 'apply_patch' ? 'edit' : 'other' };
 }
 
@@ -122,8 +125,12 @@ function createAdapter(options = {}) {
         fields.reason = 'other';
         sessions.delete(key);
       } else if (event === 'Stop' || event === 'Interrupt') {
-        if (s.wait?.turn === turn) endWait('unknown');
-        fields.outcome = event === 'Stop' ? 'done' : 'interrupted';
+        if (!by) {
+          if (s.wait?.turn === turn) endWait('unknown');
+          fields.outcome = event === 'Stop' ? 'done' : 'interrupted';
+        } else if (s.wait?.turn === turn && s.wait.by === by) {
+          endWait('unknown');
+        }
       } else if (event === 'UserPromptSubmit' && !by) {
         endWait('unknown');
       } else if (event === 'SubagentStart' || event === 'SubagentStop') {
@@ -131,12 +138,13 @@ function createAdapter(options = {}) {
         const type = contract.safeName(own(payload, 'agent_type'));
         if (type) fields.type = type;
       }
-      if (event !== 'UserPromptSubmit' || !by) emit(lifecycle.get(event), fields);
+      if (!by || !['UserPromptSubmit', 'Stop', 'Interrupt'].includes(event)) emit(lifecycle.get(event), fields);
     } else {
       if (event === 'PreToolUse' && own(payload, 'review_only') === true) {
         return { agent: provider, session, key, cwd: s.cwd, root, source, events };
       }
       const info = describe(payload.tool_name);
+      if (!info.tool) return { agent: provider, session, key, cwd: s.cwd, root, source, events };
       const input = own(payload, 'tool_input');
       const hash = event !== 'PostToolUse' || s.wait ? contract.inputHash(payload.tool_name, input, salt) : undefined;
       const call = contract.safeId(own(payload, 'tool_use_id'));
@@ -180,21 +188,21 @@ function createAdapter(options = {}) {
           }
         }
       } else {
-        if (s.wait?.turn === turn && s.wait.by === by && (s.wait.hash === hash || (s.wait.call && s.wait.call === call))) {
-          endWait('allowed');
-        }
         const started = s.calls.get(call);
         s.calls.delete(call);
-        const actor = by || started?.by;
+        const actor = by || started?.by || '';
+        if (s.wait?.turn === turn && s.wait.by === actor && (s.wait.hash === hash || (s.wait.call && s.wait.call === call))) {
+          endWait('allowed');
+        }
         const result = resultOf(info, own(payload, 'tool_response'));
         const duration = started && t >= started.t ? { ms: t - started.t, msGrade: 'derived' } : {};
-        emit(info.server ? 'mcp.end' : 'tool.end', { call, ...details, ...result, ...duration, ...(actor && { by: actor }) },
-          info.server || info.class === 'execute' ? 'derived' : 'exact');
         if (info.class === 'edit' && result.ok) {
           for (const path of patchPaths(input, root, eventCwd)) {
             emit('resource.touch', { call, kind: 'file', op: 'write', path, ...(actor && { by: actor }) }, 'derived');
           }
         }
+        emit(info.server ? 'mcp.end' : 'tool.end', { call, ...details, ...result, ...duration, ...(actor && { by: actor }) },
+          info.server || info.class === 'execute' ? 'derived' : 'exact');
       }
     }
     return { agent: provider, session, key, cwd: s.cwd, root, source, events };
@@ -250,6 +258,7 @@ function scanRangeForReviewer(fd, from, to) {
   let end = to;
   let carry = Buffer.alloc(0);
   let scanned = 0;
+  let completeEnd = from;
   const parseLine = line => {
     if (!line.includes('"thread_settings_applied"')) return '';
     try {
@@ -264,6 +273,10 @@ function scanRangeForReviewer(fd, from, to) {
     const buf = Buffer.allocUnsafe(len);
     const got = fs.readSync(fd, buf, 0, len, start);
     const slice = got === len ? buf : buf.subarray(0, got);
+    if (completeEnd === from) {
+      const lastNl = slice.lastIndexOf(0x0a);
+      if (lastNl >= 0) completeEnd = start + lastNl + 1;
+    }
     const combined = carry.length ? Buffer.concat([slice, carry]) : slice;
     const firstNl = start > from ? combined.indexOf(0x0a) : -1;
     const body = firstNl >= 0 ? combined.subarray(firstNl + 1) : combined;
@@ -272,14 +285,14 @@ function scanRangeForReviewer(fd, from, to) {
       const lines = body.toString('utf8').split('\n');
       for (let i = lines.length - 1; i >= 0; i--) {
         const rev = parseLine(lines[i]);
-        if (rev) return rev;
+        if (rev) return { reviewer: rev, pos: completeEnd };
       }
     }
     scanned += len;
     end = start;
   }
-  if (carry.length && carry.includes(REVIEWER_MARKER)) return parseLine(carry.toString('utf8'));
-  return '';
+  if (carry.length && carry.includes(REVIEWER_MARKER)) return { reviewer: parseLine(carry.toString('utf8')), pos: completeEnd };
+  return { reviewer: '', pos: completeEnd };
 }
 
 /**
@@ -309,14 +322,14 @@ function approvalsReviewer(transcriptPath, session, state = {}, options = {}) {
     const incremental = state.file === file && Number.isSafeInteger(state.pos) && state.pos > 0 && st.size > state.pos;
     const from = incremental ? state.pos : 0;
     const fd = fs.openSync(file, 'r');
-    let found = '';
-    try { found = scanRangeForReviewer(fd, from, st.size); }
+    let scanned = { reviewer: '', pos: from };
+    try { scanned = scanRangeForReviewer(fd, from, st.size); }
     finally { fs.closeSync(fd); }
     state.file = file;
-    state.pos = st.size;
+    state.pos = scanned.pos;
     state.size = st.size;
     state.mtimeMs = st.mtimeMs;
-    if (found) state.reviewer = found;
+    if (scanned.reviewer) state.reviewer = scanned.reviewer;
     else if (!incremental) state.reviewer = '';
     return state.reviewer || '';
   } catch { return ''; }
@@ -332,8 +345,15 @@ function readIndex(file, size) {
   const length = Math.min(size, INDEX_READ);
   const buffer = Buffer.alloc(length);
   const fd = fs.openSync(file, 'r');
-  try { fs.readSync(fd, buffer, 0, length, size - length); } finally { fs.closeSync(fd); }
-  const lines = buffer.toString('utf8').split('\n');
+  let got = 0;
+  try {
+    while (got < length) {
+      const n = fs.readSync(fd, buffer, got, length - got, size - length + got);
+      if (n === 0) break;
+      got += n;
+    }
+  } finally { fs.closeSync(fd); }
+  const lines = buffer.subarray(0, got).toString('utf8').split('\n');
   if (size > length) lines.shift();   // cut mid-line
   for (const line of lines) {
     let row;

@@ -24,6 +24,7 @@
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let saved = { v: 1, look: 'nexus', themes: {}, kind: data.kind === 'light' ? 'light' : 'dark', motion: !reduced };
   let ready = false, cursor = 0, playing = false, timer = 0, speed = 0;
+  let replayThemes = data.themes && typeof data.themes === 'object' ? Object.assign({}, data.themes) : {};
 
   /* ---------- text & privacy helpers (mirrors lib/replay-export.js) ---------- */
 
@@ -72,16 +73,13 @@
     if (!isPlain(v) || hasForbidden(v) || v.outside !== true || typeof v.name !== 'string') return null;
     const name = cleanText(v.name, 80);
     if (!name || name !== v.name) return null;
-    const out = { outside: true, name };
-    if (v.path !== undefined) {
-      if (typeof v.path !== 'string' || v.path !== cleanText(v.path, 400) || v.path.includes('\\') || v.path.includes('\0')) return null;
-      const parts = v.path.split('/');
-      if (parts.includes('..')) return null;
-      const validOutside = parts[0] === '~' || v.path.startsWith('/') || /^[A-Za-z]:\//.test(v.path) || /^\/\/[^/]/.test(v.path);
-      if (!validOutside) return null;
-      out.path = v.path;
-    }
-    return out;
+    // Never export full outside-workspace absolute/UNC paths in shareable replay bundles.
+    return { outside: true, name };
+  }
+  function mapToken(map, prefix, raw) {
+    let tok = map.get(raw);
+    if (!tok) { tok = prefix + '-' + (map.size + 1); map.set(raw, tok); }
+    return tok;
   }
   function sanitizeSrc(v) {
     if (typeof v !== 'string' || !v || v.length > 100) return null;
@@ -90,7 +88,7 @@
     const kind = v.slice(0, cut), rest = v.slice(cut + 1);
     return SRC_KIND_RE.test(kind) && safeName(rest) === rest ? v : null;
   }
-  function sanitizeEvent(raw) {
+  function sanitizeEvent(raw, maps) {
     if (!isPlain(raw) || hasForbidden(raw)) return null;
     try { M.validate(raw); } catch { return null; }
     if (raw.v !== 1 || !EVENTS.has(raw.ev) || !Number.isFinite(raw.t) || raw.t < 0) return null;
@@ -106,16 +104,16 @@
       if (raw[k] !== undefined) {
         if (typeof raw[k] !== 'string') return null;
         if (!raw[k]) continue;
-        const id = safeId(raw[k]);
-        if (!id) return null;
-        clean[k] = id;
+        if (k === 'by' && raw[k] === '?') { clean.by = '?'; continue; }
+        clean[k] = safeId(raw[k]) || (maps ? mapToken(maps.ids, 'id', raw[k]) : null);
+        if (!clean[k]) return null;
       }
     }
     for (const k of ['tool', 'server', 'serverSource', 'type', 'source', 'model', 'reason', 'effort']) {
       if (raw[k] !== undefined) {
         if (typeof raw[k] !== 'string' || !raw[k]) continue;
         if ((k === 'model' || k === 'effort') && raw.ev !== 'session.start' && raw.ev !== 'session.info') continue;
-        clean[k] = safeName(raw[k]) || 'redacted';
+        clean[k] = safeName(raw[k]) || (maps ? mapToken(maps.names, 'unnamed', raw[k]) : 'redacted');
       }
     }
     if (typeof raw.class === 'string' && CLASSES.has(raw.class)) clean.class = raw.class;
@@ -170,8 +168,9 @@
 
   function buildRedactedBundle() {
     const clean = [];
+    const maps = { ids: new Map(), names: new Map() };
     for (const raw of events) {
-      const e = sanitizeEvent(raw);
+      const e = sanitizeEvent(raw, maps);
       if (e) clean.push(e);
     }
     const truncated = clean.length > MAX_EVENTS;
@@ -241,9 +240,12 @@
         const name = (typeof e.type === 'string' && e.type) || (typeof e.sub === 'string' && e.sub) || 'subagent';
         raw.push({ index, t, kind: 'subagent', label: cleanText('Subagent: ' + name, TITLE_MAX) });
       } else if (e.ev === 'resource.touch' && e.kind === 'file' && e.op === 'write') {
-        const filePath = typeof e.path === 'string' ? e.path : (e.path && typeof e.path.path === 'string' ? e.path.path : '');
-        if (!filePath) continue;
-        const clashKey = (typeof e.path === 'string' ? (typeof e.ws === 'string' ? e.ws : '') : '(outside)') + '|' + filePath;
+        const rawPath = typeof e.path === 'string' ? e.path : (e.path && typeof e.path.path === 'string' ? e.path.path : '');
+        if (!rawPath) continue;
+        const outside = typeof e.path !== 'string';
+        if (!outside && (!e.ws || typeof e.ws !== 'string')) continue;
+        const filePath = outside ? rawPath : rawPath.replace(/\\/g, '/').replace(/^\.\//, '');
+        const clashKey = (outside ? '(outside)' : e.ws) + '|' + filePath;
         let who = writers.get(clashKey);
         if (!who) {
           if (writers.size >= WRITER_CAP) writers.delete(writers.keys().next().value);
@@ -292,9 +294,11 @@
     }
     return null;
   }
+  const RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
   function exportFilename(bundle) {
     const base = bundle.title || bundle.agent || 'session';
-    const slug = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'session';
+    let slug = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'session';
+    if (RESERVED_NAME.test(slug)) slug += '-replay';
     return slug + '.wyarden-replay.json';
   }
   function exportReplay() {
@@ -341,6 +345,7 @@
   /* ---------- the bar ---------- */
 
   const two = n => String(n).padStart(2, '0');
+  const validTime = t => Number.isFinite(t) && Math.abs(t) <= 8.64e15;
   const clock = t => { const d = new Date(t); return two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()); };
   const day = t => new Date(t).toLocaleDateString(undefined, { dateStyle: 'medium' });
   let bar = null, playButton = null, speedButton = null, prevMarkButton = null, nextMarkButton = null;
@@ -351,7 +356,7 @@
     bar.className = 'replay-bar'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Replay');
     const note = document.createElement('p');
     note.className = 'replay-note';
-    const first = events[0], when = first && Number.isFinite(first.t) ? ' on ' + day(first.t) : '';
+    const first = events[0], when = first && validTime(first.t) ? ' on ' + day(first.t) : '';
     note.textContent = 'Replay of “' + (typeof data.title === 'string' && data.title ? data.title : 'a Claude Code session') + '”' + when +
       ', from its record. Nothing here reaches your agents.' + (data.cut ? ' The record was too long to read whole: the replay starts part way in.' : '');
     playButton = document.createElement('button');
@@ -383,7 +388,7 @@
       btn.dataset.index = String(marker.index);
       const pct = events.length > 0 ? (marker.index / events.length) * 100 : 0;
       btn.style.left = pct.toFixed(3) + '%';
-      const atWhen = Number.isFinite(marker.t) ? clock(marker.t) + ' · ' : '';
+      const atWhen = validTime(marker.t) ? clock(marker.t) + ' · ' : '';
       btn.title = atWhen + marker.label + ' (step ' + marker.index + ')';
       btn.setAttribute('aria-label', marker.label + ' at step ' + marker.index);
       btn.setAttribute('aria-pressed', 'false');
@@ -433,7 +438,7 @@
     }
     slider.value = String(cursor);
     const at = events[cursor - 1];
-    readout.textContent = (at && Number.isFinite(at.t) ? clock(at.t) + ' · ' : '') + cursor + ' of ' + events.length;
+    readout.textContent = (at && validTime(at.t) ? clock(at.t) + ' · ' : '') + cursor + ' of ' + events.length;
   }
 
   /* ---------- the page's messages ---------- */
@@ -465,7 +470,33 @@
     if (!m || typeof m !== 'object') return;
     if (m.type === 'ready') { if (!ready) begin(); else { rebuild(cursor); workspaces(); show(); } }
     else if (m.type === 'scope') { rebuild(cursor); workspaces(); }
-    else if (m.type === 'act' || m.type === 'theme-edit') toast('This is a replay of a session that has ended: open the monitor for a live one.');
+    else if (m.type === 'thinking') {
+      const id = m.target && typeof m.target.id === 'string' ? m.target.id : '';
+      if (!id) return;
+      send({ type: 'session-content', id, messages: [], commands: [], tools: [], whole: true });
+      send({ type: 'thinking', id, state: 'none', thoughts: [], recorded: 0, unrecorded: 0, more: 0, whole: true });
+    } else if (m.type === 'call-details') {
+      if (m.request != null) send({ type: 'call-details', request: m.request });
+    } else if (m.type === 'file-history') {
+      if (m.request != null) send({ type: 'file-history', request: m.request, edits: null });
+    } else if (m.type === 'theme-colours') {
+      if (typeof m.theme === 'string' && m.colours && typeof m.colours === 'object') {
+        const prev = replayThemes[m.theme] && typeof replayThemes[m.theme] === 'object' ? replayThemes[m.theme] : {};
+        const next = Object.assign({}, prev);
+        for (const [k, v] of Object.entries(m.colours)) next[k] = v && typeof v === 'object' && !Array.isArray(v) ? Object.assign({}, prev[k], v) : v;
+        replayThemes = Object.assign({}, replayThemes, { [m.theme]: next });
+        send({ type: 'themes', themes: replayThemes });
+      }
+    } else if (m.type === 'theme-reset') {
+      if (typeof m.theme === 'string') {
+        const next = Object.assign({}, replayThemes);
+        delete next[m.theme];
+        replayThemes = next;
+        send({ type: 'themes', themes: replayThemes });
+      }
+    } else if (m.type === 'act' || m.type === 'theme-edit' || m.type === 'settings-open') {
+      toast('This is a replay of a session that has ended: open the monitor for a live one.');
+    }
   }
 
   document.documentElement.dataset.replay = 'on';

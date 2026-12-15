@@ -226,11 +226,12 @@
           staff(Z, thin); finalBar(Z, Z + 88); barLines(Z, K.get(i) || 0); name(i, Z);
         }
       }
-      // The rests, at most 600: past that each staff keeps its share, the right-most first.
+      // The rests, at most 600: past that each shown staff keeps its share, the right-most first.
+      const shownRests = [...rests.entries()].filter(([col]) => one || col <= imax).map(([, r]) => r);
       let total = 0;
-      for (const r of rests.values()) total += r.length;
-      const share = total > 600 ? Math.floor(600 / Math.max(1, rests.size)) : Infinity;
-      for (const r of rests.values()) rest.push(...(r.length > share ? r.slice(r.length - share) : r));
+      for (const r of shownRests) total += r.length;
+      const share = total > 600 ? Math.floor(600 / Math.max(1, shownRests.length)) : Infinity;
+      for (const r of shownRests) rest.push(...(r.length > share ? r.slice(r.length - share) : r));
       // The playhead: a hairline through the selected note's beat, before and after in time.
       const sel = selected && places.has(selected) ? model.nodes.get(selected) : null;
       if (sel && COUNTED[sel.cls]) { const x = places.get(selected).at[0], Z = bottom.get(selected); play.push([[x, 0, Z - 14], [x, 0, Z + 102]]); }

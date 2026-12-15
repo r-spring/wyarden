@@ -72,22 +72,24 @@ const str = v => (typeof v === 'string' && v ? v : undefined);
  * carry `agent_id`. `from` starts at that byte with no replay: the record is new, or was read up to there.
  * `cap` is the most bytes one poll reads before it jumps: READ_CAP, but lib/replay.js reads a whole record in one poll.
  * @param {string} file
- * @param {{ session?: string, cwd?: string, lookback?: number, replay?: number, agent?: string, from?: number, cap?: number }} [options]
+ * @param {{ session?: string, cwd?: string, lookback?: number, replay?: number, agent?: string, from?: number, cap?: number, skipFirst?: boolean }} [options]
  */
-function followFile(file, { session, cwd, lookback = 262144, replay = 150, agent, from, cap = READ_CAP } = {}) {
-  const back = Math.max(0, Math.min(Number.isFinite(lookback) ? Math.floor(lookback) : 262144, READ_CAP));
+function followFile(file, { session, cwd, lookback = 262144, replay = 150, agent, from, cap = READ_CAP, skipFirst = false } = {}) {
+  const maxBack = Math.max(READ_CAP, Number.isFinite(cap) ? Math.floor(cap) : READ_CAP);
+  const back = Math.max(0, Math.min(Number.isFinite(lookback) ? Math.floor(lookback) : 262144, maxBack));
   const replayMax = Number.isInteger(replay) && replay >= 0 ? replay : 150;
   const given = Number.isSafeInteger(from) && from >= 0;
-  let pos = given ? from : 0;  // offset of the next byte to read
+  const align = given && skipFirst && from > 0;
+  let pos = given ? (align ? from - 1 : from) : 0;  // offset of the next byte to read
   let lastSize = -1;           // size and mtime of the last completed poll
   let lastMtimeMs = -1;
   let carry = null;            // bytes after the last newline read: the start of an unfinished line
-  let discarding = false;      // the bytes up to the next newline belong to a line that cannot be used
+  let discarding = align;      // the bytes up to the next newline belong to a line that cannot be used
   let first = !given;
   let closed = false;
   const open = new Map();      // tool_use id -> {name, input}, oldest first
 
-  const tail = { skipped: 0, jumps: 0, left: 0, poll, close };
+  const tail = { skipped: 0, jumps: 0, left: 0, poll, flush, close };
   Object.defineProperty(tail, 'open', { get: () => open.size, enumerable: true });
 
   /** Opened, read and closed in one go. Returns the bytes actually read (the file may have changed since its stat). */
@@ -297,6 +299,14 @@ function followFile(file, { session, cwd, lookback = 262144, replay = 150, agent
     }
   }
 
+  /** Emit a final line that had no trailing newline (for replay of completed files). */
+  function flush() {
+    if (closed || discarding || !carry || !carry.length) return [];
+    const rest = carry;
+    carry = null;
+    return follow([rest.toString('utf8')]);
+  }
+
   function close() {
     closed = true;
     lastSize = -1;
@@ -367,10 +377,19 @@ function createTail(file, options = {}) {
 
   /** List the subagents folder, and each workflow's, for records to follow. `first`: the session was only now opened. */
   function look(first, t) {
+    try {
+      const sessDir = path.dirname(base);
+      if (!fs.lstatSync(sessDir).isDirectory() || !fs.lstatSync(base).isDirectory()) return;
+    } catch { return; }
     const folders = [{ dir: base, run: null }];
     try {
-      const runs = fs.readdirSync(path.join(base, 'workflows'), { withFileTypes: true }).filter(e => e.isDirectory() && RUN_NAME.test(e.name));
-      for (const e of runs.slice(-MAX_RUNS)) { const dir = path.join(base, 'workflows', e.name); folders.push({ dir, run: dir }); }
+      const wf = path.join(base, 'workflows');
+      if (fs.lstatSync(wf).isDirectory()) {
+        const runs = fs.readdirSync(wf, { withFileTypes: true })
+          .filter(e => e.isDirectory() && RUN_NAME.test(e.name))
+          .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+        for (const e of runs.slice(-MAX_RUNS)) { const dir = path.join(wf, e.name); folders.push({ dir, run: dir }); }
+      }
     } catch { /* no workflow ran */ }
     const again = looks % SUB_RECHECK === 0;
     for (const folder of folders) {
