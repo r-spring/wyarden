@@ -1,12 +1,4 @@
 <!doctype html>
-<!--
-  Wyarden 3D monitor: the page's markup, a template the extension host fills.
-  It is ui-concepts/monitor-3d/index.html with the simulated-feed controls taken out and a workspace
-  toolbar put in (docs/monitor-3d/05-working-mockup.md section 8.2).
-  The host replaces three placeholders by plain text: the policy, the nonce and the address of the
-  media folder (no trailing slash). No inline script, no inline style and no "on" attribute, so the
-  policy needs neither 'unsafe-inline' nor 'unsafe-eval'.
--->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -18,93 +10,42 @@
 </head>
 <body>
 <a class="skip" href="#scene">Skip to the scene</a>
-
 <header class="bar">
   <div class="brand"><strong>Monitor 3D</strong><span>Live agent sessions in the open workspaces. A click selects; nothing here edits.</span></div>
   <div class="group" role="group" aria-label="Look, motion and settings">
     <span class="group-name">Look</span>
-    <!-- The look switcher (where things stand, and their shapes) and the theme switcher (the colours): buttons only.
-         looks.js fills each name and list. -->
-    <span class="seg look-switch">
-      <button type="button" id="look-prev" aria-label="Previous look" title="Previous look">‹</button><button type="button" id="look-name" aria-expanded="false" aria-controls="look-panel"></button><button type="button" id="look-next" aria-label="Next look" title="Next look">›</button>
-    </span>
+    <span class="seg look-switch"><button type="button" id="look-prev" aria-label="Previous look" title="Previous look">‹</button><button type="button" id="look-name" aria-expanded="false" aria-controls="look-panel"></button><button type="button" id="look-next" aria-label="Next look" title="Next look">›</button></span>
     <span class="group-name">Theme</span>
-    <span class="seg look-switch theme-switch">
-      <button type="button" id="theme-prev" aria-label="Previous theme" title="Previous theme">‹</button><button type="button" id="theme-name" aria-expanded="false" aria-controls="theme-panel"></button><button type="button" id="theme-next" aria-label="Next theme" title="Next theme">›</button>
-    </span>
+    <span class="seg look-switch theme-switch"><button type="button" id="theme-prev" aria-label="Previous theme" title="Previous theme">‹</button><button type="button" id="theme-name" aria-expanded="false" aria-controls="theme-panel"></button><button type="button" id="theme-next" aria-label="Next theme" title="Next theme">›</button></span>
     <button type="button" id="motion" aria-pressed="false">Motion off</button>
-    <!-- The gear, in the top right corner: the settings (page.js). The drawing is the page's own. -->
     <button type="button" id="settings" aria-expanded="false" aria-controls="settings-panel" aria-label="Settings" title="Settings">
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-        <g fill="currentColor">
-          <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6"/>
-          <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(45 8 8)"/>
-          <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(90 8 8)"/>
-          <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(135 8 8)"/>
-          <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(180 8 8)"/>
-          <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(225 8 8)"/>
-          <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(270 8 8)"/>
-          <rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(315 8 8)"/>
-        </g>
-        <circle cx="8" cy="8" r="4.1" fill="none" stroke="currentColor" stroke-width="2.6"/>
-      </svg>
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><g fill="currentColor"><rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6"/><rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(45 8 8)"/><rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(90 8 8)"/><rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(135 8 8)"/><rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(180 8 8)"/><rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(225 8 8)"/><rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(270 8 8)"/><rect x="6.7" y="0.5" width="2.6" height="3.6" rx="0.6" transform="rotate(315 8 8)"/></g><circle cx="8" cy="8" r="4.1" fill="none" stroke="currentColor" stroke-width="2.6"/></svg>
     </button>
   </div>
   <div id="look-panel" class="look-panel" role="group" aria-label="All looks" hidden></div>
   <div id="theme-panel" class="look-panel" role="group" aria-label="All themes" hidden></div>
   <div id="settings-panel" class="settings-panel" role="group" aria-labelledby="settings-title" hidden>
     <h2 id="settings-title">Settings</h2>
-    <div class="setting" role="group" aria-labelledby="setting-theme">
-      <span class="group-name" id="setting-theme">Theme</span>
-      <button type="button" id="settings-theme-edit" aria-expanded="false" aria-controls="theme-colours">Edit colours</button>
-    </div>
-    <!-- The colour pickers of the theme shown: page.js fills the groups. A colour shows while it is chosen, and the
-         host keeps it in the owner's settings. -->
+    <div class="setting" role="group" aria-labelledby="setting-theme"><span class="group-name" id="setting-theme">Theme</span><button type="button" id="settings-theme-edit" aria-expanded="false" aria-controls="theme-colours">Edit colours</button></div>
     <div id="theme-colours" class="theme-colours" role="group" aria-label="This theme's colours" hidden>
       <div id="theme-pickers"></div>
-      <div class="setting">
-        <button type="button" id="theme-reset" title="Takes your colours for this theme out of your settings. It asks first." hidden>Reset colours…</button>
-        <button type="button" id="theme-file" title="Opens your settings file at this theme, for the colours that have no picker here.">Open settings file…</button>
-      </div>
+      <div class="setting"><button type="button" id="theme-reset" title="Takes your colours for this theme out of your settings. It asks first." hidden>Reset colours…</button><button type="button" id="theme-file" title="Opens your settings file at this theme, for the colours that have no picker here.">Open settings file…</button></div>
     </div>
-    <div class="setting" role="group" aria-labelledby="setting-style">
-      <span class="group-name" id="setting-style">Timestamps</span>
-      <span class="seg"><button type="button" data-setting="style" data-value="time-and-age">Time and age</button><button type="button" data-setting="style" data-value="time">Time</button><button type="button" data-setting="style" data-value="age">Age</button><button type="button" data-setting="style" data-value="off">Off</button></span>
-    </div>
-    <div class="setting" role="group" aria-labelledby="setting-clock">
-      <span class="group-name" id="setting-clock">Clock</span>
-      <span class="seg"><button type="button" data-setting="clock" data-value="24-hour">24-hour</button><button type="button" data-setting="clock" data-value="12-hour">12-hour</button></span>
-    </div>
-    <div class="setting" role="group" aria-labelledby="setting-seconds">
-      <span class="group-name" id="setting-seconds">Seconds</span>
-      <span class="seg"><button type="button" data-setting="seconds" data-value="true">Show</button><button type="button" data-setting="seconds" data-value="false">Hide</button></span>
-    </div>
-    <div class="setting" role="group" aria-labelledby="setting-zone">
-      <span class="group-name" id="setting-zone">Time zone</span>
-      <span class="seg"><button type="button" data-setting="timeZone" data-value="local">Local</button><button type="button" data-setting="timeZone" data-value="utc">UTC</button></span>
-    </div>
+    <div class="setting" role="group" aria-labelledby="setting-style"><span class="group-name" id="setting-style">Timestamps</span><span class="seg"><button type="button" data-setting="style" data-value="time-and-age">Time and age</button><button type="button" data-setting="style" data-value="time">Time</button><button type="button" data-setting="style" data-value="age">Age</button><button type="button" data-setting="style" data-value="off">Off</button></span></div>
+    <div class="setting" role="group" aria-labelledby="setting-clock"><span class="group-name" id="setting-clock">Clock</span><span class="seg"><button type="button" data-setting="clock" data-value="24-hour">24-hour</button><button type="button" data-setting="clock" data-value="12-hour">12-hour</button></span></div>
+    <div class="setting" role="group" aria-labelledby="setting-seconds"><span class="group-name" id="setting-seconds">Seconds</span><span class="seg"><button type="button" data-setting="seconds" data-value="true">Show</button><button type="button" data-setting="seconds" data-value="false">Hide</button></span></div>
+    <div class="setting" role="group" aria-labelledby="setting-zone"><span class="group-name" id="setting-zone">Time zone</span><span class="seg"><button type="button" data-setting="timeZone" data-value="local">Local</button><button type="button" data-setting="timeZone" data-value="utc">UTC</button></span></div>
     <p class="hint" id="settings-example"></p>
-    <div class="setting" role="group" aria-labelledby="setting-waiting">
-      <span class="group-name" id="setting-waiting">Agent waits for you</span>
-      <span class="seg"><button type="button" data-setting="waiting" data-value="true">Tell me</button><button type="button" data-setting="waiting" data-value="false">Don’t</button></span>
-    </div>
-    <div class="setting" role="group" aria-labelledby="setting-clash">
-      <span class="group-name" id="setting-clash">Two agents write one file</span>
-      <span class="seg"><button type="button" data-setting="clash" data-value="true">Tell me</button><button type="button" data-setting="clash" data-value="false">Don’t</button></span>
-    </div>
-    <div class="setting setting-all">
-      <span class="hint">Kept in your editor’s settings, under Wyarden 3D Monitor.</span>
-      <button type="button" id="settings-all" title="Opens your editor's settings at Wyarden 3D Monitor.">All settings…</button>
-    </div>
+    <div class="setting" role="group" aria-labelledby="setting-waiting"><span class="group-name" id="setting-waiting">Agent waits for you</span><span class="seg"><button type="button" data-setting="waiting" data-value="true">Tell me</button><button type="button" data-setting="waiting" data-value="false">Don’t</button></span></div>
+    <div class="setting" role="group" aria-labelledby="setting-clash"><span class="group-name" id="setting-clash">Two agents write one file</span><span class="seg"><button type="button" data-setting="clash" data-value="true">Tell me</button><button type="button" data-setting="clash" data-value="false">Don’t</button></span></div>
+    <div class="setting setting-all"><span class="hint">Kept in your editor’s settings, under Wyarden 3D Monitor.</span><button type="button" id="settings-all" title="Opens your editor's settings at Wyarden 3D Monitor.">All settings…</button></div>
   </div>
 </header>
-
 <div class="scopes">
   <span class="group-name" id="scopes-name">Workspace<span class="sr-only">: one for each open editor window</span></span>
   <div id="chips" role="toolbar" aria-labelledby="scopes-name" aria-describedby="scopes-help"></div>
   <p id="scopes-help" class="sr-only">Chooses which window's workspace the scene shows, or all of them. Left and Right move between the chips.</p>
 </div>
-
 <main class="work">
   <section class="stage" aria-label="Scene">
     <canvas id="scene" tabindex="0" role="application" aria-label="3D scene: agents, tools, resources and MCP servers" aria-describedby="scene-help"></canvas>
@@ -125,26 +66,13 @@
     <p id="status" class="sr-only">Hub: starting…</p>
     <p id="status-live" class="sr-only" role="status" aria-live="polite"></p>
   </section>
-
   <aside class="side" aria-label="Details">
     <section id="inspector" aria-label="Inspector"></section>
-    <details id="legend" open>
-      <summary>Legend</summary>
-      <div id="legend-body"></div>
-    </details>
+    <details id="legend" open><summary>Legend</summary><div id="legend-body"></div></details>
   </aside>
 </main>
-
 <script nonce="{{nonce}}" src="{{base}}/layout.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/model.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-geometry.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-backdrop.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-nodes.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-space.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-camera.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-draw.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-draw-rest.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-input.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/engine.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/looks.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/look-nexus.js"></script>
@@ -167,7 +95,6 @@
 <script nonce="{{nonce}}" src="{{base}}/themes.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/nav.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/host-feed.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/page-find.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/page-inspector.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/page-settings.js"></script>
 <script nonce="{{nonce}}" src="{{base}}/page-chips.js"></script>

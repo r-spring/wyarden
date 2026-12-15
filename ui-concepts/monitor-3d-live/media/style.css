@@ -1,45 +1,22 @@
-/* Wyarden 3D monitor: the page around the canvas. Every colour is a variable that
-   the look sets (page.js copies the look's palette here), so this file has no look of its own.
-   A look may also set the lettering and panel variables listed in looks.js (PAGE): each is used here
-   with a fall-back, which is what the page had before there were such variables.
-   Copied from ui-concepts/monitor-3d/style.css. Added for the live page: the workspace chips under
-   the top bar, the sentence over an empty scene, and the status line under the scene. They are rows
-   of the page, not overlays, so they can never cover the canvas. */
-:root {
-  --bg: #040b12; --panel: #07121b; --line: #28566b; --ink: #e8fcff; --text: #c3dde4; --muted: #86a7b6; --accent: #61e5f5; --needs: #ffcf5a;
-  --font: Consolas, monospace;
-  --ui: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
-}
+:root { --bg: #040b12; --panel: #07121b; --line: #28566b; --ink: #e8fcff; --text: #c3dde4; --muted: #86a7b6; --accent: #61e5f5; --needs: #ffcf5a; --font: Consolas, monospace; --ui: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
-body { margin: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text); font: 12px/1.45 var(--ui); }
-/* A panel may have its own ink (dark panels beside a light stage): --panel-ink and its four relatives.
-   The stage's values are kept under other names on <body>, because a variable cannot fall back on itself. */
-body { --stage-ink: var(--ink); --stage-text: var(--text); --stage-muted: var(--muted); --stage-line: var(--line); --stage-accent: var(--accent); }
-.bar, .scopes, .side, .view-buttons, .empty-scene, .find, .filter-panel, .asset-surface, .wy-toast, .demo-banner, .replay-bar {
-  --ink: var(--panel-ink, var(--stage-ink)); --text: var(--panel-text, var(--stage-text)); --muted: var(--panel-muted, var(--stage-muted));
-  --line: var(--panel-line, var(--stage-line)); --accent: var(--panel-accent, var(--stage-accent));
-  color: var(--text);
-}
+body { margin: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text); font: 12px/1.45 var(--ui); --stage-ink: var(--ink); --stage-text: var(--text); --stage-muted: var(--muted); --stage-line: var(--line); --stage-accent: var(--accent); }
+.bar, .scopes, .side, .view-buttons, .empty-scene, .find, .filter-panel, .asset-surface, .wy-toast, .demo-banner, .replay-bar { --ink: var(--panel-ink, var(--stage-ink)); --text: var(--panel-text, var(--stage-text)); --muted: var(--panel-muted, var(--stage-muted)); --line: var(--panel-line, var(--stage-line)); --accent: var(--panel-accent, var(--stage-accent)); color: var(--text); }
 h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
 ul { list-style: none; }
 [hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip { position: absolute; left: 8px; top: -60px; z-index: 30; padding: 6px 10px; background: var(--accent); color: var(--bg); }
 .skip:focus { top: 6px; }
-
 button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: var(--radius, 3px); min-height: 26px; padding: 2px 9px; cursor: pointer; }
 button:hover { border-color: var(--accent); color: var(--ink); }
 button[aria-pressed="true"], button.on { border-color: var(--accent); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* One row, whatever the look: the bar never wraps and its lines have fixed heights, so a look's lettering
-   cannot change the bar's height, and with it the size of the scene. The title gives way first. */
 .bar { position: relative; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px 18px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .brand { display: flex; flex-direction: column; flex: 1 1 0; margin-right: auto; min-width: 0; overflow-x: clip; }
-.brand strong { font: var(--title-style, normal) var(--title-weight, 600) var(--title-size, 14px)/16.8px var(--title-font, var(--ui)); letter-spacing: var(--title-spacing, 3px);
-  color: var(--title-color, var(--ink)); text-transform: var(--title-case, uppercase); text-shadow: var(--title-shadow, none); white-space: nowrap; }
+.brand strong { font: var(--title-style, normal) var(--title-weight, 600) var(--title-size, 14px)/16.8px var(--title-font, var(--ui)); letter-spacing: var(--title-spacing, 3px); color: var(--title-color, var(--ink)); text-transform: var(--title-case, uppercase); text-shadow: var(--title-shadow, none); white-space: nowrap; }
 .brand span { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .group { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .group-name { font-size: 11px; color: var(--muted); }
@@ -47,9 +24,6 @@ button:disabled { opacity: .5; cursor: default; }
 .seg button { border-radius: 0; margin-left: -1px; }
 .seg button:first-child { border-radius: var(--radius, 3px) 0 0 var(--radius, 3px); margin-left: 0; }
 .seg button:last-child { border-radius: 0 var(--radius, 3px) var(--radius, 3px) 0; }
-
-/* The look switcher: previous, the current look's name (it opens the list), next. Fixed widths, so a
-   long name or another font never moves the buttons beside it. */
 .look-switch { min-width: 0; }
 #look-prev, #look-next, #theme-prev, #theme-next { flex: none; width: 26px; padding: 2px 0; }
 #look-name, #theme-name { flex: 0 1 170px; width: 170px; min-width: 0; display: inline-flex; align-items: center; gap: 6px; text-align: left; white-space: nowrap; }
@@ -57,31 +31,24 @@ button:disabled { opacity: .5; cursor: default; }
 .look-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .look-tag { flex: none; padding: 0 5px; border: 1px dashed var(--muted); border-radius: 8px; font-size: 10px; line-height: 14px; color: var(--muted); white-space: nowrap; }
 .look-caret { flex: none; color: var(--muted); }
-/* Motion's two words stay on one line: were they to wrap, the bar would grow and the scene shrink. */
 #motion { flex: none; white-space: nowrap; }
-/* The list of looks lies over the page under the bar, so opening it never changes the size of the scene. */
-.look-panel { position: absolute; z-index: 25; top: 100%; right: 8px; width: min(600px, calc(100% - 16px)); max-height: min(72vh, 440px); overflow: auto; display: flex; flex-direction: column; gap: 8px;
-  padding: 8px 10px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius, 3px); box-shadow: 0 8px 22px #0006; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.look-panel, .settings-panel { position: absolute; z-index: 25; top: 100%; right: 8px; overflow: auto; display: flex; flex-direction: column; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius, 3px); box-shadow: 0 8px 22px #0006; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.look-panel { width: min(600px, calc(100% - 16px)); max-height: min(72vh, 440px); padding: 8px 10px 10px; }
 .look-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .look-group .group-name { flex: 0 0 100%; }
 .look-panel button { display: inline-flex; align-items: center; gap: 6px; }
 .look-panel button[data-stub], .look-panel button[data-missing] { border-style: dashed; color: var(--muted); }
-/* A theme's colours, beside its name in the list: its ground, its accent and three class colours. */
 .swatch { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: 2px; overflow: hidden; }
 .swatch span { width: 7px; height: 12px; }
-/* The gear in the top right corner, after Motion, and the settings it opens: over the page under the bar, as the lists of looks are. */
 #settings { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; padding: 0; }
 #settings svg { display: block; }
-.settings-panel { position: absolute; z-index: 25; top: 100%; right: 8px; width: min(400px, calc(100% - 16px)); max-height: calc(100vh - 56px); overflow: auto; display: flex; flex-direction: column; gap: 8px;
-  padding: 10px 12px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius, 3px); box-shadow: 0 8px 22px #0006; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.settings-panel { width: min(400px, calc(100% - 16px)); max-height: calc(100vh - 56px); padding: 10px 12px 12px; }
 .settings-panel > * { flex: none; }
-.settings-panel h2 { font: 600 12px/1.3 var(--head-font, var(--ui)); color: var(--ink); }
+.settings-panel h2, .filter-head h2, .side h2 { font: 600 12px/1.3 var(--head-font, var(--ui)); color: var(--ink); }
 .setting { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
 .setting .seg button, .setting > button { min-height: 24px; font-size: 11px; }
 .setting > button { flex: none; }
 .setting-all { flex-wrap: nowrap; padding-top: 8px; border-top: 1px solid var(--line); }
-/* The colour pickers of the theme shown, under "Edit colours": a group to a block, and in it a small swatch and its
-   name for each colour, three to a row. */
 .theme-colours, #theme-pickers { display: flex; flex-direction: column; gap: 8px; }
 .theme-colours { padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .colour-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; margin-top: 3px; }
@@ -94,11 +61,8 @@ button:disabled { opacity: .5; cursor: default; }
 #theme-file { margin-left: auto; }
 .theme-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-top: 6px; border-top: 1px solid var(--line); }
 .theme-problems { flex: 1 1 260px; font-size: 11px; color: var(--muted); }
-
-/* The workspace chips: a filter on what is shown. Many workspaces wrap to a second row and then scroll. */
 .scopes { flex: none; display: flex; align-items: center; gap: 4px 10px; padding: 3px 12px; border-bottom: 1px solid var(--line); background: var(--panel); min-width: 0; }
 .scopes .group-name { flex: none; }
-/* Exactly two rows of 24 px show (2 x 24 + the 4 px gap + 2 x 2 px padding), so a third row never peeks in half cut. */
 #chips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; max-height: 56px; overflow-y: auto; padding: 2px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; height: 24px; min-height: 0; padding: 1px 8px; font-size: 11px; }
 .chip:focus-visible { outline-offset: 0; }
@@ -106,60 +70,49 @@ button:disabled { opacity: .5; cursor: default; }
 .chip-count { flex: none; min-width: 18px; padding: 0 5px; border-radius: 8px; background: color-mix(in srgb, var(--line) 45%, transparent); color: var(--ink); text-align: center; font-variant-numeric: tabular-nums; }
 .chip-needs { flex: none; color: var(--needs); font-weight: 600; white-space: nowrap; }
 .chip-note { flex: none; color: var(--muted); font-style: italic; white-space: nowrap; }
-/* Remote host indicator (WSL, SSH, Container, etc.): shown beside the workspace chips only in remote windows. */
-.env-badge { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid var(--line); border-radius: 10px;
-  background: color-mix(in srgb, var(--line) 22%, var(--panel)); color: var(--muted); font-size: 10px; font-weight: 600; line-height: 18px; letter-spacing: .04em;
-  white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; cursor: default; user-select: none; }
-/* Scene filter button, contextual Pin toggle, and filter popover. */
+.env-badge { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--line) 22%, var(--panel)); color: var(--muted); font-size: 10px; font-weight: 600; line-height: 18px; letter-spacing: .04em; white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; cursor: default; user-select: none; }
 .scopes-actions { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .scopes-actions .pin-btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; min-height: 0; padding: 1px 8px; font-size: 11px; white-space: nowrap; flex: none; }
 .filter-toggle { flex: none; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .filter-toggle[data-filtered="true"] { border-color: var(--accent); color: var(--ink); }
-.filter-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 15px; padding: 0 4px; border-radius: 8px;
-  background: var(--accent); color: var(--bg); font-size: 10px; font-weight: 700; line-height: 15px; font-variant-numeric: tabular-nums; }
-.filter-panel { position: fixed; z-index: 30; top: 76px; right: 8px; width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 88px); overflow: auto;
-  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--panel); border: 1px solid var(--line);
-  border-radius: var(--radius, 3px); box-shadow: 0 8px 22px #0006; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.filter-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--bg); font-size: 10px; font-weight: 700; line-height: 15px; font-variant-numeric: tabular-nums; }
+.filter-panel { position: fixed; z-index: 30; top: 76px; right: 8px; width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 88px); overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius, 3px); box-shadow: 0 8px 22px #0006; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .filter-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.filter-head h2 { font: 600 12px/1.3 var(--head-font, var(--ui)); color: var(--ink); }
 .filter-reset { min-height: 22px; padding: 1px 8px; font-size: 11px; flex: none; }
 .filter-group { display: flex; flex-direction: column; gap: 4px; }
 .filter-group .seg button, .filter-providers button { min-height: 24px; font-size: 11px; padding: 1px 8px; }
 .filter-providers { display: flex; flex-wrap: wrap; gap: 4px; }
 .filter-sessions { display: flex; flex-direction: column; gap: 4px; max-height: 150px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .filter-session-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
-.filter-session-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left;
-  min-height: 24px; padding: 1px 7px; font-size: 11px; border-color: transparent; }
+.filter-session-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; min-height: 24px; padding: 1px 7px; font-size: 11px; border-color: transparent; }
 .filter-session-row .pin-btn { flex: none; min-height: 24px; padding: 1px 8px; font-size: 11px; }
-
 .work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(305px, 35vw, 520px); }
-.side { background: var(--panel); min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.side h2 { font: 600 12px/1.3 var(--head-font, var(--ui)); color: var(--ink); }
 .hint { font-size: 11px; color: var(--muted); }
-
 .stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
 canvas#scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 canvas#scene.pointing { cursor: pointer; }
 canvas#scene.dragging { cursor: grabbing; }
 canvas#scene:focus-visible { outline-offset: -3px; }
-/* The demo (demo-host.js): what an editor action would do, said over the scene; the banner that says it is a demo;
-   and, under an empty scene's sentence, the button that opens it. */
-.wy-toast { position: absolute; left: 50%; bottom: 14px; z-index: 20; transform: translateX(-50%); max-width: min(460px, calc(100% - 28px)); margin: 0; padding: 8px 14px;
-  border: 1px solid var(--accent); border-radius: var(--radius, 3px); background: color-mix(in srgb, var(--panel) 94%, transparent); color: var(--ink);
-  font: 12px/1.45 var(--ui); text-align: center; pointer-events: none; box-shadow: 0 8px 22px #0006; }
-.demo-banner { position: absolute; left: 8px; bottom: 8px; z-index: 15; max-width: calc(100% - 16px); margin: 0; padding: 3px 8px; border: 1px dashed var(--accent);
-  border-radius: var(--radius, 3px); background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--ink); font-size: 11px; pointer-events: none; }
+.wy-toast { position: absolute; left: 50%; bottom: 14px; z-index: 20; transform: translateX(-50%); max-width: min(460px, calc(100% - 28px)); margin: 0; padding: 8px 14px; border: 1px solid var(--accent); border-radius: var(--radius, 3px); background: color-mix(in srgb, var(--panel) 94%, transparent); color: var(--ink); font: 12px/1.45 var(--ui); text-align: center; pointer-events: none; box-shadow: 0 8px 22px #0006; }
+.demo-banner { position: absolute; left: 8px; bottom: 8px; z-index: 15; max-width: calc(100% - 16px); margin: 0; padding: 3px 8px; border: 1px dashed var(--accent); border-radius: var(--radius, 3px); background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--ink); font-size: 11px; pointer-events: none; }
 .demo-offer { position: absolute; left: 50%; top: calc(42% + 28px); transform: translateX(-50%); }
-/* A replay (replay-host.js): what it is, and the bar that steps through it, along the scene's foot. */
-.replay-bar { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 15; padding: 4px 8px; border: 1px dashed var(--accent); border-radius: var(--radius, 3px);
-  background: color-mix(in srgb, var(--panel) 92%, transparent); color: var(--ink); font-size: 11px; }
+.replay-bar { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 15; padding: 4px 8px; border: 1px dashed var(--accent); border-radius: var(--radius, 3px); background: color-mix(in srgb, var(--panel) 92%, transparent); color: var(--ink); font-size: 11px; }
 .replay-note { margin: 0 0 4px; }
-.replay-controls { display: flex; align-items: center; gap: 8px; }
+.replay-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 .replay-controls input[type=range] { flex: 1; min-width: 60px; accent-color: var(--accent); }
 .replay-controls output { white-space: nowrap; font-variant-numeric: tabular-nums; }
-/* Find a node by name (Ctrl+F or /): over the scene's top left corner, so opening it never changes the scene's size. */
-.find { position: absolute; z-index: 20; top: 8px; left: 8px; width: min(360px, calc(100% - 16px)); padding: 6px; background: var(--panel);
-  border: 1px solid var(--line); border-radius: var(--radius, 3px); box-shadow: 0 8px 22px #0006; }
+.replay-controls button { flex: none; min-height: 22px; padding: 1px 7px; font-size: 11px; }
+.replay-scrubber { flex: 1 1 180px; min-width: 80px; display: flex; flex-direction: column; gap: 2px; }
+.replay-scrubber input[type=range] { width: 100%; min-width: 60px; margin: 0; accent-color: var(--accent); }
+.replay-markers { position: relative; width: 100%; height: 12px; }
+.replay-markers:empty { display: none; }
+.replay-markers .replay-marker { position: absolute; top: 1px; transform: translateX(-50%); width: 8px; min-width: 8px; height: 10px; min-height: 10px; padding: 0; border: 1px solid var(--bg); border-radius: 2px; background: var(--accent); color: var(--ink); }
+.replay-markers .replay-marker:hover, .replay-markers .replay-marker[aria-pressed="true"] { top: 0; height: 12px; min-height: 12px; border-color: var(--ink); box-shadow: none; z-index: 2; }
+.replay-markers .replay-marker-failed { background: #e05d6f; }
+.replay-markers .replay-marker-wait { background: var(--needs, #ffcf5a); }
+.replay-markers .replay-marker-clash { background: #f28b50; }
+.replay-markers .replay-marker-subagent { background: var(--accent, #61e5f5); }
+.find { position: absolute; z-index: 20; top: 8px; left: 8px; width: min(360px, calc(100% - 16px)); padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius, 3px); box-shadow: 0 8px 22px #0006; }
 .find input { box-sizing: border-box; width: 100%; padding: 4px 6px; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius, 3px); }
 .find input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 #find-list { max-height: 240px; overflow: auto; margin-top: 4px; }
@@ -168,20 +121,13 @@ canvas#scene:focus-visible { outline-offset: -3px; }
 #find-list li.none { cursor: default; color: var(--muted); }
 .view-buttons { position: absolute; top: 8px; right: 8px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: calc(100% - 16px); }
 .view-buttons button { background: color-mix(in srgb, var(--panel) 88%, transparent); font-size: 11px; min-height: 24px; padding: 1px 7px; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* One sentence over the empty floors when nothing is live. It never takes a click. */
-.empty-scene { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); max-width: calc(100% - 32px); padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--radius, 3px);
-  background: color-mix(in srgb, var(--panel) 90%, transparent); color: var(--ink); font-size: 13px; text-align: center; pointer-events: none; }
-
-/* The status line: hub, counts and collector, as text. */
-
-/* Two parts that scroll on their own, so the top of the legend is always in view. */
-.side { border-left: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
+.empty-scene { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); max-width: calc(100% - 32px); padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--radius, 3px); background: color-mix(in srgb, var(--panel) 90%, transparent); color: var(--ink); font-size: 13px; text-align: center; pointer-events: none; }
+.side { background: var(--panel); min-height: 0; border-left: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 #inspector { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 12px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .insp-head { display: flex; align-items: center; gap: 10px; }
 .insp-head canvas { flex: none; }
 .insp-class { font-size: 11px; color: var(--muted); }
 .insp-head h2 { font-size: 14px; overflow-wrap: anywhere; }
-/* The small spaced headings may have a font of their own (--label-font): small monospace under serif headings. */
 .side h3 { margin: 12px 0 4px; font: 600 11px/1.3 var(--label-font, var(--head-font, var(--ui))); color: var(--muted); text-transform: var(--label-case, uppercase); letter-spacing: var(--label-spacing, .6px); }
 .activity-session, .activity-operation { margin-top: 10px; min-width: 0; }
 .activity-controls { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -191,20 +137,17 @@ canvas#scene:focus-visible { outline-offset: -3px; }
 .file-edit-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
 .file-edit-heading h4 { margin: 0; font: 600 12px/1.4 var(--ui); }
 .file-edit-heading time { font-size: 11px; }
-/* Times. What is happening now is in the accent colour, after a dot that breathes while motion is allowed. */
 time.stamp { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 time.stamp[data-live] { color: var(--accent); font-weight: 600; }
 time.stamp[data-live]::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
 @media (prefers-reduced-motion: no-preference) { time.stamp[data-live]::before { animation: stamp-live 1.6s ease-in-out infinite; } }
 @keyframes stamp-live { 50% { opacity: .3; } }
 .insp-when, .activity-when { margin: 2px 0 0; }
-/* A card's time on the line of its first label, at the right: the first field's label and text become the card's cells. */
 .activity-card.stamped { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; }
 .activity-card.stamped > time.stamp { grid-column: 2; grid-row: 1; text-align: right; }
 .activity-card.stamped > .activity-field:first-of-type { display: contents; }
 .activity-card.stamped > .activity-field:first-of-type > h4 { grid-column: 1; grid-row: 1; }
-.activity-card.stamped > .activity-field:first-of-type > :not(h4),
-.activity-card.stamped > .activity-field ~ .activity-field { grid-column: 1 / -1; }
+.activity-card.stamped > .activity-field:first-of-type > :not(h4), .activity-card.stamped > .activity-field ~ .activity-field { grid-column: 1 / -1; }
 .activity-context { color: var(--muted); overflow-wrap: anywhere; }
 .activity-outcome { color: var(--needs); margin: 3px 0; }
 .activity-field { margin-top: 8px; }
@@ -220,20 +163,16 @@ pre.activity-text { padding: 5px 7px; background: color-mix(in srgb, var(--panel
 .activity-result:last-child { border-bottom: 0; }
 .activity-url { color: var(--accent); user-select: text; }
 .empty { color: var(--muted); }
-/* Thinking: a selected session's own, as text. Its height is bounded and it scrolls on its own, so a long list
-   never pushes the legend off the panel or squeezes the inspector shut. A thought keeps its line breaks. */
-#thinking { flex: none; max-height: 34%; overflow: auto; border-top: 1px solid var(--line); padding: 7px 12px 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#thinking, #legend { flex: none; overflow: auto; border-top: 1px solid var(--line); padding: 7px 12px 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#thinking { max-height: 34%; }
 #thinking summary { cursor: pointer; font: 600 12px/1.3 var(--ui); color: var(--ink); }
 #thinking .hint { margin-top: 4px; }
 .thoughts { margin: 0; padding: 0; list-style: none; }
 .thoughts li { margin-top: 7px; padding-left: 8px; border-left: 2px solid var(--line); }
 .thoughts time { display: block; font: 10px/1.4 var(--font); color: var(--muted); }
 .thought-text { font-size: 11px; line-height: 1.5; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
-/* Give the call readout and thinking room above the legend. */
-#inspector:has(.activity-session, .activity-operation) ~ #legend,
-#thinking:not([hidden]) ~ #legend { max-height: 22%; }
-
-#legend { flex: none; max-height: 46%; overflow: auto; border-top: 1px solid var(--line); padding: 7px 12px 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#inspector:has(.activity-session, .activity-operation) ~ #legend, #thinking:not([hidden]) ~ #legend { max-height: 22%; }
+#legend { max-height: 46%; }
 #legend h3 { margin-top: 7px; }
 #legend summary { cursor: pointer; font: 600 12px/1.3 var(--head-font, var(--ui)); color: var(--ink); }
 .legend-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; }
@@ -242,21 +181,17 @@ pre.activity-text { padding: 5px 7px; background: color-mix(in srgb, var(--panel
 .legend-item span { min-width: 0; overflow-wrap: anywhere; }
 .legend-item i { font-style: normal; color: var(--muted); }
 .legend-wide { grid-template-columns: 1fr; }
-
 @media (max-width: 1100px) {
   .work { grid-template-columns: minmax(0, 1fr) clamp(244px, 33vw, 365px); }
   .brand span { display: none; }
 }
-/* A narrow tab: the monitor beside an editor, which is where a file opened from the scene goes. The scene keeps the
-   whole width; the inspector goes under it; the legend, which is reference and not live, waits for a wider tab. */
 @media (max-width: 640px) {
   .work { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 32%); }
   .work:has(#inspector .activity-session) { grid-template-rows: minmax(0, 1fr) minmax(0, 48%); }
   .side { border-left: 0; border-top: 1px solid var(--line); }
-  #legend { display: none; }
+  #legend, .bar .group > .group-name { display: none; }
   .bar { gap: 4px 10px; padding: 4px 8px; }
   .bar .group { gap: 4px; }
-  .bar .group > .group-name { display: none; }
   #look-prev, #look-next, #theme-prev, #theme-next { width: 22px; }
   #look-name { flex-basis: 138px; width: 138px; }
   #theme-name { flex-basis: 122px; width: 122px; }
@@ -264,72 +199,18 @@ pre.activity-text { padding: 5px 7px; background: color-mix(in srgb, var(--panel
   .scopes { padding: 3px 8px; }
 }
 @media (forced-colors: active) { canvas#scene { forced-color-adjust: none; } button { border: 1px solid ButtonText; } }
-
-/* Replay timeline markers, prev/next controls, and redacted export button (replay-host.js) */
-.replay-controls { flex-wrap: wrap; gap: 6px 8px; }
-.replay-controls button { flex: none; min-height: 22px; padding: 1px 7px; font-size: 11px; }
-.replay-scrubber { flex: 1 1 180px; min-width: 80px; display: flex; flex-direction: column; gap: 2px; }
-.replay-scrubber input[type=range] { width: 100%; min-width: 60px; margin: 0; accent-color: var(--accent); }
-.replay-markers { position: relative; width: 100%; height: 12px; }
-.replay-markers:empty { display: none; }
-.replay-markers .replay-marker {
-  position: absolute; top: 1px; transform: translateX(-50%);
-  width: 8px; min-width: 8px; height: 10px; min-height: 10px; padding: 0;
-  border: 1px solid var(--bg); border-radius: 2px;
-  background: var(--accent); color: var(--ink);
-}
-.replay-markers .replay-marker:hover,
-.replay-markers .replay-marker[aria-pressed="true"] {
-  top: 0; height: 12px; min-height: 12px; border-color: var(--ink); box-shadow: none; z-index: 2;
-}
-.replay-markers .replay-marker-failed { background: #e05d6f; }
-.replay-markers .replay-marker-wait { background: var(--needs, #ffcf5a); }
-.replay-markers .replay-marker-clash { background: #f28b50; }
-.replay-markers .replay-marker-subagent { background: var(--accent, #61e5f5); }
-
-/* On-asset 3D inspection surface (loaded only on double-click during zoom-in). */
-.asset-surface {
-  position: absolute; z-index: 22;
-  width: min(460px, calc(100% - 20px)); max-height: min(68%, 430px);
-  display: flex; flex-direction: column;
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
-  backdrop-filter: blur(8px);
-  border: 1px solid color-mix(in srgb, var(--asset-accent, var(--accent)) 65%, var(--line));
-  border-top: 3px solid var(--asset-accent, var(--accent));
-  border-radius: var(--radius, 4px);
-  box-shadow: 0 12px 32px #0008, 0 0 0 1px color-mix(in srgb, var(--asset-color, var(--accent)) 22%, transparent);
-  overflow: hidden;
-}
-.asset-surface-head {
-  flex: none; display: flex; align-items: flex-start; gap: 8px;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--panel) 96%, var(--ink));
-}
+.asset-surface { position: absolute; z-index: 22; width: min(460px, calc(100% - 20px)); max-height: min(68%, 430px); display: flex; flex-direction: column; background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(8px); border: 1px solid color-mix(in srgb, var(--asset-accent, var(--accent)) 65%, var(--line)); border-top: 3px solid var(--asset-accent, var(--accent)); border-radius: var(--radius, 4px); box-shadow: 0 12px 32px #0008, 0 0 0 1px color-mix(in srgb, var(--asset-color, var(--accent)) 22%, transparent); overflow: hidden; }
+.asset-surface-head { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 96%, var(--ink)); }
 .asset-surface-head > canvas { flex: none; margin-top: 1px; }
 .asset-surface-title { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .asset-surface-name-row { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.asset-surface-name-row h3 {
-  margin: 0; font: 600 13px/1.3 var(--head-font, var(--ui)); color: var(--ink);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.asset-surface-name-row h3 { margin: 0; font: 600 13px/1.3 var(--head-font, var(--ui)); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asset-surface-pills { display: flex; flex-wrap: wrap; gap: 4px; }
-.asset-pill {
-  display: inline-flex; align-items: center; max-width: 210px;
-  padding: 1px 6px; border-radius: 9px; font-size: 10px; line-height: 1.35;
-  color: var(--ink);
-  border: 1px solid color-mix(in srgb, var(--pill-color, var(--line)) 65%, var(--line));
-  background: color-mix(in srgb, var(--pill-color, var(--line)) 18%, var(--panel));
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.asset-pill { display: inline-flex; align-items: center; max-width: 210px; padding: 1px 6px; border-radius: 9px; font-size: 10px; line-height: 1.35; color: var(--ink); border: 1px solid color-mix(in srgb, var(--pill-color, var(--line)) 65%, var(--line)); background: color-mix(in srgb, var(--pill-color, var(--line)) 18%, var(--panel)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asset-pill-folder { font-family: var(--font); }
 .asset-surface-actions { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .asset-surface-btn { min-height: 22px; padding: 1px 8px; font-size: 11px; line-height: 1.3; }
-.asset-surface-body {
-  flex: 1 1 auto; min-height: 0; overflow: auto;
-  padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px;
-  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
-}
+.asset-surface-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .asset-surface-body pre.activity-text { max-height: 240px; overflow: auto; font-size: 11px; line-height: 1.45; border: 1px solid var(--line); border-radius: var(--radius, 3px); }
 .asset-loading { margin: 4px 0; color: var(--accent); font-size: 11px; }
 .asset-step-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--muted); }
@@ -337,11 +218,7 @@ pre.activity-text { padding: 5px 7px; background: color-mix(in srgb, var(--panel
 .asset-step-nav { display: inline-flex; align-items: center; gap: 4px; }
 .asset-step-count { font-size: 10px; font-variant-numeric: tabular-nums; padding: 0 3px; color: var(--muted); }
 .asset-ports { display: flex; flex-wrap: wrap; gap: 4px; }
-.asset-port {
-  padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--radius, 3px);
-  font: 10px/1.4 var(--font); color: var(--text);
-  background: color-mix(in srgb, var(--panel) 88%, var(--ink));
-}
+.asset-port { padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--radius, 3px); font: 10px/1.4 var(--font); color: var(--text); background: color-mix(in srgb, var(--panel) 88%, var(--ink)); }
 .asset-port.open { border-color: var(--accent); color: var(--ink); }
 .asset-port.failed { border-color: #cb5261; color: #cb5261; }
 .asset-access-list { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; }
@@ -354,11 +231,7 @@ pre.activity-text { padding: 5px 7px; background: color-mix(in srgb, var(--panel
 .asset-access-tool { flex: 1 1 auto; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asset-stack-list { display: flex; flex-wrap: wrap; gap: 4px; }
 .asset-drawer-list { display: flex; flex-direction: column; gap: 4px; }
-.asset-drawer-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  width: 100%; min-height: 26px; padding: 3px 8px; text-align: left; font-size: 11px;
-  background: color-mix(in srgb, var(--panel) 88%, var(--ink));
-}
+.asset-drawer-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 26px; padding: 3px 8px; text-align: left; font-size: 11px; background: color-mix(in srgb, var(--panel) 88%, var(--ink)); }
 .asset-drawer-row.edited { border-left: 3px solid #f28e2b; }
 .asset-drawer-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-family: var(--font); }
 .asset-drawer-meta { flex: none; font-size: 10px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
