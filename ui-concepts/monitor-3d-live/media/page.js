@@ -182,6 +182,7 @@
 
   /* ---------- the one way in: the host's records ---------- */
 
+  let pendingProjection = false;
   feed.onSnapshot = (text, scope, record) => {
     let next;
     try { next = M.load(text); } catch (error) { model.counts.rejected++; view.dataChanged(); return; }
@@ -191,6 +192,7 @@
     if (changed && isAssetSurfaceOpen()) closeAssetSurface({ zoomOut: false });
     // The "needs you" memory is kept: a reconnect's snapshot must not announce every agent that was already waiting.
     model = next; state.scope = scope; state.snapshots++; state.memo = {};
+    pendingProjection = false;   // the snapshot supersedes earlier records in this message
     shownModel = buildShownModel();
     view.setModel(shownModel);
     // A snapshot of the scope already shown keeps the camera, and the isolated session while it stands (by its key:
@@ -228,14 +230,18 @@
   feed.subscribe((event, scope) => {
     if (!state.snapshots || scope !== state.scope) return;        // an event belongs to the model of its scope
     try { model.apply(event); } catch (error) { model.counts.rejected++; }
-    syncShownModel();
-    keepIsolated();
-    followNew();
-    view.dataChanged();
+    pendingProjection = true;
   });
   feed.onDrop = (key, why, scope) => {
     if (!state.snapshots || scope !== state.scope) return;
     model.drop(key);
+    pendingProjection = true;
+  };
+  // No frame or user input can interleave with these synchronous records.
+  // Preserve all model transitions, but lay out drawers and fit the camera once.
+  feed.onRecordsEnd = () => {
+    if (!pendingProjection) return;
+    pendingProjection = false;
     syncShownModel();
     keepIsolated();
     followNew();

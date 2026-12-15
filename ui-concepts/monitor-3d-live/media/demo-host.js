@@ -53,8 +53,8 @@
   }
   /** Rebuild the story as it stood at second `to`: one snapshot, as a hub sends when a tab opens. */
   function rebuild(to) {
-    const model = M.create();
-    world = M.create();
+    const model = M.create({ trackView: false });
+    world = M.create({ trackView: false });
     seq = 0; cursor = 0; dropCursor = 0;
     for (; cursor < S.timeline.length && S.timeline[cursor].at <= to; cursor++) {
       const e = stamp(S.timeline[cursor]);
@@ -408,7 +408,7 @@
   }
   /** A chip was chosen in the sandbox: the same events again, those of that window alone. */
   function simSnapshot() {
-    const model = M.create();
+    const model = M.create({ trackView: false });
     for (const e of simLog) if (shown(e.ws)) { try { model.apply(e); } catch (error) { /* an event the model refuses is left out, as in the page */ } }
     snapshot(model);
     workspaces();
@@ -434,7 +434,7 @@
     clearTimeout(timer);
     if (simFeed) simFeed.pause();
     press('isolate', false); press('spread', false);
-    world = M.create(); simLog = []; simCount = 0; scope = 'all';
+    world = M.create({ trackView: false }); simLog = []; simCount = 0; scope = 'all';
     simFeed = window.MonitorFeed.create(Object.assign({ speed }, simOptions));
     simFeed.subscribe(e => deliver(decorate(e)));
     snapshot(world); workspaces();

@@ -79,10 +79,11 @@
     if (!sourceModel) return sourceModel;
     const f = normalizeFilters(rawFilters);
     const pinnedList = normalizePinned(rawPinned);
+    const filtered = f.status !== 'all' || f.providers.length > 0 || f.collapseSubagents;
+    if (!filtered && !pinnedList.length) return sourceModel;
     const pinnedSet = new Set(pinnedList);
-    const filtered = activeFilterCount(f) > 0;
     const rawSessions = [...sourceModel.sessions.values()].sort((a, b) => a.col - b.col);
-    const ordered = rawSessions.slice().sort((a, b) => {
+    const ordered = !pinnedList.length ? rawSessions : rawSessions.slice().sort((a, b) => {
       const pa = pinnedSet.has(a.key) ? 0 : 1, pb = pinnedSet.has(b.key) ? 0 : 1;
       return (pa - pb) || (a.col - b.col);
     });
@@ -367,9 +368,9 @@
       const nextSlots = new Array(L.SLOTS).fill(null);
       nextSlots[L.STACK_SLOT] = cell.slots[L.STACK_SLOT] || null;
       const placeAt = (node, slot) => {
-        const clone = node.drawer ? node : { ...node, folded: false, slot };
-        clone.slot = slot;
-        clone.folded = false;
+        // Keep the source identity (and its cached geometry) for unchanged slots.
+        const clone = node.drawer || (!node.folded && node.slot === slot) ? node : { ...node, folded: false, slot };
+        if (node.drawer) node.slot = slot;
         out.nodes.set(clone.id, clone);
         while (nextSlots.length <= slot) nextSlots.push(null);
         nextSlots[slot] = clone.id;

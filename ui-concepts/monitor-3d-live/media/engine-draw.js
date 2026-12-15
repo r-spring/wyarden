@@ -26,7 +26,10 @@
      * without drawing the whole scene again for every display frame.
      */
     draw(reasons) {
-      const layers = this.motion ? this.motionLayers() : (this.layers = null);
+      // Only travelling dots need two full-resolution surfaces. A long-open
+      // call stays visible on the main canvas after its pulse finishes.
+      const layers = this.motion && this.needsMotionLayers() ? this.motionLayers() : null;
+      if (!layers && this.layers) this.releaseMotionLayers();
       if (!layers) return this.drawScene(reasons);
       if (layers.fresh && reasons && reasons.size === 1 && reasons.has('motion')) return this.drawDots(reasons, layers);
       const main = this.ctx, under = layers.under, over = layers.over;
@@ -44,9 +47,20 @@
       main.setTransform(1, 0, 0, 1, 0, 0); main.globalAlpha = 1;
       main.drawImage(over.canvas, 0, 0);
       layers.dots = dots; layers.fresh = true;
+      if (!this.pulses.size) this.releaseMotionLayers();
       if (this.onFrame) this.onFrame(this.stats, reasons || new Set());
     }
-    /** The two layers of motion, the canvas's size, made once while motion is on. Null where a canvas cannot be made: then every frame draws the scene. */
+    needsMotionLayers() {
+      if (this.pulses.size) return true;  // includes the final frame that erases the last dot
+      for (const id of this.model.links.keys()) if (!this.seenLinks.has(id)) return true;
+      return false;
+    }
+    releaseMotionLayers() {
+      this.layers.under.canvas.width = 0;
+      this.layers.over.canvas.width = 0;
+      this.layers = null;
+    }
+    /** Full-size motion layers, reused while dots travel. Without a backing canvas every frame draws the scene. */
     motionLayers() {
       const cw = this.canvas.width, ch = this.canvas.height;
       let L = this.layers;
@@ -92,6 +106,7 @@
       let moving = false;
       for (const [id, at] of this.pulses) { if (now - at < GLOW_MS) moving = true; else this.pulses.delete(id); }
       if (moving) this.redraw.request('motion');
+      else this.releaseMotionLayers();
       this.stats = Object.assign({}, this.stats, { frames: this.redraw.frames, ms: this.redraw.now() - started });
       if (this.onFrame) this.onFrame(this.stats, reasons);
     }
@@ -376,9 +391,15 @@
         }
         return error;
       };
-      const hasStaticWork = pal.ground !== undefined || typeof look.backdrop === 'function';
+      // A solid or a gradient takes one fill. Reserve a full-size bitmap for
+      // actual backdrop geometry, and release it on switching to a simple look.
+      const hasStaticWork = kept && kept.ops.length > 0;
       const env = hasStaticWork ? layerEnv() : null;
       if (!env) {
+        if (this.backdropLayer) {
+          this.backdropLayer.canvas.width = 0;
+          this.backdropLayer = null;
+        }
         this.groundError = paintDirect(ctx);
         return;
       }

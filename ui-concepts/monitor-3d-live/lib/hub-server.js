@@ -206,8 +206,10 @@ function startHub(options = {}) {
         // A snapshot is the whole picture: records still waiting to go out are part of it already.
         if (first && first.ctl === 'snapshot') conn.pending = p.filter(m => m.type !== 'records');
         const last = conn.pending[conn.pending.length - 1];
-        if (last && last.type === 'records' && last.scope === message.scope) last.records = last.records.concat(message.records);
-        else conn.pending.push({ type: 'records', scope: message.scope, records: message.records.slice() });
+        if (last && last.type === 'records' && last.scope === message.scope) {
+          // The queue owns its array. Grow it in place instead of copying the whole burst on each event.
+          for (const record of message.records) last.records.push(record);
+        } else conn.pending.push({ type: 'records', scope: message.scope, records: message.records.slice() });
       } else if (message.type === 'workspaces') {
         conn.pending = p.filter(m => m.type !== 'workspaces');
         conn.pending.push(message);

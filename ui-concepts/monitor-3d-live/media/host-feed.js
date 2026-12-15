@@ -10,6 +10,7 @@
  *     feed.subscribe((event, scope) => {});          // every record that has `ev`, in order
  *     feed.onSnapshot = (state, scope, record) => {}; // {ctl: "snapshot"}: state is model.serialize() text
  *     feed.onDrop = (key, why, scope) => {};          // {ctl: "drop"}
+ *     feed.onRecordsEnd = scope => {};               // one refresh after a whole message
  *     feed.onWorkspaces = message => {};              // {type: "workspaces"}
  *     feed.onHub = message => {};                     // {type: "hub"}
  *     feed.onKind = kind => {};                       // {type: "look", kind}: the editor's 'dark' or 'light'
@@ -44,6 +45,8 @@
       onSnapshot: null,
       /** @type {((key: string, why: any, scope: string) => void) | null} */
       onDrop: null,
+      /** @type {((scope: string) => void) | null} */
+      onRecordsEnd: null,
       /** @type {((message: any) => void) | null} */
       onWorkspaces: null,
       /** @type {((message: any) => void) | null} */
@@ -107,6 +110,7 @@
         if (!Array.isArray(m.records)) { feed.ignored++; return; }
         const scope = typeof m.scope === 'string' ? m.scope : '';
         for (const r of m.records) record(r, scope);
+        call(feed.onRecordsEnd, [scope]);
       } else if (m.type === 'workspaces') {
         if (Array.isArray(m.list)) call(feed.onWorkspaces, [m]); else feed.ignored++;
       } else if (m.type === 'hub') {

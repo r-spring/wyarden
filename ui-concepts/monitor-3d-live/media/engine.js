@@ -81,10 +81,14 @@
         const reasons = this.reasons;
         this.reasons = new Set();
         if (!reasons.size) return;
-        if (reasons.has('data') || reasons.has('decay')) this.lastData = this.now();
+        const data = reasons.has('data') || reasons.has('decay');
+        if (data) this.lastData = this.now();
         this.frames++;
         for (const r of reasons) this.byReason[r] = (this.byReason[r] || 0) + 1;
         this.drawFn(reasons);
+        // Leave room for input on busy scenes. Slow frames back off to the old
+        // 100 ms interval, while input still bypasses this timer altogether.
+        if (data) this.gap = Math.max(DATA_GAP, Math.min(100, 2 * (this.now() - this.lastData)));
       });
     }
   }
@@ -157,7 +161,10 @@
     dataChanged() { this.redraw.request('data'); }
     setSize(width, height, ratio) {
       this.width = Math.max(1, width); this.height = Math.max(1, height); this.ratio = ratio || 1;
-      this.canvas.width = Math.round(this.width * this.ratio); this.canvas.height = Math.round(this.height * this.ratio);
+      // Even assigning the same dimensions clears and reallocates the backing store.
+      const cw = Math.round(this.width * this.ratio), ch = Math.round(this.height * this.ratio);
+      if (this.canvas.width !== cw) this.canvas.width = cw;
+      if (this.canvas.height !== ch) this.canvas.height = ch;
       this.redraw.request('size');
     }
     resize() { const r = this.canvas.getBoundingClientRect(); this.setSize(r.width, r.height, Math.min(root.devicePixelRatio || 1, 3)); }

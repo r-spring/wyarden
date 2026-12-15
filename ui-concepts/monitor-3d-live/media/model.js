@@ -63,6 +63,8 @@
 
   const fail = message => { throw new Error('monitor model: ' + message); };
   const short = id => (id.length > 8 ? id.slice(0, 6) : id);
+  const resourceOrder = (a, b) => (b.last - a.last) || ((b.lastSeq || 0) - (a.lastSeq || 0)) ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const linkId = (session, call, resource) => JSON.stringify(resource === undefined ? [session, call] : [session, call, resource]);
 
   function validate(e) {
@@ -119,8 +121,33 @@
     return { kind: 'context', key: 'MCP resource / ' + (e.server || '?'), member: e.scheme ? e.scheme + ':' : '' };
   }
 
+  // An in-workspace file has exactly one member, its basename. Its counts and
+  // last access are identical to the file's. In snapshot-only models expose that
+  // table on demand rather than keeping a second record and Map per file.
+  /** @returns {[string, object]} */
+  function fileMember(n) {
+    return [n.short, { reads: n.reads, writes: n.writes, searches: n.searches, unknowns: n.unknowns, last: n.last }];
+  }
+  class SnapshotFile {
+    constructor(id, col, group, short) {
+      this.id = id; this.cls = 'resource'; this.col = col; this.kind = 'file';
+      this.group = group; this.label = group;
+      this.more = 0; this.reads = 0; this.writes = 0; this.searches = 0; this.unknowns = 0; this.touches = 0;
+      this.file = true; this.short = short;
+    }
+    get members() { return new Map([fileMember(this)]); }
+    toJSON() {
+      // Preserve the v1 wire shape and key order, including optional node fields.
+      const { id, cls, col, kind, group, label } = this;
+      return Object.assign({ id, cls, col, kind, group, label, members: { $map: [fileMember(this)] } }, this);
+    }
+  }
+
   class Model {
-    constructor() {
+    constructor({ trackView = true } = {}) {
+      // Only a renderer drains takeChanges/takeClosed. The hub and replay builder
+      // keep snapshots, so pending repaint IDs there would outlive their sessions.
+      this.trackView = trackView;
       /** @type {Map<string, any>} */
       this.nodes = new Map();       // id -> node
       /** @type {Map<string, { col: number, floor: string, slots: Array<string | null>, folded: string[], dropped: number }>} */
@@ -151,6 +178,7 @@
 
     /* ---------- cells, slots and stacks ---------- */
 
+    markChanged(id) { if (this.trackView) this.changed.add(id); }
     cell(col, floor) {
       const key = col + '|' + floor;
       let cell = this.cells.get(key);
@@ -162,7 +190,7 @@
       const id = this.stackId(cell.col, cell.floor), count = cell.folded.length + cell.dropped;
       let stack = this.nodes.get(id);
       if (!count) {
-        if (stack) { this.nodes.delete(id); cell.slots[L.STACK_SLOT] = null; this.structure = true; this.changed.add(id); }
+        if (stack) { this.nodes.delete(id); cell.slots[L.STACK_SLOT] = null; this.structure = true; this.markChanged(id); }
         return;
       }
       if (!stack) {
@@ -173,7 +201,7 @@
       let open = 0;
       for (const fid of cell.folded) open += this.nodes.get(fid).open;
       if (stack.count !== count || stack.open !== open) {
-        stack.count = count; stack.open = open; stack.label = '+' + count; stack.status = open ? 'working' : 'rest'; this.changed.add(id);
+        stack.count = count; stack.open = open; stack.label = '+' + count; stack.status = open ? 'working' : 'rest'; this.markChanged(id);
       }
     }
     isIdle(n) { return n.cls !== 'agent' && n.cls !== 'stack' && n.open === 0 && n.status !== 'working' && n.status !== 'needs'; }
@@ -198,7 +226,7 @@
       node.floor = L.FLOOR_OF[node.cls]; node.folded = false; node.open = node.open || 0;
       node.status = node.status || 'rest'; node.first = node.last = this.now;
       const cell = this.cell(node.col, node.floor);
-      this.nodes.set(node.id, node); this.structure = true; this.changed.add(node.id);
+      this.nodes.set(node.id, node); this.structure = true; this.markChanged(node.id);
       const free = L.slotsFor(node.cls).find(slot => cell.slots[slot] == null);
       if (free !== undefined) { node.slot = free; cell.slots[free] = node.id; return node; }
       if (node.cls === 'agent') fail('column ' + node.col + ' has an agent already');
@@ -216,7 +244,7 @@
     fold(node) {
       const cell = this.cell(node.col, node.floor);
       cell.slots[node.slot] = null; node.slot = -1; node.folded = true; cell.folded.push(node.id);
-      this.trimStack(cell); this.syncStack(cell); this.structure = true; this.changed.add(node.id);
+      this.trimStack(cell); this.syncStack(cell); this.structure = true; this.markChanged(node.id);
     }
     trimStack(cell) {
       while (cell.folded.length > Math.max(0, STACK_CAP - (cell.slots.length - L.SLOTS))) {
@@ -249,10 +277,10 @@
       cell.folded.splice(cell.folded.indexOf(node.id), 1);
       if (victim) this.fold(victim);
       node.folded = false; node.slot = slot; cell.slots[slot] = node.id;
-      this.syncStack(cell); this.structure = true; this.changed.add(node.id);
+      this.syncStack(cell); this.structure = true; this.markChanged(node.id);
     }
     forget(node) {
-      this.nodes.delete(node.id); this.changed.add(node.id); this.structure = true;
+      this.nodes.delete(node.id); this.markChanged(node.id); this.structure = true;
       const s = node.owner && this.sessions.get(node.owner);
       if (s) s.nodes.delete(node.id);
       for (const [id, link] of this.links) if (link.from === node.id || link.to === node.id) this.links.delete(id);
@@ -269,10 +297,10 @@
       const n = this.nodes.get(id);
       return !n ? null : n.folded ? this.stackId(n.col, n.floor) : id;
     }
-    touch(node) { node.last = this.now; this.changed.add(node.id); }
+    touch(node) { node.last = this.now; this.markChanged(node.id); }
     setStatus(node, status, e) {
       if (node.status !== status) { node.status = status; node.since = e.t; node.grade = e.grade; }
-      this.changed.add(node.id);
+      this.markChanged(node.id);
     }
 
     /* ---------- sessions ---------- */
@@ -382,47 +410,46 @@
     /**
      * Order standing resources in a cell by recency of activity (newest at slot 0), keeping the stack slot fixed.
      * @param {{ col: number, floor: string, slots: Array<string | null>, folded: string[], dropped: number } | undefined} cell
+     * @param {any} [recent] the resource just touched, normally the newest
      */
-    reorderResources(cell) {
+    reorderResources(cell, recent) {
       if (!cell || cell.floor !== 'resource') return;
-      /** @type {string[]} */
-      const ids = [];
+      // Most touches just move a single item to the front. Resolve each ID
+      // once. Keep the full sort for backdated events, older snapshots and Tidy.
+      const nodes = recent ? [recent] : [];
+      let ordered = true;
       for (let i = 0; i < cell.slots.length; i++) {
         if (i === L.STACK_SLOT) continue;
         const id = cell.slots[i];
-        if (id != null && this.nodes.has(id)) ids.push(id);
+        if (id == null || id === recent?.id) continue;
+        const node = this.nodes.get(id);
+        if (!node) continue;
+        if (ordered && nodes.length && resourceOrder(nodes[nodes.length - 1], node) > 0) ordered = false;
+        nodes.push(node);
       }
-      if (!ids.length) return;
-      ids.sort((a, b) => {
-        const na = this.nodes.get(a), nb = this.nodes.get(b);
-        return (nb.last - na.last) || ((nb.lastSeq || 0) - (na.lastSeq || 0)) || (a < b ? -1 : a > b ? 1 : 0);
-      });
-      const len = ids.length > L.STACK_SLOT ? ids.length + 1 : L.SLOTS;
-      let moved = cell.slots.length !== len;
-      if (!moved) {
-        for (let i = 0; i < ids.length; i++) {
-          const slot = i < L.STACK_SLOT ? i : i + 1;
-          if (cell.slots[slot] !== ids[i] || this.nodes.get(ids[i]).slot !== slot) { moved = true; break; }
-        }
-      }
-      if (!moved) return;
-      const next = new Array(len).fill(null);
-      next[L.STACK_SLOT] = cell.slots[L.STACK_SLOT] || null;
-      for (let i = 0; i < ids.length; i++) {
+      if (!nodes.length) return;
+      if (!ordered) nodes.sort(resourceOrder);
+      const len = nodes.length > L.STACK_SLOT ? nodes.length + 1 : L.SLOTS;
+      if (cell.slots.length !== len) { cell.slots.length = len; this.structure = true; }
+      for (let i = 0; i < nodes.length; i++) {
         const slot = i < L.STACK_SLOT ? i : i + 1;
-        const id = ids[i];
-        const n = this.nodes.get(id);
-        if (n.slot !== slot) { n.slot = slot; this.changed.add(id); }
-        next[slot] = id;
+        const n = nodes[i];
+        if (n.slot !== slot) { n.slot = slot; this.markChanged(n.id); this.structure = true; }
+        cell.slots[slot] = n.id;
       }
-      cell.slots = next;
-      this.structure = true;
+      for (let i = nodes.length; i < L.STACK_SLOT; i++) cell.slots[i] = null;
     }
-    resource(s, e) {
-      const g = groupOf(e), id = 'r:' + s.key + ':' + (g.outside ? 'outside:' : g.kind + ':') + g.key;
+    resource(s, e, shared) {
+      // A hub event fans out to several scopes. Only immutable data from that
+      // event can be shared. Slot, ownership, counts and history stay local.
+      const g = shared?.group || groupOf(e);
+      const id = shared?.id || 'r:' + s.key + ':' + (g.outside ? 'outside:' : g.kind + ':') + g.key;
+      if (shared) { shared.group = g; shared.id = id; }
       let n = this.nodes.get(id);
       if (!n) {
-        n = this.own(s, this.addNode({ id, cls: 'resource', col: s.col, kind: g.kind, group: g.key, label: g.key,
+        const compact = !this.trackView && e.kind === 'file' && !g.outside && g.member;
+        n = this.own(s, this.addNode(compact ? new SnapshotFile(id, s.col, g.key, g.member) :
+          { id, cls: 'resource', col: s.col, kind: g.kind, group: g.key, label: g.key,
           members: new Map(), more: 0, reads: 0, writes: 0, searches: 0, unknowns: 0, touches: 0,
           ...(e.kind === 'file' && { file: true, short: g.member }), ...(g.outside && { outside: true }), ...(g.whole && { whole: true }) }));
         if (n.outside && n.file && !n.whole) n.label = g.member + ' (outside the workspace)';
@@ -433,11 +460,20 @@
       n[field]++; n.touches++;
       if (n.file && e.op === 'write') n.writeRevision = (n.writeRevision || 0) + 1;
       const call = s.calls.get(e.call);
-      const access = n.access ||= [];
-      access.push({ t: e.t, op: e.op, member: g.member, call: e.call || '', by: call?.caller || '',
-        tool: call?.port || this.nodes.get(call?.target)?.label || '', grade: e.grade });
-      if (access.length > HISTORY) access.shift();
-      if (g.member) {
+      // Most files have one access and most calls one target. Start these
+      // histories at their actual size, growing them only on a second touch.
+      const by = call?.caller || '', tool = call?.port || this.nodes.get(call?.target)?.label || '';
+      let entry = shared?.entry;
+      if (!entry || entry.by !== by || entry.tool !== tool) {
+        entry = { t: e.t, op: e.op, member: g.member, call: e.call || '', by, tool, grade: e.grade };
+        if (shared) shared.entry = entry;
+      }
+      if (!n.access) n.access = [entry];
+      else {
+        n.access.push(entry);
+        if (n.access.length > HISTORY) n.access.shift();
+      }
+      if (g.member && !(n instanceof SnapshotFile)) {
         let member = n.members.get(g.member);
         if (!member && n.members.size >= MEMBER_CAP) {
           // Count a member past the cap once; past MORE_CAP names, count every touch.
@@ -448,11 +484,13 @@
           member[field]++; member.last = e.t;
         }
       }
-      const count = n.members.size + n.more;
-      if (n.kind === 'url') n.label = count > 1 ? n.group + ' (' + count + ' pages)' : n.group;
+      if (n.kind === 'url') {
+        const count = n.members.size + n.more;
+        n.label = count > 1 ? n.group + ' (' + count + ' pages)' : n.group;
+      }
       this.touch(n);
       n.lastSeq = this.counts.events;
-      if (!n.folded) this.reorderResources(this.cell(n.col, n.floor));
+      if (!n.folded) this.reorderResources(this.cell(n.col, n.floor), n);
       return n;
     }
 
@@ -484,22 +522,24 @@
         const resource = link.op === 'write' && this.nodes.get(link.to);
         if (resource?.file) resource.writeRevision++;
         this.links.delete(id);
-        this.closed.push(Object.assign({}, link, { ok: e && typeof e.ok === 'boolean' ? e.ok : null }));
-        if (this.closed.length > CLOSED_CAP) this.closed.shift();
+        if (this.trackView) {
+          this.closed.push(Object.assign({}, link, { ok: e && typeof e.ok === 'boolean' ? e.ok : null }));
+          if (this.closed.length > CLOSED_CAP) this.closed.shift();
+        }
       }
       const target = this.nodes.get(call.target), caller = this.nodes.get(call.caller), agent = this.agentOf(s);
       if (target) {
-        target.open = Math.max(0, target.open - 1); this.changed.add(target.id);
+        target.open = Math.max(0, target.open - 1); this.markChanged(target.id);
         const port = call.port && target.ports && target.ports.get(call.port);
         if (port) port.open = Math.max(0, port.open - 1);
         this.syncFolded(target);
       }
-      if (agent) { agent.open = s.calls.size; this.changed.add(agent.id); }
-      if (caller && caller !== agent) { caller.open = Math.max(0, caller.open - 1); this.changed.add(caller.id); this.syncFolded(caller); }
+      if (agent) { agent.open = s.calls.size; this.markChanged(agent.id); }
+      if (caller && caller !== agent) { caller.open = Math.max(0, caller.open - 1); this.markChanged(caller.id); this.syncFolded(caller); }
       for (const id of call.touched) {
         const res = this.nodes.get(id);
         if (!res) continue;
-        res.open = Math.max(0, res.open - 1); res.status = res.open ? 'working' : 'rest'; this.changed.add(id); this.syncFolded(res);
+        res.open = Math.max(0, res.open - 1); res.status = res.open ? 'working' : 'rest'; this.markChanged(id); this.syncFolded(res);
       }
       return call;
     }
@@ -534,7 +574,7 @@
         }
         this.touch(target);
       }
-      const result = { ok: e.ok, ms, msGrade: e.msGrade || '', error };
+      const msGrade = e.msGrade || '';
       // The target is gone when it was born folded into a full stack and forgotten at once (trimStack).
       const what = !target ? (kind === 'mcp' ? e.server + ' / ' : '') + (e.tool || 'unknown tool') : target.cls === 'mcp' ? target.server + ' / ' + e.tool : target.tool;
       const closedAt = late ? late.closedAt : e.t;
@@ -547,7 +587,7 @@
       if (late) {
         late.resolved = true;
         const entry = s.history.find(c => c.call === e.call && c.t === late.closedAt && c.ok === null);
-        if (entry) Object.assign(entry, result);
+        if (entry) Object.assign(entry, { ok: e.ok, ms, msGrade, error });
       } else {
         if (e.ok === null) {
           s.unobserved ||= new Map();
@@ -555,7 +595,8 @@
             port: call?.port ?? (kind === 'mcp' ? e.tool : ''), closedAt: e.t });
           if (s.unobserved.size > UNOBSERVED_CAP) s.unobserved.delete(s.unobserved.keys().next().value);
         }
-        s.history.push({ call: e.call, what, target: call?.target || target?.id, caller: call?.caller, touched: call?.touched, ...result, t: e.t });
+        s.history.push({ call: e.call, what, target: call?.target || target?.id, caller: call?.caller, touched: call?.touched,
+          ok: e.ok, ms, msGrade, error, t: e.t });
         if (s.history.length > HISTORY) s.history.shift();
       }
     }
@@ -587,7 +628,7 @@
     /* ---------- the one way in ---------- */
 
     /** Apply one event. Throws on anything outside the vocabulary. */
-    apply(e) {
+    apply(e, shared = null) {
       validate(e);
       this.counts.events++; this.rev++; this.now = e.t;
       const s = this.ensureSession(e);
@@ -642,13 +683,14 @@
         case 'mcp.start': { const server = this.server(e.server, e); server.usedBy.add(s.key); this.openCall(s, e, 'mcp', server, this.port(server, e.tool)); break; }
         case 'mcp.end': this.endCall(s, e, 'mcp'); break;
         case 'resource.touch': {
-          const res = this.resource(s, e), call = e.call && s.calls.get(e.call);
+          const res = this.resource(s, e, shared), call = e.call && s.calls.get(e.call);
           if (e.kind === 'file' && e.op === 'write') this.clash(s, res, e);
           if (!call) break;
           const id = linkId(s.key, e.call, res.id);
           if (this.links.has(id)) break;
           this.links.set(id, { id, kind: 'touch', from: call.target, to: res.id, call: e.call, session: s.key, op: e.op, what: res.label, t: e.t });
-          call.links.push(id); call.touched.push(res.id);
+          call.links.push(id);
+          if (!call.touched.length) call.touched = [res.id]; else call.touched.push(res.id);
           res.open++; this.setStatus(res, 'working', e); this.syncFolded(res);
           break;
         }
@@ -708,7 +750,7 @@
       }
       this.placeLeftOut();
       this.structure = true; this.rev++;
-      for (const id of this.nodes.keys()) this.changed.add(id);
+      if (this.trackView) for (const id of this.nodes.keys()) this.changed.add(id);
     }
 
     /* ---------- reading ---------- */
@@ -821,21 +863,34 @@
       }
     }
   }
+  // Keep JSON.parse on its native fast path. A reviver builds a parse record and
+  // calls JS even for every timestamp, coordinate, string and counter. Only
+  // containers can hold a tagged collection. Restore them bottom-up in place.
+  function restoreCollections(value) {
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) {
+        const item = value[i];
+        if (item && typeof item === 'object') value[i] = restoreCollections(item);
+      }
+    } else {
+      for (const key in value) {
+        const item = value[key];
+        if (item && typeof item === 'object' && Object.hasOwn(value, key)) value[key] = restoreCollections(item);
+      }
+      if (Array.isArray(value.$map) && Object.hasOwn(value, '$map') && Object.keys(value).length === 1) return new Map(value.$map);
+      if (Array.isArray(value.$set) && Object.hasOwn(value, '$set') && Object.keys(value).length === 1) return new Set(value.$set);
+    }
+    return value;
+  }
   /**
    * A model that carries on from a serialize() text. Every node counts as changed, so the view redraws all of it.
    * @param {string} text
    * @returns {Model}
    */
   function load(text) {
-    const data = JSON.parse(text, (key, value) => {
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
-        const keys = Object.keys(value);
-        if (keys.length === 1 && keys[0] === '$map' && Array.isArray(value.$map)) return new Map(value.$map);
-        if (keys.length === 1 && keys[0] === '$set' && Array.isArray(value.$set)) return new Set(value.$set);
-      }
-      return value;
-    });
+    const data = JSON.parse(text);
     if (!data || data.v !== VERSION || !data.state) fail('a snapshot of another version');
+    data.state = restoreCollections(data.state);
     const model = new Model();
     for (const key of SNAPSHOT) if (!(key in data.state)) fail('a snapshot without "' + key + '"');
     const wrong = unsound(data.state);
@@ -847,7 +902,7 @@
   }
 
   const api = {
-    Model, create: () => new Model(), load, validate, groupOf,
+    Model, create: (options = {}) => new Model(options), load, validate, groupOf,
     VERSION, EVENTS, AGENT_KINDS, CLASSES, CLASS_NAME, RESOURCE_KINDS, TOUCH_KINDS, OPS, WHYS, OUTCOMES, STATES,
     HISTORY, MEMBER_CAP, PORT_CAP, STACK_CAP, ARC_CAP, STALE_MS, TITLE_MAX, COUNTS, NODE_LIMIT
   };

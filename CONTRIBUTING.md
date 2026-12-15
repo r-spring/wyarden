@@ -7,8 +7,13 @@ Build and check the live monitor from the repository root with a current Node.js
 ```sh
 node --test "ui-concepts/monitor-3d-live/test/*.test.js"
 node ui-concepts/monitor-3d-live/tools/bench.js
+node --expose-gc ui-concepts/monitor-3d-live/tools/bench-live.js
 node ui-concepts/monitor-3d-live/tools/pack.js
 ```
+
+For a live-update comparison, run the same `bench-live.js` script in a fresh process on each revision with the same Node version. Compare the state hashes and event counts first. The page timings cover loading a 500-node scene and applying a 36-record message through the feed and folder layout. They exclude browser painting and editor transport. The hub processes 32,988 events and keeps 12 sessions active after 288 have expired.
+
+Memory figures are in bytes. The hub's `retained` measures additional JavaScript heap after garbage collection. On the page, `allocated` counts cumulative allocations when V8 exposes that counter. The `heapDelta` reading is taken immediately on return and varies with garbage collection. Neither page measurement gives the memory left after collection or total VS Code memory.
 
 The files that `ui-concepts/monitor-3d-live/jsconfig.json` lists — `49` `.js` files across `extension.js`, `lib/`, `tools/`, and core `media/` modules (plus dev-only typedefs in `types/`) — are also type checked, with no build step; each starts with `// @ts-check`. TypeScript is not a dependency: fetch it and Node's types, at the versions the Tests workflow pins, into a folder outside the repository. In PowerShell, set `$types = "$env:TEMP\wyarden-types"` instead of the first line.
 

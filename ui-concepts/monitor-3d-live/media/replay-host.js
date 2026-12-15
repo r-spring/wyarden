@@ -270,7 +270,7 @@
 
   /** The scene as it stood after the first `n` events: one snapshot, as a hub sends when a tab opens. */
   function rebuild(n) {
-    const model = M.create();
+    const model = M.create({ trackView: false });
     for (let i = 0; i < n; i++) { try { model.apply(events[i]); } catch { /* refused live as well: passed over */ } }
     cursor = n;
     send({ type: 'records', scope: SCOPE, records: [{ ctl: 'snapshot', scope: SCOPE, state: model.serialize() }] });

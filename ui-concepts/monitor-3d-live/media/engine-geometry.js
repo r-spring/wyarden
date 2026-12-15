@@ -9,7 +9,7 @@
   'use strict';
   const inNode = typeof module !== 'undefined' && module.exports;
   const TAU = Math.PI * 2, NO_DASH = [];
-  const DATA_GAP = 100;        // ms between two frames caused by data: at most 10 a second
+  const DATA_GAP = 32;         // minimum ms between data frames; expensive frames get more time in Redraw
   const GLOW_MS = 600;         // how long an ended call stays visible as a thin trace
   const DOT_ROOM = 5;          // px round a travelling dot's centre that its paint may touch: its radius of 3, and the edge's smoothing
   const MIN_HIT = 8;           // px: a node smaller than this can still be clicked

@@ -87,7 +87,8 @@ function createHubCore(options = {}) {
   // A workspace is what one window has open: key -> {key, name, folders: [{key, norm, name}], windows: Set, apps: Set}.
   let workspaces = new Map();
   let byFolder = new Map();         // folder norm -> [workspace keys]: the windows that hold that folder
-  const models = new Map([[ALL, Model.create()], [ELSEWHERE, Model.create()]]);
+  const snapshotModel = () => Model.create({ trackView: false });
+  const models = new Map([[ALL, snapshotModel()], [ELSEWHERE, snapshotModel()]]);
   const counts = { received: 0, applied: 0, duplicates: 0, rejected: 0, tooLarge: 0, ignored: 0, replayed: 0 };
   const info = { role: 'thread', tails: 0, off: [] };
   let seq = 0, windowSeq = 0, lastHookAt = null, wsPending = false;
@@ -179,9 +180,10 @@ function createHubCore(options = {}) {
 
   /* ---------- the models ---------- */
 
-  const scopeWindows = scope => [...windows.values()].filter(w => w.ready && w.scope === scope);
   function sendRecords(scope, record) {
-    for (const w of scopeWindows(scope)) send(w.id, { type: 'records', scope, records: [record] });
+    for (const w of windows.values()) {
+      if (w.ready && w.scope === scope) send(w.id, { type: 'records', scope, records: [record] });
+    }
   }
   /** Apply one event to the given scopes' models. Only an event every model refuses consumes no seq. */
   function deliver(s, e, scopes) {
@@ -192,10 +194,11 @@ function createHubCore(options = {}) {
     let arcPathsBefore = 0;
     if (allModel) for (const arc of allModel.arcs.values()) arcPathsBefore += arc.paths.length;
     const applied = [];
+    const shared = e.ev === 'resource.touch' ? {} : null;
     for (const scope of scopes) {
       const model = models.get(scope);
       if (!model) continue;
-      try { model.apply(e); applied.push(scope); s.in.add(scope); } catch (error) { log('warn', 'a model refused ' + e.ev + ': ' + className(error)); }
+      try { model.apply(e, shared); applied.push(scope); s.in.add(scope); } catch (error) { log('warn', 'a model refused ' + e.ev + ': ' + className(error)); }
     }
     if (!applied.length) { delete e.seq; counts.rejected++; return false; }
     if (applied.length < scopes.length) counts.rejected++;
@@ -574,7 +577,7 @@ function createHubCore(options = {}) {
     for (const list of folderOwners.values()) list.sort();
     const before = workspaces;
     workspaces = next; byFolder = folderOwners;
-    for (const key of next.keys()) if (!before.has(key)) models.set(key, Model.create());
+    for (const key of next.keys()) if (!before.has(key)) models.set(key, snapshotModel());
     const startedNow = new Map();     // session key -> the models that just got its start, with its space on it
     for (const s of sessions.values()) {
       const owners = ownersOf(s);
@@ -801,7 +804,8 @@ function createHubCore(options = {}) {
       if (history) return { kind: 'file-history', agent: s.agent, session: s.session, cwd: s.cwd, root, realRoot: (s.root && s.root.real) || root, file: abs, outside: true };
       return { kind: 'file', root, folder: f.dirname(abs), members: [{ name: typeof node.short === 'string' && node.short ? node.short : name, path: abs }], outside: true };
     }
-    const names = [...(node.members instanceof Map ? node.members.keys() : [])];
+    const table = node.members;
+    const names = [...(table instanceof Map ? table.keys() : [])];
     if (member !== undefined && !names.includes(member)) return none;
     const chosen = member !== undefined ? [member] : names;
     if (rest.startsWith('url:')) {
