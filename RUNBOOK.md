@@ -137,7 +137,7 @@ Every provider integrates through four clean boundaries:
 Run before every release or any change touching `lib/contract.js`, `lib/hub-server.js`, `lib/hub-client.js`, `lib/install.js`, `lib/view.js`, or `media/page.html`:
 
 1. **Loopback-only networking:** `hub-server.js` binds strictly to `127.0.0.1` on an ephemeral private port (`21000–29999`), never `0.0.0.0`.
-2. **Mutual hub authentication:** Control requests are HMAC-signed with fresh nonces (`signRequest`/`checkRequest`); clients verify `hubProof` before trusting any hub response or opening any path.
+2. **Mutual hub authentication.** Windows sign requests with fresh nonces. On each connection they verify the hub's proof before sending workspace, lookup or action details and check the proof again on the response. A window can ask an older authenticated hub to hand over using just the build number. Reload older windows if handover fails.
 3. **Profile file permissions:** `hub.json` and monitor home are protected via POSIX `0600`/`0700` or Windows ACL checks (`lib/contract.js`).
 4. **No secret or prompt retention in hub state:** Verify `test/privacy.test.js` and `test/thinking-privacy.test.js` pass 100%.
 5. **Strict Webview CSP:** `media/page.html` enforces `Content-Security-Policy` with per-load cryptographic nonces on every `<script>` tag; no `eval`, no external network loads.
@@ -162,14 +162,14 @@ Run before every release or any change touching `lib/contract.js`, `lib/hub-serv
    Confirm **PASS** for every installed provider (note: Gemini CLI requires `--dir <trusted-folder>` for hook execution; Antigravity sessions are started manually).
 5. Push to `main`. `.github/workflows/release.yml` automatically:
    - Runs `.github/workflows/test.yml` (Linux + Windows required; macOS advisory + `tsc` type check).
-   - Builds the deterministic VSIX with `tools/pack.js`, generates `SHA256SUMS`, tags `v<version>`, and creates the GitHub Release.
-   - Verifies the downloaded VSIX against `SHA256SUMS` and publishes to **Open VSX** and **VS Code Marketplace** via OIDC trusted publishing (no long-lived secrets).
+   - Builds the VSIX on a GitHub-hosted runner, generates `SHA256SUMS` and signs a build attestation. Before creating the GitHub release, it checks the checksum and verifies that this repository's Release workflow built that file from the expected commit on `main`.
+   - Each store job checks that the tag still identifies the verified commit and the downloaded VSIX still matches the verified digest. The jobs publish to **Open VSX** and **VS Code Marketplace** using OIDC trusted publishing.
 
 ### Post-Release Verification & Rollback
 
 - **Verify stores:** Download public VSIX assets from GitHub Releases, VS Code Marketplace, and Open VSX and compare their SHA-256 digests against `SHA256SUMS`.
 - **Sync website:** Rebuild and deploy the `wyarden.com` demo copy from the released `media/` folder.
-- **Re-publish a partial store failure:** Trigger **Actions → Release → Run workflow** with the existing tag (e.g. `v0.6.10`); stores that already have that version are skipped cleanly.
+- **Retry a partial store failure.** Run **Actions → Release → Run workflow** on `main` with the existing tag. A retry verifies the original attestation against that tag's commit. Investigate any mismatch before proceeding. For an older release without an attestation, cut a new patch from reviewed source. Never sign a downloaded package to unblock a retry.
 - **Rollback / Hotfix:** VS Code Marketplace and Open VSX do not support mutating an already-published version. Cut a forward patch version (`X.Y.(Z+1)`), revert the offending commit(s), update `CHANGELOG.md`, run `check-all.js`, and push to `main`.
 
 ---
