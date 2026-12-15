@@ -675,12 +675,14 @@ function startHub(options = {}) {
     const ingestPrefix = '/' + contract.MARK + '/h/';
     const localRequest = req => req.headers.origin === undefined && req.headers['sec-fetch-site'] === undefined &&
       req.headers.host === HOST + ':' + port;
-    const server = http.createServer({ connectionsCheckingInterval: timings.checkMs }, (req, res) => {
+    // Older windows send a signed request directly. New windows (like the collector)
+    // wait for proof on this very socket before writing any workspace data.
+    const handleRequest = (req, res, expect = false) => {
       try {
         // These checks come first, and every refusal is the same 404: a wrong token reads as a wrong path.
         if (!localRequest(req)) return notFound(res);
         const url = req.url || '';
-        if (url.startsWith(ingestPrefix)) {
+        if (!expect && url.startsWith(ingestPrefix)) {
           const m = /^([A-Za-z0-9_-]+)\/([a-z]+)$/.exec(url.slice(ingestPrefix.length));
           if (req.method !== 'POST' || !m || !contract.AGENTS.includes(m[2]) || !contract.sameText(m[1], hub.ingest)) return notFound(res);
           return ingest(req, res, m[2]);
@@ -689,7 +691,17 @@ function startHub(options = {}) {
         const pathname = pathOf(url);
         const nonce = pathname.startsWith('/v1/') ? contract.checkRequest(hub.control, req.method, pathname, req.headers.authorization) : null;
         if (!nonce || !firstUse(nonce, Date.now())) return notFound(res);
-        if (req.method === 'POST' && /^\/v1\/action\/[0-9a-f]{64}$/.test(pathname)) return relay(req, res, nonce, pathname);
+        const action = /^\/v1\/action\/[0-9a-f]{64}$/.test(pathname);
+        if (expect) {
+          if (req.method !== 'POST' || pathname !== url) return notFound(res);
+          const collector = /^\/v1\/collect\/([a-z]+)$/.exec(pathname);
+          if (collector ? !contract.AGENTS.includes(collector[1]) :
+            !action && !['/v1/attach', '/v1/update', '/v1/resolve'].includes(pathname)) return notFound(res);
+          res.writeEarlyHints({ link: '</v1/status>; rel="related"', [PROOF_HEADER]: contract.hubProof(hub.control, nonce) });
+          res.writeContinue();
+          if (collector) return ingest(req, res, collector[1]);
+        }
+        if (req.method === 'POST' && action) return relay(req, res, nonce, pathname);
         if (req.method === 'POST' && pathname === '/v1/attach') return attach(req, res, nonce);
         if (req.method === 'POST' && pathname === '/v1/update') {
           return control(req, res, nonce, body => {
@@ -726,7 +738,8 @@ function startHub(options = {}) {
         log('error', 'a request failed: ' + className(error));
         try { notFound(res); } catch { /* the socket is gone */ }
       }
-    });
+    };
+    const server = http.createServer({ connectionsCheckingInterval: timings.checkMs }, handleRequest);
     // requestTimeout covers the arrival of a request, not the life of its response: an attach line
     // stays open for as long as its window does (a test holds one open past these times).
     server.headersTimeout = timings.headersMs;
@@ -738,17 +751,7 @@ function startHub(options = {}) {
     server.on('clientError', (error, socket) => { socket.destroy(); });
     // An `Expect:` header Node does not know would get its own 417 page; it gets the same 404 as the rest.
     server.on('checkExpectation', (req, res) => notFound(res));
-    server.on('checkContinue', (req, res) => {
-      if (!localRequest(req) || req.method !== 'POST') return notFound(res);
-      const match = /^\/v1\/collect\/([a-z]+)$/.exec(req.url || '');
-      if (!match || !contract.AGENTS.includes(match[1])) return notFound(res);
-      const nonce = contract.checkRequest(hub.control, req.method, req.url, req.headers.authorization);
-      if (!nonce || !firstUse(nonce, Date.now())) return notFound(res);
-      // Node's HTTP/1.1 early hints carry the proof on the same connection, before the client sends data.
-      res.writeEarlyHints({ link: '</v1/collect>; rel="related"', [PROOF_HEADER]: contract.hubProof(hub.control, nonce) });
-      res.writeContinue();
-      ingest(req, res, match[1]);
-    });
+    server.on('checkContinue', (req, res) => handleRequest(req, res, true));
 
     let port = hub.port;
     let listening = false;

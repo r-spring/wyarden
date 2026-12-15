@@ -30,6 +30,22 @@ const MAX_LINE = 64 * 1024 * 1024;
 const STATES = ['connecting', 'up', 'blocked', 'stopped'];
 const className = error => (error && error.constructor && error.constructor.name) || typeof error;
 
+// Node emits "continue" for a plain HTTP server too. Require our hub's signed
+// early hint first, on this request, even on a reconnect or a one-off update.
+function sendAfterProof(req, control, nonce, body) {
+  let verified = false;
+  req.on('information', info => {
+    if (info.statusCode !== 103) return;
+    const proof = info.headers['x-wyarden-proof'];
+    verified = typeof proof === 'string' && contract.sameText(proof, contract.hubProof(control, nonce));
+  });
+  req.once('continue', () => {
+    if (!verified) req.destroy(Object.assign(new Error('not our hub'), { code: 'EPROTO' }));
+    else if (!req.destroyed) req.end(body);
+  });
+  req.flushHeaders();
+}
+
 function createHubClient(options = {}) {
   const timings = Object.assign({}, TIMINGS, options.timings);
   const userLog = typeof options.log === 'function' ? options.log : () => {};
@@ -174,7 +190,7 @@ function createHubClient(options = {}) {
     const nonce = contract.newNonce();
     const r = http.request({
       host: '127.0.0.1', port: hub.port, method: 'POST', path: '/v1/attach', agent: false,
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Authorization: contract.signRequest(hub.control, 'POST', '/v1/attach', nonce) }
+      headers: { Expect: '100-continue', 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Authorization: contract.signRequest(hub.control, 'POST', '/v1/attach', nonce) }
     });
     req = r;
     const lost = why => {
@@ -201,17 +217,20 @@ function createHubClient(options = {}) {
       if (helloTimer) { clearTimeout(helloTimer); helloTimer = null; }
       if (req === r) req = null;
       if (error.code === 'ECONNREFUSED') { failures = 0; startLocalHub(hub); return; }
+      if (error.code === 'EPROTO') { blocked('not our hub'); return; }
       // A port that takes the connection and then drops it: try a few times, then say it is held.
       if (++failures >= 3) { failures = 0; blocked(error.code || className(error)); } else soon();
     });
     r.on('response', res => {
-      if (res.statusCode !== 200 || !/^application\/x-ndjson/.test(res.headers['content-type'] || '')) {
+      if (ended || stopped) { r.destroy(); return; }
+      if (!r.writableEnded || res.statusCode !== 200 || !/^application\/x-ndjson/.test(res.headers['content-type'] || '')) {
         ended = true; res.resume(); r.destroy(); if (req === r) req = null;
+        if (helloTimer) { clearTimeout(helloTimer); helloTimer = null; }
+        if (res.statusCode === 404) { void upgradeOlderHub(); return; }
         blocked('status ' + res.statusCode);
         return;
       }
       res.setEncoding('utf8');
-      helloTimer = setTimeout(() => { helloTimer = null; if (!ended && !stopped && !gotHello) { ended = true; r.destroy(); if (req === r) req = null; blocked('no hello'); } }, timings.helloMs);
       res.on('data', chunk => {
         if (ended) return;
         buffer += chunk;
@@ -258,7 +277,15 @@ function createHubClient(options = {}) {
       res.on('close', () => lost('close'));
       res.on('error', () => lost('error'));
     });
-    r.end(body);
+    helloTimer = setTimeout(() => {
+      helloTimer = null;
+      if (ended || stopped || gotHello) return;
+      ended = true;
+      r.destroy();
+      if (req === r) req = null;
+      blocked('no hub proof or hello');
+    }, timings.helloMs);
+    sendAfterProof(r, hub.control, nonce, body);
   }
 
   /* ---------- control requests ---------- */
@@ -269,11 +296,16 @@ function createHubClient(options = {}) {
       if (!hub) { resolve(null); return; }
       const body = value === undefined ? '' : JSON.stringify(value);
       const nonce = contract.newNonce();
+      /** @type {import('node:http').OutgoingHttpHeaders} */
       const headers = { Authorization: contract.signRequest(hub.control, method, path, nonce) };
       if (value !== undefined) { headers['Content-Type'] = 'application/json'; headers['Content-Length'] = Buffer.byteLength(body); }
+      // The sole compatibility message contains just our build number.
+      const needsProof = value !== undefined && path !== '/v1/handover';
+      if (needsProof) headers.Expect = '100-continue';
       let done = false;
       const finish = result => { if (!done) { done = true; resolve(result); } };
       const r = http.request({ host: '127.0.0.1', port: hub.port, method, path, agent: false, headers, timeout }, res => {
+        if (!r.writableEnded) { r.destroy(); finish(null); return; }
         let text = '';
         res.setEncoding('utf8');
         res.on('data', c => { text += c; if (text.length > 16 * 1024 * 1024) { r.destroy(); finish(null); } });
@@ -293,21 +325,35 @@ function createHubClient(options = {}) {
       r.on('timeout', () => { r.destroy(); finish(null); });
       r.on('close', () => finish(null));
       r.on('error', /** @param {NodeJS.ErrnoException} error */ error => { log('warn', path + ' failed: ' + (error.code || className(error))); finish(null); });
-      r.end(body);
+      if (needsProof) sendAfterProof(r, hub.control, nonce, body);
+      else r.end(body);
     });
   }
+  // Earlier hubs answer 404 to Expect on attach. Authenticate their bodyless
+  // status response and request handover without ever retrying a plain attach.
+  async function upgradeOlderHub() {
+    const status = await request('GET', '/v1/status');
+    if (stopped) return;
+    if (contract.newerBuild(build, status?.build) && await askHandover(status.build)) {
+      takingOver = 0;
+      later(attach, timings.takeoverMs);
+    } else if (!stopped) blocked('hub proof unavailable; reload older Wyarden windows');
+  }
   /** Ask an older hub to hand over: a few times in ten minutes at most, so two windows can never pass it back and forth for long. */
-  function askHandover(hubBuild) {
+  async function askHandover(hubBuild) {
     const t = Date.now();
     handovers = handovers.filter(at => t - at < HANDOVER_SPAN_MS);
-    if (handovers.length >= MAX_HANDOVERS || takingOver) return;
+    if (handovers.length >= MAX_HANDOVERS || takingOver) return false;
     handovers.push(t);
     const attempt = ++handoverSeq;
     takingOver = attempt;                 // set first: the hub's bye can arrive before its answer
-    request('POST', '/v1/handover', { build }).then(answer => {
-      if (answer && answer.ok === true) log('info', 'the hub, build ' + hubBuild + ', hands over to this window, build ' + build);
-      else if (takingOver === attempt) takingOver = 0;
-    });
+    const answer = await request('POST', '/v1/handover', { build });
+    if (answer?.ok === true) {
+      log('info', 'the hub, build ' + hubBuild + ', hands over to this window, build ' + build);
+      return true;
+    }
+    if (takingOver === attempt) takingOver = 0;
+    return false;
   }
   function send(change, remember) {
     const body = Object.assign({ window: win.id }, change);
