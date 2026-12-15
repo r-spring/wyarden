@@ -60,6 +60,17 @@ async function setup(t) {
 }
 const keysOf = c => (c.lastWs() ? c.lastWs().list.map(x => x.key).sort() : []);
 
+// Reach the streaming hello in tests of what happens *after* the body is sent.
+function acceptHeaders(server, hub) {
+  server.on('checkContinue', (req, res) => {
+    const nonce = contract.checkRequest(hub.control, req.method, req.url, req.headers.authorization);
+    assert.ok(nonce);
+    res.writeEarlyHints({ link: '</v1/status>; rel="related"', 'x-wyarden-proof': contract.hubProof(hub.control, nonce) });
+    res.writeContinue();
+    server.emit('request', req, res);
+  });
+}
+
 test('the first client becomes the hub, the second attaches as a client, and the second takes over when the first stops', async t => {
   const s = await setup(t);
   const a = s.make('A', [ONE]);
@@ -139,6 +150,7 @@ test('a line that breaks between the 200 and the hello is tried again, then give
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson' }); res.flushHeaders();
     setTimeout(() => req.socket.destroy(), 20);
   });
+  acceptHeaders(reset, s.hub);
   await new Promise(r => reset.listen(s.hub.port, '127.0.0.1', r));
   t.after(() => new Promise(r => { reset.closeAllConnections && reset.closeAllConnections(); reset.close(r); }));
   const c = s.make('A', [ONE]);
@@ -148,21 +160,21 @@ test('a line that breaks between the 200 and the hello is tried again, then give
   await c.stop();
 });
 
-test('the control token is never sent: a stranger on the port records every header and body and never sees it', async t => {
+test('the control token and workspace data stay private until the hub proves its identity', async t => {
   const s = await setup(t);
   const seen = [];
   const stranger = http.createServer((req, res) => {
-    let body = '';
-    req.on('data', c => { body += c; });
+    const entry = { method: req.method, url: req.url, headers: req.headers, bytes: 0 };
+    seen.push(entry);
+    req.on('data', c => { entry.bytes += c.length; });
     req.on('end', () => {
-      seen.push(req.method + ' ' + req.url + '\n' + JSON.stringify(req.headers) + '\n' + body);
       if (req.url === '/v1/attach') { res.writeHead(404); res.end(); return; }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(req.url === '/v1/resolve' ? { kind: 'file', root: '/home/example', folder: '/home/example', members: [{ name: 'x', path: '/home/example/x' }] } : { epoch: 'deadbeef' }));
     });
   });
   await new Promise(r => stranger.listen(s.hub.port, '127.0.0.1', r));
-  t.after(() => new Promise(r => stranger.close(r)));
+  t.after(() => { if (stranger.listening) stranger.close(); });
   const c = s.make('A', [ONE]);
   c.start();
   await until(() => c.state === 'blocked', 3000, 'blocked');
@@ -170,9 +182,20 @@ test('the control token is never sent: a stranger on the port records every head
   assert.equal(await c.status(), null);
   await c.stop();
   assert.ok(seen.length >= 3, 'it saw the attach, the resolve and the status: ' + seen.length);
-  const all = seen.join('\n');
-  assert.ok(!all.includes(s.hub.control), 'the control token is in no header and no body');
-  assert.ok(seen.every(x => /"authorization":"Wyarden [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"/.test(x)), 'each request is signed instead');
+  const all = JSON.stringify(seen);
+  assert.ok(!all.includes(s.hub.control) && !all.includes(ONE) && !all.includes('a:claude:x'));
+  assert.ok(seen.every(x => /^Wyarden [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(x.headers.authorization)), 'each request is signed');
+  assert.ok(seen.every(x => x.bytes === 0), 'a plain HTTP continue never releases the body');
+  assert.ok(seen.some(x => x.url === '/v1/attach') && seen.some(x => x.url === '/v1/resolve'));
+
+  // Once the actual hub owns the port, both attachment and subsequent edits
+  // should carry the intended folders. No live session discovery is requested.
+  await new Promise(resolve => stranger.close(resolve));
+  const trusted = s.make('B', [ONE]);
+  trusted.start();
+  await until(() => keysOf(trusted).join() === kOne, 5000, 'authenticated attach');
+  await trusted.update({ folders: [{ path: TWO, name: 'two' }] });
+  await until(() => keysOf(trusted).join() === kTwo, 3000, 'authenticated update');
 });
 
 test('a stranger that answers a plausible hello without a valid proof gives blocked, and nothing it sent is passed on', async t => {
@@ -183,6 +206,7 @@ test('a stranger that answers a plausible hello without a valid proof gives bloc
     res.write(JSON.stringify({ type: 'hello', v: 1, epoch: 'deadbeef', pid: 1, proof: 'A'.repeat(43) }) + '\n');
     res.write(JSON.stringify({ type: 'records', scope: 'all', records: [] }) + '\n');
   });
+  acceptHeaders(fake, s.hub);
   await new Promise(r => fake.listen(s.hub.port, '127.0.0.1', r));
   t.after(() => new Promise(r => { fake.closeAllConnections && fake.closeAllConnections(); fake.close(r); }));
   const logs = [];

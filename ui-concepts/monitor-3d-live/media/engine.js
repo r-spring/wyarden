@@ -7,7 +7,7 @@
   const L = inNode ? require('./layout.js') : root.MonitorLayout;
   const M = inNode ? require('./model.js') : root.MonitorModel;
 
-  const TAU = Math.PI * 2, NO_DASH = [], DATA_GAP = 100, GLOW_MS = 600, DOT_ROOM = 5, MIN_HIT = 8, MAX_GROWTH = .8;
+  const TAU = Math.PI * 2, NO_DASH = [], DATA_GAP = 32, GLOW_MS = 600, DOT_ROOM = 5, MIN_HIT = 8, MAX_GROWTH = .8;
   const CAMERA = { yaw: -0.42, pitch: 0.36, distance: 1800, target: [375, 250, 0] };
   const SCENERY = Object.freeze({ segments: 3000, corners: 1600, dots: 600, texts: 40, labels: 48, items: 40 });
   const EMPTY_BOX = Object.freeze({ min: Object.freeze([-300, -60, -300]), max: Object.freeze([300, 160, 300]) });
@@ -1028,10 +1028,12 @@
         this.pending = false;
         const reasons = this.reasons; this.reasons = new Set();
         if (!reasons.size) return;
-        if (reasons.has('data') || reasons.has('decay')) this.lastData = this.now();
+        const data = reasons.has('data') || reasons.has('decay');
+        if (data) this.lastData = this.now();
         this.frames++;
         for (const r of reasons) this.byReason[r] = (this.byReason[r] || 0) + 1;
         this.drawFn(reasons);
+        if (data) this.gap = Math.max(DATA_GAP, Math.min(100, 2 * (this.now() - this.lastData)));
       });
     }
   }
@@ -1088,7 +1090,9 @@
     dataChanged() { this.redraw.request('data'); }
     setSize(w, h, ratio) {
       this.width = Math.max(1, w); this.height = Math.max(1, h); this.ratio = ratio || 1;
-      this.canvas.width = Math.round(this.width * this.ratio); this.canvas.height = Math.round(this.height * this.ratio);
+      const cw = Math.round(this.width * this.ratio), ch = Math.round(this.height * this.ratio);
+      if (this.canvas.width !== cw) this.canvas.width = cw;
+      if (this.canvas.height !== ch) this.canvas.height = ch;
       this.redraw.request('size');
     }
     resize() { const r = this.canvas.getBoundingClientRect(); this.setSize(r.width, r.height, Math.min(root.devicePixelRatio || 1, 3)); }
@@ -1515,7 +1519,8 @@
     /* ----- drawing ----- */
 
     draw(reasons) {
-      const layers = this.motion ? this.motionLayers() : (this.layers = null);
+      const layers = this.motion && this.needsMotionLayers() ? this.motionLayers() : null;
+      if (!layers && this.layers) this.releaseMotionLayers();
       if (!layers) return this.drawScene(reasons);
       if (layers.fresh && reasons && reasons.size === 1 && reasons.has('motion')) return this.drawDots(reasons, layers);
       const main = this.ctx, { under, over } = layers;
@@ -1530,8 +1535,15 @@
       for (const d of dots) { const q = this.paintDot(main, d, this.frameNow); if (q) layers.shown.push(q); }
       main.setTransform(1, 0, 0, 1, 0, 0); main.globalAlpha = 1; main.drawImage(over.canvas, 0, 0);
       layers.dots = dots; layers.fresh = true;
+      if (!this.pulses.size) this.releaseMotionLayers();
       if (this.onFrame) this.onFrame(this.stats, reasons || new Set());
     }
+    needsMotionLayers() {
+      if (this.pulses.size) return true;
+      for (const id of this.model.links.keys()) if (!this.seenLinks.has(id)) return true;
+      return false;
+    }
+    releaseMotionLayers() { if (!this.layers) return; this.layers.under.canvas.width = 0; this.layers.over.canvas.width = 0; this.layers = null; }
     motionLayers() {
       const cw = this.canvas.width, ch = this.canvas.height;
       let Ly = this.layers;
@@ -1573,6 +1585,7 @@
       let moving = false;
       for (const [id, at] of this.pulses) { if (started - at < GLOW_MS) moving = true; else this.pulses.delete(id); }
       if (moving) this.redraw.request('motion');
+      else this.releaseMotionLayers();
       this.stats = { ...this.stats, frames: this.redraw.frames, ms: this.redraw.now() - started };
       if (this.onFrame) this.onFrame(this.stats, reasons);
     }
@@ -1601,8 +1614,8 @@
         if (kept && kept.ops.length) this.drawOps(kept.ops, flat, target, isSpace);
         return err;
       };
-      const env = (pal.ground !== undefined || typeof look.backdrop === 'function') ? layerEnv() : null;
-      if (!env) { this.groundError = paintDirect(ctx); return; }
+      const env = kept && kept.ops.length > 0 ? layerEnv() : null;
+      if (!env) { if (this.backdropLayer) { this.backdropLayer.canvas.width = 0; this.backdropLayer = null; } this.groundError = paintDirect(ctx); return; }
       if (this.backdropLayerEnv !== env) { this.backdropLayer = null; this.backdropLayerEnv = env; this.noBackdropLayer = false; }
       if (this.noBackdropLayer) { this.groundError = paintDirect(ctx); return; }
       const cw = Math.max(1, this.canvas.width || Math.round(w * this.ratio)), ch = Math.max(1, this.canvas.height || Math.round(h * this.ratio));

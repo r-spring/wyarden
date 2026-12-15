@@ -116,7 +116,7 @@ function startHub(options = {}) {
       if (msg.type === 'records') {
         if (msg.records[0]?.ctl === 'snapshot') conn.pending = conn.pending.filter(m => m.type !== 'records');
         const last = conn.pending[conn.pending.length - 1];
-        if (last?.type === 'records' && last.scope === msg.scope) last.records = last.records.concat(msg.records);
+        if (last?.type === 'records' && last.scope === msg.scope) for (const r of msg.records) last.records.push(r);
         else conn.pending.push({ type: 'records', scope: msg.scope, records: msg.records.slice() });
       } else if (msg.type === 'workspaces') {
         conn.pending = conn.pending.filter(m => m.type !== 'workspaces');
@@ -432,18 +432,27 @@ function startHub(options = {}) {
 
     const ingestPrefix = '/' + C.MARK + '/h/';
     const localRequest = req => req.headers.origin === undefined && req.headers['sec-fetch-site'] === undefined && req.headers.host === HOST + ':' + port;
-    const server = http.createServer({ connectionsCheckingInterval: timings.checkMs }, (req, res) => {
+    const handleRequest = (req, res, expect = false) => {
       try {
         if (!localRequest(req)) return notFound(res);
         const url = req.url || '';
-        if (url.startsWith(ingestPrefix)) {
+        if (!expect && url.startsWith(ingestPrefix)) {
           const m = /^([A-Za-z0-9_-]+)\/([a-z]+)$/.exec(url.slice(ingestPrefix.length));
           return req.method === 'POST' && m && C.AGENTS.includes(m[2]) && C.sameText(m[1], hub.ingest) ? ingest(req, res, m[2]) : notFound(res);
         }
         const pathname = pathOf(url);
         const nonce = pathname.startsWith('/v1/') ? C.checkRequest(hub.control, req.method, pathname, req.headers.authorization) : null;
         if (!nonce || !firstUse(nonce, Date.now())) return notFound(res);
-        if (req.method === 'POST' && /^\/v1\/action\/[0-9a-f]{64}$/.test(pathname)) return relay(req, res, nonce, pathname);
+        const action = /^\/v1\/action\/[0-9a-f]{64}$/.test(pathname);
+        if (expect) {
+          if (req.method !== 'POST' || pathname !== url) return notFound(res);
+          const col = /^\/v1\/collect\/([a-z]+)$/.exec(pathname);
+          if (col ? !C.AGENTS.includes(col[1]) : !action && !['/v1/attach', '/v1/update', '/v1/resolve'].includes(pathname)) return notFound(res);
+          res.writeEarlyHints({ link: '</v1/status>; rel="related"', [PROOF_HEADER]: C.hubProof(hub.control, nonce) });
+          res.writeContinue();
+          if (col) return ingest(req, res, col[1]);
+        }
+        if (req.method === 'POST' && action) return relay(req, res, nonce, pathname);
         if (req.method === 'POST' && pathname === '/v1/attach') return attach(req, res, nonce);
         if (req.method === 'POST' && pathname === '/v1/update') {
           return control(req, res, nonce, body => {
@@ -468,21 +477,14 @@ function startHub(options = {}) {
         if (req.method === 'GET' && pathname === '/v1/status') return json(res, 200, core.status(), nonce);
         return notFound(res);
       } catch (e) { log('error', 'a request failed: ' + className(e)); try { notFound(res); } catch {} }
-    });
+    };
+    const server = http.createServer({ connectionsCheckingInterval: timings.checkMs }, handleRequest);
     server.headersTimeout = timings.headersMs; server.requestTimeout = timings.requestMs;
     server.keepAliveTimeout = timings.keepAliveMs; server.maxConnections = MAX_CONNECTIONS;
     server.on('connection', s => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
     server.on('clientError', (_e, s) => s.destroy());
     server.on('checkExpectation', (_req, res) => notFound(res));
-    server.on('checkContinue', (req, res) => {
-      if (!localRequest(req) || req.method !== 'POST') return notFound(res);
-      const m = /^\/v1\/collect\/([a-z]+)$/.exec(req.url || '');
-      const nonce = m && C.AGENTS.includes(m[1]) ? C.checkRequest(hub.control, req.method, req.url, req.headers.authorization) : null;
-      if (!nonce || !firstUse(nonce, Date.now())) return notFound(res);
-      res.writeEarlyHints({ link: '</v1/collect>; rel="related"', [PROOF_HEADER]: C.hubProof(hub.control, nonce) });
-      res.writeContinue();
-      ingest(req, res, m[1]);
-    });
+    server.on('checkContinue', (req, res) => handleRequest(req, res, true));
 
     let port = hub.port, listening = false;
     server.once('error', e => { if (!listening) reject(e); });

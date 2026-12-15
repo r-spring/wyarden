@@ -48,7 +48,8 @@ function createHubCore(options = {}) {
   const goneAfter = Number.isInteger(options.goneAfter) && options.goneAfter > 0 ? options.goneAfter : 2;
   const QUIET_MS = LIMITS.quietMs, started = now();
 
-  const sessions = new Map(), windows = new Map(), models = new Map([[ALL, Model.create()], [ELSEWHERE, Model.create()]]);
+  const snapshotModel = () => Model.create({ trackView: false });
+  const sessions = new Map(), windows = new Map(), models = new Map([[ALL, snapshotModel()], [ELSEWHERE, snapshotModel()]]);
   let workspaces = new Map(), byFolder = new Map();
   const counts = { received: 0, applied: 0, duplicates: 0, rejected: 0, tooLarge: 0, ignored: 0, replayed: 0 };
   const info = { role: 'thread', tails: 0, off: [] }, hookAt = {};
@@ -130,11 +131,11 @@ function createHubCore(options = {}) {
     e.seq = seq + 1;
     const allM = e.ev === 'resource.touch' && e.kind === 'file' && e.op === 'write' ? models.get(ALL) : null;
     const arcsBefore = allM ? allM.arcs.size : 0, pathsBefore = allM ? arcPathCount(allM) : 0;
-    const applied = [];
+    const applied = [], shared = e.ev === 'resource.touch' ? {} : null;
     for (const scope of scopes) {
       const model = models.get(scope);
       if (!model) continue;
-      try { model.apply(e); applied.push(scope); s.in.add(scope); } catch (err) { log('warn', `a model refused ${e.ev}: ${className(err)}`); }
+      try { model.apply(e, shared); applied.push(scope); s.in.add(scope); } catch (err) { log('warn', `a model refused ${e.ev}: ${className(err)}`); }
     }
     if (!applied.length) { delete e.seq; counts.rejected++; return false; }
     if (applied.length < scopes.length) counts.rejected++;
@@ -417,7 +418,7 @@ function createHubCore(options = {}) {
     for (const l of folderOwners.values()) l.sort();
     const before = workspaces;
     workspaces = next; byFolder = folderOwners;
-    for (const k of next.keys()) if (!before.has(k)) models.set(k, Model.create());
+    for (const k of next.keys()) if (!before.has(k)) models.set(k, snapshotModel());
     const startedNow = new Map();
     for (const s of sessions.values()) {
       const owners = ownersOf(s);
@@ -558,7 +559,7 @@ function createHubCore(options = {}) {
       if (history) return { kind: 'file-history', agent: s.agent, session: s.session, cwd: s.cwd, root, realRoot: s.root?.real || root, file: abs, outside: true };
       return { kind: 'file', root, folder: f.dirname(abs), members: [{ name: typeof node.short === 'string' && node.short ? node.short : name, path: abs }], outside: true };
     }
-    const names = [...(node.members instanceof Map ? node.members.keys() : [])];
+    const table = node.members, names = [...(table instanceof Map ? table.keys() : [])];
     if (member !== undefined && !names.includes(member)) return none;
     const chosen = member !== undefined ? [member] : names;
     if (rest.startsWith('url:')) {

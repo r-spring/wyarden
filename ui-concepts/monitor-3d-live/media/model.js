@@ -24,6 +24,7 @@
 
   const fail = msg => { throw new Error('monitor model: ' + msg); };
   const short = id => (id.length > 8 ? id.slice(0, 6) : id);
+  const resourceOrder = (a, b) => (b.last - a.last) || ((b.lastSeq || 0) - (a.lastSeq || 0)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const linkId = (session, call, resource) => JSON.stringify(resource === undefined ? [session, call] : [session, call, resource]);
 
   function validate(e) {
@@ -71,8 +72,24 @@
       : { kind: 'context', key: 'MCP resource / ' + (e.server || '?'), member: e.scheme ? e.scheme + ':' : '' };
   }
 
+  /** @returns {[string, object]} */
+  function fileMember(n) { return [n.short, { reads: n.reads, writes: n.writes, searches: n.searches, unknowns: n.unknowns, last: n.last }]; }
+  class SnapshotFile {
+    constructor(id, col, group, shortName) {
+      this.id = id; this.cls = 'resource'; this.col = col; this.kind = 'file'; this.group = group; this.label = group;
+      this.more = 0; this.reads = 0; this.writes = 0; this.searches = 0; this.unknowns = 0; this.touches = 0;
+      this.file = true; this.short = shortName;
+    }
+    get members() { return new Map([fileMember(this)]); }
+    toJSON() {
+      const { id, cls, col, kind, group, label } = this;
+      return Object.assign({ id, cls, col, kind, group, label, members: { $map: [fileMember(this)] } }, this);
+    }
+  }
+
   class Model {
-    constructor() {
+    constructor({ trackView = true } = {}) {
+      this.trackView = trackView;
       /** @type {Map<string, any>} */ this.nodes = new Map();
       /** @type {Map<string, { col: number, floor: string, slots: Array<string | null>, folded: string[], dropped: number }>} */ this.cells = new Map();
       /** @type {Array<string | null>} */ this.columns = [];
@@ -88,6 +105,7 @@
       /** @type {{ events: number, arcs: number, calls?: number }} */ this.leftOut = { events: 0, arcs: 0 };
     }
 
+    markChanged(id) { if (this.trackView) this.changed.add(id); }
     cell(col, floor) {
       const k = col + '|' + floor;
       let c = this.cells.get(k);
@@ -98,7 +116,7 @@
     syncStack(cell) {
       const id = this.stackId(cell.col, cell.floor), count = cell.folded.length + cell.dropped;
       let stack = this.nodes.get(id);
-      if (!count) { if (stack) { this.nodes.delete(id); cell.slots[L.STACK_SLOT] = null; this.structure = true; this.changed.add(id); } return; }
+      if (!count) { if (stack) { this.nodes.delete(id); cell.slots[L.STACK_SLOT] = null; this.structure = true; this.markChanged(id); } return; }
       if (!stack) {
         stack = { id, cls: 'stack', of: cell.floor === 'agent' ? 'subagent' : cell.floor, col: cell.col, floor: cell.floor, slot: L.STACK_SLOT, folded: false, status: 'rest', open: 0, count: 0, first: this.now, last: this.now };
         this.nodes.set(id, stack); cell.slots[L.STACK_SLOT] = id; this.structure = true;
@@ -106,7 +124,7 @@
       let open = 0;
       for (const fid of cell.folded) open += this.nodes.get(fid).open;
       if (stack.count !== count || stack.open !== open) {
-        stack.count = count; stack.open = open; stack.label = '+' + count; stack.status = open ? 'working' : 'rest'; this.changed.add(id);
+        stack.count = count; stack.open = open; stack.label = '+' + count; stack.status = open ? 'working' : 'rest'; this.markChanged(id);
       }
     }
     isIdle(n) { return n.cls !== 'agent' && n.cls !== 'stack' && n.open === 0 && n.status !== 'working' && n.status !== 'needs'; }
@@ -122,7 +140,7 @@
       node.floor = L.FLOOR_OF[node.cls]; node.folded = false; node.open = node.open || 0;
       node.status = node.status || 'rest'; node.first = node.last = this.now;
       const cell = this.cell(node.col, node.floor);
-      this.nodes.set(node.id, node); this.structure = true; this.changed.add(node.id);
+      this.nodes.set(node.id, node); this.structure = true; this.markChanged(node.id);
       const free = L.slotsFor(node.cls).find(s => cell.slots[s] == null);
       if (free !== undefined) { node.slot = free; cell.slots[free] = node.id; return node; }
       if (node.cls === 'agent') fail(`column ${node.col} has an agent already`);
@@ -136,7 +154,7 @@
     fold(node) {
       const cell = this.cell(node.col, node.floor);
       cell.slots[node.slot] = null; node.slot = -1; node.folded = true; cell.folded.push(node.id);
-      this.trimStack(cell); this.syncStack(cell); this.structure = true; this.changed.add(node.id);
+      this.trimStack(cell); this.syncStack(cell); this.structure = true; this.markChanged(node.id);
     }
     trimStack(cell) {
       while (cell.folded.length > Math.max(0, STACK_CAP - (cell.slots.length - L.SLOTS))) {
@@ -158,10 +176,10 @@
       cell.folded.splice(cell.folded.indexOf(node.id), 1);
       if (victim) this.fold(victim);
       node.folded = false; node.slot = slot; cell.slots[slot] = node.id;
-      this.syncStack(cell); this.structure = true; this.changed.add(node.id);
+      this.syncStack(cell); this.structure = true; this.markChanged(node.id);
     }
     forget(node) {
-      this.nodes.delete(node.id); this.changed.add(node.id); this.structure = true;
+      this.nodes.delete(node.id); this.markChanged(node.id); this.structure = true;
       this.sessions.get(node.owner)?.nodes.delete(node.id);
       for (const [id, l] of this.links) if (l.from === node.id || l.to === node.id) this.links.delete(id);
       for (const [id, a] of this.arcs) if (a.a === node.id || a.b === node.id) this.arcs.delete(id);
@@ -173,8 +191,8 @@
       this.forget(node); this.syncStack(cell);
     }
     visibleId(id) { const n = this.nodes.get(id); return !n ? null : n.folded ? this.stackId(n.col, n.floor) : id; }
-    touch(n) { n.last = this.now; this.changed.add(n.id); }
-    setStatus(n, status, e) { if (n.status !== status) { n.status = status; n.since = e.t; n.grade = e.grade; } this.changed.add(n.id); }
+    touch(n) { n.last = this.now; this.markChanged(n.id); }
+    setStatus(n, status, e) { if (n.status !== status) { n.status = status; n.since = e.t; n.grade = e.grade; } this.markChanged(n.id); }
 
     ensureSession(e) {
       const key = e.agent + ':' + e.session;
@@ -270,31 +288,38 @@
       if (!p) { if (server.ports.size >= PORT_MAX) { server.morePorts++; return null; } server.ports.set(name, p = { name, calls: 0, open: 0, failed: 0 }); }
       return p;
     }
-    /** @param {{ col: number, floor: string, slots: Array<string | null>, folded: string[], dropped: number } | undefined} cell */
-    reorderResources(cell) {
+    /** @param {{ col: number, floor: string, slots: Array<string | null>, folded: string[], dropped: number } | undefined} cell @param {any} [recent] */
+    reorderResources(cell, recent) {
       if (!cell || cell.floor !== 'resource') return;
-      /** @type {string[]} */ const ids = [];
-      for (let i = 0; i < cell.slots.length; i++) if (i !== L.STACK_SLOT && cell.slots[i] != null && this.nodes.has(cell.slots[i])) ids.push(cell.slots[i]);
-      if (!ids.length) return;
-      ids.sort((a, b) => { const na = this.nodes.get(a), nb = this.nodes.get(b); return (nb.last - na.last) || ((nb.lastSeq || 0) - (na.lastSeq || 0)) || (a < b ? -1 : a > b ? 1 : 0); });
-      const len = ids.length > L.STACK_SLOT ? ids.length + 1 : L.SLOTS;
-      let moved = cell.slots.length !== len;
-      for (let i = 0; !moved && i < ids.length; i++) { const sl = i < L.STACK_SLOT ? i : i + 1; if (cell.slots[sl] !== ids[i] || this.nodes.get(ids[i]).slot !== sl) moved = true; }
-      if (!moved) return;
-      const next = new Array(len).fill(null);
-      next[L.STACK_SLOT] = cell.slots[L.STACK_SLOT] || null;
-      for (let i = 0; i < ids.length; i++) {
-        const sl = i < L.STACK_SLOT ? i : i + 1, id = ids[i], n = this.nodes.get(id);
-        if (n.slot !== sl) { n.slot = sl; this.changed.add(id); }
-        next[sl] = id;
+      const nodes = recent ? [recent] : [];
+      let ordered = true;
+      for (let i = 0; i < cell.slots.length; i++) {
+        if (i === L.STACK_SLOT) continue;
+        const id = cell.slots[i];
+        if (id == null || id === recent?.id) continue;
+        const node = this.nodes.get(id);
+        if (!node) continue;
+        if (ordered && nodes.length && resourceOrder(nodes[nodes.length - 1], node) > 0) ordered = false;
+        nodes.push(node);
       }
-      cell.slots = next; this.structure = true;
+      if (!nodes.length) return;
+      if (!ordered) nodes.sort(resourceOrder);
+      const len = nodes.length > L.STACK_SLOT ? nodes.length + 1 : L.SLOTS;
+      if (cell.slots.length !== len) { cell.slots.length = len; this.structure = true; }
+      for (let i = 0; i < nodes.length; i++) {
+        const sl = i < L.STACK_SLOT ? i : i + 1, n = nodes[i];
+        if (n.slot !== sl) { n.slot = sl; this.markChanged(n.id); this.structure = true; }
+        cell.slots[sl] = n.id;
+      }
+      for (let i = nodes.length; i < L.STACK_SLOT; i++) cell.slots[i] = null;
     }
-    resource(s, e) {
-      const g = groupOf(e), id = `r:${s.key}:${g.outside ? 'outside:' : g.kind + ':'}${g.key}`;
+    resource(s, e, shared) {
+      const g = shared?.group || groupOf(e), id = shared?.id || `r:${s.key}:${g.outside ? 'outside:' : g.kind + ':'}${g.key}`;
+      if (shared) { shared.group = g; shared.id = id; }
       let n = this.nodes.get(id);
       if (!n) {
-        n = this.own(s, this.addNode({ id, cls: 'resource', col: s.col, kind: g.kind, group: g.key, label: g.key,
+        const compact = !this.trackView && e.kind === 'file' && !g.outside && g.member;
+        n = this.own(s, this.addNode(compact ? new SnapshotFile(id, s.col, g.key, g.member) : { id, cls: 'resource', col: s.col, kind: g.kind, group: g.key, label: g.key,
           members: new Map(), more: 0, reads: 0, writes: 0, searches: 0, unknowns: 0, touches: 0,
           ...(e.kind === 'file' && { file: true, short: g.member }), ...(g.outside && { outside: true }), ...(g.whole && { whole: true }) }));
         if (n.outside && n.file && !n.whole) n.label = g.member + ' (outside the workspace)';
@@ -303,10 +328,15 @@
       const field = { read: 'reads', write: 'writes', search: 'searches', unknown: 'unknowns' }[e.op];
       n[field]++; n.touches++;
       if (n.file && e.op === 'write') n.writeRevision = (n.writeRevision || 0) + 1;
-      const call = s.calls.get(e.call), access = n.access ||= [];
-      access.push({ t: e.t, op: e.op, member: g.member, call: e.call || '', by: call?.caller || '', tool: call?.port || this.nodes.get(call?.target)?.label || '', grade: e.grade });
-      if (access.length > HISTORY) access.shift();
-      if (g.member) {
+      const call = s.calls.get(e.call), by = call?.caller || '', tool = call?.port || this.nodes.get(call?.target)?.label || '';
+      let entry = shared?.entry;
+      if (!entry || entry.by !== by || entry.tool !== tool) {
+        entry = { t: e.t, op: e.op, member: g.member, call: e.call || '', by, tool, grade: e.grade };
+        if (shared) shared.entry = entry;
+      }
+      if (!n.access) n.access = [entry];
+      else { n.access.push(entry); if (n.access.length > HISTORY) n.access.shift(); }
+      if (g.member && !(n instanceof SnapshotFile)) {
         let m = n.members.get(g.member);
         if (!m && n.members.size >= MEMBER_CAP) {
           const seen = n.moreSeen instanceof Set ? n.moreSeen : (n.moreSeen = new Set());
@@ -316,10 +346,9 @@
           m[field]++; m.last = e.t;
         }
       }
-      const cnt = n.members.size + n.more;
-      if (n.kind === 'url') n.label = cnt > 1 ? `${n.group} (${cnt} pages)` : n.group;
+      if (n.kind === 'url') { const cnt = n.members.size + n.more; n.label = cnt > 1 ? `${n.group} (${cnt} pages)` : n.group; }
       this.touch(n); n.lastSeq = this.counts.events;
-      if (!n.folded) this.reorderResources(this.cell(n.col, n.floor));
+      if (!n.folded) this.reorderResources(this.cell(n.col, n.floor), n);
       return n;
     }
 
@@ -346,21 +375,20 @@
         const res = l.op === 'write' && this.nodes.get(l.to);
         if (res?.file) res.writeRevision++;
         this.links.delete(id);
-        this.closed.push({ ...l, ok: e && typeof e.ok === 'boolean' ? e.ok : null });
-        if (this.closed.length > CLOSED_CAP) this.closed.shift();
+        if (this.trackView) { this.closed.push({ ...l, ok: e && typeof e.ok === 'boolean' ? e.ok : null }); if (this.closed.length > CLOSED_CAP) this.closed.shift(); }
       }
       const target = this.nodes.get(call.target), caller = this.nodes.get(call.caller), agent = this.agentOf(s);
       if (target) {
-        target.open = Math.max(0, target.open - 1); this.changed.add(target.id);
+        target.open = Math.max(0, target.open - 1); this.markChanged(target.id);
         const port = call.port && target.ports?.get(call.port);
         if (port) port.open = Math.max(0, port.open - 1);
         this.syncFolded(target);
       }
-      if (agent) { agent.open = s.calls.size; this.changed.add(agent.id); }
-      if (caller && caller !== agent) { caller.open = Math.max(0, caller.open - 1); this.changed.add(caller.id); this.syncFolded(caller); }
+      if (agent) { agent.open = s.calls.size; this.markChanged(agent.id); }
+      if (caller && caller !== agent) { caller.open = Math.max(0, caller.open - 1); this.markChanged(caller.id); this.syncFolded(caller); }
       for (const id of call.touched) {
         const res = this.nodes.get(id);
-        if (res) { res.open = Math.max(0, res.open - 1); res.status = res.open ? 'working' : 'rest'; this.changed.add(id); this.syncFolded(res); }
+        if (res) { res.open = Math.max(0, res.open - 1); res.status = res.open ? 'working' : 'rest'; this.markChanged(id); this.syncFolded(res); }
       }
       return call;
     }
@@ -429,7 +457,7 @@
       }
     }
 
-    apply(e) {
+    apply(e, shared = null) {
       validate(e);
       this.counts.events++; this.rev++; this.now = e.t;
       const s = this.ensureSession(e);
@@ -477,13 +505,15 @@
         case 'mcp.start': { const sv = this.server(e.server, e); sv.usedBy.add(s.key); this.openCall(s, e, 'mcp', sv, this.port(sv, e.tool)); break; }
         case 'mcp.end': this.endCall(s, e, 'mcp'); break;
         case 'resource.touch': {
-          const res = this.resource(s, e), call = e.call && s.calls.get(e.call);
+          const res = this.resource(s, e, shared), call = e.call && s.calls.get(e.call);
           if (e.kind === 'file' && e.op === 'write') this.clash(s, res, e);
           if (!call) break;
           const id = linkId(s.key, e.call, res.id);
           if (this.links.has(id)) break;
           this.links.set(id, { id, kind: 'touch', from: call.target, to: res.id, call: e.call, session: s.key, op: e.op, what: res.label, t: e.t });
-          call.links.push(id); call.touched.push(res.id); res.open++; this.setStatus(res, 'working', e); this.syncFolded(res); break;
+          call.links.push(id);
+          if (!call.touched.length) call.touched = [res.id]; else call.touched.push(res.id);
+          res.open++; this.setStatus(res, 'working', e); this.syncFolded(res); break;
         }
         case 'subagent.start': { const sub = this.subagent(s, e.sub, e); sub.type = e.type || sub.type; sub.parentCall = e.parentCall || ''; sub.label = (sub.type || 'subagent') + ' ' + short(e.sub); this.touch(sub); this.setStatus(sub, 'working', e); break; }
         case 'subagent.stop': { const sub = this.subagent(s, e.sub, e); sub.type = e.type || sub.type; sub.reported = Number.isFinite(e.calls) ? e.calls : null; sub.ms = Number.isFinite(e.ms) ? e.ms : null; this.touch(sub); this.setStatus(sub, 'done', e); break; }
@@ -517,7 +547,7 @@
         if (cell.floor === 'resource') this.reorderResources(cell);
       }
       this.placeLeftOut(); this.structure = true; this.rev++;
-      for (const id of this.nodes.keys()) this.changed.add(id);
+      if (this.trackView) for (const id of this.nodes.keys()) this.changed.add(id);
     }
 
     columnsInUse() { const out = []; this.columns.forEach((k, c) => { if (k != null) out.push(c); }); return out; }
@@ -604,17 +634,22 @@
     }
   }
 
+  function restoreCollections(value) {
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) { const it = value[i]; if (it && typeof it === 'object') value[i] = restoreCollections(it); }
+    } else {
+      for (const k in value) { const it = value[k]; if (it && typeof it === 'object' && Object.hasOwn(value, k)) value[k] = restoreCollections(it); }
+      if (Array.isArray(value.$map) && Object.hasOwn(value, '$map') && Object.keys(value).length === 1) return new Map(value.$map);
+      if (Array.isArray(value.$set) && Object.hasOwn(value, '$set') && Object.keys(value).length === 1) return new Set(value.$set);
+    }
+    return value;
+  }
+
   /** @param {string} text @returns {Model} */
   function load(text) {
-    const data = JSON.parse(text, (_, v) => {
-      if (v && typeof v === 'object' && !Array.isArray(v)) {
-        const ks = Object.keys(v);
-        if (ks.length === 1 && ks[0] === '$map' && Array.isArray(v.$map)) return new Map(v.$map);
-        if (ks.length === 1 && ks[0] === '$set' && Array.isArray(v.$set)) return new Set(v.$set);
-      }
-      return v;
-    });
+    const data = JSON.parse(text);
     if (!data || data.v !== VERSION || !data.state) fail('a snapshot of another version');
+    data.state = restoreCollections(data.state);
     const model = new Model();
     for (const k of SNAPSHOT) if (!(k in data.state)) fail(`a snapshot without "${k}"`);
     const wrong = unsound(data.state);
@@ -626,7 +661,7 @@
   }
 
   const api = {
-    Model, create: () => new Model(), load, validate, groupOf, VERSION, EVENTS, AGENT_KINDS, CLASSES, CLASS_NAME,
+    Model, create: (options = {}) => new Model(options), load, validate, groupOf, VERSION, EVENTS, AGENT_KINDS, CLASSES, CLASS_NAME,
     RESOURCE_KINDS, TOUCH_KINDS, OPS, WHYS, OUTCOMES, STATES, HISTORY, MEMBER_CAP, PORT_CAP, STACK_CAP, ARC_CAP, STALE_MS, TITLE_MAX, COUNTS, NODE_LIMIT
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MonitorModel = api;

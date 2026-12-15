@@ -41,10 +41,13 @@
 
   function filterModel(sourceModel, rawFilters, rawPinned) {
     if (!sourceModel) return sourceModel;
-    const f = normalizeFilters(rawFilters), pinnedSet = new Set(normalizePinned(rawPinned));
+    const f = normalizeFilters(rawFilters), pinnedList = normalizePinned(rawPinned);
+    const filtered = f.status !== 'all' || f.providers.length > 0 || f.collapseSubagents;
+    if (!filtered && !pinnedList.length) return sourceModel;
+    const pinnedSet = new Set(pinnedList);
     const rawSessions = [...sourceModel.sessions.values()].sort((a, b) => a.col - b.col);
-    const ordered = rawSessions.slice().sort((a, b) => (pinnedSet.has(a.key) ? 0 : 1) - (pinnedSet.has(b.key) ? 0 : 1) || a.col - b.col);
-    if (!activeFilterCount(f) && !ordered.some((s, i) => s !== rawSessions[i])) return sourceModel;
+    const ordered = !pinnedList.length ? rawSessions : rawSessions.slice().sort((a, b) => (pinnedSet.has(a.key) ? 0 : 1) - (pinnedSet.has(b.key) ? 0 : 1) || a.col - b.col);
+    if (!filtered && !ordered.some((s, i) => s !== rawSessions[i])) return sourceModel;
 
     const keptSessions = ordered.filter(s => matchesSession(s, sourceModel, f));
     const visibleKeys = new Set(keptSessions.map(s => s.key)), colOfKey = new Map(keptSessions.map((s, col) => [s.key, col]));
@@ -192,7 +195,8 @@
       const nextSlots = new Array(L.SLOTS).fill(null);
       nextSlots[L.STACK_SLOT] = cell.slots[L.STACK_SLOT] || null;
       const placeAt = (node, slot, extra) => {
-        const clone = node.drawer ? Object.assign(node, { folded: false, slot }) : { ...node, ...extra, folded: false, slot };
+        const clone = node.drawer ? Object.assign(node, { folded: false, slot })
+          : !extra && !node.folded && node.slot === slot ? node : { ...node, ...extra, folded: false, slot };
         out.nodes.set(clone.id, clone);
         while (nextSlots.length <= slot) nextSlots.push(null);
         nextSlots[slot] = clone.id;

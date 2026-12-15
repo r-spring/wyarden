@@ -19,6 +19,7 @@
     const feed = {
       /** @type {((state: string, scope: string, record: any) => void) | null} */ onSnapshot: null,
       /** @type {((key: string, why: any, scope: string) => void) | null} */ onDrop: null,
+      /** @type {((scope: string) => void) | null} */ onRecordsEnd: null,
       /** @type {((message: any) => void) | null} */ onWorkspaces: null,
       /** @type {((message: any) => void) | null} */ onHub: null,
       /** @type {((kind: 'dark' | 'light') => void) | null} */ onKind: null,
@@ -56,7 +57,7 @@
     function handle(m) {
       if (!m || typeof m !== 'object' || m.v !== VERSION || typeof m.type !== 'string') { feed.ignored++; return; }
       feed.received++;
-      if (m.type === 'records') { if (Array.isArray(m.records)) { const s = typeof m.scope === 'string' ? m.scope : ''; for (const r of m.records) record(r, s); } else feed.ignored++; }
+      if (m.type === 'records') { if (Array.isArray(m.records)) { const s = typeof m.scope === 'string' ? m.scope : ''; for (const r of m.records) record(r, s); call(feed.onRecordsEnd, [s]); } else feed.ignored++; }
       else if (m.type === 'workspaces') { if (Array.isArray(m.list)) call(feed.onWorkspaces, [m]); else feed.ignored++; }
       else if (m.type === 'look') { if (m.kind === 'dark' || m.kind === 'light') call(feed.onKind, [m.kind]); else feed.ignored++; }
       else if (m.type === 'themes') call(feed.onThemes, [m.themes === undefined ? null : m.themes]);

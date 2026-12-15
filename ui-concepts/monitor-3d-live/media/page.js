@@ -111,13 +111,14 @@
 
   /* ---------- feed ---------- */
 
+  let pendingProjection = false;
   feed.onSnapshot = (text, scope) => {
     let next;
     try { next = M.load(text); } catch { model.counts.rejected++; view.dataChanged(); return; }
     const first = state.snapshots === 0, changed = scope !== state.scope;
     const iso = view.isolated, back = view.savedCamera, insp = changed ? '' : view.inspected, inspBack = changed ? null : view.inspectSavedCamera;
     if (changed && isAssetSurfaceOpen()) closeAssetSurface({ zoomOut: false });
-    model = next; state.scope = scope; state.snapshots++; state.memo = {};
+    model = next; state.scope = scope; state.snapshots++; state.memo = {}; pendingProjection = false;
     shownModel = buildShownModel(); view.setModel(shownModel);
     restoreIsoAndInspect(iso, back, insp, inspBack, !changed);
     if (first && restoreView()) { /* restored */ } else if (first || changed) frameAll(true); else if (!view.inspected) followNew();
@@ -128,11 +129,16 @@
   feed.subscribe((event, scope) => {
     if (!state.snapshots || scope !== state.scope) return;
     try { model.apply(event); } catch { model.counts.rejected++; }
-    syncShownModel(); keepIsolated(); followNew(); view.dataChanged();
+    pendingProjection = true;
   });
   feed.onDrop = (key, why, scope) => {
     if (!state.snapshots || scope !== state.scope) return;
-    model.drop(key); syncShownModel(); keepIsolated(); followNew(); view.dataChanged();
+    model.drop(key); pendingProjection = true;
+  };
+  feed.onRecordsEnd = () => {
+    if (!pendingProjection) return;
+    pendingProjection = false;
+    syncShownModel(); keepIsolated(); followNew(); view.dataChanged();
   };
 
   let framed = { key: '', cols: [], slots: 0 };

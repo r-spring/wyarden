@@ -8,6 +8,20 @@ const MAX_HANDOVERS = 3, HANDOVER_SPAN_MS = 10 * 60_000, MAX_LINE = 64 * 1024 * 
 const STATES = ['connecting', 'up', 'blocked', 'stopped'];
 const className = e => e?.constructor?.name || typeof e;
 
+function sendAfterProof(req, control, nonce, body) {
+  let verified = false;
+  req.on('information', info => {
+    if (info.statusCode !== 103) return;
+    const proof = info.headers['x-wyarden-proof'];
+    verified = typeof proof === 'string' && C.sameText(proof, C.hubProof(control, nonce));
+  });
+  req.once('continue', () => {
+    if (!verified) req.destroy(Object.assign(new Error('not our hub'), { code: 'EPROTO' }));
+    else if (!req.destroyed) req.end(body);
+  });
+  req.flushHeaders();
+}
+
 function createHubClient(options = {}) {
   const timings = { ...TIMINGS, ...options.timings };
   const userLog = typeof options.log === 'function' ? options.log : () => {};
@@ -115,7 +129,7 @@ function createHubClient(options = {}) {
     let gotHello = false, buffer = '', ended = false;
     const r = http.request({
       host: '127.0.0.1', port: hub.port, method: 'POST', path: '/v1/attach', agent: false,
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Authorization: C.signRequest(hub.control, 'POST', '/v1/attach', nonce) }
+      headers: { Expect: '100-continue', 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Authorization: C.signRequest(hub.control, 'POST', '/v1/attach', nonce) }
     });
     req = r;
     const failBeforeHello = why => { ended = true; clearHello(); r.destroy(); if (req === r) req = null; blocked(why); };
@@ -133,12 +147,17 @@ function createHubClient(options = {}) {
       if (gotHello) return lost(className(e));
       ended = true; clearHello(); if (req === r) req = null;
       if (e.code === 'ECONNREFUSED') { failures = 0; return startLocalHub(hub); }
+      if (e.code === 'EPROTO') return blocked('not our hub');
       if (++failures >= 3) { failures = 0; blocked(e.code || className(e)); } else soon();
     });
     r.on('response', res => {
-      if (res.statusCode !== 200 || !/^application\/x-ndjson/.test(res.headers['content-type'] || '')) { res.resume(); return failBeforeHello('status ' + res.statusCode); }
+      if (ended || stopped) return void r.destroy();
+      if (!r.writableEnded || res.statusCode !== 200 || !/^application\/x-ndjson/.test(res.headers['content-type'] || '')) {
+        ended = true; res.resume(); r.destroy(); if (req === r) req = null; clearHello();
+        if (res.statusCode === 404) return void upgradeOlderHub();
+        return blocked('status ' + res.statusCode);
+      }
       res.setEncoding('utf8');
-      helloTimer = setTimeout(() => { helloTimer = null; if (!ended && !stopped && !gotHello) failBeforeHello('no hello'); }, timings.helloMs);
       res.on('data', chunk => {
         if (ended) return;
         buffer += chunk;
@@ -173,7 +192,8 @@ function createHubClient(options = {}) {
       res.on('close', () => lost('close'));
       res.on('error', () => lost('error'));
     });
-    r.end(body);
+    helloTimer = setTimeout(() => { helloTimer = null; if (!ended && !stopped && !gotHello) failBeforeHello('no hub proof or hello'); }, timings.helloMs);
+    sendAfterProof(r, hub.control, nonce, body);
   }
 
   function request(method, reqPath, value, timeout = timings.requestMs) {
@@ -181,11 +201,15 @@ function createHubClient(options = {}) {
       const hub = C.readHubFile(options.home);
       if (!hub) return resolve(null);
       const body = value === undefined ? '' : JSON.stringify(value), nonce = C.newNonce();
+      const needsProof = value !== undefined && reqPath !== '/v1/handover';
+      /** @type {import('node:http').OutgoingHttpHeaders} */
       const headers = { Authorization: C.signRequest(hub.control, method, reqPath, nonce),
-        ...(value !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }) };
+        ...(value !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }),
+        ...(needsProof && { Expect: '100-continue' }) };
       let done = false;
       const finish = res => { if (!done) { done = true; resolve(res); } };
       const r = http.request({ host: '127.0.0.1', port: hub.port, method, path: reqPath, agent: false, headers, timeout }, res => {
+        if (!r.writableEnded) { r.destroy(); return finish(null); }
         let text = '';
         res.setEncoding('utf8');
         res.on('data', c => { text += c; if (text.length > 16 * 1024 * 1024) { r.destroy(); finish(null); } });
@@ -200,21 +224,27 @@ function createHubClient(options = {}) {
       r.on('timeout', () => { r.destroy(); finish(null); });
       r.on('close', () => finish(null));
       r.on('error', /** @param {NodeJS.ErrnoException} e */ e => { log('warn', `${reqPath} failed: ${e.code || className(e)}`); finish(null); });
-      r.end(body);
+      if (needsProof) sendAfterProof(r, hub.control, nonce, body); else r.end(body);
     });
   }
 
-  function askHandover(hubBuild) {
+  async function upgradeOlderHub() {
+    const status = await request('GET', '/v1/status');
+    if (stopped) return;
+    if (C.newerBuild(build, status?.build) && await askHandover(status.build)) { takingOver = 0; later(attach, timings.takeoverMs); }
+    else if (!stopped) blocked('hub proof unavailable; reload older Wyarden windows');
+  }
+  async function askHandover(hubBuild) {
     const t = Date.now();
     handovers = handovers.filter(at => t - at < HANDOVER_SPAN_MS);
-    if (handovers.length >= MAX_HANDOVERS || takingOver) return;
+    if (handovers.length >= MAX_HANDOVERS || takingOver) return false;
     handovers.push(t);
     const attempt = ++handoverSeq;
     takingOver = attempt;
-    request('POST', '/v1/handover', { build }).then(a => {
-      if (a?.ok === true) log('info', `the hub, build ${hubBuild}, hands over to this window, build ${build}`);
-      else if (takingOver === attempt) takingOver = 0;
-    });
+    const a = await request('POST', '/v1/handover', { build });
+    if (a?.ok === true) { log('info', `the hub, build ${hubBuild}, hands over to this window, build ${build}`); return true; }
+    if (takingOver === attempt) takingOver = 0;
+    return false;
   }
   function send(change, remember) {
     const sentVersion = version;

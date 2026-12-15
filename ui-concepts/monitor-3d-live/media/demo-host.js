@@ -24,7 +24,7 @@
   const snapshot = model => send({ type: 'records', scope, records: [{ ctl: 'snapshot', scope, state: model.serialize() }] });
 
   function rebuild(to) {
-    const model = M.create(); world = M.create(); seq = cursor = dropCursor = 0;
+    const model = M.create({ trackView: false }); world = M.create({ trackView: false }); seq = cursor = dropCursor = 0;
     for (; cursor < S.timeline.length && S.timeline[cursor].at <= to; cursor++) { const e = stamp(S.timeline[cursor]); world.apply(e); if (shown(e.ws)) model.apply(e); }
     for (; dropCursor < S.drops.length && S.drops[dropCursor].at <= to; dropCursor++) { const k = S.key(S.drops[dropCursor].who); world.drop(k); model.drop(k); }
     T = to; snapshot(model); workspaces(); readouts(true);
@@ -245,7 +245,7 @@
     tape(e, null);
   }
   function simSnapshot() {
-    const model = M.create();
+    const model = M.create({ trackView: false });
     for (const e of simLog) if (shown(e.ws)) try { model.apply(e); } catch {}
     snapshot(model); workspaces();
   }
@@ -254,7 +254,7 @@
   function startSim(options) {
     clearInjected(); simOptions = { ...simOptions, ...options }; mode = 'sim'; chapter = ''; watch = ''; fileWatch = null;
     clearTimeout(timer); simFeed?.pause(); press('isolate', false); press('spread', false);
-    world = M.create(); simLog = []; simCount = 0; scope = 'all';
+    world = M.create({ trackView: false }); simLog = []; simCount = 0; scope = 'all';
     simFeed = window.MonitorFeed.create({ speed, ...simOptions }); simFeed.subscribe(e => deliver(decorate(e)));
     snapshot(world); workspaces(); playing = true; simFeed.start(); simFeed.warm(5000); wake();
     if (auto) setTimeout(() => shot({ wide: true }, 600), 60);

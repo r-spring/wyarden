@@ -268,7 +268,7 @@
   const buildRedactedBundle = () => buildBundle(events, { agent: data.agent, title: data.title, cut: data.cut }, { lenientAgent: true });
 
   function rebuild(n) {
-    const model = M.create();
+    const model = M.create({ trackView: false });
     for (let i = 0; i < n; i++) try { model.apply(events[i]); } catch {}
     cursor = n;
     send({ type: 'records', scope: SCOPE, records: [{ ctl: 'snapshot', scope: SCOPE, state: model.serialize() }] });

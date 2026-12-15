@@ -133,13 +133,13 @@ interface MonitorModelInstance {
   writers: Map<string, Map<string, string>>; closed: any[]; changed: Set<string>; structure: boolean; rev: number; now: number;
   counts: { events: number; rejected: number }; leftOut: { events: number; arcs: number; calls?: number };
   cell(col: number, floor: string): { col: number; floor: string; slots: Array<string | null>; folded: string[]; dropped: number };
-  stackId(col: number, floor: string): string; apply(e: any): void; drop(key: string): boolean; tidy(): void; columnsInUse(): number[];
+  stackId(col: number, floor: string): string; apply(e: any, shared?: any): void; drop(key: string): boolean; tidy(): void; columnsInUse(): number[];
   standing(): any[]; positions(spread?: number): Map<string, number[]>; classCounts(): Record<string, number>; foldedIn(stack: any): any[];
   takeChanges(): { ids: Set<string>; structure: boolean }; takeClosed(): any[]; serialize(): string;
 }
 
 interface MonitorModelApi {
-  Model: new () => MonitorModelInstance; create(): MonitorModelInstance; load(text: string): MonitorModelInstance; validate(e: any): void; groupOf(e: any): Record<string, any>;
+  Model: new (options?: { trackView?: boolean }) => MonitorModelInstance; create(options?: { trackView?: boolean }): MonitorModelInstance; load(text: string): MonitorModelInstance; validate(e: any): void; groupOf(e: any): Record<string, any>;
   readonly VERSION: number; readonly EVENTS: string[]; readonly AGENT_KINDS: string[]; readonly CLASSES: string[]; readonly CLASS_NAME: Record<string, string>;
   readonly RESOURCE_KINDS: string[]; readonly TOUCH_KINDS: string[]; readonly OPS: string[]; readonly WHYS: string[]; readonly OUTCOMES: string[];
   readonly STATES: Record<string, { name: string; shape: string; rank: number }>;
@@ -161,7 +161,7 @@ interface MonitorNavApi {
 }
 
 interface MonitorHostFeedInstance {
-  onSnapshot: ((state: string, scope: string, record: any) => void) | null; onDrop: ((key: string, why: any, scope: string) => void) | null;
+  onSnapshot: ((state: string, scope: string, record: any) => void) | null; onDrop: ((key: string, why: any, scope: string) => void) | null; onRecordsEnd: ((scope: string) => void) | null;
   onWorkspaces: ((message: any) => void) | null; onHub: ((message: any) => void) | null; onKind: ((kind: 'dark' | 'light') => void) | null;
   onThemes: ((setting: any) => void) | null; onThinking: ((message: any) => void) | null; onCallDetails: ((message: any) => void) | null;
   onSessionContent: ((message: any) => void) | null; onSessionOlder: ((message: any) => void) | null; onFileHistory: ((message: any) => void) | null;
