@@ -1958,6 +1958,7 @@ describe('the looks in a headless browser', () => {
 
   it('every built look draws a frame at about 500 nodes inside the plan\'s budget, including a backdrop at the engine\'s limits', T, async () => {
     await h.open();
+    await h.eval('Monitor3D.setDrawerGrouping(false)');
     await h.deliver(S.scene({ agents: 12, ms: 360000 }).message);
     await sleep(600);
     await h.eval(KNOBS_SOURCE);

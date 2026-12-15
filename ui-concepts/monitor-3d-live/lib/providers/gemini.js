@@ -185,13 +185,16 @@ function createAdapter(options = {}) {
       const payloadSub = own(payload, 'subagent_id') ?? own(payload, 'agent_id');
       const by = name !== 'invoke_agent' && hasText(payloadSub) && payloadSub !== session ? contract.safeId(payloadSub) : '';
       const subagentOf = callId => {
-        if (name !== 'invoke_agent') return null;
-        const inputSub = own(input, 'agent_id') ?? own(input, 'subagent_id');
-        const response = own(payload, 'tool_response');
+        const isInvoke = name === 'invoke_agent';
+        const inputSub = isInvoke ? (own(input, 'agent_id') ?? own(input, 'subagent_id')) : undefined;
+        const response = isInvoke ? own(payload, 'tool_response') : undefined;
         const responseSub = own(response, 'agent_id') ?? own(response, 'subagent_id');
         const rawSub = hasText(inputSub) ? inputSub : hasText(payloadSub) ? payloadSub : hasText(responseSub) ? responseSub : '';
+        if (!isInvoke && !rawSub) return null;
         const sub = rawSub && rawSub !== session ? contract.safeId(rawSub) : callId;
-        const rawName = own(input, 'agent_name') ?? own(input, 'name') ?? own(payload, 'agent_name') ?? own(payload, 'agent_type');
+        const rawName = isInvoke
+          ? (own(input, 'agent_name') ?? own(input, 'name') ?? own(payload, 'agent_name') ?? own(payload, 'agent_type'))
+          : (own(payload, 'agent_name') ?? own(payload, 'agent_type'));
         const type = (hasText(rawName) ? contract.safeName(rawName) : '') || 'subagent';
         return { sub, type };
       };
