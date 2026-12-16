@@ -111,12 +111,24 @@ describe('the live page in a headless browser', () => {
     await h.click(after.x, after.y);
     const afterRequest = (await h.posted()).findLast(m => m.type === 'file-history');
     assert.equal(afterRequest.target, after.id);
-    await h.deliver({ v: 1, type: 'file-history', request: afterRequest.request,
-      edits: [{ label: 'Edited', at: Date.parse('2026-12-01T04:05:06Z'), diff: '-old code\n+new code' }] });
+    const edit = { label: 'Edited', at: Date.parse('2026-12-01T04:05:06Z'), diff: '-old code\n+new code' };
+    await h.deliver({ v: 1, type: 'file-history', request: afterRequest.request, edits: [edit] });
     assert.match(await h.eval(text('#inspector')), /after\.js.*-old code\s*\+new code/);
     assert.doesNotMatch(await h.eval(text('#inspector')), /Access feed|before\.js|fixture-edit|In progress/);
     assert.equal(await h.eval("document.querySelectorAll('#inspector select').length"), 0);
     assert.equal((await h.posted()).some(m => m.type === 'call-details' && m.target), false);
+    await h.eval('window.firstEdit = document.querySelector("#inspector .file-history article"); true');
+    await h.deliver(S.eventRecords(scope, [event({ ev: 'resource.touch', kind: 'file', op: 'write', path: 'src/after.js', call })]));
+    await sleep(250);
+    const next = (await h.posted()).findLast(m => m.type === 'file-history');
+    assert.notEqual(next.request, afterRequest.request);
+    const added = '+one new line\n'.repeat(500);
+    await h.deliver({ v: 1, type: 'file-history', request: next.request, edits: [{ label: 'Added', diff: added }, edit] });
+    const history = await h.eval(`(() => {
+      const [fresh, older] = document.querySelectorAll('#inspector .file-history article');
+      return { kept: older === window.firstEdit, spans: fresh.querySelectorAll('.added').length, text: fresh.querySelector('.activity-diff').textContent };
+    })()`);
+    assert.deepEqual(history, { kept: true, spans: 1, text: added });
   });
 
   it('a file outside the workspace is one node for each whole path, with its edit history; one kept by name alone says so', T, async () => {
@@ -139,6 +151,61 @@ describe('the live page in a headless browser', () => {
     await h.click(bare.x, bare.y);
     assert.equal((await h.posted()).findLast(m => m.type === 'file-history').target, null);
     assert.match(await h.eval(text('#inspector')), /Only its name was recorded/);
+  });
+
+  it('coalesces live bursts and keeps unchanged inspector DOM across updates', T, async () => {
+    const model = M.create(), base = { v: 1, agent: 'claude', session: 'busy', ws: 'w1', grade: 'exact', src: 'hook:PreToolUse' };
+    model.apply({ ...base, t: 1000, ev: 'session.start', session: 'reading' });
+    model.apply({ ...base, t: 1001, ev: 'session.start' });
+    model.apply({ ...base, t: 1002, ev: 'tool.start', call: 'edit', tool: 'Edit', class: 'edit' });
+    const touch = { ...base, ev: 'resource.touch', call: 'edit', kind: 'file', op: 'write' };
+    for (let i = 0; i < 32; i++) model.apply({ ...touch, t: 1010 + i, path: 'src/' + i + '.js' });
+    await h.open();
+    await h.deliver(S.snapshotRecords('all', model));
+    const result = await h.eval(`(async () => {
+      const { feed, view, rawModel, select } = Monitor3D, id = 'a:claude:reading';
+      const settle = () => new Promise(resolve => {
+        const next = () => view.redraw.reasons.size ? requestAnimationFrame(next) : resolve();
+        requestAnimationFrame(next);
+      });
+      view.setMotion(false);
+      select(id, 'scene');
+      const messages = Array.from({ length: 25 }, (_, i) => ({ role: 'assistant', text: 'Reply ' + i, at: 1000 + i }));
+      const content = { v: 1, type: 'session-content', id, messages, commands: [], tools: [], whole: true };
+      feed.handle(content);
+      await settle();
+      const inspector = document.getElementById('inspector'), head = inspector.firstChild, card = inspector.querySelector('article');
+      let projections = 0, created = 0, shown = view.model;
+      const create = document.createElement;
+      document.createElement = function(...args) { created++; return create.apply(this, args); };
+      Object.defineProperty(view, 'model', { configurable: true, get: () => shown, set: m => { shown = m; projections++; } });
+      const before = rawModel.counts.events, frames = view.redraw.frames, start = performance.now();
+      for (let i = 0; i < 120; i++) feed.handle({ v: 1, type: 'records', scope: 'all',
+        records: [{ ...${JSON.stringify(touch)}, t: 2000 + i, path: 'src/' + (i % 32) + '.js' }] });
+      const ingestMs = performance.now() - start;
+      await settle();
+      const burst = { events: rawModel.counts.events - before, projections, frames: view.redraw.frames - frames,
+        headKept: inspector.firstChild === head, created, ingestMs, grouped: shown !== rawModel };
+      delete view.model; view.model = shown;
+      created = 0;
+      for (let i = 0; i < 10; i++) feed.handle(structuredClone(content));
+      await settle();
+      const repeated = { created, cardKept: card !== null && card.isConnected };
+      const extra = { role: 'user', text: 'New prompt' };
+      feed.handle({ ...content, messages: [extra, ...messages] });
+      await settle();
+      delete document.createElement;
+      return { burst, repeated, updated: inspector.textContent.includes(extra.text), previousKept: !!card?.isConnected, errors: feed.errors };
+    })()`);
+    measured.liveBurst = result;
+    assert.equal(result.errors, 0);
+    assert.equal(result.burst.events, 120);
+    assert.equal(result.burst.grouped, true);
+    assert.equal(result.burst.projections, 1);
+    assert.equal(result.burst.frames, 1);
+    assert.equal(result.burst.headKept, true);
+    assert.deepEqual(result.repeated, { created: 0, cardKept: true });
+    assert.equal(result.updated && result.previousKept, true);
   });
 
   it('the earlier part of a session is read when asked for: its conversation, and the tool call before the oldest one shown', T, async () => {

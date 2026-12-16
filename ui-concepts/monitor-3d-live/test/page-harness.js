@@ -71,7 +71,7 @@ function standIn(state) {
 })();`;
 }
 
-function startServer() {
+function startServer(media = MEDIA) {
   const nonce = crypto.randomBytes(18).toString('base64url');
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -79,7 +79,7 @@ function startServer() {
     if (url.pathname === '/' || url.pathname === '/page.html') {
       const base = 'http://127.0.0.1:' + server.address().port + '/media';
       const csp = require('../lib/view.js').policy(nonce);        // the host's own policy, so the page is tested under what it really gets
-      const template = fs.readFileSync(path.join(MEDIA, 'page.html'), 'utf8');
+      const template = fs.readFileSync(path.join(media, 'page.html'), 'utf8');
       let html = template.split('{{csp}}').join(csp).split('{{nonce}}').join(nonce).split('{{base}}').join(base);
       const at = html.indexOf('<script');
       html = html.slice(0, at) + '<script nonce="' + nonce + '">' + standIn(server.nextState) + '</script>\n' + html.slice(at);
@@ -97,7 +97,7 @@ function startServer() {
     if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
     const m = /^\/media\/([A-Za-z0-9._-]+)$/.exec(url.pathname);
     if (m && !m[1].startsWith('.')) {
-      const file = path.join(MEDIA, m[1]);
+      const file = path.join(media, m[1]);
       if (fs.existsSync(file) && fs.statSync(file).isFile()) return send(200, TYPES[path.extname(file)] || 'application/octet-stream', fs.readFileSync(file));
     }
     send(404, 'text/plain', 'not found');
@@ -215,9 +215,9 @@ const PROBE = `(() => {
 
 class Harness {
   /** Start the server and the browser. Always pair with close(), which also runs when a test fails. */
-  static async start(browserPath) {
+  static async start(browserPath, media = MEDIA) {
     const h = new Harness();
-    h.server = await startServer();
+    h.server = await startServer(media);
     h.profile = fs.mkdtempSync(path.join(os.tmpdir(), 'wym-'));
     const args = ['--headless=new', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--user-data-dir=' + h.profile,
       '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update',

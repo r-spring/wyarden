@@ -50,6 +50,7 @@ firebase-debug.log
 !/ui-concepts/monitor-3d-live/tools/audit-looks.js
 !/ui-concepts/monitor-3d-live/tools/bench.js
 !/ui-concepts/monitor-3d-live/tools/bench-live.js
+!/ui-concepts/monitor-3d-live/tools/bench-webview.js
 /ui-concepts/monitor-3d-live/test/preview.test.js
 
 # Claude Code's project settings hold saved permissions with local paths: local only.

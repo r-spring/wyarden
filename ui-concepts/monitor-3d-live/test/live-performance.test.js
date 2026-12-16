@@ -78,6 +78,29 @@ test('live data backs off for slow frames while input bypasses the delay', () =>
   assert.equal(redraw.gap, 100);
 });
 
+test('motion frames leave pending scene changes together until the data deadline', () => {
+  const frames = [], seen = [];
+  let now = 0, projections = 0, timer;
+  const redraw = new E.Redraw(reasons => seen.push([...reasons]), {
+    now: () => now, raf: fn => frames.push(fn), setTimeout: fn => { timer = fn; return 1; }
+  }, () => { projections++; redraw.request('input'); });
+  redraw.request('data');
+  frames.shift()();
+  assert.equal(frames.length, 0, 'camera fitting is part of the data frame');
+  now += 1;
+  redraw.request('motion');
+  redraw.request('data');
+  redraw.request('decay');
+  frames.shift()();
+  assert.equal(projections, 1);
+  now += redraw.gap;
+  timer();
+  frames.shift()();
+  assert.equal(projections, 2);
+  assert.deepEqual(seen, [['data', 'input'], ['motion'], ['data', 'decay', 'input']]);
+  assert.equal(frames.length, 0);
+});
+
 test('full-resolution motion buffers live only while a dot is travelling', () => {
   let now = 0;
   const model = M.create(), canvas = createMockCanvas();

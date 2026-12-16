@@ -381,8 +381,16 @@
       setText(pinSelected, on ? 'Pinned' : 'Pin');
       pinSelected.title = key ? (on ? 'Unpin session from front columns' : 'Pin session to front columns') : '';
     }
+    let sessionSignature = '';
     function renderFilterSessions() {
+      if (filterPanel.hidden) return;
       const raw = P.rawModel;
+      const signature = JSON.stringify([state.pinned, [...(raw?.sessions.values() || [])].map(s => {
+        const a = raw.nodes.get(s.agentId);
+        return [s.key, s.col, s.kind, a?.title || a?.space || a?.root || s.session, P.model?.nodes.has(s.agentId)];
+      })]);
+      if (signature === sessionSignature) return;
+      sessionSignature = signature;
       if (!raw || !raw.sessions.size) { sessionsList.replaceChildren(el('p', 'hint', 'No live sessions.')); return; }
       const focusedKey = sessionsList.contains(document.activeElement) ? document.activeElement.dataset.pinSession || document.activeElement.dataset.selectSession || '' : '';
       const focusedPin = sessionsList.contains(document.activeElement) && document.activeElement.classList.contains('pin-btn');
@@ -420,7 +428,7 @@
       allProvBtn.setAttribute('aria-pressed', String(!f.providers.length));
       for (const b of providerWrap.querySelectorAll('button[data-filter-provider]:not([data-filter-provider="all"])')) b.setAttribute('aria-pressed', String(f.providers.includes(b.dataset.filterProvider)));
       for (const b of subSeg.querySelectorAll('button[data-filter-subagents]')) b.setAttribute('aria-pressed', String((b.dataset.filterSubagents === 'collapse') === f.collapseSubagents));
-      updatePinSelected(); if (!filterPanel.hidden) renderFilterSessions();
+      updatePinSelected(); renderFilterSessions();
     }
     pinSelected.addEventListener('click', () => { const k = selectedSessionKey(); if (k) P.togglePin?.(k); });
     filterToggle.addEventListener('click', () => openFilters(filterPanel.hidden));
@@ -442,7 +450,7 @@
     document.addEventListener?.('pointerdown', e => { if (!filterPanel.hidden && !filterPanel.contains?.(e.target) && !filterToggle.contains?.(e.target)) closeFilters(false); }, true);
     filterPanel.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFilters(true); } });
     filterPanel.addEventListener('focusout', e => { if (!filterPanel.hidden && e.relatedTarget && !filterPanel.contains(e.relatedTarget) && !filterToggle.contains(e.relatedTarget)) closeFilters(false); });
-    return { renderChips, clearPending, workspaceList, renderEnvBadge, renderFilters, updatePinSelected, closeFilters };
+    return { renderChips, clearPending, workspaceList, renderEnvBadge, renderFilters, renderFilterSessions, updatePinSelected, closeFilters };
   }
 
   Object.assign(MonitorPageChips, { filterModel, groupFileDrawers, DRAWER_TRIGGER, HOT_FILES, normalizeFilters, normalizePinned, activeFilterCount, VALID_PROVIDERS });

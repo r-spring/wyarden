@@ -993,8 +993,9 @@
   /* ---------- drawing on change ---------- */
 
   class Redraw {
-    constructor(draw, env = {}) {
+    constructor(draw, env = {}, beforeDataFrame = null) {
       this.drawFn = draw;
+      this.beforeDataFrame = beforeDataFrame;
       this.raf = env.raf || (fn => root.requestAnimationFrame(fn));
       this.setTimeout = env.setTimeout || ((fn, ms) => setTimeout(fn, ms));
       this.now = env.now || (() => performance.now());
@@ -1025,11 +1026,25 @@
       if (this.pending) return;
       this.pending = true;
       this.raf(() => {
+        let reasons = this.reasons;
         this.pending = false;
-        const reasons = this.reasons; this.reasons = new Set();
         if (!reasons.size) return;
+        // A moving dot needs the next frame, but must not drag a full scene
+        // rebuild along on every animation tick. Input still bypasses the gap.
+        if (reasons.has('motion') && reasons.size > 1 && this.now() < this.lastData + this.gap &&
+            [...reasons].every(r => r === 'motion' || r === 'data' || r === 'decay')) {
+          reasons.delete('motion');
+          this.request(reasons.has('data') ? 'data' : 'decay');
+          reasons = new Set(['motion']);
+        }
         const data = reasons.has('data') || reasons.has('decay');
         if (data) this.lastData = this.now();
+        if (reasons.has('data') && this.beforeDataFrame) {
+          // Camera fitting during projection belongs to this same frame.
+          this.pending = true;
+          try { this.beforeDataFrame(); } finally { this.pending = false; }
+        }
+        if (reasons === this.reasons) this.reasons = new Set();
         this.frames++;
         for (const r of reasons) this.byReason[r] = (this.byReason[r] || 0) + 1;
         this.drawFn(reasons);
@@ -1059,7 +1074,7 @@
       this.hit = []; this.labels = []; this.tileLabels = []; this.afterglow = []; this.pulses = new Map(); this.seenLinks = new Set(); this.glowTimer = null;
       this.meshes = new Map(); this.layers = null; this.noLayers = false; this.overCtx = null; this.dots = null; this.frameNow = 0;
       this.stats = { frames: 0, ms: 0, nodes: 0, links: 0, labels: 0, skipped: 0, offscreen: 0 };
-      this.redraw = new Redraw(reasons => this.draw(reasons), options.env);
+      this.redraw = new Redraw(reasons => this.draw(reasons), options.env, options.beforeDataFrame);
       if (typeof canvas.addEventListener === 'function') this.bind();
     }
 

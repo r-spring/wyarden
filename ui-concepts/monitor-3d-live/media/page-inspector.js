@@ -316,7 +316,22 @@
       else if (kind === 'diff') {
         const diff = el('pre', 'activity-text activity-diff');
         if (text.length > 65536) diff.textContent = text;
-        else for (const line of text.split(/(?<=\n)/)) diff.append(el('span', line.startsWith('@@') ? 'hunk' : line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '', line));
+        else {
+          // Consecutive lines share their inline styling. Keep all line breaks
+          // without creating thousands of spans for a newly created file.
+          let start = 0, style = '';
+          for (let i = 0; i < text.length;) {
+            const next = text.startsWith('@@', i) ? 'hunk' : text[i] === '+' ? 'added' : text[i] === '-' ? 'removed' : '';
+            if (next !== style) {
+              if (i > start) diff.append(el('span', style, text.slice(start, i)));
+              start = i; style = next;
+            }
+            const end = text.indexOf('\n', i);
+            if (end < 0) break;
+            i = end + 1;
+          }
+          diff.append(el('span', style, text.slice(start)));
+        }
         section.append(diff);
       } else if (['code', 'add', 'remove'].includes(kind)) section.append(el('pre', 'activity-text' + (kind === 'add' ? ' added' : kind === 'remove' ? ' removed' : ''), text));
       else section.append(el('div', 'activity-text', text));
@@ -358,19 +373,39 @@
       return list;
     }
 
-    function renderFileHistory(edits, outside = false, replay = false) {
-      const panel = el('div', 'activity-operation file-history');
-      panel.append(el('h3', '', 'Edit history'));
+    function syncCards(panel, offset, articles) {
+      const keep = new Set(articles);
+      for (let i = panel.children.length - 1; i >= offset; i--) {
+        const child = panel.children[i];
+        if (!keep.has(child)) child.remove();
+      }
+      articles.forEach((article, i) => {
+        const here = panel.children[offset + i];
+        if (here !== article) panel.insertBefore(article, here || null);
+      });
+    }
+    function renderFileHistory(edits, outside = false, replay = false, previous = null) {
+      const panel = previous?.panel || el('div', 'activity-operation file-history');
+      if (!previous) panel.append(el('h3', '', 'Edit history'));
       if (!edits?.length) {
+        syncCards(panel, 1, []);
         panel.append(el('p', 'empty', outside ? 'The file is outside the workspace, and its path could not be kept. Only its name was recorded.'
           : replay ? 'Exact diffs are not stored in replay files.' : edits === undefined ? 'Reading edits…' : edits === null ? 'The session record is unavailable.' : 'No edits were recorded for this file.'));
         return panel;
       }
-      for (const edit of edits) {
+      const known = new Map();
+      previous?.edits?.forEach((edit, i) => {
+        if (!known.has(edit.diff)) known.set(edit.diff, []);
+        known.get(edit.diff).push({ edit, article: panel.children[i + 1] });
+      });
+      const articles = edits.map(edit => {
+        const old = known.get(edit.diff)?.pop();
+        if (old && sameRow(old.edit, edit)) return old.article;
         const article = el('article', 'activity-card'), heading = el('header', 'file-edit-heading');
         heading.append(el('h4', '', edit.label)); if (N.validTime(edit.at)) heading.append(stamp(edit.at));
-        article.append(heading, activityField('', edit.diff, 'diff', 'Diff not recorded.')); panel.append(article);
-      }
+        article.append(heading, activityField('', edit.diff, 'diff', 'Diff not recorded.')); return article;
+      });
+      syncCards(panel, 1, articles);
       return panel;
     }
     function followFile(node) {
@@ -385,7 +420,8 @@
     }
     feed.onFileHistory = m => {
       if (!fileReadout.context || m.request !== fileReadout.request || (m.edits !== null && !Array.isArray(m.edits))) return;
-      fileReadout.edits = m.edits; fileReadout.loading = false; fileReadout.panel = renderFileHistory(m.edits); renderInspector();
+      fileReadout.panel = renderFileHistory(m.edits, false, false, fileReadout);
+      fileReadout.edits = m.edits; fileReadout.loading = false; renderInspector();
     };
 
     function sessionLists() {
@@ -455,6 +491,20 @@
       panel.append(content); return panel;
     }
 
+    // Transcript rows are flat records. Compare the fields directly so long
+    // command output never needs a second serialized copy as a cache key.
+    function sameRow(a, b) {
+      if (a === b) return true;
+      if (!a || !b) return false;
+      for (const key in a) if (a[key] !== b[key]) return false;
+      for (const key in b) if (a[key] !== b[key]) return false;
+      return true;
+    }
+    function sameContent(a, b) {
+      if (!a || b.reset || a.whole !== b.whole || a.more !== b.more) return false;
+      return ['messages', 'commands', 'tools'].every(k =>
+        a[k].length === b[k].length && a[k].every((row, i) => sameRow(row, b[k][i])));
+    }
     function renderSession(n, d) {
       const { mode, content, visible, loading, earlier, olderPending: reading, panel: cached } = sessionReadout;
       const lists = sessionLists(), more = sessionMore(), waiting = n.wait?.why === 'question' ? 'Waiting for your answer' : n.wait?.why === 'permission' ? 'Waiting for approval' : '';
@@ -463,17 +513,32 @@
       const running = mode === 'terminal' ? lists.commands.slice(0, visible).map((it, i) => (isLive(it, i) ? 1 : 0)).join('') : '';
       if (mode !== 'tools' && cached?.mode === mode && cached.content === content && cached.visible === visible && cached.earlier === earlier &&
           cached.reading === reading && cached.loading === loading && cached.waiting === waiting && cached.speaker === speaker && cached.running === running) return cached.node;
-      const panel = el('div', 'activity-session');
-      sessionReadout.panel = mode === 'tools' ? null : { mode, content, visible, earlier, reading, loading, waiting, speaker, running, node: panel };
-      const controls = el('div', 'activity-controls');
-      for (const [m, name] of [['conversation', 'Conversation'], ['terminal', 'Terminal'], ['tools', 'Tool activity']]) controls.append(inspectorButton(name, m, () => { sessionReadout.mode = m; renderInspector(); }, mode === m));
-      panel.append(controls);
-      if (waiting) panel.append(el('p', 'activity-outcome', waiting));
+      const reuse = cached?.mode === mode && cached.speaker === speaker && cached.waiting === waiting;
+      const panel = reuse ? cached.node : el('div', 'activity-session'), cards = [];
+      sessionReadout.panel = mode === 'tools' ? null : { mode, content, visible, earlier, reading, loading, waiting, speaker, running, node: panel, cards };
+      if (!reuse) {
+        const controls = el('div', 'activity-controls');
+        for (const [m, name] of [['conversation', 'Conversation'], ['terminal', 'Terminal'], ['tools', 'Tool activity']]) controls.append(inspectorButton(name, m, () => { sessionReadout.mode = m; renderInspector(); }, mode === m));
+        panel.append(controls);
+        if (waiting) panel.append(el('p', 'activity-outcome', waiting));
+      }
       if (mode === 'tools') { panel.append(renderOperation(n, d)); return panel; }
       followCall(null, []);
       const terminal = mode === 'terminal', items = terminal ? lists.commands : lists.messages;
       const earlierPart = () => (reading ? el('p', 'empty', 'Reading the session record…') : inspectorButton(terminal ? 'Load earlier commands' : 'Load earlier messages', 'show-older', loadEarlier));
+      const first = waiting ? 2 : 1;
+      // The transcript is newest first. Reuse only this panel's visible rows,
+      // including repeated lines and commands whose output hasn't changed.
+      const previous = new Map();
+      if (reuse) {
+        for (const card of cached.cards) {
+          const key = terminal ? card.it.call ?? card.it.command : card.it.text;
+          if (!previous.has(key)) previous.set(key, []);
+          previous.get(key).push(card);
+        }
+      }
       if (!items.length) {
+        syncCards(panel, first, []);
         panel.append(el('p', 'empty', loading ? 'Reading the session record…'
           : isReplay() ? (terminal ? 'Terminal transcripts are not stored in replay files.' : 'Conversation transcripts are not stored in replay files.')
           : !content && n.cls === 'subagent' ? 'No separate session record is available for this subagent.'
@@ -483,12 +548,18 @@
         return panel;
       }
       for (const [i, it] of items.slice(0, visible).entries()) {
-        const article = el('article', 'activity-card'), live = terminal && isLive(it, i);
-        if (live || N.validTime(it.at)) { article.classList.add('stamped'); article.append(stamp(it.at, live ? { live: 'Running now' } : { end: it.end })); }
-        if (terminal) article.append(activityField('Command', it.command, 'code', 'Command not recorded.'), activityField('Output', it.output, 'code', live ? 'No output yet.' : 'Output not recorded.'));
-        else article.append(activityField(it.role === 'user' ? (n.sub ? 'Prompt' : 'You') : speaker, it.text, 'text'));
-        panel.append(article);
+        const live = terminal && isLive(it, i);
+        const old = previous.get(terminal ? it.call ?? it.command : it.text)?.pop();
+        let article = old && old.live === live && sameRow(it, old.it) ? old.article : null;
+        if (!article) {
+          article = el('article', 'activity-card');
+          if (live || N.validTime(it.at)) { article.classList.add('stamped'); article.append(stamp(it.at, live ? { live: 'Running now' } : { end: it.end })); }
+          if (terminal) article.append(activityField('Command', it.command, 'code', 'Command not recorded.'), activityField('Output', it.output, 'code', live ? 'No output yet.' : 'Output not recorded.'));
+          else article.append(activityField(it.role === 'user' ? (n.sub ? 'Prompt' : 'You') : speaker, it.text, 'text'));
+        }
+        cards.push({ it, live, article });
       }
+      syncCards(panel, first, cards.map(card => card.article));
       if (items.length > visible) panel.append(inspectorButton(terminal ? 'Show older commands' : 'Show older messages', 'show-older', () => { sessionReadout.visible += SESSION_PAGE; renderInspector(); }));
       else if (more) panel.append(earlierPart());
       else if (content?.whole === false && !earlier) panel.append(el('p', 'empty', 'Showing the most recent part of this session.'));
@@ -498,6 +569,7 @@
     const sessionMsg = m => m.id === watched && m.id === state.selected && Array.isArray(m.messages) && Array.isArray(m.commands) && Array.isArray(m.tools);
     feed.onSessionContent = m => {
       if (!sessionMsg(m)) return;
+      if (sameContent(sessionReadout.content, m)) return;
       const first = sessionReadout.loading; sessionReadout.content = m; sessionReadout.loading = false;
       if (m.reset === true) { sessionReadout.earlier = null; sessionReadout.olderPending = false; sessionReadout.step = ''; }
       if (first && thinkingBox && (m.messages.length || m.commands.length)) thinkingBox.open = false;
@@ -677,6 +749,7 @@
       if (s.contextPeak && (!s.context || s.contextPeak > s.context)) t += ' · peak ' + formatTokens(s.contextPeak);
       return t;
     }
+    let summary = null;
     function renderSessionSummary(n) {
       const pk = JSON.stringify([state.scope, n.id]), curCtx = Number.isSafeInteger(n.context) && n.context > 0 ? n.context : 0;
       const prevPeak = contextPeaks.get(pk) || 0, peak = Math.max(prevPeak, curCtx);
@@ -685,15 +758,25 @@
       const facts = { ...(curCtx > 0 && { context: curCtx }), ...(Number.isSafeInteger(n.contextMax) && n.contextMax > 0 && { contextMax: n.contextMax }), ...(peak > 0 && { contextPeak: peak }), ...(liveNow !== undefined && { now: liveNow }) };
       const lists = sessionLists(), content = sessionReadout.content ? { ...sessionReadout.content, messages: lists.messages, commands: lists.commands, tools: lists.tools } : null;
       const s = summarizeSession(n, P.model, facts, content);
-      const box = styled(el('section', 'inspector-summary'), { marginTop: '8px', padding: '7px 8px', border: '1px solid var(--line)', borderRadius: 'var(--radius, 3px)', background: 'color-mix(in srgb, var(--panel) 92%, var(--ink))', display: 'flex', flexDirection: 'column', gap: '6px', minWidth: '0' });
-      box.setAttribute('aria-label', 'Session summary');
-      const grid = styled(el('div', 'summary-grid'), { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))', gap: '5px 8px', minWidth: '0' });
       const items = [
         ['duration', 'Duration', s.durationText || '—', false], ['turns', 'Turns', String(s.turns), false],
         ['calls', 'Calls', s.calls + (s.openCalls > 0 ? ' (' + s.openCalls + ' open)' : ''), false],
         ['failed', 'Failed', s.failedCalls + (s.calls > 0 ? ' (' + s.failureRate + '%)' : ''), s.failedCalls > 0],
         ['subagents', 'Subagents', String(s.subagents), false], ['context', 'Context', formatContextText(s), s.contextRate !== null && s.contextRate >= 85]
       ];
+      if (summary && summary.files.length === s.topFiles.length && summary.files.every((f, i) => sameRow(f, s.topFiles[i]))) {
+        items.forEach(([, , value, warn], i) => {
+          const cell = summary.grid.children[i].lastChild;
+          setText(cell, value);
+          const color = warn ? 'var(--needs)' : 'var(--ink)';
+          if (cell.style.color !== color) cell.style.color = color;
+        });
+        return summary.box;
+      }
+      const box = styled(el('section', 'inspector-summary'), { marginTop: '8px', padding: '7px 8px', border: '1px solid var(--line)', borderRadius: 'var(--radius, 3px)', background: 'color-mix(in srgb, var(--panel) 92%, var(--ink))', display: 'flex', flexDirection: 'column', gap: '6px', minWidth: '0' });
+      box.setAttribute('aria-label', 'Session summary');
+      const grid = styled(el('div', 'summary-grid'), { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))', gap: '5px 8px', minWidth: '0' });
+      summary = { box, grid, files: s.topFiles };
       for (const [stat, label, value, warn] of items) {
         const cell = styled(el('div', 'summary-item'), { display: 'flex', flexDirection: 'column', gap: '1px', minWidth: '0' });
         cell.dataset.stat = stat;
@@ -747,24 +830,38 @@
       if (typeof P.toggleDrawer === 'function') controls.append(inspectorButton(n.drawerOpen ? 'Collapse in 3D' : 'Expand in 3D', 'drawer-toggle', () => P.toggleDrawer(n.drawerKey, { force: !n.drawerOpen }), !!n.drawerOpen));
       panel.append(controls, buildDrawerFiles(n, 'inspector')); return panel;
     }
+    let header = null;
+    function inspectorHeader(n, d) {
+      const v = view.visual(n);
+      const caption = n.cls === 'agent' ? [N.providerName(n.kind), n.space || n.root].filter(Boolean).join(' · ') : n.cls === 'subagent' ? [d.className, N.providerName(N.providerOf(n, P.model)), d.stateName].join(' · ') : d.className;
+      const title = (n.cls === 'agent' && n.title) || d.title;
+      const fields = { caption, title, mesh: v.mesh, color: v.color, look: P.applied, ratio: root.devicePixelRatio,
+        status: isSession(n) ? n.status : null, since: isSession(n) ? n.since : null };
+      if (header && sameRow(header.fields, fields)) return header.head;
+      const head = el('div', 'insp-head'), names = el('div');
+      names.append(el('p', 'insp-class', caption), el('h2', '', title));
+      const since = isSession(n) ? sessionWhen(n) : null; if (since) names.append(since);
+      head.append(icon(v.mesh, v.color, 34), names);
+      header = { fields, head };
+      return head;
+    }
     function drawInspector() {
       const box = $('inspector'), n = P.model.nodes.get(state.selected);
       followFile(n?.cls === 'resource' && n.file ? n : null);
       const focused = box.contains(document.activeElement) ? document.activeElement.dataset.inspectorControl : '';
       const sCtx = isSession(n) ? JSON.stringify([state.scope, n.id]) : '';
       if (sCtx !== sessionReadout.context) {
+        summary = null;
         Object.assign(sessionReadout, { context: sCtx, content: null, loading: canWatchSession(n), visible: SESSION_PAGE, panel: null, lists: null, earlier: null, olderPending: false, step: '', mode: n?.wait?.why === 'question' ? 'tools' : 'conversation' });
       }
-      if (!n) { followCall(null, []); box.replaceChildren(el('h2', '', 'Inspector'), el('p', 'empty', 'Select a node to see what happened.')); return; }
-      const d = N.describe(n, P.model, state.expanded === n.id), v = view.visual(n), head = el('div', 'insp-head'), names = el('div');
-      const caption = n.cls === 'agent' ? [N.providerName(n.kind), n.space || n.root].filter(Boolean).join(' · ') : n.cls === 'subagent' ? [d.className, N.providerName(N.providerOf(n, P.model)), d.stateName].join(' · ') : d.className;
-      names.append(el('p', 'insp-class', caption), el('h2', '', (n.cls === 'agent' && n.title) || d.title));
-      const since = isSession(n) ? sessionWhen(n) : null; if (since) names.append(since);
-      head.append(icon(v.mesh, v.color, 34), names);
+      if (!n) { header = null; followCall(null, []); box.replaceChildren(el('h2', '', 'Inspector'), el('p', 'empty', 'Select a node to see what happened.')); return; }
+      const d = N.describe(n, P.model, state.expanded === n.id), head = inspectorHeader(n, d);
       const refocus = () => { if (focused) [...box.querySelectorAll('[data-inspector-control]')].find(e => e.dataset.inspectorControl === focused)?.focus({ preventScroll: true }); };
       const updateParts = (mid, tail) => {
         const parts = mid ? [head, mid, tail] : [head, tail];
-        if (box.lastChild === tail && box.children.length === parts.length) { box.firstChild.replaceWith(head); if (mid && box.children[1]) box.children[1].replaceWith(mid); }
+        if (box.children.length === parts.length) {
+          parts.forEach((part, i) => { if (box.children[i] !== part) box.children[i].replaceWith(part); });
+        }
         else box.replaceChildren(...parts);
         refocus();
       };
@@ -788,8 +885,11 @@
     function paint(t, now) {
       const d = t.dataset, at = num(d.at), text = N.when(at, P.times, now, { live: d.live, end: num(d.end), ms: num(d.ms), prefix: d.prefix });
       if (t.textContent !== text) t.textContent = text;
-      t.hidden = !text;
-      const title = N.fullTime(at, P.times); if (t.title !== title) t.title = title;
+      if (t.hidden !== !text) t.hidden = !text;
+      if (t.timeSettings !== P.times) {
+        t.timeSettings = P.times;
+        const title = N.fullTime(at, P.times); if (t.title !== title) t.title = title;
+      }
     }
     let ticker = null;
     function tick() {
