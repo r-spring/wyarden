@@ -999,54 +999,60 @@
   /* ---------- drawing on change ---------- */
 
   class Redraw {
-    constructor(draw, env = {}) {
+    constructor(draw, env = {}, beforeDataFrame = null) {
       this.drawFn = draw;
+      this.beforeDataFrame = beforeDataFrame;
       this.raf = env.raf || (fn => root.requestAnimationFrame(fn));
       this.setTimeout = env.setTimeout || ((fn, ms) => setTimeout(fn, ms));
       this.clearTimeout = env.clearTimeout || (id => clearTimeout(id));
       this.now = env.now || (() => performance.now());
       this.gap = DATA_GAP; this.frames = 0; this.byReason = {};
-      this.pending = false; this.reasons = new Set(); this.deferred = new Set(); this.timer = null; this.lastData = -Infinity; this.destroyed = false;
-    }
-    arm(ms) {
-      if (this.timer !== null || this.destroyed) return;
-      this.timer = this.setTimeout(() => {
-        this.timer = null;
-        if (this.destroyed || !this.deferred.size) return;
-        const left = this.lastData + this.gap - this.now();
-        if (left > 0) { this.arm(left); return; }
-        for (const r of this.deferred) this.reasons.add(r);
-        this.deferred.clear();
-        this.queue();
-      }, ms);
+      this.pending = false; this.reasons = new Set(); this.timer = null; this.lastData = -Infinity; this.destroyed = false;
     }
     request(reason) {
       if (this.destroyed) return;
+      this.reasons.add(reason);
+      if (this.pending) return;
       if (reason === 'data' || reason === 'decay') {
         const wait = this.lastData + this.gap - this.now();
-        const immediate = this.pending && [...this.reasons].some(r => r !== 'motion');
-        if (wait > 0 && !immediate) {
-          this.deferred.add(reason);
-          this.arm(wait);
+        if (wait > 0) {
+          const arm = ms => {
+            this.timer = this.setTimeout(() => {
+              this.timer = null;
+              if (this.destroyed || !this.reasons.size || this.pending) return;
+              const slow = [...this.reasons].every(r => r === 'data' || r === 'decay'), left = slow ? this.lastData + this.gap - this.now() : 0;
+              if (left > 0) arm(left); else this.queue();
+            }, ms);
+          };
+          if (this.timer === null) arm(wait);
           return;
         }
-      } else if (reason !== 'motion' && this.deferred.size) {
-        for (const r of this.deferred) this.reasons.add(r);
-        this.deferred.clear();
       }
-      this.reasons.add(reason);
-      if (!this.pending) this.queue();
+      this.queue();
     }
     queue() {
       if (this.pending || this.destroyed) return;
       this.pending = true;
       this.raf(() => {
+        let reasons = this.reasons;
         this.pending = false;
-        if (this.destroyed) return;
-        const reasons = this.reasons; this.reasons = new Set();
-        if (!reasons.size) return;
+        if (this.destroyed || !reasons.size) { this.reasons = new Set(); return; }
+        // A moving dot needs the next frame, but must not drag a full scene
+        // rebuild along on every animation tick. Input still bypasses the gap.
+        if (reasons.has('motion') && reasons.size > 1 && this.now() < this.lastData + this.gap &&
+            [...reasons].every(r => r === 'motion' || r === 'data' || r === 'decay')) {
+          reasons.delete('motion');
+          this.request(reasons.has('data') ? 'data' : 'decay');
+          reasons = new Set(['motion']);
+        }
         const data = reasons.has('data') || reasons.has('decay');
         if (data) this.lastData = this.now();
+        if (reasons.has('data') && this.beforeDataFrame) {
+          // Camera fitting during projection belongs to this same frame.
+          this.pending = true;
+          try { this.beforeDataFrame(); } finally { this.pending = false; }
+        }
+        if (reasons === this.reasons) this.reasons = new Set();
         this.frames++;
         for (const r of reasons) this.byReason[r] = (this.byReason[r] || 0) + 1;
         this.drawFn(reasons);
@@ -1054,7 +1060,7 @@
       });
     }
     cancel() {
-      this.destroyed = true; this.pending = false; this.reasons.clear(); this.deferred.clear();
+      this.destroyed = true; this.pending = false; this.reasons.clear();
       if (this.timer !== null) { this.clearTimeout(this.timer); this.timer = null; }
     }
   }
@@ -1080,7 +1086,7 @@
       this.hit = []; this.labels = []; this.tileLabels = []; this.afterglow = []; this.pulses = new Map(); this.seenLinks = new Set(); this.glowTimer = null;
       this.meshes = new Map(); this.layers = null; this.noLayers = false; this.overCtx = null; this.dots = null; this.frameNow = 0;
       this.stats = { frames: 0, ms: 0, nodes: 0, links: 0, labels: 0, skipped: 0, offscreen: 0 };
-      this.redraw = new Redraw(reasons => this.draw(reasons), options.env);
+      this.redraw = new Redraw(reasons => this.draw(reasons), options.env, options.beforeDataFrame);
       if (typeof canvas.addEventListener === 'function') this.bind();
     }
 

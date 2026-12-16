@@ -30,7 +30,7 @@
   };
   const dressed = id => { const tid = themeOf(id); return T.apply(LOOKS[id], themes.get(tid), K.reader(document)); };
   let applied = dressed(state.look);
-  const view = new E.View(canvas, { model: shownModel, look: applied, onSelect: id => select(id, 'scene'), onFrame, onKey });
+  const view = new E.View(canvas, { model: shownModel, look: applied, onSelect: id => select(id, 'scene'), beforeDataFrame, onFrame, onKey });
   const { filterModel, groupFileDrawers, normalizeFilters, normalizePinned, activeFilterCount } = window.MonitorPageChips;
   const isFiltered = () => activeFilterCount(state.filters) > 0;
 
@@ -45,7 +45,12 @@
   function syncShownModel() {
     const prev = shownModel;
     shownModel = buildShownModel();
-    if (shownModel !== prev) { view.model = shownModel; view.spaceKept = null; view.spaceGeometry = null; shownChanged = true; }
+    if (shownModel !== prev) {
+      view.model = shownModel; view.spaceKept = null; view.spaceGeometry = null;
+      // Drawer projections replace the maps even when the visible sessions are unchanged.
+      if (prev.nodes.size !== shownModel.nodes.size || prev.columns.length !== shownModel.columns.length ||
+          prev.columns.some((key, i) => key !== shownModel.columns[i])) shownChanged = true;
+    }
   }
   function toggleDrawer(drawerKey, opts = {}) {
     if (typeof drawerKey !== 'string' || !drawerKey) return false;
@@ -137,11 +142,13 @@
     if (!state.snapshots || scope !== state.scope) return;
     model.drop(key); pendingProjection = true;
   };
-  feed.onRecordsEnd = () => {
+  // Apply every record in order, but project only the final state visible at paint.
+  feed.onRecordsEnd = () => { if (pendingProjection) view.dataChanged(); };
+  function beforeDataFrame() {
     if (!pendingProjection) return;
     pendingProjection = false;
-    syncShownModel(); keepIsolated(); followNew(); view.dataChanged();
-  };
+    syncShownModel(); keepIsolated(); followNew();
+  }
 
   let framed = { key: '', cols: [], slots: 0 };
   const cameraKey = () => { const c = view.camera; return [c.yaw, c.pitch, c.distance, ...c.target, ...(c.lens === undefined ? [] : [c.lens])].map(v => v.toFixed(2)).join(' '); };
@@ -271,8 +278,10 @@
     findInput.setAttribute('aria-expanded', 'false'); findInput.removeAttribute('aria-activedescendant');
     if (back) canvas.focus();
   }
-  function renderFind() {
-    findHits = N.find(P.model, findInput.value, 8);
+  function renderFind(refresh = false) {
+    const hits = N.find(P.model, findInput.value, 8);
+    if (refresh && hits.length === findHits.length && hits.every((hit, i) => hit.id === findHits[i].id && hit.text === findHits[i].text)) return;
+    findHits = hits;
     findAt = Math.max(0, Math.min(findAt, findHits.length - 1));
     findList.textContent = '';
     findHits.forEach((hit, i) => {
@@ -303,7 +312,7 @@
     const t = e.target, typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
     if (((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') || (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey)) { e.preventDefault(); openFind(); }
   });
-  const refreshFind = () => { if (!findBox.hidden) renderFind(); };
+  const refreshFind = () => { if (!findBox.hidden) renderFind(true); };
   P.refreshFind = refreshFind;
 
   const { renderInspector, followThinking, buildThinking, icon, badge, backed, toolName, openAssetSurface, closeAssetSurface, positionAssetSurface, isAssetSurfaceOpen } = Object.assign(P, window.MonitorPageInspector(P));
@@ -369,7 +378,7 @@
       if (n.cls === 'resource') counts[n.kind]++;
       else if (n.cls === 'agent' && ('provider:' + view.providerOf(n)) in counts) counts['provider:' + view.providerOf(n)]++;
     }
-    for (const key of Object.keys(countOf)) countOf[key].textContent = '(' + (counts[key] || 0) + ')';
+    for (const key of Object.keys(countOf)) setText(countOf[key], '(' + (counts[key] || 0) + ')');
   }
 
   const { renderChips, clearPending, workspaceList, renderEnvBadge, renderFilters, updatePinSelected } = Object.assign(P, window.MonitorPageChips(P));
@@ -453,7 +462,7 @@
 
   function onFrame(stats, reasons) {
     if (reasons.has('data')) syncPanels();
-    if (isAssetSurfaceOpen()) positionAssetSurface();
+    if (isAssetSurfaceOpen() && !(reasons.size === 1 && reasons.has('motion'))) positionAssetSurface();
     if (!view.cameraAnim && (reasons.has('input') || reasons.has('size'))) save();
   }
   function syncPanels() {
@@ -461,13 +470,35 @@
     shownChanged = false; keepSelection(false);
     const waiting = [...model.sessions.values()].map(s => model.nodes.get(s.agentId)).filter(a => a?.status === 'needs').sort((a, b) => a.since - b.since);
     const attention = waiting.map(n => n.id).join(' ');
-    if (changes.structure || layoutChanged || attention !== state.attention) { countLegend(); renderEmpty(); renderStatus(); renderFilters(); refreshFind(); }
+    if (changes.structure || layoutChanged || attention !== state.attention) { countLegend(); renderEmpty(); renderStatus(); renderFilters(); }
+    else P.renderFilterSessions();
+    refreshFind();
     if (attention !== state.attention) {
       const before = state.attention.split(' '), fresh = waiting.filter(n => !before.includes(n.id));
       if (fresh.length) $('live').textContent = fresh.map(n => N.agentName(n) + (typeof n.title === 'string' && n.title.trim() ? ', “' + n.title.trim() + '”,' : '') + ' needs you' + (n.wait ? ': ' + n.wait.why : '')).join('. ') + '.';
       state.attention = attention;
     }
-    if (state.selected && (changes.ids.has(state.selected) || ((state.expanded || shownModel.nodes.get(state.selected)?.cls === 'resource') && changes.ids.size))) renderInspector();
+    const selected = shownModel.nodes.get(state.selected);
+    if (selected && inspectorChanged(selected, changes, layoutChanged)) renderInspector();
+  }
+  function inspectorChanged(n, changes, layoutChanged) {
+    const ids = changes.ids;
+    if (ids.has(n.id)) return true;
+    // The model touches the owning agent for every session event. Shared
+    // resources and servers can also depend on writers in other sessions.
+    if (n.cls === 'agent') return false;
+    if (n.cls === 'resource' && !n.drawer) {
+      if (changes.structure || layoutChanged) return true;
+      for (const id of ids) {
+        const other = model.nodes.get(id);
+        if (other?.cls === 'resource' && other.kind === n.kind && other.group === n.group) return true;
+        if (other?.cls === 'agent' && (other.owner === n.owner || n.usedBy?.has(other.owner))) return true;
+      }
+      return false;
+    }
+    if (n.cls === 'mcp') return changes.structure || layoutChanged || [...n.usedBy].some(key => ids.has('a:' + key));
+    const owner = n.owner || shownModel.columns[n.col];
+    return owner ? ids.has('a:' + owner) : changes.structure;
   }
 
   const FLOORS_WORDS = { isolate: $('isolate').textContent, separate: $('spread').textContent, help: $('scene-help').textContent };

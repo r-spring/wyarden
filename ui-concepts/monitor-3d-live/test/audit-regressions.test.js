@@ -446,9 +446,10 @@ test('engine Redraw isolates throttled data from motion frames and View.destroy 
   redraw.request('motion');
   redraw.request('data');
   assert.equal(frames.length, 1);
-  assert.equal(timers.size, 1);
   frames.shift()();
   assert.deepEqual(drawn[1], ['motion'], 'motion frame must not pull in throttled data');
+  assert.equal(timers.size, 1);
+  assert.equal(redraw.reasons.has('data'), true, 'deferred data remains visible in reasons');
   now = 40;
   const [tid, tObj] = [...timers.entries()][0];
   timers.delete(tid);
