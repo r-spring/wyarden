@@ -47,7 +47,7 @@
       if (key === 'tool') return cube(15);
       if (key === 'mcp') return lantern(22);
       if (key === 'stack') return S.merge(cube(12), cube(12, 18), cube(12, 36));
-      if (key.startsWith('resource.')) return lantern(15);
+      if (key === 'resource.file' || key === 'resource.url' || key === 'resource.context') return lantern(15);
       throw new Error('Lattice look: no mesh for "' + key + '"');
     },
     backdrop(scene) {

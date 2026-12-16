@@ -25,8 +25,8 @@ spec('cat bat less more head tail wc file stat type get-content gc get-item gi t
   'md5sum sha1sum sha256sum strings xxd hexdump od nl tac source . import-csv get-acl code open xdg-open start invoke-item ii ' +
   'ls ll dir tree du get-childitem gci test [ [[', { op: 'read' });
 spec('find fd', { op: 'read', dir: 'search' });
-spec('grep egrep fgrep rg ag ack awk gawk jq yq findstr select-string sls', { op: 'read', dir: 'search', pattern: true });
-spec('sed', { op: 'read', dir: 'search', pattern: true, inPlace: true });
+spec('grep egrep fgrep rg ag ack awk gawk jq yq findstr select-string sls', { op: 'read', dir: 'search', pattern: true, values: set('-e --regexp -f --file') });
+spec('sed', { op: 'read', dir: 'search', pattern: true, inPlace: true, values: set('-e --expression -f --file') });
 spec('touch tee', { op: 'write', certain: true, values: set('-d -t -r --date --reference') });
 spec('set-content add-content out-file tee-object clear-content', { op: 'write', certain: true, max: 1 });
 spec('new-item ni', { op: 'write', certain: true, max: 1, item: true });
@@ -333,9 +333,10 @@ function readArgs(words, from, sp, more) {
     const word = words[i];
     if (!options || !isFlag(word)) { a.pos.push(word); continue; }
     if (word.w === '--') { options = false; continue; }
-    let flag = word.w.toLowerCase(), inline = null;
-    const cut = flag.startsWith('--') ? flag.indexOf('=') : /^-[a-z]+:./.test(flag) ? flag.indexOf(':') : -1;
-    if (cut > 0) { inline = { ...word, w: word.w.slice(cut + 1) }; flag = flag.slice(0, cut); }
+    let raw = word.w, inline = null;
+    const cut = raw.startsWith('--') ? raw.indexOf('=') : /^-[A-Za-z]+:./.test(raw) ? raw.indexOf(':') : -1;
+    if (cut > 0) { inline = { ...word, w: raw.slice(cut + 1) }; raw = raw.slice(0, cut); }
+    const flag = /^-[A-Z]$/.test(raw) ? raw : raw.toLowerCase();
     const value = () => inline || (i + 1 < words.length ? words[++i] : null);
     let v;
     if (PATH_PARAMS.has(flag)) { if ((v = value())) a.named.push(v); }
@@ -349,7 +350,7 @@ function readArgs(words, from, sp, more) {
 
 function known(sp, rest, st) {
   const a = readArgs(rest, 1, sp), flags = [...a.flags.keys()];
-  const pos = sp.pattern && !['-e', '--regexp', '-f', '--file', '-pattern'].some(f => a.flags.has(f)) ? a.pos.slice(1) : a.pos;
+  const pos = sp.pattern && !['-e', '--regexp', '--expression', '-f', '--file', '-pattern'].some(f => a.flags.has(f)) ? a.pos.slice(1) : a.pos;
   const op = sp.inPlace && flags.some(f => f === '--in-place' || /^-[a-z]*i/.test(f)) ? 'write' : sp.op;
   let sources = [...a.named, ...pos];
   if (sp.max) sources = sources.slice(0, sp.max);
@@ -632,12 +633,13 @@ function commandLine(value, shell) {
 }
 
 /** @param {unknown} command @param {any} root @param {string | null | undefined} cwd @param {{ shell?: string, home?: string }} [opts] */
-function shellTouches(command, root, cwd, opts = {}) {
+function shellTouches(command, root, cwd, opts) {
   if (!root || !cwd) return [];
-  const line = commandLine(command, opts.shell);
-  const hits = shellPaths(line, { cwd, root: root.root, ...(opts.shell && { shell: opts.shell }), ...(opts.home && { home: opts.home }) });
+  const o = C.isObject(opts) ? opts : {};
+  const line = commandLine(command, o.shell);
+  const hits = shellPaths(line, { cwd, root: root.root, ...(o.shell && { shell: o.shell }), ...(o.home !== undefined && { home: o.home }) });
   return hits.flatMap(h => {
-    const p = C.keptPath(root, cwd, h.path, opts.home);
+    const p = C.keptPath(root, cwd, h.path, o.home);
     return p == null ? [] : [{ kind: h.kind, op: h.op, path: p }];
   });
 }

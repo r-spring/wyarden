@@ -211,12 +211,16 @@ function lockState(file) {
 }
 
 function transcriptCwd(root, session) {
+  let cache = lockCwds.get(session);
   for (const name of TRANSCRIPTS) {
     const file = path.join(root, 'brain', session, '.system_generated', 'logs', name);
     let size;
     try { size = fs.statSync(file).size; } catch { continue; }
-    const known = lockCwds.get(session);
-    if (known?.file === file && (known.cwd || known.size === size || known.size >= CWD_HEAD)) return known.cwd;
+    const known = cache?.[name];
+    if (known?.file === file && (known.cwd || known.size === size || known.size >= CWD_HEAD)) {
+      if (known.cwd) return known.cwd;
+      continue;
+    }
     let cwd;
     try {
       const rowCwd = require('./replay-providers.js').antigravityRowCwd, own = path.dirname(root);
@@ -228,9 +232,10 @@ function transcriptCwd(root, session) {
         if (cwd && !C.isInside(own, cwd)) break;
         cwd = undefined;
       }
-      lockCwds.set(session, { file, size, cwd });
+      if (!cache) lockCwds.set(session, cache = {});
+      cache[name] = { file, size, cwd };
     } catch { cwd = undefined; }
-    return cwd;
+    if (cwd) return cwd;
   }
   return undefined;
 }

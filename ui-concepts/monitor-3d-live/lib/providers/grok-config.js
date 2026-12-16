@@ -17,6 +17,7 @@ const document = (handler, events = EVENTS) => JSON.stringify({ hooks: Object.fr
 function configDirs({ home = os.homedir(), env = process.env } = {}) {
   const override = env?.GROK_HOME;
   const dir = typeof override === 'string' && override.trim() ? path.resolve(override) : path.join(home, '.grok');
+  if (!path.isAbsolute(dir) || C.isNetworkPath(dir)) return [];
   try { return fs.statSync(dir).isDirectory() ? [dir] : []; } catch { return []; }
 }
 
@@ -83,6 +84,7 @@ function apply(changes) {
     try {
       if (change.after) {
         try { fs.mkdirSync(folder, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+        if (!fs.lstatSync(folder).isDirectory()) return result(false, 'the Grok hooks folder is not a regular directory');
         temp = path.join(folder, '.' + FILE + '.' + randomUUID() + '.tmp');
         fs.writeFileSync(temp, change.after, { flag: 'wx', mode: 0o600, flush: true });
       }

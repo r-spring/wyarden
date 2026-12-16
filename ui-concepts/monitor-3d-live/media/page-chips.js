@@ -53,8 +53,7 @@
     const visibleKeys = new Set(keptSessions.map(s => s.key)), colOfKey = new Map(keptSessions.map((s, col) => [s.key, col]));
     const out = Object.assign(M.create(), {
       rev: sourceModel.rev, now: sourceModel.now, counts: { ...sourceModel.counts },
-      leftOut: { ...sourceModel.leftOut }, overflow: new Map(sourceModel.overflow),
-      structure: sourceModel.structure, changed: new Set(), closed: []
+      leftOut: { ...sourceModel.leftOut }, overflow: new Map(sourceModel.overflow)
     });
     const touchedByVisible = new Map();
     for (const l of sourceModel.links.values()) {
@@ -119,6 +118,7 @@
       const kept = new Map([...who].filter(([k, rid]) => visibleKeys.has(k) && out.nodes.has(rid)));
       if (kept.size) out.writers.set(pk, kept);
     }
+    out.structure = sourceModel.structure; out.changed.clear(); out.closed = [];
     return out;
   }
 

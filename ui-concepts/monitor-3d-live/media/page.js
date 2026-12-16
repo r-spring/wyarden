@@ -118,6 +118,8 @@
     const first = state.snapshots === 0, changed = scope !== state.scope;
     const iso = view.isolated, back = view.savedCamera, insp = changed ? '' : view.inspected, inspBack = changed ? null : view.inspectSavedCamera;
     if (changed && isAssetSurfaceOpen()) closeAssetSurface({ zoomOut: false });
+    if (changed) state.openDrawers.clear();
+    else for (const k of [...state.openDrawers]) { const sk = k.slice(0, k.indexOf('|')); if (!sk || !next.sessions.has(sk)) state.openDrawers.delete(k); }
     model = next; state.scope = scope; state.snapshots++; state.memo = {}; pendingProjection = false;
     shownModel = buildShownModel(); view.setModel(shownModel);
     restoreIsoAndInspect(iso, back, insp, inspBack, !changed);
@@ -150,7 +152,7 @@
     framed = { key: cameraKey(), cols, slots: extraSlots() };
   }
   function followNew() {
-    const cols = shownModel.columnsInUse(), fresh = cols.some(c => !framed.cols.includes(c)) || (shownModel.structure && extraSlots() > framed.slots);
+    const cols = shownModel.columnsInUse(), fresh = cols.some(c => !framed.cols.includes(c)) || (shownModel.structure && extraSlots() > (framed.slots || 0));
     if (!fresh) { framed.cols = framed.cols.filter(c => cols.includes(c)); return; }
     if (view.isolated == null && cameraKey() === framed.key) frameAll(false);
   }
@@ -183,7 +185,7 @@
     state.selected = n ? id : '';
     if (isAssetSurfaceOpen() && state.selected !== view.inspected) {
       if (from === 'scene' && !state.selected) closeAssetSurface({ zoomOut: true, instant: reducedMotion });
-      else closeAssetSurface({ zoomOut: false, keepSaved: from === 'scene' });
+      else closeAssetSurface({ zoomOut: false, keepSaved: !!opts.inspecting });
     }
     if (state.selected !== before) state.expanded = from === 'scene' ? state.selected : '';
     state.owner = n ? (n.owner || '') : '';
@@ -213,11 +215,13 @@
   function inspect(id, from) {
     const node = shownModel.nodes.get(id);
     if (!node) return;
-    select(id, from, { noToggle: true }); state.expanded = id; renderInspector();
+    const isAgent = node.cls === 'agent' || node.cls === 'subagent';
+    select(id, from, { noToggle: true, inspecting: !isAgent }); state.expanded = id; renderInspector();
     $('inspector').scrollIntoView({ block: 'nearest' });
-    if (node.cls === 'agent' || node.cls === 'subagent') { if (isAssetSurfaceOpen()) closeAssetSurface({ zoomOut: false }); act(id); return; }
+    if (isAgent) { if (isAssetSurfaceOpen()) closeAssetSurface({ zoomOut: false }); act(id); return; }
     const fresh = shownModel.nodes.get(id) || node;
-    view.zoomToNode(id, { instant: reducedMotion }); openAssetSurface(id);
+    if (!openAssetSurface(id)) return;
+    view.zoomToNode(id, { instant: reducedMotion });
     $('live').textContent = 'Inspecting ' + N.line(fresh, shownModel) + '. Press Escape to zoom back out.';
   }
   const WALK_SWAP = { ArrowUp: 'ArrowLeft', ArrowDown: 'ArrowRight', ArrowLeft: 'ArrowUp', ArrowRight: 'ArrowDown' };
@@ -315,6 +319,7 @@
     return backed(c);
   }
   function buildLegend() {
+    for (const k of Object.keys(countOf)) delete countOf[k];
     const look = applied, pal = look.palette, body = $('legend-body'), byProvider = !!pal.provider, neutral = pal.muted || pal.caption, agentColor = byProvider ? neutral : pal.cls.agent;
     const item = (mark, name, key) => { const row = el('div', 'legend-item'), text = el('span', '', name); if (key) { countOf[key] = el('i', '', ''); text.append(' ', countOf[key]); } row.append(mark, text); return row; };
     const line = (color, dash, extra) => sample(ctx => { ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.6; ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(2, 7); ctx.lineTo(32, 7); ctx.stroke(); ctx.setLineDash([]); if (extra) extra(ctx); });
@@ -415,7 +420,7 @@
       const label = toolName(p) + ' collector: ';
       if (c.state === 'installed' && c.silent) return [label + 'installed, but nothing has arrived from it while sessions worked.'];
       if (c.state === 'inactive') return [label + 'inactive. ' + RESTART[p]];
-      return [label + (MSG[c.state] || (c.folders ? 'setup needed.' : 'no profile found.'))];
+      return [label + (Object.prototype.hasOwnProperty.call(MSG, c.state) ? MSG[c.state] : (c.folders ? 'setup needed.' : 'no profile found.'))];
     });
   }
   function renderStatus() {
@@ -603,7 +608,7 @@
     const isoCol = saved.isolatedKey ? shownModel.columns.indexOf(saved.isolatedKey) : saved.isolated != null && shownModel.columns[saved.isolated] != null ? saved.isolated : -1;
     if (saved.isolated != null && isoCol >= 0 && saved.savedCamera) { view.isolated = isoCol; view.savedCamera = saved.savedCamera; isolatedKey = shownModel.columns[isoCol]; if (isoCol !== saved.isolated) view.frame([isoCol]); }
     else if (saved.isolated != null && saved.savedCamera) view.camera = saved.savedCamera;
-    framed = saved.follow && view.isolated == null ? { key: cameraKey(), cols: [] } : { key: '', cols: shownModel.columnsInUse() };
+    framed = saved.follow && view.isolated == null ? { key: cameraKey(), cols: [], slots: 0 } : { key: '', cols: shownModel.columnsInUse(), slots: extraSlots() };
     if (saved.follow) followNew();
     view.redraw.request('input');
     return true;

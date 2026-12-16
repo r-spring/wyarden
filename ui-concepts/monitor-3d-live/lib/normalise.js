@@ -25,6 +25,7 @@ const CONFIG_KEYS = ['dir', 'file', 'exists', 'before', 'after', 'changed', 'sta
 const CONFIG_SET = new Set(CONFIG_KEYS);
 const CONFIG_STATES = new Set(['missing', 'installed', 'partly', 'stale', 'unreadable']);
 const OUTSIDE_KEYS = new Set(['outside', 'name', 'path']);
+const ROOT_NAME_KEYS = new Set(['name']);
 const ENUMS = {
   class: new Set(['read', 'edit', 'search', 'execute', 'fetch', 'agent', 'ask', 'mcp', 'other']),
   kind: new Set(['file', 'dir', 'url', 'search', 'mcp-resource']),
@@ -69,7 +70,7 @@ function eventIsSafe(e, provider, session, source) {
     if (e.hash !== undefined && (typeof e.hash !== 'string' || !/^[0-9a-f]{8}$/.test(e.hash))) return false;
     if (e.scheme !== undefined && (typeof e.scheme !== 'string' || !/^[a-z][a-z0-9+.-]{0,31}$/.test(e.scheme))) return false;
     if ((e.title !== undefined && !cleanStr(e.title, SHORT_TEXT_MAX)) || (e.space !== undefined && !cleanStr(e.space, SHORT_TEXT_MAX))) return false;
-    if (e.root !== undefined && (!isObject(e.root) || !hasAll(e.root, ['name']) || ownKeys(e.root).length !== 1 || !cleanStr(e.root.name, C.LIMITS.name))) return false;
+    if (e.root !== undefined && (!isObject(e.root) || !hasAll(e.root, ['name']) || !hasOnly(e.root, ROOT_NAME_KEYS) || !cleanStr(e.root.name, C.LIMITS.name))) return false;
     if ((e.ok !== undefined && e.ok !== null && typeof e.ok !== 'boolean') ||
         (e.interrupted !== undefined && typeof e.interrupted !== 'boolean') ||
         (e.asks !== undefined && typeof e.asks !== 'boolean') ||
@@ -102,7 +103,12 @@ function recordIsSafe(record, adapter, ctx) {
     const clean = {
       agent: provider, session, key: provider + ':' + session,
       cwd: record.cwd ?? null, root: record.root ? { ...record.root } : null,
-      source: ctx.source, events: record.events.map(ev => ({ ...ev }))
+      source: ctx.source,
+      events: record.events.map(ev => ({
+        ...ev,
+        ...(ev.root !== undefined && { root: { name: ev.root.name } }),
+        ...(isObject(ev.path) && { path: { ...ev.path } })
+      }))
     };
     if (!clean.root && clean.cwd && typeof ctx.rootInfo === 'function') {
       try { const r = ctx.rootInfo(clean.cwd); if (rootIsSafe(r)) clean.root = r; } catch {}

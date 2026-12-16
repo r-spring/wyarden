@@ -117,15 +117,16 @@ function geminiFields(row, call) {
 
 /** @param {string} file @param {(line: string) => boolean} [match] @param {{ end?: number, from?: number }} [range] */
 async function readRecords(file, match = () => true, range = {}) {
-  if (!isLocal(file) || !isLocal(await fs.realpath(file))) return null;
-  const stat = await fs.stat(file);
+  const real = await C.localReal(file);
+  if (!real) return null;
+  const stat = await fs.stat(real);
   if (!stat.isFile()) return null;
   const end = Number.isSafeInteger(range.end) && range.end >= 0 && range.end < stat.size ? range.end : stat.size;
   let start = Math.max(0, end - LIMITS.lookback), reset = false;
   if (Number.isSafeInteger(range.from) && range.from >= 0) { if (range.from <= end && end - range.from <= MAX_HELD) start = range.from; else reset = true; }
   const from = Math.max(0, start - 1);
-  let body = await readRange(file, from, end - from);
-  let ahead = end < stat.size ? await readRange(file, end, Math.min(stat.size - end, AFTER)) : Buffer.alloc(0);
+  let body = await readRange(real, from, end - from);
+  let ahead = end < stat.size ? await readRange(real, end, Math.min(stat.size - end, AFTER)) : Buffer.alloc(0);
   if (ahead.length && body.length && body[body.length - 1] !== 0x0a) {
     const cut = ahead.indexOf(0x0a);
     body = Buffer.concat([body, cut < 0 ? ahead : ahead.subarray(0, cut)]);
@@ -141,8 +142,8 @@ async function resolvedFile(file) {
   if (!isLocal(file)) return null;
   try {
     if (!(await fs.lstat(file))?.isFile()) return null;
-    const actual = await fs.realpath(file);
-    return isLocal(actual) ? (C.relativeIn(file, actual) === '.' ? file : actual) : null;
+    const actual = await C.localReal(file);
+    return actual ? (C.relativeIn(file, actual) === '.' ? file : actual) : null;
   } catch { return null; }
 }
 
@@ -223,14 +224,15 @@ async function subagentRecord(first, second, third, fourth) {
 
     if (agent === 'claude') {
       if (!session || !isLocal(parentFile)) return null;
-      const dir = await fs.realpath(path.dirname(parentFile));
-      if (!isLocal(dir)) return null;
+      const dir = await C.localReal(path.dirname(parentFile));
+      if (!dir) return null;
       for (const folder of await claudeSubagentFolders(path.join(dir, session, 'subagents'))) {
-        const file = path.join(folder, `agent-${sub}.jsonl`), actual = await fs.realpath(file).catch(() => '');
-        if (isLocal(actual) && C.relativeIn(file, actual) === '.' && (await fs.stat(actual)).isFile()) return { file: actual, session, sub };
+        const file = path.join(folder, `agent-${sub}.jsonl`), actual = await C.localReal(file);
+        if (actual && C.relativeIn(file, actual) === '.' && (await fs.stat(actual)).isFile()) return { file: actual, session, sub };
       }
       const parent = path.join(dir, path.basename(parentFile));
-      if (C.relativeIn(parent, await fs.realpath(parent).catch(() => '')) === '.') return { file: parent, session, sub, inline: true };
+      const realParent = await C.localReal(parent);
+      if (realParent && C.relativeIn(parent, realParent) === '.') return { file: parent, session, sub, inline: true };
     } else if (agent === 'codex') {
       if (!session || typeof record !== 'function') return null;
       const found = await record(agent, sub), safe = found?.format === agent ? await resolvedFile(found.file) : null;
@@ -306,7 +308,7 @@ async function readCall(file, { agent, session, call, sub, inline, tool, finishe
     };
     if (sub) await collect(scanRecords(file, named, signal));
     else {
-      const recent = await readRecords(file, match);
+      const recent = await readRecords(file, named);
       await collect(recent?.records ?? []);
       const started = fields.input !== undefined || fields.tool !== undefined || fields.changes !== undefined;
       if (recent && !recent.whole && (!started || (finished && fields.output === undefined))) { fields = {}; await collect(scanRecords(file, named, signal)); }

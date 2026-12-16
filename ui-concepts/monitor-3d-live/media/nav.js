@@ -9,9 +9,12 @@
   const validTime = t => typeof t === 'number' && Number.isFinite(t) && Math.abs(t) <= 8.64e15;
   const clock = t => (validTime(t) ? new Date(t).toISOString().slice(11, 19) + ' UTC' : 'unknown time');
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  const stateOf = n => M.STATES[n.status] || M.STATES.rest;
-  const kindName = n => (n.cls === 'resource' ? { file: n.file ? 'file' : 'folder', url: 'URLs on a host', context: 'context' }[n.kind] : '');
   const own = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
+  const stateOf = n => (own(M.STATES, n.status) ? M.STATES[n.status] : M.STATES.rest);
+  const KIND_NAMES = { url: 'URLs on a host', context: 'context' };
+  const STACK_NAMES = { subagent: 'subagent', tool: 'tool', resource: 'resource', mcp: 'MCP server' };
+  const FIND_NAMES = { subagent: 'Subagent', tool: 'Tool', mcp: 'MCP server' };
+  const kindName = n => (n.cls === 'resource' ? (n.kind === 'file' ? (n.file ? 'file' : 'folder') : (own(KIND_NAMES, n.kind) ? KIND_NAMES[n.kind] : '')) : '');
   const providerName = kind => (E && E.PROVIDERS && own(E.PROVIDERS, kind) ? E.PROVIDERS[kind] : String(kind || 'agent'));
   /** @param {any} n @param {any} [model] */
   const providerOf = (n, model) => (typeof n.kind === 'string' && n.cls !== 'resource' && n.kind ? n.kind : (model?.sessions.get(n.owner)?.kind || ''));
@@ -74,7 +77,7 @@
     if (n.cls === 'resource' && n.drawer) return `Folder drawer: ${n.label}${n.drawerOpen ? ', expanded' : ', collapsed'}. ${plural(n.count || 0, 'file')}${n.editedCount ? ', ' + n.editedCount + ' edited' : ''}.`;
     if (n.cls === 'resource' && n.file) return `File: ${n.label}. Edit history.`;
     if (n.cls === 'resource') return `Resource, ${kindName(n)}: ${n.label}. ${n.open ? 'in use. ' : ''}read ${n.reads}, write ${n.writes}${n.searches ? ', search ' + n.searches : ''}${n.unknowns ? ', unknown ' + n.unknowns : ''}.`;
-    return `Stack: ${plural(n.count, { subagent: 'subagent', tool: 'tool', resource: 'resource', mcp: 'MCP server' }[n.of])} folded${n.open ? ', ' + n.open + ' in use' : ''}.`;
+    return `Stack: ${plural(n.count, own(STACK_NAMES, n.of) ? STACK_NAMES[n.of] : 'item')} folded${n.open ? ', ' + n.open + ' in use' : ''}.`;
   }
 
   const FIND_RANK = { agent: 0, subagent: 1, tool: 2, resource: 3, mcp: 4 };
@@ -82,14 +85,14 @@
     : n.cls === 'resource' && !n.drawer ? [n.label, ...(n.members instanceof Map ? n.members.keys() : [])].join(' ') : String(n.label || ''));
   const findLabel = n => (n.cls === 'agent'
     ? providerName(n.kind) + (text(n.title) ? ` “${text(n.title)}”` : '') + (text(n.root) ? ' · ' + text(n.root) : '')
-    : `${n.cls === 'resource' ? (n.drawer ? 'Folder' : n.file ? 'File' : 'Resource') : { subagent: 'Subagent', tool: 'Tool', mcp: 'MCP server' }[n.cls]}: ${n.label}`);
+    : `${n.cls === 'resource' ? (n.drawer ? 'Folder' : n.file ? 'File' : 'Resource') : (own(FIND_NAMES, n.cls) ? FIND_NAMES[n.cls] : 'Node')}: ${n.label}`);
 
   function find(model, query, max = 8) {
     const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return [];
     const hits = [];
     for (const n of model.nodes.values()) {
-      if (!(n.cls in FIND_RANK)) continue;
+      if (!own(FIND_RANK, n.cls)) continue;
       const hay = findText(n).toLowerCase();
       if (!words.every(w => hay.includes(w))) continue;
       const label = String(n.label || '').toLowerCase(), id = n.folded ? (n.drawerId ? n.id : model.stackId(n.col, n.floor)) : n.id;
@@ -155,7 +158,7 @@
   function describe(n, model, expanded = false) {
     const state = stateOf(n);
     /** @type {{ cls: string, className: string, kindName: string, title: string, status: string, stateName: string, stateLine: string, facts: Array<[string, string]>, lists: Array<{ title: string, items: any[] }> }} */
-    const out = { cls: n.cls, className: M.CLASS_NAME[n.cls], kindName: kindName(n), title: n.label, status: n.status, stateName: state.name,
+    const out = { cls: n.cls, className: own(M.CLASS_NAME, n.cls) ? M.CLASS_NAME[n.cls] : String(n.cls || ''), kindName: kindName(n), title: n.label, status: n.status, stateName: state.name,
       stateLine: n.cls === 'stack' ? '' : state.name + (n.grade ? ` (${n.grade})` : ''), facts: [], lists: [] };
     const fact = (l, v) => { if (v !== '' && v != null) out.facts.push([l, String(v)]); };
     if (n.cls === 'agent') {
@@ -165,7 +168,7 @@
       fact('Folder', n.root || 'not reported yet'); fact('Calls', sourceOf(n)); fact('Model', n.model); fact('Context', contextOf(n)); fact('Column', n.col + 1);
       if (n.wait) fact('Waiting for', `${n.wait.why}${n.wait.tool ? ' for ' + n.wait.tool : ''} (${n.wait.grade})`);
       fact('Calls made', `${n.calls}, ${n.open} open, ${n.failed} failed`);
-      fact('Subagents', [...s.nodes].filter(id => model.nodes.get(id)?.cls === 'subagent').length);
+      fact('Subagents', s ? [...s.nodes].filter(id => model.nodes.get(id)?.cls === 'subagent').length : 0);
     } else if (n.cls === 'subagent') {
       out.title = subagentName(n);
       fact('Provider', providerName(providerOf(n, model))); fact('Type', n.type); fact('Agent', ownerLabel(n, model)); fact('Calls seen', n.calls);
@@ -250,6 +253,7 @@
     return Math.floor(s / 86400) + ' d';
   }
   function ago(ms) {
+    if (!Number.isFinite(ms)) return '';
     const s = Math.max(0, ms) / 1000;
     if (s < 5) return 'just now';
     if (s < 60) return Math.floor(s) + ' s ago';
@@ -274,15 +278,16 @@
   }
   /** @param {number} at @param {{ style: string, clock: string, seconds: boolean, timeZone: string }} s @param {number} now @param {{ live?: string, end?: number, ms?: number, prefix?: string }} [options] */
   function when(at, s, now, { live, end, ms, prefix } = {}) {
+    const tNow = validTime(now) ? now : Date.now();
     if (live) {
       if (!validTime(at) || s.style === 'off') return live;
-      const lasted = span(Math.max(0, now - at));
-      return live + (s.style === 'age' ? ' · for ' + lasted : ` · since ${clockTime(at, s, now)} (${lasted})`);
+      const lasted = span(Math.max(0, tNow - at));
+      return live + (s.style === 'age' ? ' · for ' + lasted : ` · since ${clockTime(at, s, tNow)} (${lasted})`);
     }
     if (!validTime(at) || s.style === 'off') return '';
     const parts = prefix ? [prefix] : [];
-    if (s.style !== 'age') parts.push(clockTime(at, s, now));
-    if (s.style !== 'time') parts.push(ago(now - at));
+    if (s.style !== 'age') parts.push(clockTime(at, s, tNow));
+    if (s.style !== 'time') parts.push(ago(tNow - at));
     const took = validTime(end) && end >= at ? end - at : ms;
     if (typeof took === 'number' && took >= 0 && Number.isFinite(took)) parts.push('took ' + span(took));
     return parts.join(' · ');

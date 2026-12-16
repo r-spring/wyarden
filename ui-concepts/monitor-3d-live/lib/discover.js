@@ -17,7 +17,7 @@ function claudeConfigDirs({ home = os.homedir(), env = process.env } = {}) {
     const key = C.normPath(dir);
     if (!seen.has(key)) { seen.add(key); out.push(C.lexical(dir)); }
   };
-  if (typeof home === 'string' && home) {
+  if (typeof home === 'string' && home && !C.isNetworkPath(home)) {
     const f = C.flavour(home), accounts = f.join(home, '.claude-accounts');
     add(f.join(home, '.claude'));
     let names = [];
@@ -61,7 +61,8 @@ async function claudeRecord(session, cwd, options = {}) {
   const dirs = Array.isArray(o.dirs) ? o.dirs : claudeConfigDirs(), cwds = [cwd];
   const alt = platform === 'darwin' ? darwinAlt(cwd) : null;
   if (alt && !cwds.includes(alt)) cwds.push(alt);
-  try { const real = await fs.promises.realpath(cwd); if (C.isAbsolute(real) && !C.isNetworkPath(real) && !cwds.includes(real)) cwds.push(real); } catch {}
+  const real = await C.localReal(cwd);
+  if (real && !cwds.includes(real)) cwds.push(real);
   for (const dir of dirs) {
     if (typeof dir !== 'string' || !dir || C.isNetworkPath(dir)) continue;
     for (const c of cwds) {

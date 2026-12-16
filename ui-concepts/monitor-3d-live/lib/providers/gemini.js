@@ -112,7 +112,7 @@ function createAdapter(options = {}) {
         const resp = isInvoke ? C.own(payload, 'tool_response') : undefined;
         const respSub = C.own(resp, 'agent_id') ?? C.own(resp, 'subagent_id');
         const rawSub = hasText(inputSub) ? inputSub : hasText(payloadSub) ? payloadSub : hasText(respSub) ? respSub : '';
-        if (!isInvoke && !rawSub) return null;
+        if (!isInvoke && (!rawSub || rawSub === session)) return null;
         const rawName = (isInvoke ? (C.own(input, 'agent_name') ?? C.own(input, 'name')) : undefined) ?? C.own(payload, 'agent_name') ?? C.own(payload, 'agent_type');
         return { sub: rawSub && rawSub !== session ? C.safeId(rawSub) : callId, type: (hasText(rawName) ? C.safeName(rawName) : '') || 'subagent' };
       };
@@ -175,14 +175,17 @@ function rootOf(project) {
   if (roots.has(project)) return roots.get(project);
   let cwd = '';
   try {
-    const raw = fs.readFileSync(path.join(project, '.project_root'));
-    if (raw.length <= C.MAX_PATH) cwd = cwdOf(raw.toString('utf8').replace(/\r?\n$/, '')) || '';
+    const rootFile = path.join(project, '.project_root'), st = fs.lstatSync(rootFile);
+    if (st.isFile() && st.size <= C.MAX_PATH) {
+      const raw = fs.readFileSync(rootFile);
+      if (raw.length <= C.MAX_PATH) cwd = cwdOf(raw.toString('utf8').replace(/\r?\n$/, '')) || '';
+    }
   } catch { return ''; }
   return C.remember(roots, project, cwd, MAX_CACHED);
 }
 
 function newestIn(chats) {
-  const st = fs.statSync(chats);
+  const st = fs.lstatSync(chats);
   if (!st.isDirectory()) return [];
   const kept = listings.get(chats);
   if (kept && kept.mtimeMs === st.mtimeMs) return kept.names;
@@ -197,7 +200,10 @@ function liveGeminiSessions({ home, env = process.env, now = Date.now() } = {}) 
     if (!dir) return [];
     const tmp = path.join(dir, 'tmp');
     let projects;
-    try { projects = fs.readdirSync(tmp, { withFileTypes: true }); } catch (e) { return e.code === 'ENOENT' ? [] : null; }
+    try {
+      if (!fs.lstatSync(tmp).isDirectory() || !C.localRealSync(tmp)) return [];
+      projects = fs.readdirSync(tmp, { withFileTypes: true });
+    } catch (e) { return e.code === 'ENOENT' ? [] : null; }
     const found = new Map();
     let stats = MAX_STATS;
     for (const project of projects.filter(e => e.isDirectory()).slice(0, MAX_PROJECTS)) {
@@ -208,7 +214,7 @@ function liveGeminiSessions({ home, env = process.env, now = Date.now() } = {}) 
         if (stats-- <= 0) break;
         const file = path.join(chats, name);
         let st;
-        try { st = fs.statSync(file); } catch { continue; }
+        try { st = fs.lstatSync(file); } catch { continue; }
         if (!st.isFile() || now - st.mtimeMs > LIVE_MS) continue;
         const session = headOf(file, RECORD.exec(name)[1]), cwd = session && rootOf(folder);
         if (!session || !cwd || found.get(session)?.mtimeMs >= st.mtimeMs) continue;

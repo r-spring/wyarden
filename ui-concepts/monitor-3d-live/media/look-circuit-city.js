@@ -111,7 +111,7 @@
       if (!places.size) { box.min[0] = box.min[2] = -SQ; box.max[0] = box.max[2] = SQ; }
       const chosen = selected ? local.get(model.visibleId(selected)) : null, litLot = chosen?.lot ? chosen.lot.c : null, litPlaza = !!chosen?.dock;
       const spaceOf = new Map(), districts = new Map();
-      for (const s of model.sessions.values()) if (s.col >= 0 && model.columns[s.col] === s.key) {
+      for (const s of model.sessions.values()) if (s.col != null && s.col >= 0 && model.columns[s.col] === s.key) {
         const ag = model.nodes.get(s.agentId); spaceOf.set(s.col, ag && typeof ag.space === 'string' ? ag.space.trim() : '');
       }
       for (let c = 0; c < LOTS.length; c++) if (drawnUsed(c)) {

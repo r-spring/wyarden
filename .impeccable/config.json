@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "ui-concepts/monitor-3d-live/media/chrome-elbows.css"
+        ],
+        "createdAt": "2026-12-16T17:38:41.910Z",
+        "reason": "Pre-existing LCARS stepped color stripe readout on decorative stage::after pseudo-element; only added empty alt text for a11y"
+      }
+    ]
+  }
+}

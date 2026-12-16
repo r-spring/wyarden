@@ -18,7 +18,7 @@
     const s = String(text || '').trim().toLowerCase();
     let rgb = null, m;
     if ((m = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(s))) { const h = m[1].length <= 4 ? m[1].split('').map(c => c + c).join('') : m[1]; rgb = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); }
-    else if ((m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(s))) rgb = [m[1], m[2], m[3]].map(Number);
+    else if ((m = /^rgba?\(\s*([\d.]+)(%?)[\s,]+([\d.]+)(%?)[\s,]+([\d.]+)(%?)/.exec(s))) rgb = [[m[1], m[2]], [m[3], m[4]], [m[5], m[6]]].map(([v, p]) => (p ? Number(v) * 2.55 : Number(v)));
     if (!rgb || !rgb.every(Number.isFinite)) return null;
     const lin = v => { const c = Math.min(255, v) / 255; return c <= .03928 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4); };
     return .2126 * lin(rgb[0]) + .7152 * lin(rgb[1]) + .0722 * lin(rgb[2]);
@@ -28,7 +28,7 @@
     if (!s || s === 'transparent') return true;
     const hex = /^#([0-9a-f]{4}|[0-9a-f]{8})$/.exec(s);
     if (hex) return parseInt(hex[1].length === 4 ? hex[1][3] + hex[1][3] : hex[1].slice(6, 8), 16) === 0;
-    const fn = /^(?:rgba|hsla)\([^,]+,[^,]+,[^,]+,\s*([\d.]+)%?\s*\)$|^(?:rgb|hsl)\([^/]+\/\s*([\d.]+)%?\s*\)$/.exec(s);
+    const fn = /^(?:rgba|hsla)\([^,]+,[^,]+,[^,]+,\s*([\d.]+)%?\s*\)$|^(?:rgba?|hsla?)\([^/]+\/\s*([\d.]+)%?\s*\)$/.exec(s);
     return !!fn && Number(fn[1] ?? fn[2]) === 0;
   }
   function build(read) {

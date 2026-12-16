@@ -203,19 +203,22 @@ async function describeGemini(projDir) {
 async function scanClaude(dirs, live, found) {
   let looks = 0;
   for (const dir of dirs) {
+    if (looks >= MAX_LOOKS) break;
     if (!isLocalDir(dir)) continue;
     const projects = path.join(dir, 'projects'), folders = await readdirTypes(projects);
     if (!folders) continue;
     for (const folder of folders) {
+      if (looks >= MAX_LOOKS) break;
       if (!folder.isDirectory()) continue;
       const names = await fs.promises.readdir(path.join(projects, folder.name)).catch(() => null);
       if (!names) continue;
       for (const name of names) {
+        if (looks >= MAX_LOOKS) break;
         const m = SESSION_FILE.exec(name);
-        if (!m || isLive(live, 'claude', m[1]) || looks >= MAX_LOOKS) continue;
+        if (!m || isLive(live, 'claude', m[1])) continue;
         looks++;
         const file = path.join(projects, folder.name, name), st = await lstatSafe(file);
-        if (st?.isFile() && st.size > 0) found.push({ agent: 'claude', session: m[1], file, size: st.size, at: st.mtimeMs });
+        if (st?.isFile() && st.size > 0 && await C.within(projects, file)) found.push({ agent: 'claude', session: m[1], file, size: st.size, at: st.mtimeMs });
       }
     }
   }
@@ -253,13 +256,16 @@ async function scanCodex(homes, live, found) {
 async function scanGrok(homes, live, found) {
   let looks = 0;
   for (const home of homes) {
+    if (looks >= MAX_LOOKS) break;
     if (!isLocalDir(home)) continue;
     const sessions = path.join(home, 'sessions');
     for (const parent of (await readdirTypes(sessions)) || []) {
-      if (!parent.isDirectory() || looks >= MAX_LOOKS) continue;
+      if (looks >= MAX_LOOKS) break;
+      if (!parent.isDirectory()) continue;
       const pDir = path.join(sessions, parent.name);
       for (const child of (await readdirTypes(pDir)) || []) {
-        if (!child.isDirectory() || !C.isSessionId(child.name) || isLive(live, 'grok', child.name) || looks >= MAX_LOOKS) continue;
+        if (looks >= MAX_LOOKS) break;
+        if (!child.isDirectory() || !C.isSessionId(child.name) || isLive(live, 'grok', child.name)) continue;
         looks++;
         const file = path.join(pDir, child.name, GROK_RECORD), st = await lstatSafe(file);
         if (st?.isFile() && st.size > 0 && await C.within(sessions, file)) found.push({ agent: 'grok', session: child.name, file, size: st.size, at: st.mtimeMs });
@@ -278,10 +284,12 @@ function antigravityBrainDirs(base) {
 async function scanAntigravity(homes, live, found) {
   let looks = 0;
   for (const home of homes) {
+    if (looks >= MAX_LOOKS) break;
     for (const brain of antigravityBrainDirs(home)) {
       if (looks >= MAX_LOOKS) break;
       for (const e of (await readdirTypes(brain)) || []) {
-        if (!e.isDirectory() || !C.isSessionId(e.name) || isLive(live, 'antigravity', e.name) || looks >= MAX_LOOKS) continue;
+        if (looks >= MAX_LOOKS) break;
+        if (!e.isDirectory() || !C.isSessionId(e.name) || isLive(live, 'antigravity', e.name)) continue;
         looks++;
         const sysDir = path.join(brain, e.name, '.system_generated'), logsDir = path.join(sysDir, 'logs');
         if (!(await lstatSafe(sysDir))?.isDirectory() || !(await lstatSafe(logsDir))?.isDirectory()) continue;
@@ -300,16 +308,19 @@ async function scanAntigravity(homes, live, found) {
 async function scanGemini(homes, live, found) {
   let looks = 0;
   for (const home of homes) {
+    if (looks >= MAX_LOOKS) break;
     if (!isLocalDir(home)) continue;
     let tmp = path.join(home, 'tmp'), projects = await readdirTypes(tmp);
     if (!projects) { tmp = path.join(home, '.gemini', 'tmp'); projects = await readdirTypes(tmp); }
     if (!projects) continue;
     for (const project of projects) {
-      if (!project.isDirectory() || looks >= MAX_LOOKS) continue;
+      if (looks >= MAX_LOOKS) break;
+      if (!project.isDirectory()) continue;
       const projDir = path.join(tmp, project.name), chats = path.join(projDir, 'chats');
       if (!(await lstatSafe(chats))?.isDirectory()) continue;
       for (const e of (await readdirTypes(chats)) || []) {
-        if (looks >= MAX_LOOKS || !e.isFile()) continue;
+        if (looks >= MAX_LOOKS) break;
+        if (!e.isFile()) continue;
         const m = GEMINI_RECORD.exec(e.name);
         if (!m) continue;
         looks++;
@@ -337,10 +348,10 @@ const DESCRIBE_ONE = {
 async function describeEntries(entries) {
   const codexHomes = [...new Set(entries.filter(r => r.agent === 'codex' && r._home).map(r => r._home))];
   const titles = codexHomes.length ? codexTitles(codexHomes) : null;
-  for (const r of entries) {
+  await Promise.all(entries.map(async r => {
     if (DESCRIBE_ONE[r.agent]) Object.assign(r, await DESCRIBE_ONE[r.agent](r, titles));
     delete r._home; delete r._projDir;
-  }
+  }));
 }
 
 /* ---------- Claude Code replay ---------- */
@@ -717,11 +728,12 @@ async function readGemini(file, session, st) {
     if (typeof row.sessionId === 'string' && !row.type && !row.$set) { lastAt = timeOf(row.startTime) ?? lastAt; ensureSession(lastAt); continue; }
     for (const m of Array.isArray(row.$set?.messages) ? row.$set.messages : [row]) {
       if (!isObject(m) || (m.type !== 'user' && m.type !== 'gemini')) continue;
-      lastAt = timeOf(m.timestamp) ?? lastAt;
-      ensureSession(lastAt);
+      const at = timeOf(m.timestamp) ?? lastAt;
+      lastAt = at;
+      ensureSession(at);
       if (m.type === 'user') {
-        const key = typeof m.id === 'string' && m.id ? m.id : 'u:' + lastAt;
-        if (!seenUsers.has(key)) { seenUsers.add(key); if (turnOpen) push('AfterAgent', lastAt); push('BeforeAgent', lastAt); turnOpen = true; }
+        const key = typeof m.id === 'string' && m.id ? m.id : 'u:' + at;
+        if (!seenUsers.has(key)) { seenUsers.add(key); if (turnOpen) push('AfterAgent', at); push('BeforeAgent', at); turnOpen = true; }
         continue;
       }
       const thisMsg = msgIndex++;
@@ -733,11 +745,11 @@ async function readGemini(file, session, st) {
           : ['input', 'output', 'cached', 'thoughts', 'tool'].reduce((s, k) => s + (Number.isSafeInteger(t[k]) ? t[k] : 0), 0);
         if (posInt(total)) facts.context = total;
       }
-      if (Object.keys(facts).length) items.push({ facts, at: lastAt });
+      if (Object.keys(facts).length) items.push({ facts, at });
       (Array.isArray(m.toolCalls) ? m.toolCalls : []).forEach((tc, idx) => {
         if (!isObject(tc) || typeof tc.name !== 'string' || !tc.name) return;
         const tcId = (typeof tc.id === 'string' && tc.id) || `${(typeof m.id === 'string' && m.id) || 'm-' + thisMsg}:${idx}`;
-        const state = toolStates.get(tcId) || { started: false, finished: false }, tcAt = timeOf(tc.timestamp) ?? lastAt;
+        const state = toolStates.get(tcId) || { started: false, finished: false }, tcAt = timeOf(tc.timestamp) ?? at;
         lastAt = Math.max(lastAt, tcAt);
         const input = isObject(tc.args) ? tc.args : {}, mcp = mcpOf(tc), extra = { tool_name: tc.name, tool_input: input, ...(mcp && { mcp_context: mcp }) };
         if (!state.started) { state.started = true; toolStates.set(tcId, state); push('BeforeTool', tcAt, extra); }

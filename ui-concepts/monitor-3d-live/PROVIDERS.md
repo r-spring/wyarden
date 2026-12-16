@@ -3,8 +3,8 @@
 This guide explains how to add a new local coding-agent provider (for example OpenCode, GitHub Copilot CLI, Cursor Agent, or Aider) to Wyarden while keeping its three hard invariants intact:
 
 1. **Zero runtime dependencies** — Node.js built-ins only (`node:fs`, `node:path`, `node:crypto`, `node:http`, etc.). No npm packages, no native addons, no build step.
-2. **Strict loopback privacy boundary** — raw hook payloads and local session transcripts are redacted at the boundary (`lib/provider-router.js` and `lib/thinking.js`); no prompts, assistant replies, shell command text, file contents, credentials, or arbitrary tool arguments ever enter the hub model or leave the machine.
-3. **The 20-look freeze** — adding a provider must never require editing the 20 shipped looks (`media/look-*.js`) or breaking `test/looks.test.js`.
+2. **Strict loopback privacy boundary** — raw hook payloads and local session transcripts are redacted at the boundary (`lib/normalise.js` and `lib/thinking.js`); no prompts, assistant replies, shell command text, file contents, credentials, or arbitrary tool arguments ever enter the hub model or leave the machine.
+3. **The 17-look freeze** — adding a provider must never require editing the 17 shipped looks (`media/look-*.js`) or breaking `test/looks.test.js`.
 
 Use `lib/providers/gemini.js` and `lib/providers/gemini-config.js` as the reference template for a clean, modern command-hook + local-record provider.
 
@@ -23,9 +23,9 @@ Pick a short, lowercase alphabetic id (`^[a-z]+$`, e.g. `opencode`, `copilot`, `
 | File | Responsibility |
 |---|---|
 | `lib/providers/<id>.js` | Provider adapter (`createAdapter()`), optional live-session discovery (if the tool writes session files without holding open file handles, like `liveGeminiSessions`), and re-exports of config helpers (`configDirs`, `planConfig`, `status`, `EVENTS`). Add `// @ts-check` and list the file in `jsconfig.json`. |
-| `lib/providers/<id>-config.js` | Discovers config directories (`configDirs({ home, env })`), plans hook installation/removal purely without disk writes (`planConfig(hub, { dirs, mode, commandFor })`), and rolls up status (`status(dirs, hub, options)`). Must return `install.js`-compatible change records (see `CONFIG_CHANGE_KEYS` in `lib/provider-router.js`). |
+| `lib/providers/<id>-config.js` | Discovers config directories (`configDirs({ home, env })`), plans hook installation/removal purely without disk writes (`planConfig(hub, { dirs, mode, commandFor })`), and rolls up status (`status(dirs, hub, options)`). Must return `install.js`-compatible change records (see `CONFIG_KEYS` in `lib/normalise.js`). |
 
-#### Adapter contract (`lib/provider-router.js`)
+#### Adapter contract (`lib/normalise.js`)
 
 `createAdapter(options)` returns a plain object validated and frozen by `createProviderRouter`:
 
@@ -42,7 +42,7 @@ Pick a short, lowercase alphabetic id (`^[a-z]+$`, e.g. `opencode`, `copilot`, `
 ```
 
 - **Routes are ingress labels, not identity.** `createProviderRouter.feed()` requires `matches(payload, context) === true` for **exactly one** adapter; 0 or 2+ matches drop the payload. Guard against foreign shapes (see `FOREIGN` in `lib/providers/gemini.js` and `lib/normalise.js`) so a payload from another provider can never match two adapters.
-- **Canonical record shape.** `normalise()` must return `{ agent, session, key: agent + ':' + session, cwd, root, source, events }` where every key and every event field conforms strictly to `RECORD_KEYS`, `EVENT_KEYS`, `contract.safeId`, `contract.safeName`, `contract.keptPath`, `contract.cleanUrl`, and `Model.validate(event)`. `lib/provider-router.js` rejects unknown keys and copies only allow-listed fields.
+- **Canonical record shape.** `normalise()` must return `{ agent, session, key: agent + ':' + session, cwd, root, source, events }` where every key and every event field conforms strictly to `RECORD_KEYS`, `EVENT_KEYS`, `contract.safeId`, `contract.safeName`, `contract.keptPath`, `contract.cleanUrl`, and `Model.validate(event)`. `lib/normalise.js` rejects unknown keys and copies only allow-listed fields.
 - **Bounded memory.** Cap per-adapter `sessions` and per-session `calls` maps (e.g. `MAX_SESSIONS = 200`, `MAX_CALLS = 200`) and implement `forget(key)`.
 
 ### Shared registration points
@@ -51,9 +51,9 @@ Pick a short, lowercase alphabetic id (`^[a-z]+$`, e.g. `opencode`, `copilot`, `
 |---|---|
 | `lib/contract.js` | Add `'<id>'` to `AGENTS`. |
 | `media/model.js` | Add `'<id>'` to `AGENT_KINDS` (the webview and hub both validate events and snapshots against this list). |
-| `lib/hook-bridge.js` & `lib/install.js` | If the provider uses Wyarden's standalone command bridge (`collector-v2.js`): add `<ID>_EVENTS` to `EVENTS` in `lib/hook-bridge.js`, handle its event-key casing and neutral hook acknowledgement, and **append the previous `lib/hook-bridge.js` LF SHA-256 to `SHIPPED_BRIDGES` in `lib/install.js`** before editing `lib/hook-bridge.js` so existing installations upgrade cleanly. |
+| `lib/hook-bridge.js` & `lib/install.js` | If the provider uses Wyarden's standalone command bridge (`collector-v2.js`): add `<ID>_EVENTS` to `EVENTS` in `lib/hook-bridge.js`, handle its event-key casing and neutral hook acknowledgement, and **append the previous `lib/hook-bridge.js` LF SHA-256 to `EARLIER_BRIDGES` in `lib/install.js`** before editing `lib/hook-bridge.js` so existing installations upgrade cleanly. |
 | `lib/collectors.js` | Import `lib/providers/<id>.js`, add its entry to `providers` (`label`, `fileIn`, `events`, `command`, `restart`), register it in `adapters()`, and handle any custom config layout in `preview()`. |
-| `lib/provider-router.js` | Automatically picks up `contract.AGENTS` and enforces the strict schema; no per-provider code is needed unless a new canonical event field is justified (avoid unless strictly necessary). |
+| `lib/normalise.js` | Automatically picks up `contract.AGENTS` and enforces the strict schema; no per-provider code is needed unless a new canonical event field is justified (avoid unless strictly necessary). |
 | `lib/hub-server.js` | Only if the provider exposes a non-hook live session source (like `liveGeminiSessions` or `codex-app-server`), wire it into the periodic discovery loop and `core.setLiveSessions(list, t, '<id>')`. |
 | `lib/actions.js` | Add a word-boundary regex to `PROVIDER_TERMINAL_NAME` (e.g. `opencode: /\bopencode\b/i`) so double-clicking an agent node without an open-file PID can safely match a single unambiguous terminal in the owning window. Never start, stop, or mutate a session on focus. |
 
@@ -90,13 +90,13 @@ Every provider PR must satisfy **all** of these checks before merge:
 
 The 17 shipped looks (`media/look-*.js`) are frozen. You do **not** need to edit any look file to add a new provider:
 
-- In `media/engine-nodes.js`, every agent and subagent resolves its colour as:
+- In `media/engine.js`, every agent and subagent resolves its colour as:
   ```js
   (pal.provider && Object.prototype.hasOwnProperty.call(pal.provider, kind) && pal.provider[kind]) || pal.cls[cls]
   ```
 - Any provider id absent from a theme's `palette.provider` map automatically degrades cleanly to `palette.cls.agent` (for top-level agents) and `palette.cls.subagent` (for subagents).
 - Look-specific provider accents (`media/look-elbows.js`, `media/look-editor-theme.js`) and the legend (`media/page.js`) guard `pal.provider[kind]` the same way and fall back to `pal.cls.agent` (or omit the extra accent stripe) when a provider has no dedicated swatch.
-- If you want the legend and inspector to show a friendly display label (instead of the raw lowercase id), add `'<id>': 'Display Name'` to `PROVIDERS` in `media/engine-geometry.js`.
+- If you want the legend and inspector to show a friendly display label (instead of the raw lowercase id), add `'<id>': 'Display Name'` to `PROVIDERS` in `media/engine.js`.
 - Only add a new key to `GROUP_KEYS.provider` in `media/themes.js` and the shipped palettes if you are intentionally expanding the theme schema across the board and updating `test/looks.test.js` accordingly; otherwise leave `media/themes.js` and all 17 looks untouched so new providers inherit `cls.agent` / `cls.subagent` cleanly.
 
 ---
@@ -118,7 +118,7 @@ Run every check below from the repository root before opening a PR:
    ```bash
    node --test ui-concepts/monitor-3d-live/test/provider-routing.test.js ui-concepts/monitor-3d-live/test/<id>-provider.test.js
    ```
-4. **Frozen 20-look invariants & full test suite:**
+4. **Frozen 17-look invariants & full test suite:**
    ```bash
    node --test ui-concepts/monitor-3d-live/test/looks.test.js
    node --test ui-concepts/monitor-3d-live/test/*.test.js

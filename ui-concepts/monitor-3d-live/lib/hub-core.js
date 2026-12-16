@@ -89,9 +89,28 @@ function createHubCore(options = {}) {
     else try { s.root = rootInfo(cwd) || s.root; } catch {}
     return true;
   }
+  function migrateOwners(s, owners, t) {
+    s.owners = owners;
+    const wanted = scopesOf(s);
+    for (const scope of [...s.in]) {
+      if (wanted.includes(scope)) continue;
+      if (workspaces.has(scope) || scope === ELSEWHERE) dropFrom(s, scope, 'workspace-closed');
+      else s.in.delete(scope);
+    }
+    const fresh = putInto(s, t, 'hub:known');
+    if (s.in.size) {
+      const space = spaceOf(s);
+      if (space && space !== s.space) {
+        s.space = space;
+        const told = [...s.in].filter(sc => !fresh.includes(sc));
+        if (told.length) deliver(s, envelope(s, t, 'session.info', 'hub:known', { space }), told);
+      }
+    }
+    markWorkspaces();
+  }
   function syncOwners(s, t) {
     const owners = ownersOf(s);
-    if (!sameKeys(owners, s.owners)) { if (s.in.size) refreshWorkspaces(t); else { s.owners = owners; markWorkspaces(); } }
+    if (!sameKeys(owners, s.owners)) { if (s.in.size) migrateOwners(s, owners, t); else { s.owners = owners; markWorkspaces(); } }
   }
   function evictOne() {
     let victim = null;
@@ -175,10 +194,14 @@ function createHubCore(options = {}) {
     if (!s.hookSeen) {
       for (const e of statusEvents(s, t, src, undefined, s.status)) deliver(s, e, missing);
     } else {
-      const all = models.get(ALL), allNode = all?.nodes.get('a:' + s.key);
-      if (all?.sessions.get(s.key)?.turnOpen) deliver(s, envelope(s, t, 'turn.start', src, allNode?.turn ? { turn: allNode.turn } : {}), missing);
-      if (allNode?.status === 'needs' && allNode.wait) {
-        const w = allNode.wait, why = ['permission', 'question', 'idle'].includes(w.why) ? w.why : 'question';
+      let srcM = null, srcNode = null;
+      for (const sc of [ALL, ...s.in]) {
+        const m = models.get(sc), n = m?.nodes.get('a:' + s.key);
+        if (n) { srcM = m; srcNode = n; break; }
+      }
+      if (srcM?.sessions.get(s.key)?.turnOpen) deliver(s, envelope(s, t, 'turn.start', src, srcNode?.turn ? { turn: srcNode.turn } : {}), missing);
+      if (srcNode?.status === 'needs' && srcNode.wait) {
+        const w = srcNode.wait, why = ['permission', 'question', 'idle'].includes(w.why) ? w.why : 'question';
         deliver(s, envelope(s, Number.isFinite(w.since) && w.since >= 0 ? w.since : t, 'wait.start', src, { why, ...(w.tool && { tool: w.tool }) }), missing);
       }
     }
@@ -305,7 +328,7 @@ function createHubCore(options = {}) {
       if (fresh || (discovered && s.ended)) {
         s.status = localCodex ? 'present' : status; s.title = title;
         const owners = ownersOf(s);
-        if (s.in.size) { if (!sameKeys(owners, s.owners)) refreshWorkspaces(t); } else s.owners = owners;
+        if (s.in.size) { if (!sameKeys(owners, s.owners)) migrateOwners(s, owners, t); } else s.owners = owners;
         hubEvent(s, t, 'session.start', source, startFields(s));
         for (const e of statusEvents(s, t, source, undefined, status)) onEvent(s, e, t);
         continue;
@@ -480,17 +503,23 @@ function createHubCore(options = {}) {
     const alertCounts = { all: { ...alertAll, waiting: totalNeeds, clashes: models.get(ALL)?.arcs?.size || built.clashes.length, longDone: totalLongDone }, elsewhere: alertElsewhere, byWorkspace };
     return { list, total, totalNeeds, elsewhere, ...built, alertCounts };
   }
-  function sendWorkspaces(w, b) {
+  function sendWorkspaces(w, b, watching = core.needsDiscovery(), baseJson = JSON.stringify(b)) {
+    const key = `${w.scope ?? ''}|${w.own || ''}|${watching ? 1 : 0}|${baseJson}`;
+    if (key === w.lastWorkspaces) return false;
+    w.lastWorkspaces = key;
     const msg = { type: 'workspaces', list: b.list, hidden: 0, scope: w.scope, total: b.total, totalNeeds: b.totalNeeds,
-      watching: core.needsDiscovery(), own: w.own || '', elsewhere: b.elsewhere, waiting: b.waiting, clashes: b.clashes,
+      watching, own: w.own || '', elsewhere: b.elsewhere, waiting: b.waiting, clashes: b.clashes,
       highContext: b.highContext, failing: b.failing, longDone: b.longDone, alertCounts: b.alertCounts };
-    const text = JSON.stringify(msg);
-    if (text === w.lastWorkspaces) return false;
-    w.lastWorkspaces = text;
     send(w.id, msg);
     return true;
   }
-  core.flushWorkspaces = () => { wsPending = false; const b = workspaceList(); let sent = 0; for (const w of windows.values()) if (sendWorkspaces(w, b)) sent++; return sent; };
+  core.flushWorkspaces = () => {
+    wsPending = false;
+    const b = workspaceList(), watching = core.needsDiscovery(), baseJson = JSON.stringify(b);
+    let sent = 0;
+    for (const w of windows.values()) if (sendWorkspaces(w, b, watching, baseJson)) sent++;
+    return sent;
+  };
   core.workspacesPending = () => wsPending;
 
   /** @param {Record<string, any>} [win] */

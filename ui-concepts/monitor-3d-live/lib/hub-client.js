@@ -14,6 +14,7 @@ function sendAfterProof(req, control, nonce, body) {
     if (info.statusCode !== 103) return;
     const proof = info.headers['x-wyarden-proof'];
     verified = typeof proof === 'string' && C.sameText(proof, C.hubProof(control, nonce));
+    if (!verified) req.destroy(Object.assign(new Error('not our hub'), { code: 'EPROTO' }));
   });
   req.once('continue', () => {
     if (!verified) req.destroy(Object.assign(new Error('not our hub'), { code: 'EPROTO' }));
@@ -68,8 +69,9 @@ function createHubClient(options = {}) {
       if (m.type === 'log') return log(m.level, 'hub: ' + m.message);
       if (m.type === 'closed') return void w.terminate();
       if (m.type === 'listening') {
-        listened = true; settled = true; starting = false; client.role = 'hub';
-        if (stopped) closeWorker(w); else attach();
+        listened = true; settled = true; starting = false;
+        if (stopped) return void closeWorker(w);
+        client.role = 'hub'; attach();
       } else if (m.type === 'error' && !settled) {
         settled = true; starting = false;
         if (worker === w) worker = null;
@@ -154,16 +156,20 @@ function createHubClient(options = {}) {
       if (ended || stopped) return void r.destroy();
       if (!r.writableEnded || res.statusCode !== 200 || !/^application\/x-ndjson/.test(res.headers['content-type'] || '')) {
         ended = true; res.resume(); r.destroy(); if (req === r) req = null; clearHello();
-        if (res.statusCode === 404) return void upgradeOlderHub();
+        if (res.statusCode === 404) {
+          if (r.writableEnded) return soon();
+          return void upgradeOlderHub();
+        }
         return blocked('status ' + res.statusCode);
       }
       res.setEncoding('utf8');
       res.on('data', chunk => {
-        if (ended) return;
+        if (ended || stopped) return;
         buffer += chunk;
         if (buffer.length > MAX_LINE) { log('warn', 'a line from the hub is too long'); r.destroy(); return lost('too long'); }
         if (chunk.indexOf('\n') < 0) return;
         for (let cut; (cut = buffer.indexOf('\n')) >= 0;) {
+          if (ended || stopped) return;
           const line = buffer.slice(0, cut); buffer = buffer.slice(cut + 1);
           if (!line.trim()) continue;
           let msg = null;
@@ -174,6 +180,7 @@ function createHubClient(options = {}) {
             gotHello = true; failures = 0; attachVersion = sent; takingOver = 0; clearHello();
             setState('up');
             emit({ type: 'hello', v: 1, epoch: msg.epoch, pid: msg.pid, build: msg.build });
+            if (ended || stopped) return;
             if (version !== attachVersion) send({ folders: win.folders, scope }, false);
             if (C.newerBuild(build, msg.build)) askHandover(msg.build);
             continue;
@@ -207,7 +214,8 @@ function createHubClient(options = {}) {
         ...(value !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }),
         ...(needsProof && { Expect: '100-continue' }) };
       let done = false;
-      const finish = res => { if (!done) { done = true; resolve(res); } };
+      let wallTimer = null;
+      const finish = res => { if (!done) { done = true; if (wallTimer) { clearTimeout(wallTimer); wallTimer = null; } resolve(res); } };
       const r = http.request({ host: '127.0.0.1', port: hub.port, method, path: reqPath, agent: false, headers, timeout }, res => {
         if (!r.writableEnded) { r.destroy(); return finish(null); }
         let text = '';
@@ -221,6 +229,10 @@ function createHubClient(options = {}) {
         });
         res.on('close', () => finish(null)); res.on('error', () => finish(null));
       });
+      if (Number.isFinite(timeout) && timeout > 0) {
+        wallTimer = setTimeout(() => { r.destroy(); finish(null); }, timeout);
+        wallTimer.unref?.();
+      }
       r.on('timeout', () => { r.destroy(); finish(null); });
       r.on('close', () => finish(null));
       r.on('error', /** @param {NodeJS.ErrnoException} e */ e => { log('warn', `${reqPath} failed: ${e.code || className(e)}`); finish(null); });

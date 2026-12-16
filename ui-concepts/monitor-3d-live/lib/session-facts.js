@@ -72,22 +72,25 @@ async function readFacts(file, agent) {
   try {
     const pick = Object.hasOwn(PICK, agent) ? PICK[agent] : null;
     if (!pick || !C.isLocalAbs(file) || !path.isAbsolute(file)) return {};
-    const st = await fs.promises.stat(file);
+    const real = await C.localReal(file);
+    if (!real) return {};
+    const st = await fs.promises.stat(real);
     if (!st.isFile()) return {};
-    const tail = (await C.readRange(file, Math.max(0, st.size - WINDOW), Math.min(WINDOW, st.size))).toString('utf8');
+    const tail = (await C.readRange(real, Math.max(0, st.size - WINDOW), Math.min(WINDOW, st.size))).toString('utf8');
     const context = (CONTEXT[agent] && scanBack(tail, /token/i, r => {
       const f = CONTEXT[agent](r);
       return f && TOKENS(f.context) ? (TOKENS(f.contextMax) ? { context: f.context, contextMax: f.contextMax } : { context: f.context }) : null;
     })) || {};
     let out;
     if (agent === 'grok') {
-      const summary = path.join(path.dirname(file), 'summary.json'), sst = await fs.promises.stat(summary).catch(() => null);
+      const summary = await C.localReal(path.join(path.dirname(real), 'summary.json'));
+      const sst = summary ? await fs.promises.stat(summary).catch(() => null) : null;
       let fromSummary = {};
       if (sst?.isFile() && sst.size <= WINDOW) try { fromSummary = clean(pick(JSON.parse(await fs.promises.readFile(summary, 'utf8')))); } catch {}
       out = { ...fromSummary, ...context };
     } else {
-      const findModel = txt => scanBack(txt, null, r => { const c = clean(pick(r)); return c.model ? c : null; });
-      const found = findModel(tail) || (st.size > WINDOW ? findModel((await C.readRange(file, 0, WINDOW)).toString('utf8')) : null);
+      const findModel = txt => scanBack(txt, /"model"/, r => { const c = clean(pick(r)); return c.model ? c : null; });
+      const found = findModel(tail) || (st.size > WINDOW ? findModel((await C.readRange(real, 0, WINDOW)).toString('utf8')) : null);
       out = { ...found, ...context };
     }
     if (out.context && !out.contextMax && out.model) {
@@ -107,7 +110,10 @@ function instructionsIn(text, out) {
     const a = r?.type === 'attachment' && r.isSidechain !== true ? r.attachment : null;
     if (!a || typeof a !== 'object' || a.type !== 'instructions' || !Array.isArray(a.files)) continue;
     const at = typeof r.timestamp === 'string' ? Date.parse(r.timestamp) : NaN;
-    for (const f of a.files.slice(0, MAX_FILES)) if (C.isLocalAbs(f?.path)) out.push(Number.isFinite(at) ? { path: f.path, at } : { path: f.path });
+    for (const f of a.files) {
+      if (out.length >= MAX_FILES) return;
+      if (C.isLocalAbs(f?.path)) out.push(Number.isFinite(at) ? { path: f.path, at } : { path: f.path });
+    }
   }
 }
 
@@ -115,20 +121,24 @@ async function readInstructions(file, agent, state) {
   const out = [];
   try {
     if (!state || typeof state !== 'object' || (agent !== 'claude' && agent !== 'grok') || !C.isLocalAbs(file) || !path.isAbsolute(file)) return out;
+    const real = await C.localReal(file);
+    if (!real) return out;
     if (agent === 'grok') {
-      const ctx = path.join(path.dirname(file), 'prompt_context.json'), st = await fs.promises.stat(ctx), stamp = `${st.size}:${st.mtimeMs}`;
+      const ctx = await C.localReal(path.join(path.dirname(real), 'prompt_context.json'));
+      if (!ctx) return out;
+      const st = await fs.promises.stat(ctx), stamp = `${st.size}:${st.mtimeMs}`;
       if (!st.isFile() || st.size > GROK_CONTEXT_MAX || state.stamp === stamp) return out;
       const list = JSON.parse(await fs.promises.readFile(ctx, 'utf8'))?.agents_md_files;
       state.stamp = stamp;
       for (const f of Array.isArray(list) ? list.slice(0, MAX_FILES) : []) if (C.isLocalAbs(f?.file_path)) out.push({ path: f.file_path });
       return out;
     }
-    const st = await fs.promises.stat(file);
+    const st = await fs.promises.stat(real);
     if (!st.isFile()) return out;
-    if (state.file !== file || !(st.size >= state.pos)) Object.assign(state, { file, pos: 0, head: false, cut: false });
+    if (state.file !== real || !(st.size >= state.pos)) Object.assign(state, { file: real, pos: 0, head: false, cut: false });
     for (let reads = 0; reads < 2 && state.pos < st.size; reads++) {
       if (state.head && st.size - state.pos > STEP) { state.pos = st.size - STEP; state.cut = true; }
-      const cap = state.head ? STEP : HEAD, buf = await C.readRange(file, state.pos, Math.min(cap, st.size - state.pos));
+      const cap = state.head ? STEP : HEAD, buf = await C.readRange(real, state.pos, Math.min(cap, st.size - state.pos));
       state.head = true;
       let start = 0;
       if (state.cut) {

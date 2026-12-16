@@ -27,9 +27,9 @@ async function readSession(file, { agent, session, sub, inline, from, end }, sig
   let whole = win.whole, at, closing = false;
   const recent = (map, k, v) => { map.set(k, v); if (map.size > MAX_ENTRIES) { map.delete(map.keys().next().value); whole = false; } };
   const addMessage = (role, value, key, chunk = false) => {
+    if (typeof key === 'string' && key.length > 256) key = '';
     const last = messages[messages.length - 1], append = chunk && last?.chunk && last.role === role && last.key === key;
     if (closing || typeof value !== 'string' || !value || (!append && !value.trim()) || (key && seen.has(key) && !chunk)) return;
-    if (typeof key === 'string' && key.length > 256) key = '';
     if (key && !chunk) { seen.add(key); if (seen.size > MAX_ENTRIES) seen.delete(seen.values().next().value); }
     value = clip(displayText(value));
     if (append) last.value = value === null || last.value === null ? null : clip(displayText(last.value + value));
@@ -99,8 +99,9 @@ async function readSession(file, { agent, session, sub, inline, from, end }, sig
       } else if (u?.sessionUpdate === 'tool_call' || u?.sessionUpdate === 'tool_call_update') {
         if (messages.length) messages[messages.length - 1].chunk = false;
         const named = u._meta?.['x.ai/tool']?.name, inner = u.rawInput?.tool_name, name = named === 'use_tool' && typeof inner === 'string' ? inner : named;
-        const had = tools.get(safeId(u.toolCallId));
-        if (typeof name === 'string' && (!had || (!had.title && u.title))) addTool(u.toolCallId, name, u.title ?? had?.title);
+        const had = tools.get(safeId(u.toolCallId)), done = u.status === 'completed' || u.status === 'failed';
+        if (typeof name === 'string' && (!had || (!had.title && u.title))) addTool(u.toolCallId, name, u.title ?? had?.title, done);
+        else if (done) finishTool(u.toolCallId);
         if (u.kind === 'execute' || commands.has(u.toolCallId)) addCommand(u.toolCallId, commandText(u.rawInput?.command), shellOutput(u.rawOutput) ?? u.rawOutput);
       }
     } else if (agent === 'antigravity') {
@@ -114,8 +115,10 @@ async function readSession(file, { agent, session, sub, inline, from, end }, sig
             else addTool(id, tool?.name, a?.Path ?? a?.TargetFile ?? a?.AbsolutePath ?? a?.DirectoryPath ?? a?.SearchPath ?? a?.SearchDirectory ?? a?.query ?? a?.Query ?? a?.Url ?? a?.toolSummary);
           });
         }
-      } else if (row.type === 'GENERIC' && row.source === 'MODEL' && commands.has('step-' + row.step_index)) {
-        addCommand('step-' + row.step_index, undefined, row.content ?? row.error);
+      } else if (row.type === 'GENERIC' && row.source === 'MODEL') {
+        const stepId = 'step-' + row.step_index;
+        finishTool(stepId);
+        if (commands.has(stepId)) addCommand(stepId, undefined, row.content ?? row.error);
       }
     } else if (agent === 'gemini') {
       for (const m of Array.isArray(row.$set?.messages) ? row.$set.messages : [row]) {

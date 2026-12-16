@@ -48,8 +48,12 @@ async function listRecent(options = {}) {
     };
     const live = o.live instanceof Set ? o.live : liveSessionKeys({ dirs: homesBy.claude.length ? homesBy.claude : undefined });
     const max = Number.isSafeInteger(o.max) && o.max > 0 ? Math.min(o.max, LIST_MAX) : LIST_MAX;
-    const found = [];
-    for (const agent of C.AGENTS) if (homesBy[agent].length && PROVIDERS[agent]) await PROVIDERS[agent].scan(homesBy[agent], live, found);
+    const buckets = await Promise.all(C.AGENTS.map(async agent => {
+      const list = [];
+      if (homesBy[agent].length && PROVIDERS[agent]) await PROVIDERS[agent].scan(homesBy[agent], live, list);
+      return list;
+    }));
+    const found = buckets.flat();
     const newest = new Map();
     for (const r of found.sort((a, b) => b.at - a.at)) { const k = r.agent + ':' + r.session; if (!newest.has(k)) newest.set(k, r); }
     const out = [...newest.values()].slice(0, max);
@@ -63,7 +67,7 @@ async function readReplay(file, session, options = {}) {
   const provider = C.AGENTS.includes(agent) ? PROVIDERS[agent] : null;
   if (!provider || !C.isLocalPath(file) || !C.isSessionId(session)) throw new Error('not a session record');
   const st = await fs.promises.lstat(file);
-  if (!st.isFile() || !C.isLocalPath(await fs.promises.realpath(file))) throw new Error('not a session record');
+  if (!st.isFile() || !(await C.localReal(file))) throw new Error('not a session record');
 
   /** @type {{ items: Array<{ at?: number, facts?: Record<string, any>, payload?: any }>, source: string, cut: boolean, skipped: number }} */
   const plan = await provider.read(file, session, st);
@@ -79,8 +83,10 @@ async function readReplay(file, session, options = {}) {
   core.attach({ id: 'replay', app: 'replay', name: 'replay', pid: 0, folders: [], scope: C.ALL });
 
   const key = agent + ':' + session, rawFacts = o.facts === false ? {} : await readFacts(file, agent);
-  const facts = plan.items.some(i => i.facts?.context !== undefined)
-    ? Object.fromEntries(Object.entries(rawFacts).filter(([k]) => k !== 'context' && k !== 'contextMax')) : rawFacts;
+  const hasCtx = plan.items.some(i => i.facts?.context !== undefined);
+  const hasCtxMax = plan.items.some(i => i.facts?.contextMax !== undefined);
+  const facts = hasCtx || hasCtxMax
+    ? Object.fromEntries(Object.entries(rawFacts).filter(([k]) => !(hasCtx && k === 'context') && !(hasCtxMax && k === 'contextMax'))) : rawFacts;
   const pending = {};
   let told = false;
   for (const item of plan.items) {

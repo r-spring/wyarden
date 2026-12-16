@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 
-const credentials = /(?:\b[\w-]*(?:password|token|secret|api[_-]?key)\s*=|(?:^|\s)--?[\w-]*(?:password|token|secret|api[_-]?key)\s+|["'](?:password|access[_-]?token|token|client[_-]?secret|secret|api[_-]?key|authorization)["']\s*:|\bauthorization:\s*(?:basic|bearer)\s+|:\/\/[^\s/@]+:[^\s/@]+@|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i;
+const credentials = /(?:\b[\w-]*(?:password|token|secret|api[_-]?key)\s*=|(?:^|\s)--?[\w-]*(?:password|token|secret|api[_-]?key)\s+|["'](?:password|access[_-]?token|token|client[_-]?secret|secret|api[_-]?key|authorization)["']\s*:|\bauthorization:\s*(?:basic|bearer)\s+|:\/\/[^\s/@:]+:[^\s/@]+@|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i;
 const object = v => v && typeof v === 'object' && !Array.isArray(v);
 const toolKey = v => (typeof v === 'string' ? v.toLowerCase().replace(/[^a-z0-9]/g, '') : '');
 const shellTools = new Set(['bash', 'powershell', 'runcommand', 'runterminalcommand', 'execcommand', 'shellcommand', 'shell', 'commandexecution', 'localshellcall', 'runshellcommand']);

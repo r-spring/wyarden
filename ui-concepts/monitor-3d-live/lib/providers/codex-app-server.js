@@ -7,7 +7,7 @@ const C = require('../contract.js');
 
 const MAX_THREADS = 64, MAX_LINE = 512 * 1024;
 
-function proxyWire(child, receive, close, ready, isClosed) {
+function proxyWire(child, receive, close, ready, isClosed, writeRaw) {
   const key = randomBytes(16).toString('base64');
   const accept = createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   let buffer = Buffer.alloc(0), opened = false, parts = [], bytes = 0;
@@ -19,7 +19,7 @@ function proxyWire(child, receive, close, ready, isClosed) {
     if (size >= 126) header.writeUInt16BE(size, 2);
     mask.copy(header, header.length - 4);
     for (let i = 0; i < size; i++) data[i] ^= mask[i % 4];
-    child.stdin.write(Buffer.concat([header, data]));
+    writeRaw(Buffer.concat([header, data]));
   };
   child.stdout.on('data', chunk => {
     if (isClosed()) return;
@@ -57,27 +57,35 @@ function proxyWire(child, receive, close, ready, isClosed) {
       if (final) { receive(Buffer.concat(parts, bytes).toString('utf8')); parts = []; bytes = 0; }
     }
   });
-  child.stdin.write(`GET / HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${key}\r\n\r\n`);
+  writeRaw(`GET / HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${key}\r\n\r\n`);
   return message => frame(Buffer.from(message), 1);
 }
 
 async function appServer(args, { executable = 'codex', env = process.env } = {}, run) {
-  const child = process.platform === 'win32' && /\.(cmd|bat)$/i.test(executable)
+  const isBatch = process.platform === 'win32' && /\.(cmd|bat)$/i.test(executable);
+  if (isBatch && /["%&|<>^!\r\n\0]/.test(executable)) return null;
+  const child = isBatch
     ? spawn(env.ComSpec || process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', '""' + executable + '" ' + args.join(' ') + '"'],
       { env, windowsHide: true, windowsVerbatimArguments: true, stdio: ['pipe', 'pipe', 'ignore'] })
     : spawn(executable, args, { env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   const exited = new Promise(resolve => child.once('close', resolve)), pending = new Map();
-  let id = 0, closed = false, /** @type {(v: boolean) => void} */ ready;
+  let id = 0, closed = false, /** @type {ReturnType<typeof setTimeout> | null} */ killTimer = null, /** @type {(v: boolean) => void} */ ready;
   const connected = new Promise(resolve => { ready = resolve; });
   const close = () => {
     if (closed) return;
     closed = true; ready(false);
     for (const resolve of pending.values()) resolve(null);
     pending.clear();
-    child.kill(); child.stdin?.destroy(); child.stdout?.destroy();
+    try { child.kill(); } catch {}
+    if (child.exitCode === null && !child.killed) {
+      killTimer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 500);
+      killTimer.unref?.();
+    }
+    child.stdin?.destroy(); child.stdout?.destroy();
   };
+  const writeRaw = data => { if (!closed) try { child.stdin.write(data); } catch { close(); } };
   const timer = setTimeout(close, 5000);
-  child.once('error', close); child.once('exit', close); child.stdin.once('error', close);
+  child.once('error', close); child.once('exit', close); child.stdin.on('error', close); child.stdout.on('error', close);
   const receive = line => {
     let reply;
     try { reply = JSON.parse(line); } catch { return; }
@@ -85,7 +93,7 @@ async function appServer(args, { executable = 'codex', env = process.env } = {},
     if (resolve) { pending.delete(reply.id); resolve(reply.result ?? null); }
   };
   let write;
-  if (args.includes('proxy')) write = proxyWire(child, receive, close, ready, () => closed);
+  if (args.includes('proxy')) write = proxyWire(child, receive, close, ready, () => closed, writeRaw);
   else {
     const decoder = new StringDecoder('utf8');
     let buffer = '';
@@ -99,7 +107,7 @@ async function appServer(args, { executable = 'codex', env = process.env } = {},
       }
       if (buffer.length > MAX_LINE) close();
     });
-    write = msg => child.stdin.write(msg + '\n');
+    write = msg => writeRaw(msg + '\n');
     ready(true);
   }
   const send = msg => write(JSON.stringify(msg));
@@ -109,7 +117,14 @@ async function appServer(args, { executable = 'codex', env = process.env } = {},
     if (!await request('initialize', { clientInfo: { name: 'wyarden-monitor', version: '1' }, capabilities: { experimentalApi: true } }) || closed) return null;
     send({ method: 'initialized' });
     return await run(request);
-  } finally { clearTimeout(timer); close(); await exited; }
+  } finally {
+    clearTimeout(timer);
+    close();
+    let waitTimer;
+    await Promise.race([exited, new Promise(resolve => { waitTimer = setTimeout(resolve, 1000); waitTimer.unref?.(); })]);
+    clearTimeout(waitTimer);
+    if (killTimer) clearTimeout(killTimer);
+  }
 }
 
 /** @param {string} dir @param {{ executable?: string, env?: NodeJS.ProcessEnv }} [options] */

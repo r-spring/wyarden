@@ -8,11 +8,17 @@
   const PREROLL = 9.4, HOLD = 2.6, TICK = 80, WS_LIST = Object.values(S.WS), SIM_EPOCH = 1795689600000;
   const $ = id => document.getElementById(id), page = () => window.Monitor3D, send = m => page().feed.handle({ v: 1, ...m });
 
-  let saved = { v: 1, look: params.get('look') || 'nexus', themes: {}, kind: 'dark', motion: !reduced };
-  if (params.get('theme')) saved.themes[saved.look] = params.get('theme');
+  const SAFE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/, FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
+  const safeId = (v, fallback) => (typeof v === 'string' && SAFE_ID.test(v) && !FORBIDDEN.has(v) ? v : fallback);
+  const isPlain = v => v !== null && typeof v === 'object' && !Array.isArray(v) && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
+  const hasBadKeys = v => isPlain(v) && Object.getOwnPropertyNames(v).some(k => FORBIDDEN.has(k) || (isPlain(v[k]) && Object.getOwnPropertyNames(v[k]).some(sk => FORBIDDEN.has(sk))));
 
-  let ready = false, mode = 'story', scope = 'all', T = 0, cursor = 0, dropCursor = 0, base = Date.now(), seq = 0;
-  let playing = false, speed = 1, timer = 0, lastWall = 0, asleep = false, world = null;
+  let saved = { v: 1, look: safeId(params.get('look'), 'nexus'), themes: {}, kind: 'dark', motion: !reduced };
+  const initTheme = safeId(params.get('theme'), '');
+  if (initTheme) saved.themes[saved.look] = initTheme;
+
+  let ready = false, wired = false, mode = 'story', scope = 'all', T = 0, cursor = 0, dropCursor = 0, base = Date.now(), seq = 0;
+  let playing = false, speed = 1, timer = 0, shotTimer = 0, lastWall = 0, asleep = false, world = null;
   let watch = '', fileWatch = null, lastContent = '', lastThinking = '', lastFiles = '';
   let auto = !editor && !reduced && params.get('auto') !== '0', chapter = '', camTween = 0, driftFrame = 0;
   let simFeed = null, simOptions = { seed: 11, agents: 4, load: 'busy' }, simGen = 0, injSeq = 0, demoOwn = {}, simCount = 0, simLog = [];
@@ -51,9 +57,10 @@
     const list = WS_LIST.map(w => ({ key: w.key, name: w.name, windows: 1, apps: w.apps, folders: w.folders, ...count.get(w.key) }));
     send({ type: 'workspaces', list, scope, hidden: 0, own: S.WS.store.key, here: [S.WS.store.key], total: list.reduce((n, w) => n + w.sessions, 0), totalNeeds: list.reduce((n, w) => n + w.needs, 0) });
   }
+  const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity', gemini: 'Gemini CLI' };
   function tape(e, w) {
     if (!listeners.event.size) return;
-    const line = { agent: e.agent, name: w ? w.name : ({ claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity' })[e.agent], ev: e.ev, t: e.t };
+    const line = { agent: e.agent, name: w ? w.name : (Object.prototype.hasOwnProperty.call(AGENT_NAMES, e.agent) ? AGENT_NAMES[e.agent] : e.agent), ev: e.ev, t: e.t };
     if (e.ev === 'tool.start') { line.verb = e.tool; line.kind = e.class || 'other'; }
     else if (e.ev === 'tool.end') { line.verb = e.tool; line.ok = e.ok; line.ms = e.ms; }
     else if (e.ev === 'mcp.start') { line.verb = e.server + ' / ' + e.tool; line.kind = 'mcp'; }
@@ -108,7 +115,11 @@
 
   let toastBox = null, toastTimer = 0;
   function toast(text) {
-    if (!toastBox) { toastBox = document.createElement('p'); toastBox.className = 'wy-toast'; toastBox.setAttribute('role', 'status'); document.querySelector('.stage').append(toastBox); }
+    if (!toastBox) {
+      const stage = document.querySelector('.stage');
+      if (!stage) return;
+      toastBox = document.createElement('p'); toastBox.className = 'wy-toast'; toastBox.setAttribute('role', 'status'); stage.append(toastBox);
+    }
     toastBox.textContent = text; toastBox.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastBox.hidden = true; }, 4200);
   }
   function respond(m) {
@@ -120,16 +131,22 @@
     if (m.type === 'act') return toast((editor ? 'This is a demo. For a real session, this ' : 'In your editor, this ') + (m.action === 'open' ? 'opens the file beside the monitor.' : 'brings the session’s window forward and shows its terminal or chat.'));
     if (m.type === 'theme-edit') return toast(editor ? 'This is a demo: open the monitor itself to edit a theme.' : 'In your editor, this copies the theme into wyardenMonitor.themes in your settings, ready to edit.');
     if (m.type === 'settings-open') return toast(editor ? 'This is a demo: open the monitor itself to change settings.' : 'In your editor, this opens Wyarden Monitor settings.');
-    if (m.type === 'theme-colours' && typeof m.theme === 'string' && m.colours && typeof m.colours === 'object') {
-      const prev = demoOwn[m.theme] && typeof demoOwn[m.theme] === 'object' ? demoOwn[m.theme] : {}, next = { ...prev };
-      for (const [k, v] of Object.entries(m.colours)) next[k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...prev[k], ...v } : v;
+    if (m.type === 'theme-colours' && safeId(m.theme, '') && isPlain(m.colours) && !hasBadKeys(m.colours)) {
+      const prev = Object.prototype.hasOwnProperty.call(demoOwn, m.theme) && isPlain(demoOwn[m.theme]) ? demoOwn[m.theme] : {}, next = { ...prev };
+      for (const [k, v] of Object.entries(m.colours)) {
+        if (FORBIDDEN.has(k)) continue;
+        next[k] = isPlain(v) ? { ...(isPlain(prev[k]) ? prev[k] : {}), ...v } : v;
+      }
       demoOwn = { ...demoOwn, [m.theme]: next }; send({ type: 'themes', themes: demoOwn });
-    } else if (m.type === 'theme-reset' && typeof m.theme === 'string') {
+    } else if (m.type === 'theme-reset' && safeId(m.theme, '')) {
       const next = { ...demoOwn }; delete next[m.theme]; demoOwn = next; send({ type: 'themes', themes: demoOwn });
     } else if (m.type === 'select') state();
   }
 
   /* ---------- clock & camera ---------- */
+
+  const clearShot = () => { clearTimeout(shotTimer); shotTimer = 0; };
+  const deferShot = (what, ms, delay) => { clearShot(); shotTimer = setTimeout(() => { shotTimer = 0; if (auto && !asleep && !document.hidden) shot(what, ms); }, delay); };
 
   function begin() {
     ready = true;
@@ -139,16 +156,24 @@
       const at = Number(params.get('t'));
       rebuild(Number.isFinite(at) && params.has('t') ? Math.max(0, Math.min(S.DURATION, at)) : PREROLL);
       if (params.get('play') !== '0') play();
-      if (auto) setTimeout(() => shot({ wide: true }, 0), 60);
+      if (auto) deferShot({ wide: true }, 0, 60);
     }
-    for (const type of ['pointerdown', 'wheel', 'keydown']) $('scene').addEventListener(type, () => setAuto(false), { passive: true });
-    document.addEventListener('visibilitychange', wake); out('ready', api); state();
+    if (!wired) {
+      wired = true;
+      for (const type of ['pointerdown', 'wheel', 'keydown']) $('scene')?.addEventListener(type, () => setAuto(false), { passive: true });
+      document.addEventListener('visibilitychange', wake);
+    }
+    out('ready', api); state();
   }
   const running = () => playing && !asleep && !document.hidden;
   function wake() {
     clearTimeout(timer); timer = 0;
     if (simFeed) { if (running()) simFeed.start(); else simFeed.pause(); }
-    if (running()) { lastWall = performance.now(); timer = setTimeout(pump, TICK); drift(); } else cancelAnimationFrame(driftFrame);
+    if (running()) { lastWall = performance.now(); timer = setTimeout(pump, TICK); drift(); }
+    else {
+      clearShot(); cancelAnimationFrame(camTween);
+      if (auto && chapter && !asleep && !document.hidden) drift(); else cancelAnimationFrame(driftFrame);
+    }
   }
   function pump() {
     timer = 0; if (!running()) return;
@@ -200,7 +225,7 @@
   function setAuto(on) {
     if (auto === !!on) return;
     auto = !!on && !reduced;
-    if (auto) { shot({ wide: true }, 700); drift(); } else { cancelAnimationFrame(driftFrame); cancelAnimationFrame(camTween); }
+    if (auto) { shot({ wide: true }, 700); drift(); } else { clearShot(); cancelAnimationFrame(driftFrame); cancelAnimationFrame(camTween); }
     state();
   }
 
@@ -257,7 +282,7 @@
     world = M.create({ trackView: false }); simLog = []; simCount = 0; scope = 'all';
     simFeed = window.MonitorFeed.create({ speed, ...simOptions }); simFeed.subscribe(e => deliver(decorate(e)));
     snapshot(world); workspaces(); playing = true; simFeed.start(); simFeed.warm(5000); wake();
-    if (auto) setTimeout(() => shot({ wide: true }, 600), 60);
+    if (auto) deferShot({ wide: true }, 600, 60);
     state();
   }
   function story() { clearInjected(); simFeed?.pause(); simFeed = null; mode = 'story'; base = Date.now(); }
@@ -312,7 +337,7 @@
     on(kind, fn) { listeners[kind].add(fn); if (kind === 'ready' && ready) fn(api); if (kind === 'state' && ready) { lastState = ''; state(); } return () => listeners[kind].delete(fn); },
     get ready() { return ready; }, state: () => (ready ? snapshotState() : null),
     play, pause, toggle: () => (playing ? pause() : play()), seek, setSpeed, sleep, show, free, select, locate, find,
-    look: id => { page().chooseLook(id); if (auto) setTimeout(() => shot({ wide: true }, 0), 30); state(); },
+    look: id => { page().chooseLook(id); if (auto) deferShot({ wide: true }, 0, 30); state(); },
     theme: id => { page().chooseTheme(id); state(); }, setAuto, scopeTo: key => respond({ type: 'scope', scope: key }),
     sim: startSim, story: backToStory, inject, chrome: v => { document.documentElement.dataset.chrome = v; page().view.resize(); },
     chapters: S.chapters.map(c => c.key), workspaces: WS_LIST

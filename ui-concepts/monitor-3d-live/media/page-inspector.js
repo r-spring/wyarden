@@ -15,7 +15,7 @@
   const iterValues = c => (!c ? [] : typeof c.values === 'function' ? c.values() : Array.isArray(c) ? c : typeof c === 'object' ? Object.values(c) : []);
   const iterEntries = c => (!c ? [] : typeof c.entries === 'function' ? c.entries() : Array.isArray(c) ? c.entries() : typeof c === 'object' ? Object.entries(c) : []);
   const mapGet = (c, k) => (!c || !k ? undefined : typeof c.get === 'function' ? c.get(k) : typeof c === 'object' && Object.prototype.hasOwnProperty.call(c, k) ? c[k] : undefined);
-  const isFileNode = r => !!r && r.cls === 'resource' && (r.file === true || (r.kind === 'file' && !String(r.label || r.group || '').endsWith('/')));
+  const isFileNode = r => !!r && r.cls === 'resource' && !r.drawer && (r.file === true || (r.kind === 'file' && !String(r.label || r.group || '').endsWith('/')));
 
   function formatTokens(n) {
     if (!Number.isFinite(n) || n <= 0) return '';
@@ -684,7 +684,7 @@
       const mNow = P.model?.now, liveNow = validTime(mNow) && Math.abs(Date.now() - mNow) < 864e5 ? Date.now() : undefined;
       const facts = { ...(curCtx > 0 && { context: curCtx }), ...(Number.isSafeInteger(n.contextMax) && n.contextMax > 0 && { contextMax: n.contextMax }), ...(peak > 0 && { contextPeak: peak }), ...(liveNow !== undefined && { now: liveNow }) };
       const lists = sessionLists(), content = sessionReadout.content ? { ...sessionReadout.content, messages: lists.messages, commands: lists.commands, tools: lists.tools } : null;
-      const s = summarizeSession(n, P.model, facts, content);
+      const s = summarizeSession(n, P.rawModel || P.model, facts, content);
       const box = styled(el('section', 'inspector-summary'), { marginTop: '8px', padding: '7px 8px', border: '1px solid var(--line)', borderRadius: 'var(--radius, 3px)', background: 'color-mix(in srgb, var(--panel) 92%, var(--ink))', display: 'flex', flexDirection: 'column', gap: '6px', minWidth: '0' });
       box.setAttribute('aria-label', 'Session summary');
       const grid = styled(el('div', 'summary-grid'), { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))', gap: '5px 8px', minWidth: '0' });

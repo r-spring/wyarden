@@ -10,8 +10,9 @@ const NODE_OPTS = { safeId: C.safeId, safeName: C.safeName };
 /** @param {unknown} raw @param {{ strictOutside?: boolean }} [options] @returns {Record<string, any> | null} */
 const sanitizeEvent = (raw, options) => R.sanitizeEvent(raw, { ...NODE_OPTS, strictOutside: Boolean(options?.strictOutside) });
 
-/** @param {unknown[]} events @param {{ exportedAt?: string | number, agent?: string, title?: string, cut?: boolean }} [meta] */
-const buildBundle = (events, meta = {}) => R.buildBundle(events, meta, NODE_OPTS);
+/** @param {unknown[]} events @param {{ exportedAt?: string | number, agent?: string, title?: string, cut?: boolean }} [meta] @param {{ strictOutside?: boolean }} [options] */
+const buildBundle = (events, meta = {}, options = {}) =>
+  R.buildBundle(events, meta, { ...NODE_OPTS, ...(options?.strictOutside ? { strictOutside: true } : {}) });
 
 /** @param {string} text @param {{ maxBytes?: number, maxEvents?: number }} [options] */
 function parseReplayBundle(text, options = {}) {

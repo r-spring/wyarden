@@ -3,7 +3,12 @@
 
 const FORMATS = Object.freeze(['claude', 'codex', 'grok', 'antigravity', 'gemini']);
 const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
-const msOf = v => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null);
+const msOf = v => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v !== 'string') return null;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? t : null;
+};
 
 /**
  * @param {any} row

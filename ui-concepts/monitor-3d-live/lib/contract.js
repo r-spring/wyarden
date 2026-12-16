@@ -90,8 +90,8 @@ foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.Security
   if ($rule.AccessControlType -ne 'Allow' -or $rule.IdentityReference.Value -in @($sid.Value, 'S-1-5-18', 'S-1-5-32-544')) { continue }
   if ($folder) {
     if ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
-    $writes = [Security.AccessControl.FileSystemRights]'Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
-    if (!($rule.FileSystemRights -band $writes)) { continue }
+    $writes = ([int][Security.AccessControl.FileSystemRights]'Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership') -bor 0x50000000
+    if (!(([int]$rule.FileSystemRights) -band $writes)) { continue }
   }
   exit 1
 }
@@ -187,22 +187,32 @@ function checkRequest(control, method, pathname, header) {
 }
 const hubProof = (control, nonce) => keyed(control, 'hub\n' + nonce);
 
+const NODE_BIN = /(?:^|[\\/])node(?:\.exe)?$/i;
+const BRIDGE_FILE = /(?:^|[\\/])collector-v[12]\.js$/;
+
 function isBridgeCommand(command, provider, event) {
   if (typeof command !== 'string') return false;
   const words = command.split(' ');
-  if (words.length === 4 && /(?:^|[\\/])node(?:\.exe)?$/i.test(words[0]) && /(?:^|[\\/])collector-v[12]\.js$/.test(words[1])) {
+  if (words.length === 4 && NODE_BIN.test(words[0]) && BRIDGE_FILE.test(words[1])) {
     return words[2] === provider && words[3] === event;
   }
   const encoded = /^\S+\\powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/]+={0,2})$/i.exec(command);
-  const script = encoded ? Buffer.from(encoded[1], 'base64').toString('utf16le') : command;
-  return ["collector-v1.js' ", "collector-v2.js' "].some(name => script.endsWith(name + provider + ' ' + event));
+  if (encoded) {
+    const script = Buffer.from(encoded[1], 'base64').toString('utf16le');
+    const m = /^& '([^']*(?:''[^']*)*)' '([^']*(?:''[^']*)*)' ([a-z]+) ([A-Za-z0-9_]+)$/.exec(script);
+    return !!m && NODE_BIN.test(m[1].replace(/''/g, "'")) && BRIDGE_FILE.test(m[2].replace(/''/g, "'")) && m[3] === provider && m[4] === event;
+  }
+  const m = /^(?:'([^']*(?:'\\''[^']*)*)'|([^\s'"&|;`$()<>]+)) '([^']*(?:'\\''[^']*)*)' ([a-z]+) ([A-Za-z0-9_]+)$/.exec(command);
+  const bin = m && (m[1] !== undefined ? m[1].replace(/'\\''/g, "'") : m[2]);
+  return !!m && NODE_BIN.test(bin) && BRIDGE_FILE.test(m[3].replace(/'\\''/g, "'")) && m[4] === provider && m[5] === event;
 }
 
 function isBridgeHook(hook, provider, event) {
   if (!isObject(hook) || hook.type !== 'command') return false;
   if (!Array.isArray(hook.args)) return isBridgeCommand(hook.command, provider, event);
   const [file, ...rest] = hook.args;
-  return typeof file === 'string' && /(?:^|[\\/])collector-v[12]\.js$/.test(file) && rest.length === 2 && rest[0] === provider && rest[1] === event;
+  return typeof hook.command === 'string' && NODE_BIN.test(hook.command) &&
+    typeof file === 'string' && BRIDGE_FILE.test(file) && rest.length === 2 && rest[0] === provider && rest[1] === event;
 }
 
 /* ---------- paths & workspaces ---------- */
@@ -237,8 +247,9 @@ const windowKey = folderPaths => windowKeyOf((Array.isArray(folderPaths) ? folde
 const windowName = name => cleanName(String(name ?? '').replace(/\s+\(Workspace\)\s*$/, ''));
 
 function relativeIn(base, file) {
+  if (!isAbsolute(base) || !isAbsolute(file)) return null;
   const f = flavour(base);
-  if (flavour(file) !== f || !isAbsolute(file)) return null;
+  if (flavour(file) !== f) return null;
   const a = fold(lexical(base), f), b = fold(lexical(file), f);
   if (a === b) return '.';
   const prefix = a.endsWith(f.sep) ? a : a + f.sep;
@@ -250,13 +261,74 @@ function relativeIn(base, file) {
 }
 const isInside = (base, file) => relativeIn(base, file) !== null;
 
-async function within(root, file) {
+const MAX_LINK_HOPS = 16;
+const unwrapWinLink = link => (process.platform === 'win32' ? link.replace(/^\\\\\?\\([A-Za-z]:[\\/])/, '$1') : link);
+
+async function hasNetworkLink(target, hops = 0) {
+  if (!isLocalPath(target) || hops > MAX_LINK_HOPS) return true;
+  const lex = lexical(target), root = path.parse(lex).root;
+  const parts = lex.slice(root.length).split(/[\\/]+/).filter(Boolean);
+  let cur = root;
+  for (let i = 0; i < parts.length; i++) {
+    cur = path.join(cur, parts[i]);
+    let st;
+    try { st = await fs.promises.lstat(cur); } catch (e) { return !(e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')); }
+    if (!st.isSymbolicLink()) continue;
+    let link;
+    try { link = await fs.promises.readlink(cur); } catch { return true; }
+    const clean = unwrapWinLink(link);
+    if (isNetworkPath(clean)) return true;
+    const resolved = path.isAbsolute(clean) ? clean : path.resolve(path.dirname(cur), clean);
+    if (isNetworkPath(resolved)) return true;
+    const rest = parts.slice(i + 1);
+    return hasNetworkLink(rest.length ? path.join(resolved, ...rest) : resolved, hops + 1);
+  }
+  return false;
+}
+
+function hasNetworkLinkSync(target, hops = 0) {
+  if (!isLocalPath(target) || hops > MAX_LINK_HOPS) return true;
+  const lex = lexical(target), root = path.parse(lex).root;
+  const parts = lex.slice(root.length).split(/[\\/]+/).filter(Boolean);
+  let cur = root;
+  for (let i = 0; i < parts.length; i++) {
+    cur = path.join(cur, parts[i]);
+    let st;
+    try { st = fs.lstatSync(cur); } catch (e) { return !(e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')); }
+    if (!st.isSymbolicLink()) continue;
+    let link;
+    try { link = fs.readlinkSync(cur); } catch { return true; }
+    const clean = unwrapWinLink(link);
+    if (isNetworkPath(clean)) return true;
+    const resolved = path.isAbsolute(clean) ? clean : path.resolve(path.dirname(cur), clean);
+    if (isNetworkPath(resolved)) return true;
+    const rest = parts.slice(i + 1);
+    return hasNetworkLinkSync(rest.length ? path.join(resolved, ...rest) : resolved, hops + 1);
+  }
+  return false;
+}
+
+async function localReal(target) {
+  if (!isLocalPath(target) || await hasNetworkLink(target)) return null;
   try {
-    const [realRoot, realFile] = await Promise.all([fs.promises.realpath(root), fs.promises.realpath(file)]);
-    if (!isLocalPath(realRoot) || !isLocalPath(realFile)) return false;
-    const rel = relativeIn(realRoot, realFile);
-    return rel !== null && rel !== '.';
-  } catch { return false; }
+    const real = await fs.promises.realpath(target);
+    return isLocalPath(real) ? real : null;
+  } catch { return null; }
+}
+
+function localRealSync(target) {
+  if (!isLocalPath(target) || hasNetworkLinkSync(target)) return null;
+  try {
+    const real = fs.realpathSync(target);
+    return isLocalPath(real) ? real : null;
+  } catch { return null; }
+}
+
+async function within(root, file) {
+  const [realRoot, realFile] = await Promise.all([localReal(root), localReal(file)]);
+  if (!realRoot || !realFile) return false;
+  const rel = relativeIn(realRoot, realFile);
+  return rel !== null && rel !== '.';
 }
 
 function sessionRoot(cwd) {
@@ -417,7 +489,7 @@ function newerBuild(a, b) {
 
 module.exports = {
   VERSION, MARK, AGENTS, ALL, ELSEWHERE, LIMITS, BUILD, newerBuild,
-  isObject, own, remember, readRange, readRangeSync, within,
+  isObject, own, remember, readRange, readRangeSync, hasNetworkLink, hasNetworkLinkSync, localReal, localRealSync, within,
   monitorHome, hubFile, readHubFile, ensureHubFile, validHub, token, checkedEntry, protectMonitorFile,
   hookPath, hookUrl, isHookUrl, isBridgeCommand, isBridgeHook, newNonce, nonceFresh, signRequest, checkRequest, hubProof, sameText, actionPath, ACTION_WAIT_MS,
   isWinPath, isAbsolute, isNetworkPath, isLocalAbs, isLocalPath, cleanAbs, isFsRoot, flavour, lexical, realOf, normPath, wsKey, relativeIn, isInside, MAX_PATH, MAX_CLIMB,

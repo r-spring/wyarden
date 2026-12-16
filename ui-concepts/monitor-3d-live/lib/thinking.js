@@ -69,36 +69,12 @@ function readerIn(lines, reader, limits) {
 const failed = why => ({ ok: false, why });
 const gone = e => !!e && (e.code === 'ENOENT' || e.code === 'ENOTDIR');
 
-async function hasNetworkLink(file) {
-  let target = path.normalize(file);
-  for (let hop = 0; hop < 32; hop++) {
-    if (C.isNetworkPath(target)) return true;
-    const drive = path.parse(target).root;
-    const parts = target.slice(drive.length).split(path.sep).filter(Boolean);
-    let at = drive, redirected = false;
-    for (let i = 0; i < parts.length; i++) {
-      at = path.join(at, parts[i]);
-      let lst, link;
-      try { lst = await fs.promises.lstat(at); } catch { return false; }
-      if (!lst.isSymbolicLink()) continue;
-      try { link = await fs.promises.readlink(at); } catch { return false; }
-      const dest = path.resolve(path.dirname(at), link.replace(/^\\\\\?\\(?=[a-z]:\\)/i, ''));
-      if (C.isNetworkPath(dest)) return true;
-      target = path.join(dest, ...parts.slice(i + 1));
-      redirected = true;
-      break;
-    }
-    if (!redirected) return false;
-  }
-  return true;
-}
-
 async function readThinking(file, opts) {
   try {
     const reader = readerOf(opts);
     if (!reader) return failed('unreadable');
     if (typeof file !== 'string' || file.length > C.MAX_PATH || file.includes('\0') || !path.isAbsolute(file) || C.isNetworkPath(file)) return failed('missing');
-    if (await hasNetworkLink(file)) return failed('missing');
+    if (await C.hasNetworkLink(file)) return failed('missing');
     const max = limitsOf(opts);
     let st;
     try { st = await fs.promises.stat(file); } catch (e) { return failed(gone(e) ? 'missing' : 'unreadable'); }

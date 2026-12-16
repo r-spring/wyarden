@@ -17,6 +17,8 @@
   }
   const height = (x, z) => 90 * Math.exp(-((x + 60) ** 2 + (z + 80) ** 2) / 55000)
     + 55 * Math.exp(-((x - 290) ** 2 + (z + 40) ** 2) / 24000) + 19 * Math.sin(x * .009 + z * .004) + 12 * Math.cos(z * .013) - 42 + Math.sin(x * .003) * 3;
+  const GRID_STEP = 45, GRID_MIN = -495, GRID_N = 23;
+  const GRID_H = Array.from({ length: GRID_N }, (_, i) => Array.from({ length: GRID_N }, (_, j) => height(GRID_MIN + i * GRID_STEP, GRID_MIN + j * GRID_STEP)));
   function useOf(model, n) {
     if (n.cls === 'stack') {
       const cell = model.cells.get(n.col + '|' + n.floor);
@@ -69,18 +71,30 @@
       const GOLD = pal.cls.subagent, GREEN = E.decor(pal, 4), { min, max } = scene.bounds, cx = (min[0] + max[0]) / 2, cz = (min[2] + max[2]) / 2;
       const k = Math.max(1, (Math.max(max[0] - min[0], max[2] - min[2]) + 400) / 990), base = min[1] - 30 - 80 * k;
       const P = (x, z, y) => [cx + x * k, base + (y ?? height(x, z)) * k, cz + z * k];
-      const step = 45, high = [], mid = [], low = [], contours = [];
-      for (let x = -495; x < 495; x += step) for (let z = -495; z < 495; z += step) {
-        const y = height(x, z);
-        (y > 35 ? high : y > 0 ? mid : low).push([P(x, z), P(x + step, z)], [P(x, z), P(x, z + step)]);
-      }
-      for (const level of [-25, 0, 25, 50, 75]) for (let x = -450; x < 450; x += step) for (let z = -450; z < 450; z += step) {
-        const corners = [[x, z], [x + step, z], [x + step, z + step], [x, z + step]], pts = [];
-        for (let i = 0; i < 4; i++) {
-          const a = corners[i], b = corners[(i + 1) % 4], ha = height(a[0], a[1]), hb = height(b[0], b[1]);
-          if ((ha < level && hb >= level) || (hb < level && ha >= level)) { const t = (level - ha) / (hb - ha); pts.push(P(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, level + .3)); }
+      const high = [], mid = [], low = [], contours = [];
+      for (let i = 0; i < GRID_N - 1; i++) {
+        const x = GRID_MIN + i * GRID_STEP, x1 = x + GRID_STEP;
+        for (let j = 0; j < GRID_N - 1; j++) {
+          const z = GRID_MIN + j * GRID_STEP, z1 = z + GRID_STEP, y = GRID_H[i][j], p0 = P(x, z, y);
+          (y > 35 ? high : y > 0 ? mid : low).push([p0, P(x1, z, GRID_H[i + 1][j])], [p0, P(x, z1, GRID_H[i][j + 1])]);
         }
-        if (pts.length === 2) contours.push(pts);
+      }
+      for (const level of [-25, 0, 25, 50, 75]) for (let i = 1; i < GRID_N - 2; i++) {
+        const x = GRID_MIN + i * GRID_STEP, x1 = x + GRID_STEP;
+        for (let j = 1; j < GRID_N - 2; j++) {
+          const z = GRID_MIN + j * GRID_STEP, z1 = z + GRID_STEP;
+          const h0 = GRID_H[i][j], h1 = GRID_H[i + 1][j], h2 = GRID_H[i + 1][j + 1], h3 = GRID_H[i][j + 1];
+          if (Math.min(h0, h1, h2, h3) >= level || Math.max(h0, h1, h2, h3) < level) continue;
+          const cx = [x, x1, x1, x], cz = [z, z, z1, z1], ch = [h0, h1, h2, h3], pts = [];
+          for (let e = 0; e < 4; e++) {
+            const n = (e + 1) % 4, ha = ch[e], hb = ch[n];
+            if ((ha < level && hb >= level) || (hb < level && ha >= level)) {
+              const t = (level - ha) / (hb - ha);
+              pts.push(P(cx[e] + (cx[n] - cx[e]) * t, cz[e] + (cz[n] - cz[e]) * t, level + .3));
+            }
+          }
+          if (pts.length === 2) contours.push(pts);
+        }
       }
       const name = (text, x, z, lift, color, alpha) => ({ text, at: P(x, z, height(x, z) + lift), color, alpha, size: 10, align: 'center' });
       const ax = -400, az = -180, tip = P(ax, az - 25, 0);
@@ -184,9 +198,23 @@
         feet.push(K.rectXZ(-352, -320, -224, 320, 0, true));
         for (let row = 0; row < 2; row++) for (let i = -5; i < 5; i++) cells.push([passP(row, i), passP(row + 1, i), passP(row + 1, i + 1), passP(row, i + 1)]);
         let contours = [];
+        const cellLo = new Float64Array(cells.length), cellHi = new Float64Array(cells.length);
+        for (let ci = 0; ci < cells.length; ci++) {
+          const c = cells[ci];
+          cellLo[ci] = Math.min(c[0][1], c[1][1], c[2][1], c[3][1]);
+          cellHi[ci] = Math.max(c[0][1], c[1][1], c[2][1], c[3][1]);
+        }
         for (const d of INTERVALS) {
           const out = [];
-          for (let L = d; L <= LEVELS; L += d) for (const c of cells) cross(c, STEP * R * L, out);
+          for (let L = d; L <= LEVELS && out.length <= 560; L += d) {
+            const level = STEP * R * L;
+            for (let ci = 0; ci < cells.length; ci++) {
+              if (cellLo[ci] < level && cellHi[ci] >= level) {
+                cross(cells[ci], level, out);
+                if (out.length > 560) break;
+              }
+            }
+          }
           if (out.length <= 560) { contours = out; break; }
         }
         const sideTop = s => shownRegions.reduce((h, r) => (r.s === s && r.top > h ? r.top : h), -1);

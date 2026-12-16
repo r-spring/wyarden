@@ -21,32 +21,14 @@ function checkAct(msg) {
   return { action: msg.action, target: { class: t.class, id: t.id }, member: typeof msg.member === 'string' && msg.member.length <= C.LIMITS.path ? msg.member : undefined };
 }
 
-function localReal(file) {
-  let target = path.normalize(file);
-  for (let hop = 0; hop < C.MAX_CLIMB; hop++) {
-    const drive = path.parse(target).root, parts = target.slice(drive.length).split(path.sep).filter(Boolean);
-    let at = drive, redirected = false;
-    for (const [i, part] of parts.entries()) {
-      at = path.join(at, part);
-      if (!fs.lstatSync(at).isSymbolicLink()) continue;
-      const dest = path.resolve(path.dirname(at), fs.readlinkSync(at).replace(/^\\\\\?\\(?=[a-z]:\\)/i, ''));
-      if (!local(dest)) return false;
-      target = path.join(dest, ...parts.slice(i + 1));
-      redirected = true;
-      break;
-    }
-    if (!redirected) return fs.realpathSync.native(target);
-  }
-  return false;
-}
-
 function localCheck(file, kind, roots) {
   if (!local(file) || (roots && !roots.some(local))) return false;
+  if (C.hasNetworkLinkSync(file)) return false;
   try {
-    const resolved = localReal(file);
-    if (!resolved || !local(resolved)) return false;
+    const resolved = C.localRealSync(file);
+    if (!resolved) return null;
     if (roots) {
-      const ok = roots.filter(local).some(base => { const r = localReal(base); return r && local(r) && C.isInside(r, resolved); });
+      const ok = roots.filter(local).some(base => { const r = C.localRealSync(base); return !!r && C.isInside(r, resolved); });
       if (!ok) return false;
     }
     const entry = fs.lstatSync(resolved);
@@ -65,7 +47,8 @@ async function open(vscode, deps, request) {
   const inside = (base, file) => {
     if (C.isInside(base, file)) return true;
     if (!local(base) || !local(file)) return false;
-    try { const a = localReal(base), b = localReal(file); return !!a && !!b && C.isInside(a, b); } catch { return false; }
+    const a = C.localRealSync(base), b = C.localRealSync(file);
+    return !!a && !!b && C.isInside(a, b);
   };
   const here = file => deps.folders().some(folder => inside(folder, file));
   const roots = file => [found.root, ...deps.folders()].filter(r => typeof r === 'string' && inside(r, file));
@@ -303,8 +286,9 @@ function hasCodexEditor(vscode) {
 async function codexSource(deps, session) {
   try {
     const file = (await deps.record?.('codex', session))?.file;
-    if (typeof file !== 'string' || !local(file)) return undefined;
-    let head = (await C.readRange(file, 0, CODEX_HEAD)).toString('utf8').split('\n', 1)[0];
+    const real = typeof file === 'string' ? await C.localReal(file) : null;
+    if (!real) return undefined;
+    let head = (await C.readRange(real, 0, CODEX_HEAD)).toString('utf8').split('\n', 1)[0];
     if (!head.includes('"type":"session_meta"')) return undefined;
     const cut = head.indexOf('"base_instructions"');
     if (cut >= 0) head = head.slice(0, cut);

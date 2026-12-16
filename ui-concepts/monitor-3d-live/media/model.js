@@ -173,7 +173,8 @@
         if (vacant >= 0) slot = vacant; else if (cell.slots.length < L.SLOTS + STACK_CAP) slot = cell.slots.length;
       }
       if (slot === undefined) { victim = this.oldestIdle(cell, node.cls, this.now - STALE_MS); if (!victim) return; slot = victim.slot; }
-      cell.folded.splice(cell.folded.indexOf(node.id), 1);
+      const fi = cell.folded.indexOf(node.id);
+      if (fi >= 0) cell.folded.splice(fi, 1);
       if (victim) this.fold(victim);
       node.folded = false; node.slot = slot; cell.slots[slot] = node.id;
       this.syncStack(cell); this.structure = true; this.markChanged(node.id);
@@ -186,7 +187,7 @@
     }
     removeNode(node) {
       const cell = this.cell(node.col, node.floor);
-      if (node.folded) cell.folded.splice(cell.folded.indexOf(node.id), 1);
+      if (node.folded) { const fi = cell.folded.indexOf(node.id); if (fi >= 0) cell.folded.splice(fi, 1); }
       else { cell.slots[node.slot] = null; this.trimSlots(cell); }
       this.forget(node); this.syncStack(cell);
     }
@@ -249,15 +250,18 @@
     }
     own(s, node) { node.owner = s.key; if (this.nodes.has(node.id)) s.nodes.add(node.id); return node; }
     removeSession(s) {
-      for (const id of [...s.nodes]) { const n = this.nodes.get(id); if (n) this.removeNode(n); }
+      const dead = s.nodes;
+      for (const id of dead) { this.nodes.delete(id); this.markChanged(id); }
+      for (const [id, l] of this.links) if (dead.has(l.from) || dead.has(l.to)) this.links.delete(id);
+      for (const [id, a] of this.arcs) if (dead.has(a.a) || dead.has(a.b)) this.arcs.delete(id);
       for (const sv of this.nodes.values()) if (sv.cls === 'mcp') sv.usedBy.delete(s.key);
       for (const [p, who] of this.writers) { who.delete(s.key); if (!who.size) this.writers.delete(p); }
       for (const floor of L.floorsOf(s.col)) {
-        const k = s.col + '|' + floor, c = this.cells.get(k);
-        if (!c) continue;
-        if (c.dropped) { c.dropped = 0; this.syncStack(c); }
-        if (c.slots.every(id => id == null) && !c.folded.length && !c.dropped) this.cells.delete(k);
+        const k = s.col + '|' + floor, stackId = this.stackId(s.col, floor);
+        if (this.nodes.delete(stackId)) this.markChanged(stackId);
+        this.cells.delete(k);
       }
+      dead.clear();
       this.sessions.delete(s.key); this.columns[s.col] = null; this.structure = true;
     }
     agentOf(s) { return this.nodes.get(s.agentId); }
@@ -373,7 +377,7 @@
         const l = this.links.get(id);
         if (!l) continue;
         const res = l.op === 'write' && this.nodes.get(l.to);
-        if (res?.file) res.writeRevision++;
+        if (res?.file) res.writeRevision = (res.writeRevision || 0) + 1;
         this.links.delete(id);
         if (this.trackView) { this.closed.push({ ...l, ok: e && typeof e.ok === 'boolean' ? e.ok : null }); if (this.closed.length > CLOSED_CAP) this.closed.shift(); }
       }
@@ -419,7 +423,7 @@
         }
         this.touch(target);
       }
-      const res = { ok: e.ok, ms, msGrade: e.msGrade || '', error };
+      const msGrade = e.msGrade || '';
       const what = !target ? (kind === 'mcp' ? e.server + ' / ' : '') + (e.tool || 'unknown tool') : target.cls === 'mcp' ? `${target.server} / ${e.tool}` : target.tool;
       if (e.ok === false) {
         const failures = s.failures ||= [];
@@ -429,13 +433,13 @@
       if (late) {
         late.resolved = true;
         const entry = s.history.find(c => c.call === e.call && c.t === late.closedAt && c.ok === null);
-        if (entry) Object.assign(entry, res);
+        if (entry) { entry.ok = e.ok; entry.ms = ms; entry.msGrade = msGrade; entry.error = error; }
       } else {
         if (e.ok === null) {
           (s.unobserved ||= new Map()).set(e.call, { turn: call?.turn ?? e.turn, target: call?.target || target?.id, caller: call?.caller, touched: call?.touched, port: call?.port ?? (kind === 'mcp' ? e.tool : ''), closedAt: e.t });
           if (s.unobserved.size > UNOBSERVED_CAP) s.unobserved.delete(s.unobserved.keys().next().value);
         }
-        s.history.push({ call: e.call, what, target: call?.target || target?.id, caller: call?.caller, touched: call?.touched, ...res, t: e.t });
+        s.history.push({ call: e.call, what, target: call?.target || target?.id, caller: call?.caller, touched: call?.touched, ok: e.ok, ms, msGrade, error, t: e.t });
         if (s.history.length > HISTORY) s.history.shift();
       }
     }
@@ -579,8 +583,16 @@
       if (!int(n.slot) || n.slot < -1 || n.slot >= L.SLOTS + STACK_CAP || typeof n.folded !== 'boolean') return 'a node slot';
       if (!txt(n.label) || !Object.prototype.hasOwnProperty.call(STATES, n.status) || !Number.isFinite(n.open)) return 'a node label, state or count';
       if (!Number.isFinite(n.first) || !Number.isFinite(n.last)) return 'a node time';
-      if (n.cls === 'mcp' && (!isM(n.ports) || !isS(n.usedBy) || !txt(n.server))) return 'an MCP server';
-      if (n.cls === 'resource' && (!isM(n.members) || !RESOURCE_KINDS.includes(n.kind) || !txt(n.group))) return 'a resource';
+      if (n.cls === 'stack' && (!['subagent', 'tool', 'resource', 'mcp'].includes(n.of) || !Number.isFinite(n.count))) return 'a stack';
+      if (n.cls === 'mcp') {
+        if (!isM(n.ports) || !isS(n.usedBy) || !txt(n.server)) return 'an MCP server';
+        for (const p of n.ports.values()) if (!obj(p)) return 'an MCP server';
+      }
+      if (n.cls === 'resource') {
+        if (!isM(n.members) || !RESOURCE_KINDS.includes(n.kind) || !txt(n.group) || !Number.isFinite(n.touches)) return 'a resource';
+        if (n.access !== undefined && (!Array.isArray(n.access) || !n.access.every(obj))) return 'a resource';
+        for (const m of n.members.values()) if (!obj(m)) return 'a resource';
+      }
       if (n.cls === 'tool' && !txt(n.tool)) return 'a tool';
       if (n.cls === 'agent') {
         if (!txt(n.session) || !AGENT_KINDS.includes(n.kind)) return 'an agent';
@@ -590,15 +602,18 @@
     }
     for (const [key, x] of s.sessions) {
       if (!txt(key) || !obj(x) || x.key !== key || !int(x.col) || x.col < 0 || x.col >= L.MAX_COLUMNS) return 'a session';
-      if (!isM(x.calls) || !isS(x.nodes) || !Array.isArray(x.history) || !txt(x.agentId) || !s.nodes.has(x.agentId)) return "a session's parts";
-      if (x.failures !== undefined && (!Array.isArray(x.failures) || x.failures.length > HISTORY)) return "a session's failed calls";
+      const ag = txt(x.agentId) ? s.nodes.get(x.agentId) : null;
+      if (!isM(x.calls) || !isS(x.nodes) || !Array.isArray(x.history) || !x.history.every(obj) || !ag || ag.cls !== 'agent' || ag.owner !== key) return "a session's parts";
+      for (const nid of x.nodes) if (!txt(nid) || !s.nodes.has(nid)) return "a session's parts";
+      if (x.failures !== undefined && (!Array.isArray(x.failures) || x.failures.length > HISTORY || !x.failures.every(obj))) return "a session's failed calls";
       if (x.unobserved !== undefined && (!isM(x.unobserved) || x.unobserved.size > UNOBSERVED_CAP)) return "a session's unobserved calls";
       if (s.columns[x.col] !== key) return "a session's column";
       for (const c of x.calls.values()) if (!obj(c) || !Array.isArray(c.links) || !Array.isArray(c.touched) || !txt(c.target)) return 'an open call';
     }
     for (const col of s.columns) if (col != null && (!txt(col) || !s.sessions.has(col))) return 'a column';
-    for (const c of s.cells.values()) {
-      if (!obj(c) || !Array.isArray(c.slots) || c.slots.length < L.SLOTS || c.slots.length > L.SLOTS + STACK_CAP || !Array.isArray(c.folded) || !Number.isFinite(c.dropped)) return 'a cell';
+    for (const [ck, c] of s.cells) {
+      if (!obj(c) || !int(c.col) || c.col < L.DOCK || c.col >= L.MAX_COLUMNS || !L.FLOORS.includes(c.floor) || ck !== c.col + '|' + c.floor) return 'a cell';
+      if (!Array.isArray(c.slots) || c.slots.length < L.SLOTS || c.slots.length > L.SLOTS + STACK_CAP || !Array.isArray(c.folded) || !Number.isFinite(c.dropped)) return 'a cell';
       for (const id of c.slots) if (id != null && !s.nodes.has(id)) return "a cell's slot";
       for (const id of c.folded) if (!s.nodes.has(id)) return "a cell's stack";
     }
@@ -639,7 +654,10 @@
       for (let i = 0; i < value.length; i++) { const it = value[i]; if (it && typeof it === 'object') value[i] = restoreCollections(it); }
     } else {
       for (const k in value) { const it = value[k]; if (it && typeof it === 'object' && Object.hasOwn(value, k)) value[k] = restoreCollections(it); }
-      if (Array.isArray(value.$map) && Object.hasOwn(value, '$map') && Object.keys(value).length === 1) return new Map(value.$map);
+      if (Array.isArray(value.$map) && Object.hasOwn(value, '$map') && Object.keys(value).length === 1) {
+        if (!value.$map.every(e => Array.isArray(e) && e.length === 2)) fail('a snapshot of the wrong shape: a map entry');
+        return new Map(value.$map);
+      }
       if (Array.isArray(value.$set) && Object.hasOwn(value, '$set') && Object.keys(value).length === 1) return new Set(value.$set);
     }
     return value;
@@ -648,10 +666,10 @@
   /** @param {string} text @returns {Model} */
   function load(text) {
     const data = JSON.parse(text);
-    if (!data || data.v !== VERSION || !data.state) fail('a snapshot of another version');
+    if (!data || typeof data !== 'object' || data.v !== VERSION || !data.state || typeof data.state !== 'object' || Array.isArray(data.state)) fail('a snapshot of another version');
     data.state = restoreCollections(data.state);
     const model = new Model();
-    for (const k of SNAPSHOT) if (!(k in data.state)) fail(`a snapshot without "${k}"`);
+    for (const k of SNAPSHOT) if (!Object.hasOwn(data.state, k)) fail(`a snapshot without "${k}"`);
     const wrong = unsound(data.state);
     if (wrong) fail('a snapshot of the wrong shape: ' + wrong);
     for (const k of SNAPSHOT) model[k] = data.state[k];

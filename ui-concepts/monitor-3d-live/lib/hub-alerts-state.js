@@ -1,6 +1,6 @@
 // @ts-check
 'use strict';
-const { ALL } = require('./contract.js');
+const { ALL, ELSEWHERE } = require('./contract.js');
 
 const MAX_ALERTS = 12, HIGH_CONTEXT_ON = 0.85, HIGH_CONTEXT_OFF = 0.70, FAIL_STREAK_MIN = 3, DEFAULT_LONG_TURN_MS = 120000;
 
@@ -13,7 +13,7 @@ const initialAlertFields = () => ({
 /** @param {{ models: Map<string, any>, sessions: Map<string, any>, longTurnMs?: number, markWorkspaces: () => void }} deps */
 function createAlertsState({ models, sessions, longTurnMs = DEFAULT_LONG_TURN_MS, markWorkspaces }) {
   function agentNodeOf(s) {
-    for (const scope of [...s.owners, ALL]) {
+    for (const scope of [...s.owners, ALL, ELSEWHERE]) {
       const node = models.get(scope)?.nodes.get('a:' + s.key);
       if (node) return node;
     }
@@ -33,8 +33,11 @@ function createAlertsState({ models, sessions, longTurnMs = DEFAULT_LONG_TURN_MS
     if ((e.ev !== 'tool.end' && e.ev !== 'mcp.end') || e.ok !== false) return '';
     if (e.ev === 'mcp.end') return e.server ? `${e.server} / ${e.tool || ''}` : (e.tool || '');
     if (typeof e.tool === 'string' && e.tool) return e.tool;
-    const all = models.get(ALL), call = all?.sessions.get(s.key)?.calls.get(e.call), node = call && all.nodes.get(call.target);
-    return typeof node?.tool === 'string' ? node.tool : '';
+    for (const scope of [...s.owners, ALL, ELSEWHERE]) {
+      const m = models.get(scope), call = m?.sessions.get(s.key)?.calls.get(e.call), node = call && m.nodes.get(call.target);
+      if (typeof node?.tool === 'string' && node.tool) return node.tool;
+    }
+    return '';
   }
 
   function onDelivered(s, e, et, failedToolName) {

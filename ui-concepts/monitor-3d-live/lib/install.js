@@ -175,13 +175,19 @@ function readFolder(dir, table = CLAUDE_TABLE) {
   try { st = fs.statSync(dir); } catch { c.error = `The folder ${dir} does not exist, so nothing was created there.`; return { c }; }
   if (!st.isDirectory()) { c.error = `The path ${dir} is not a folder, so nothing was created there.`; return { c }; }
   let raw;
-  try { raw = fs.readFileSync(c.file); } catch (e) {
-    if (e.code === 'ENOENT') {
-      let link = false;
-      try { link = fs.lstatSync(c.file).isSymbolicLink(); } catch {}
-      if (!link) return { c, doc: null };
-      c.exists = true; c.state = 'unreadable'; c.error = refusal(c.file, 'link'); return { c };
+  try {
+    const lst = fs.lstatSync(c.file);
+    let fst = lst;
+    if (lst.isSymbolicLink()) {
+      try { fst = fs.statSync(c.file); } catch (e) {
+        if (e.code === 'ENOENT') { c.exists = true; c.state = 'unreadable'; c.error = refusal(c.file, 'link'); return { c }; }
+        throw e;
+      }
     }
+    if (fst.isFile() && fst.size > MAX_BYTES) { c.exists = true; c.state = 'unreadable'; c.error = refusal(c.file, 'size'); return { c }; }
+    raw = fs.readFileSync(c.file);
+  } catch (e) {
+    if (e.code === 'ENOENT') return { c, doc: null };
     c.exists = true; c.state = 'unreadable';
     c.error = `The file ${c.file} could not be read (${e.code || 'error'}), so it was left unchanged.`; return { c };
   }

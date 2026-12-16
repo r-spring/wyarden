@@ -49,7 +49,7 @@ function executable(name, env = process.env) {
   }
   for (const entry of (env.PATH || env.Path || '').split(path.delimiter)) {
     const dir = entry.replace(/^"|"$/g, '');
-    if (!path.isAbsolute(dir)) continue;
+    if (!path.isAbsolute(dir) || C.isNetworkPath(dir)) continue;
     for (const binary of candidates) {
       const file = path.join(dir, binary);
       try { fs.accessSync(file, fs.constants.X_OK); if (fs.statSync(file).isFile()) return file; } catch {}
@@ -74,7 +74,9 @@ function shortName(file) {
 function plainPath(file) {
   const direct = file.replaceAll('\\', '/');
   if (PLAIN_PATH.test(direct)) return direct;
-  const plain = shortName(file).replaceAll('\\', '/');
+  const base = path.basename(file);
+  const shortDir = /^[a-z0-9_.-]+$/i.test(base) ? shortName(path.dirname(file)) : '';
+  const plain = (shortDir ? path.join(shortDir, base) : shortName(file)).replaceAll('\\', '/');
   if (!PLAIN_PATH.test(plain)) return null;
   try {
     const a = fs.statSync(file, { bigint: true }), b = fs.statSync(plain, { bigint: true });
@@ -157,7 +159,7 @@ function preview(provider, change, mode, bridge) {
     const events = spec.events.filter(ev => {
       const groups = config.hooks?.[ev];
       return provider === 'antigravity' ? Object.hasOwn(config['wyarden-monitor-antigravity'] || {}, ev)
-        : Array.isArray(groups) && groups.some(g => g.hooks?.some(h => provider === 'codex'
+        : Array.isArray(groups) && groups.some(g => g?.hooks?.some(h => provider === 'codex'
           ? h?.type === 'command' && h.statusMessage === codex.MARKER
           : (h?.type === 'http' && C.isHookUrl(h.url) && h.url.endsWith('/' + provider)) || C.isBridgeHook(h, provider, ev)));
     });

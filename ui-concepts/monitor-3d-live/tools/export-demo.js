@@ -17,14 +17,17 @@ const sha256Base64 = text => crypto.createHash('sha256').update(text, 'utf8').di
 const staticPolicy = () => "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'";
 const isSafeRelativeRef = ref => typeof ref === 'string' && ref.length > 0 && !ref.includes('\\') && !ref.includes('\0') && !/^(?:[a-z]+:|\/\/|\/)/i.test(ref) && !ref.split('/').includes('..');
 
+const isRegularFile = p => { try { return fs.lstatSync(p).isFile(); } catch { return false; } };
+
 /** @param {{ root?: string, inspectionPath?: string, version?: string }} [options] */
 function buildInspectionBrowser(options = {}) {
   const root = options.root || ROOT, inspectionPath = options.inspectionPath || path.join(root, 'lib', 'inspection.js');
   if (!fs.existsSync(inspectionPath)) throw new Error('Inspection module not found: ' + inspectionPath);
   let version = options.version;
   if (!version && fs.existsSync(path.join(root, 'package.json'))) version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+  const safeVersion = version ? String(version).replace(/\*\//g, '').replace(/[\r\n]+/g, ' ').trim() : '';
   const source = fs.readFileSync(inspectionPath, 'utf8').replace(/\r\n/g, '\n').replace(/\n+$/, '');
-  return (version ? `/* lib/inspection.js of Wyarden ${version}, wrapped for a browser. */\n` : '/* lib/inspection.js wrapped for a browser. */\n') +
+  return (safeVersion ? `/* lib/inspection.js of Wyarden ${safeVersion}, wrapped for a browser. */\n` : '/* lib/inspection.js wrapped for a browser. */\n') +
     'window.WyInspection = (function () { const module = { exports: {} };\n' + source + '\nreturn module.exports; })();\n';
 }
 
@@ -34,7 +37,7 @@ function buildDemoHtml(options = {}) {
   if (!fs.existsSync(templatePath)) throw new Error('Template not found: ' + templatePath);
   const inspectionBrowser = buildInspectionBrowser(options), csp = staticPolicy();
   const rawPrefix = typeof options.assetPrefix === 'string' ? options.assetPrefix.replace(/^\/+|\/+$/g, '') : '';
-  if (rawPrefix && (!isSafeRelativeRef(rawPrefix) || /["'<>\s]/.test(rawPrefix))) throw new Error('Unsafe assetPrefix: ' + options.assetPrefix);
+  if (rawPrefix && (!isSafeRelativeRef(rawPrefix) || /["'<>\s&?#]/.test(rawPrefix))) throw new Error('Unsafe assetPrefix: ' + options.assetPrefix);
   const prefix = rawPrefix ? rawPrefix + '/' : '';
   let html = fs.readFileSync(templatePath, 'utf8').replace(/\r\n/g, '\n')
     .split('{{csp}}').join(csp).split(' nonce="{{nonce}}"').join('').split('{{base}}/').join(prefix).split('{{base}}').join(rawPrefix || '.');
@@ -93,7 +96,7 @@ function checkDemo(options = {}) {
     if (ref === INSPECTION_FILE) continue;
     const target = path.resolve(resolvedMedia, ref), rel = path.relative(resolvedMedia, target);
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) errors.push('Asset reference escapes media/: ' + ref);
-    else if (!fs.existsSync(target) || !fs.statSync(target).isFile()) errors.push('Referenced asset missing from media/: ' + ref);
+    else if (!isRegularFile(target)) errors.push('Referenced asset missing from media/: ' + ref);
   }
   if (!links.includes('chrome-elbows.css')) errors.push('Expected chrome-elbows.css to be linked in index.html');
   const order = [INSPECTION_FILE, 'demo-scenario.js', 'demo-host.js', 'page.js'], idxs = order.map(f => scripts.indexOf(f));
@@ -110,7 +113,7 @@ function checkDemo(options = {}) {
       const file = 'look-' + id + '.js', idx = scripts.indexOf(file), disk = path.join(mediaDir, file);
       if (idx < 0) errors.push(`Look "${id}" from media/looks.js is missing <script src="${file}"> in index.html`);
       else { if (looksIdx >= 0 && idx < looksIdx) errors.push(file + ' must load after looks.js'); if (themesIdx >= 0 && idx > themesIdx) errors.push(file + ' must load before themes.js'); }
-      if (!fs.existsSync(disk) || !fs.statSync(disk).isFile()) errors.push('Look file missing from media/: ' + file);
+      if (!isRegularFile(disk)) errors.push('Look file missing from media/: ' + file);
     }
   }
   return { ok: !errors.length, errors, scripts, links, looks: lookIds || [], html, inspectionBrowser };
@@ -133,7 +136,7 @@ function collectBundleFiles(options = {}) {
   for (const rel of [...relSet].sort()) files.set(rel, normalizeBytes(rel, fs.readFileSync(path.join(mediaDir, rel))));
   if (layout === 'rt') {
     const lic = options.licensePath || path.resolve(root, '..', '..', 'LICENSE');
-    if (fs.existsSync(lic) && fs.statSync(lic).isFile()) files.set('LICENSE', normalizeBytes('LICENSE', fs.readFileSync(lic)));
+    if (isRegularFile(lic)) files.set('LICENSE', normalizeBytes('LICENSE', fs.readFileSync(lic)));
   }
   /** @type {Record<string, { bytes: number, sha256: string }>} */ const manifestFiles = {};
   for (const name of [...files.keys()].sort()) { const buf = files.get(name); manifestFiles[name] = { bytes: buf.length, sha256: sha256Hex(buf) }; }
@@ -147,7 +150,7 @@ function diffTarget(outDir, files, options = {}) {
   /** @type {string[]} */ const added = [], /** @type {string[]} */ changed = [], /** @type {string[]} */ unchanged = [], /** @type {string[]} */ extra = [];
   for (const name of [...files.keys()].sort()) {
     const dest = path.join(outDir, name);
-    if (!exists || !fs.existsSync(dest) || !fs.statSync(dest).isFile()) added.push(name);
+    if (!exists || !isRegularFile(dest)) added.push(name);
     else (Buffer.compare(normalizeBytes(name, fs.readFileSync(dest)), files.get(name)) === 0 ? unchanged : changed).push(name);
   }
   if (exists) {

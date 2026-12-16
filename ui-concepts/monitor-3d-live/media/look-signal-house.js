@@ -154,13 +154,18 @@
         const c = bay(n.col); scenery.push({ label: n.space.trim(), kind: 'name', at: [bx(c) - 110, 0, zf(0) + 22], end: [bx(c) + 110, 0, zf(0) + 22] });
       }
       const anchors = { title: [-105, 0, -185 - G], porch: [-135, 0, -55 - G], hall: [-135, 0, zf(0) + 125], workshop: [-135, 0, zf(1) + 125], library: [-135, 0, zf(2) + 125], yard: [-135, 0, zS] };
+      const cosP = Math.cos(PITCH), sinP = Math.sin(PITCH), FL = Math.min(CW, CH) * 1.28;
+      const rxLim = FL / (CW / 2 - 46), ryLim = FL / (CH / 2 - 46);
       const fitDist = (corners, target) => {
-        let a = ZOOM[0], b = ZOOM[1];
-        for (let i = 0; i < 26; i++) {
-          const m = (a + b) / 2;
-          if (corners.every(p => { const s = E.projectSpace(p, { yaw: 0, pitch: PITCH, distance: m, target }, CW, CH, false); return s && s.x >= 46 && s.x <= CW - 46 && s.y >= 46 && s.y <= CH - 46; })) b = m; else a = m;
+        let need = ZOOM[0];
+        for (const p of corners) {
+          const dx = p[0] - target[0], dy = p[1] - target[1], dz = p[2] - target[2];
+          const zOff = -dy * sinP + dz * cosP;
+          const minD = Math.max(20, Math.abs(dx) * rxLim, Math.abs(dy * cosP + dz * sinP) * ryLim);
+          const req = minD - zOff;
+          if (req > need) need = req;
         }
-        return b;
+        return need >= ZOOM[1] ? ZOOM[1] : Math.min(ZOOM[1], need + 1e-6);
       };
       let focus;
       if (sel && places.has(sel.id)) {
@@ -175,9 +180,9 @@
       const aim = z => [(box.min[0] + box.max[0]) / 2, 0, z];
       let za = box.min[2], zb = box.max[2];
       for (let i = 0; i < 24; i++) {
-        const m = (za + zb) / 2, t = aim(m), cam = { yaw: 0, pitch: PITCH, distance: fitDist(fit, t), target: t };
-        const far = E.projectSpace(fit[2], cam, CW, CH, false), near = E.projectSpace(fit[0], cam, CW, CH, false);
-        if (far && near && far.y - (CH - near.y) > 0) zb = m; else za = m;
+        const m = (za + zb) / 2, dist = fitDist(fit, aim(m));
+        const dzFar = box.max[2] - m, dzNear = box.min[2] - m, dFar = dzFar * cosP + dist, dNear = dzNear * cosP + dist;
+        if (dFar >= 20 && dNear >= 20 && -(dzFar / dFar + dzNear / dNear) * sinP * FL > 0) zb = m; else za = m;
       }
       return {
         places, box, scenery, anchors, focus, view: { target: aim((za + zb) / 2) }, fit,

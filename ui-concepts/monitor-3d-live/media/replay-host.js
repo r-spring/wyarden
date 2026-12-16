@@ -1,7 +1,7 @@
 /* Wyarden: replay host (browser stand-in for extension host) + shared redaction/marker core. */
 (() => {
   'use strict';
-  const isNode = typeof module === 'object' && module.exports && typeof window === 'undefined';
+  const isNode = typeof module === 'object' && !!module.exports;
   const M = isNode ? require('./model.js') : window.MonitorModel;
 
   const BUNDLE_VERSION = 1, BUNDLE_KIND = 'wyarden-replay', MAX_EVENTS = 20000, MAX_BYTES = 32 * 1024 * 1024;
@@ -50,11 +50,16 @@
     return stack.length > 0;
   }
 
+  const THEME_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+  const AGENT_LABEL = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity', gemini: 'Gemini CLI' };
+
   function sanitizePath(v, strictOutside) {
-    if (typeof v === 'string') return v === cleanText(v, 400) && !isAbsPath(v) && !v.includes('\\') && !v.split('/').includes('..') ? v : null;
+    if (typeof v === 'string') {
+      return v === cleanText(v, 400) && !isAbsPath(v) && !v.startsWith('~') && !/^[A-Za-z]:/.test(v) && !v.includes('\\') && !v.split('/').includes('..') ? v : null;
+    }
     if (!isPlain(v) || hasForbidden(v) || v.outside !== true || typeof v.name !== 'string') return null;
     const name = cleanText(v.name, 80);
-    if (!name || name !== v.name || (strictOutside && v.path !== undefined)) return null;
+    if (!name || name !== v.name || /[\\/:]/.test(name) || name === '.' || name === '..' || (strictOutside && v.path !== undefined)) return null;
     return { outside: true, name };
   }
 
@@ -203,11 +208,13 @@
         let who = writers.get(clashKey);
         if (!who) { if (writers.size >= WRITER_CAP) writers.delete(writers.keys().next().value); writers.set(clashKey, who = new Set()); }
         if (who.size > 0 && !who.has(sessionKey)) {
-          raw.push({ index, t, kind: 'clash', label: cleanText('File clash: ' + (filePath.length > 60 ? '...' + filePath.slice(-57) : filePath), TITLE_MAX) });
+          const shown = outside ? cleanText(e.path?.name || 'outside file', 60) : (filePath.length > 60 ? '...' + filePath.slice(-57) : filePath);
+          raw.push({ index, t, kind: 'clash', label: cleanText('File clash: ' + (shown || 'file'), TITLE_MAX) });
         }
         who.add(sessionKey);
       } else if (e.ev === 'clash') {
-        raw.push({ index, t, kind: 'clash', label: cleanText('File clash: ' + (typeof e.path === 'string' ? e.path : 'file'), TITLE_MAX) });
+        const safeLabel = typeof e.path === 'string' && !isAbsPath(e.path) && !e.path.startsWith('~') && !/^[A-Za-z]:/.test(e.path) ? e.path : 'file';
+        raw.push({ index, t, kind: 'clash', label: cleanText('File clash: ' + safeLabel, TITLE_MAX) });
       }
     }
     return boundMarkers(raw, maxMarkers);
@@ -217,7 +224,7 @@
     if (!Array.isArray(events)) throw new TypeError('replay events must be an array');
     if (meta != null && (!isPlain(meta) || hasForbidden(meta))) throw new TypeError('replay metadata must be a plain object');
     const clean = [];
-    const sanitizeOpts = opts.safeId || opts.safeName ? opts : { maps: { ids: new Map(), names: new Map() } };
+    const sanitizeOpts = opts.safeId || opts.safeName ? opts : { ...opts, maps: { ids: new Map(), names: new Map() } };
     for (const raw of events) { const e = sanitizeEvent(raw, sanitizeOpts); if (e) clean.push(e); }
     const truncated = clean.length > MAX_EVENTS, bounded = truncated ? clean.slice(-MAX_EVENTS) : clean;
     const exportedAt = cleanExportedAt(meta?.exportedAt) || new Date().toISOString();
@@ -258,7 +265,10 @@
   const SCOPE = 'all', JUMP = 200, STEP_MIN = 40, STEP_MAX = 1200, SPEEDS = [1, 4, 16];
 
   let data = {};
-  try { data = JSON.parse($('replay-data').textContent) || {}; } catch {}
+  try {
+    const parsed = JSON.parse($('replay-data').textContent, (k, v) => (FORBIDDEN_KEYS.has(k) ? undefined : v));
+    if (isPlain(parsed)) data = parsed;
+  } catch {}
   const events = Array.isArray(data.events) ? data.events.filter(e => e && typeof e === 'object' && typeof e.ev === 'string') : [];
   let saved = { v: 1, look: 'nexus', themes: {}, kind: data.kind === 'light' ? 'light' : 'dark', motion: !matchMedia('(prefers-reduced-motion: reduce)').matches };
   let ready = false, cursor = 0, playing = false, timer = 0, speed = 0;
@@ -326,9 +336,11 @@
   function build() {
     bar = el('div', { className: 'replay-bar' }, { role: 'group', 'aria-label': 'Replay' });
     const first = events[0], when = first && validTime(first.t) ? ' on ' + day(first.t) : '';
+    const fallbackTitle = typeof data.agent === 'string' && Object.prototype.hasOwnProperty.call(AGENT_LABEL, data.agent)
+      ? 'a ' + AGENT_LABEL[data.agent] + ' session' : 'a session';
     const note = el('p', {
       className: 'replay-note',
-      textContent: 'Replay of “' + (typeof data.title === 'string' && data.title ? data.title : 'a Claude Code session') + '”' + when +
+      textContent: 'Replay of “' + (typeof data.title === 'string' && data.title ? data.title : fallbackTitle) + '”' + when +
         ', from its record. Nothing here reaches your agents.' + (data.cut ? ' The record was too long to read whole: the replay starts part way in.' : '')
     });
     playButton = el('button', { type: 'button', id: 'replay-play' }, null, { click: () => (playing ? stop() : play()) });
@@ -386,7 +398,12 @@
   }
   let toastBox = null, toastTimer = 0;
   function toast(text) {
-    if (!toastBox) { toastBox = el('p', { className: 'wy-toast' }, { role: 'status' }); document.querySelector('.stage').append(toastBox); }
+    if (!toastBox) {
+      const stage = document.querySelector('.stage');
+      if (!stage) return;
+      toastBox = el('p', { className: 'wy-toast' }, { role: 'status' });
+      stage.append(toastBox);
+    }
     toastBox.textContent = text; toastBox.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastBox.hidden = true; }, 4200);
   }
@@ -401,12 +418,15 @@
       send({ type: 'thinking', id, state: 'none', thoughts: [], recorded: 0, unrecorded: 0, more: 0, whole: true });
     } else if (m.type === 'call-details' && m.request != null) send({ type: 'call-details', request: m.request });
     else if (m.type === 'file-history' && m.request != null) send({ type: 'file-history', request: m.request, edits: null });
-    else if (m.type === 'theme-colours' && typeof m.theme === 'string' && m.colours && typeof m.colours === 'object') {
-      const prev = replayThemes[m.theme] && typeof replayThemes[m.theme] === 'object' ? replayThemes[m.theme] : {}, next = { ...prev };
-      for (const [k, v] of Object.entries(m.colours)) next[k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...prev[k], ...v } : v;
+    else if (m.type === 'theme-colours' && typeof m.theme === 'string' && THEME_ID_RE.test(m.theme) && isPlain(m.colours) && !hasForbiddenKeysDeep(m.colours)) {
+      const prev = Object.prototype.hasOwnProperty.call(replayThemes, m.theme) && isPlain(replayThemes[m.theme]) ? replayThemes[m.theme] : {}, next = { ...prev };
+      for (const [k, v] of Object.entries(m.colours)) {
+        if (FORBIDDEN_KEYS.has(k)) continue;
+        next[k] = isPlain(v) ? { ...(isPlain(prev[k]) ? prev[k] : {}), ...v } : v;
+      }
       replayThemes = { ...replayThemes, [m.theme]: next };
       send({ type: 'themes', themes: replayThemes });
-    } else if (m.type === 'theme-reset' && typeof m.theme === 'string') {
+    } else if (m.type === 'theme-reset' && typeof m.theme === 'string' && THEME_ID_RE.test(m.theme)) {
       const next = { ...replayThemes }; delete next[m.theme]; replayThemes = next;
       send({ type: 'themes', themes: replayThemes });
     } else if (m.type === 'act' || m.type === 'theme-edit' || m.type === 'settings-open') {

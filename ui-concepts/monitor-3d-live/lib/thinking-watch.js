@@ -61,7 +61,11 @@ function later(fn, ms) {
   if (t.unref) t.unref();
   return () => clearTimeout(t);
 }
-const statOf = async file => { const s = await fs.promises.stat(file); return { size: s.size, mtimeMs: s.mtimeMs }; };
+const statOf = async file => {
+  if (await C.hasNetworkLink(file)) { const e = new Error('network link'); /** @type {any} */ (e).code = 'ENOENT'; throw e; }
+  const s = await fs.promises.stat(file);
+  return { size: s.size, mtimeMs: s.mtimeMs };
+};
 
 function createWatch(deps = {}) {
   const fn = (k, fallback) => (typeof deps[k] === 'function' ? deps[k] : fallback);
@@ -219,20 +223,25 @@ function createWatch(deps = {}) {
   async function older() {
     const w = now;
     if (!w || !w.content || !readContent || w.olderBusy) return;
-    const end = w.earlier ?? w.start;
     const none = (more = false) => { try { post({ type: 'session-older', id: w.id, more, messages: [], commands: [], tools: [] }); } catch {} };
     if (w.child || w.subagent) { none(); return; }
-    if (!w.file || !Number.isSafeInteger(end)) { none(true); return; }
-    if (end <= 0) { none(); return; }
     w.olderBusy = true;
-    const epoch = w.epoch || 0, hadHeld = w.held !== undefined;
-    if (!hadHeld) w.held = end;
+    let epoch = 0, hadHeld = false;
     try {
       while (reading) {
         try { await reading; } catch {}
-        if (!live(w) || (w.epoch || 0) !== epoch) { if (live(w)) none(true); return; }
+        if (!live(w)) return;
       }
-      const content = await readContent(w.file, { agent: w.agent, session: w.session, end }, w.abort?.signal);
+      const end = w.earlier ?? w.start;
+      if (!w.file || !Number.isSafeInteger(end)) { none(true); return; }
+      if (end <= 0) { none(); return; }
+      epoch = w.epoch || 0;
+      hadHeld = w.held !== undefined;
+      if (!hadHeld) w.held = end;
+      const pending = Promise.resolve().then(() => readContent(w.file, { agent: w.agent, session: w.session, end }, w.abort?.signal));
+      reading = pending;
+      let content;
+      try { content = await pending; } finally { if (reading === pending) reading = null; }
       if (!live(w)) return;
       if ((w.epoch || 0) !== epoch) { none(true); return; }
       if (!content || !Number.isSafeInteger(content.start)) { if (!hadHeld) w.held = undefined; none(); return; }

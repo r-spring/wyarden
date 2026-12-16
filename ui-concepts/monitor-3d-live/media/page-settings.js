@@ -28,7 +28,7 @@ window.MonitorPageSettings = function (P) {
   }
   function openSettings(open) {
     settingsPanel.hidden = !open; gear.setAttribute('aria-expanded', String(open));
-    if (!open) return;
+    if (!open) { revertPreview(); return; }
     showSettings(); (settingsPanel.querySelector('button[aria-pressed="true"]') || settingsPanel.querySelector('button')).focus();
   }
   gear.addEventListener('click', () => openSettings(settingsPanel.hidden));
@@ -83,10 +83,20 @@ window.MonitorPageSettings = function (P) {
     for (const group of coloursBox.querySelectorAll('.colour-group')) group.hidden = !group.querySelector('.colour:not([hidden])');
     $('theme-reset').hidden = !edited;
   }
+  let previewing = false, previewRaf = 0, pendingPreview = null;
+  function revertPreview() {
+    if (previewRaf) { cancelAnimationFrame(previewRaf); previewRaf = 0; }
+    pendingPreview = null;
+    if (!previewing) return;
+    previewing = false;
+    const own = T.withOwn(SHIPPED, state.own);
+    P.themes = own.themes; state.problems = own.problems;
+    refreshLook();
+  }
   function openColours(open) {
     coloursBox.hidden = !open; coloursButton.setAttribute('aria-expanded', String(open));
     setText(coloursButton, open ? 'Hide colours' : 'Edit colours');
-    if (open) showColours();
+    if (open) showColours(); else revertPreview();
   }
   function pickColour(input, chosenNow) {
     const id = P.applied.themeId, key = input.dataset.colour, sub = input.dataset.sub || '', value = input.value;
@@ -95,15 +105,32 @@ window.MonitorPageSettings = function (P) {
     const setting = { ...all, [id]: { ...had, [key]: sub ? { ...(plain(had[key]) ? had[key] : {}), [sub]: value } : value } };
     const own = T.withOwn(SHIPPED, setting);
     P.themes = own.themes; state.problems = own.problems;
-    if (chosenNow) state.own = setting;
+    if (chosenNow) { previewing = false; state.own = setting; } else previewing = true;
     refreshLook();
     if (!chosenNow) return;
     feed.post({ type: 'theme-colours', theme: id, colours: sub ? { [key]: { [sub]: value } } : { [key]: value } });
     $('live').textContent = 'Theme colour set: ' + input.parentNode.textContent + '.';
   }
-  const onPick = chosenNow => e => { const inp = e.target?.matches?.('input[data-colour]') ? e.target : null; if (inp) pickColour(inp, chosenNow); };
-  coloursBox.addEventListener('input', onPick(false));
-  coloursBox.addEventListener('change', onPick(true));
+  coloursBox.addEventListener('input', e => {
+    const inp = e.target?.matches?.('input[data-colour]') ? e.target : null;
+    if (!inp) return;
+    if (typeof requestAnimationFrame !== 'function') { pickColour(inp, false); return; }
+    if (!previewRaf) {
+      pickColour(inp, false);
+      previewRaf = requestAnimationFrame(() => {
+        previewRaf = 0;
+        const next = pendingPreview; pendingPreview = null;
+        if (next) pickColour(next, false);
+      });
+    } else pendingPreview = inp;
+  });
+  coloursBox.addEventListener('change', e => {
+    const inp = e.target?.matches?.('input[data-colour]') ? e.target : null;
+    if (!inp) return;
+    if (previewRaf) { cancelAnimationFrame(previewRaf); previewRaf = 0; }
+    pendingPreview = null;
+    pickColour(inp, true);
+  });
   coloursButton.addEventListener('click', () => openColours(coloursBox.hidden));
   $('theme-reset').addEventListener('click', () => { feed.post({ type: 'theme-reset', theme: P.applied.themeId }); $('live').textContent = 'Asking before ' + P.applied.themeName + ' is reset.'; });
   $('theme-file').addEventListener('click', () => { openSettings(false); gear.focus(); editThemeFile(); });

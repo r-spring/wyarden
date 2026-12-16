@@ -273,8 +273,11 @@ function activate(context) {
     await refreshCollectors();
   }
   /** @type {Promise<any> | undefined} */
-  let changing;
-  const reviewCollectors = mode => (changing ??= changeCollectors(mode).catch(() => vscode.window.showErrorMessage('Wyarden 3D Monitor: collector setup or removal could not be completed.')).finally(() => { changing = undefined; }));
+  let changing, autoUpdating;
+  const reviewCollectors = mode => (changing ??= Promise.resolve(autoUpdating).catch(() => {})
+    .then(() => changeCollectors(mode))
+    .catch(() => vscode.window.showErrorMessage('Wyarden 3D Monitor: collector setup or removal could not be completed.'))
+    .finally(() => { changing = undefined; }));
   cmd('wyardenMonitor.setupCollectors', () => reviewCollectors('add'));
   cmd('wyardenMonitor.removeCollectors', () => reviewCollectors('remove'));
 
@@ -297,7 +300,8 @@ function activate(context) {
     )).then(a => { if (a === 'Open Status') return vscode.commands.executeCommand('wyardenMonitor.status'); });
   }
   const updateTimer = setTimeout(() => {
-    changing ??= updateCollectors().catch(e => log('collectors', 'update after install failed: ' + e.message)).finally(() => { changing = undefined; });
+    if (changing) return;
+    autoUpdating ??= updateCollectors().catch(e => log('collectors', 'update after install failed: ' + e.message)).finally(() => { autoUpdating = undefined; });
   }, 3000);
   sub({ dispose: () => clearTimeout(updateTimer) });
 

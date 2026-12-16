@@ -82,7 +82,10 @@ function touches(name, args, fields, root, cwd) {
   const target = TARGETS.get(name);
   if (!target) return [];
   const [kind, op, field] = target, touch = resource(kind, op, args[field], root, cwd);
-  if (touch && name === 'grep_search' && validPath(args[field]) && onDisk(args[field]) === 'file') touch.kind = 'file';
+  if (touch && name === 'grep_search' && typeof args[field] === 'string' && args[field]) {
+    const abs = validPath(args[field]) ? args[field] : (cwd && validPath(cwd) ? C.flavour(cwd).join(cwd, args[field]) : '');
+    if (abs && onDisk(abs) === 'file') touch.kind = 'file';
+  }
   return touch ? [touch] : [];
 }
 
@@ -111,14 +114,23 @@ function senderOf(line, id) {
 /** @param {string} id @param {{ home?: string, env?: NodeJS.ProcessEnv }} [options] */
 function recordParent(id, { home, env = process.env } = {}) {
   if (!C.isSessionId(id)) return '';
-  const base = path.join(home || (process.platform === 'win32' ? env.USERPROFILE : env.HOME) || os.homedir(), '.gemini');
+  const homeDir = home || (process.platform === 'win32' ? env.USERPROFILE : env.HOME) || os.homedir();
+  if (typeof homeDir !== 'string' || !path.isAbsolute(homeDir) || C.isNetworkPath(homeDir)) return '';
+  const base = path.join(homeDir, '.gemini'), realBase = C.localRealSync(base);
+  if (!realBase) return '';
   let known = false;
   for (const root of BRAIN_ROOTS) {
     const dir = path.join(base, root, 'brain', id);
-    try { if (!fs.statSync(dir).isDirectory()) continue; } catch { continue; }
+    try { if (!fs.lstatSync(dir).isDirectory()) continue; } catch { continue; }
+    const realDir = C.localRealSync(dir);
+    if (!realDir || C.relativeIn(realBase, realDir) === null) continue;
     known = true;
     for (const name of RECORDS) {
-      const line = firstLine(path.join(dir, '.system_generated', 'logs', name));
+      const rec = path.join(realDir, '.system_generated', 'logs', name);
+      try { if (!fs.lstatSync(rec).isFile()) continue; } catch { continue; }
+      const realRec = C.localRealSync(rec);
+      if (!realRec || C.relativeIn(realDir, realRec) === null) continue;
+      const line = firstLine(realRec);
       if (line !== undefined) return senderOf(line, id);
     }
   }

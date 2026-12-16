@@ -133,7 +133,7 @@
       if (k === 'name') { if (typeof v === 'string' && v.trim() && v.length <= 40) out.name = v.trim(); else bad('name must be a short text'); }
       else if (k === 'base') {}
       else if (k === 'kind') { if (v === 'dark' || v === 'light') out.kind = v; else bad('kind must be "dark" or "light"'); }
-      else if (PAGE_COLOURS.includes(k)) { if (CSS_VALUE(v)) out.page[k] = v.trim(); else bad(k + ' must be a CSS colour'); }
+      else if (PAGE_COLOURS.includes(k)) { if (k === 'titleShadow' ? CSS_VALUE(v) : isColour(v)) out.page[k] = v.trim(); else bad(k + (k === 'titleShadow' ? ' must be a CSS text-shadow' : ' must be a CSS colour')); }
       else if (v === null && ['provider', 'outline', 'ground', 'decor', 'floor'].includes(k)) out.drop.push(k);
       else if (has(GROUP_KEYS, k)) {
         if (!v || typeof v !== 'object' || Array.isArray(v)) { bad(k + ' must be an object of colours'); continue; }

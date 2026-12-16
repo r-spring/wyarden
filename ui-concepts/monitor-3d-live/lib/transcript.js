@@ -170,13 +170,17 @@ function createTail(file, options = {}) {
       const st = fs.lstatSync(journal);
       if (!st.isFile()) return known?.done || null;
       if (known?.size === st.size) return known.done;
-      known = { size: st.size, done: known ? known.done : new Set() };
-      const start = Math.max(0, st.size - MAX_JOURNAL);
-      for (const line of C.readRangeSync(journal, start, st.size - start).toString('utf8').split('\n')) {
+      if (!known || st.size < known.pos) known = { size: 0, pos: 0, done: new Set() };
+      const start = Math.max(known.pos, st.size - MAX_JOURNAL);
+      const buf = C.readRangeSync(journal, start, st.size - start);
+      const lastNl = buf.lastIndexOf(0x0a);
+      known.pos = lastNl >= 0 ? start + lastNl + 1 : start;
+      known.size = st.size;
+      for (const line of buf.toString('utf8').split('\n')) {
         if (!line.includes('"result"')) continue;
         try { const r = JSON.parse(line); if (r?.type === 'result' && typeof r.agentId === 'string' && r.agentId.length <= 128) known.done.add(r.agentId); } catch {}
       }
-      journals.set(run, known);
+      C.remember(journals, run, known, MAX_RUNS * 2);
       return known.done;
     } catch { return known?.done || null; }
   }
@@ -236,7 +240,7 @@ function createTail(file, options = {}) {
     for (const sub of [...subs.values()]) {
       const done = sub.finished, payloads = sub.tail.poll();
       if (!sub.started) { sub.started = true; out.push(lifecycle('SubagentStart', sub)); }
-      out.push(...payloads);
+      for (const p of payloads) out.push(p);
       if (!done) continue;
       out.push(lifecycle('SubagentStop', sub));
       sub.tail.close(); subs.delete(sub.id);
@@ -249,7 +253,7 @@ function createTail(file, options = {}) {
 
   const pollMain = main.poll, closeMain = main.close;
   let closed = false;
-  main.poll = () => { const out = pollMain(); if (!closed) try { out.push(...pollSubs()); } catch {} return out; };
+  main.poll = () => { const out = pollMain(); if (!closed) try { for (const p of pollSubs()) out.push(p); } catch {} return out; };
   main.close = () => { closed = true; for (const s of subs.values()) s.tail.close(); subs.clear(); passed.clear(); journals.clear(); closeMain(); };
   return main;
 }

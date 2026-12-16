@@ -140,7 +140,7 @@ class MonitorView {
     this.adopt(panel);
   }
   adopt(panel) {
-    this.panel = panel; this.ready = false; this.callRead?.abort();
+    this.panel = panel; this.ready = false; this.stopLookups();
     panel.webview.options = this.options();
     panel.webview.html = this.html(panel.webview);
     panel.webview.onDidReceiveMessage(m => { try { this.fromPage(m); } catch (e) { this.deps.log('page message: ' + e.message); } });
@@ -209,8 +209,8 @@ class MonitorView {
       const st = await fs.promises.lstat(file);
       if (!st.isFile()) throw new Error('not a regular file');
       if (st.size > replayExport.MAX_BYTES) throw new Error('replay file exceeds 32 MiB limit');
-      const real = await fs.promises.realpath(file);
-      if (!C.isLocalPath(real)) throw new Error('not a local file');
+      const real = await C.localReal(file);
+      if (!real) throw new Error('not a local file');
       bundle = replayExport.parseReplayBundle(await fs.promises.readFile(real, 'utf8'));
     } catch (e) {
       return void vscode.window.showWarningMessage(`3D Monitor: that replay file could not be imported (${e instanceof Error ? e.message : String(e)}).`);
@@ -235,7 +235,7 @@ class MonitorView {
       filters: { 'Wyarden Replay': ['wyarden-replay.json', 'json'] }
     });
     if (!target) return null;
-    if ((target.scheme !== undefined && target.scheme !== 'file') || typeof target.fsPath !== 'string' || !target.fsPath || C.isNetworkPath(target.fsPath)) {
+    if ((target.scheme !== undefined && target.scheme !== 'file') || typeof target.fsPath !== 'string' || !C.isLocalPath(target.fsPath) || await C.hasNetworkLink(target.fsPath)) {
       throw new Error('only local replay files can be saved');
     }
     let existing = null;
@@ -450,7 +450,7 @@ class MonitorView {
     const inScope = e => !!e && typeof e === 'object' && (scope === C.ALL || (scope === C.ELSEWHERE ? !(Array.isArray(e.owners) && e.owners.length) : Array.isArray(e.owners) && e.owners.includes(scope)));
     const failing = Array.isArray(m.failing) ? m.failing.filter(inScope).length : 0;
     const highList = Array.isArray(m.highContext) ? m.highContext.filter(inScope) : [];
-    const maxContextPct = highList.reduce((best, h) => Math.max(best, Number.isFinite(h.pct) ? Math.round(h.pct) : (Number.isFinite(h.context) && h.contextMax > 0 ? Math.round(h.context * 100 / h.contextMax) : 0)), 0);
+    const maxContextPct = highList.reduce((best, h) => Math.max(best, Number.isFinite(h.pct) ? Math.round(h.pct) : (Number.isFinite(h.context) && Number.isFinite(h.contextMax) && h.contextMax > 0 ? Math.round(h.context * 100 / h.contextMax) : 0)), 0);
     return { scope, failing, highContext: highList.length, maxContextPct };
   }
   hostSummary() {

@@ -25,7 +25,7 @@ const SHIMS = process.platform === 'win32' ? ['gemini.cmd', 'gemini.exe', 'gemin
 function onPath(env) {
   for (const entry of String(env?.PATH || env?.Path || '').split(path.delimiter)) {
     const dir = entry.replace(/^"|"$/g, '');
-    if (!path.isAbsolute(dir)) continue;
+    if (!path.isAbsolute(dir) || C.isNetworkPath(dir)) continue;
     for (const name of SHIMS) try { if (fs.statSync(path.join(dir, name)).isFile()) return true; } catch {}
   }
   return false;

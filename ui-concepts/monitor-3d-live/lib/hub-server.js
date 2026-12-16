@@ -76,7 +76,8 @@ function startHub(options = {}) {
     const seen = new Map(), conns = new Map(), actions = new Map(), sockets = new Set(), tails = new Map();
     const firstUse = (nonce, t) => {
       if (!C.nonceFresh(nonce, t, NONCE_MS) || seen.has(nonce)) return false;
-      for (const [n, at] of seen) { if (t - at <= 2 * NONCE_MS) break; seen.delete(n); }
+      for (const [n, at] of seen) { if (Math.abs(t - at) <= 2 * NONCE_MS) break; seen.delete(n); }
+      while (seen.size >= 10000) seen.delete(seen.keys().next().value);
       seen.set(nonce, t); return true;
     };
     let flushQueued = false, closing = false, handingOver = false, discoveryTimer = null, tailTimer = null, tailTimerMs = 0;
@@ -317,11 +318,13 @@ function startHub(options = {}) {
     /* ---------- HTTP handlers ---------- */
 
     const notFound = res => {
+      if (res.destroyed || res.closed || res.writableEnded) return;
       if (res.headersSent) return void res.destroy();
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': Buffer.byteLength(NOT_FOUND), Connection: 'close' });
       res.end(NOT_FOUND);
     };
     const json = (res, status, value, nonce) => {
+      if (res.destroyed || res.closed || res.writableEnded) return;
       const text = JSON.stringify(value);
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(text),
         ...(nonce && { [PROOF_HEADER]: C.hubProof(hub.control, nonce) }) });
@@ -329,7 +332,7 @@ function startHub(options = {}) {
     };
     const readBody = (req, max, done) => {
       let chunks = [], size = 0, over = false;
-      const timer = setTimeout(() => { if (!over) { over = true; chunks = []; log('warn', `a request body stopped arriving after ${size} bytes; dropped`); req.socket.destroy(); } }, timings.bodyMs);
+      const timer = setTimeout(() => { if (!over) { over = true; chunks = []; log('warn', `a request body stopped arriving after ${size} bytes; dropped`); req.socket?.destroy(); } }, timings.bodyMs);
       timer.unref();
       req.on('data', c => {
         if (over) return;
@@ -345,11 +348,15 @@ function startHub(options = {}) {
     const ingest = (req, res, agent) => readBody(req, limits.body, (buf, size) => {
       if (!buf) {
         core.countBody('tooLarge'); log('warn', `a hook body over the limit was dropped: ${size}+ bytes`);
-        res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': 2, Connection: 'close' });
-        res.end('{}', () => { req.socket.end(); setTimeout(() => req.socket.destroy(), 1000).unref(); });
+        if (!res.destroyed && !res.closed && !res.writableEnded) {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': 2, Connection: 'close' });
+          res.end('{}', () => { req.socket?.end(); setTimeout(() => req.socket?.destroy(), 1000).unref(); });
+        }
         return;
       }
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': 2 }); res.end('{}');
+      if (!res.destroyed && !res.closed && !res.writableEnded) {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': 2 }); res.end('{}');
+      }
       setImmediate(() => {
         let payload, ev = '?';
         try {
@@ -369,7 +376,7 @@ function startHub(options = {}) {
       if (closing || res.destroyed || res.closed) return void (!res.destroyed && !res.closed && notFound(res));
       const win = body.window, scope = body.scope === undefined ? null : body.scope;
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-      res.flushHeaders(); req.socket.setNoDelay(true); req.socket.setTimeout(0);
+      res.flushHeaders(); req.socket?.setNoDelay(true); req.socket?.setTimeout(0);
       res.write(JSON.stringify({ type: 'hello', v: 1, epoch, pid: process.pid, build, proof: C.hubProof(hub.control, nonce) }) + '\n');
       const id = C.safeId(win.id) || 'w-' + crypto.randomBytes(4).toString('hex'), old = conns.get(id);
       const conn = { id, res, pending: [], progressAt: Date.now(), actions: win.actions === true };
@@ -422,7 +429,7 @@ function startHub(options = {}) {
       const peers = core.actionWindows(conn.id, action, target).map(id => conns.get(id)).filter(p => p?.actions && !p.res.destroyed);
       if (!peers.length) return json(res, 200, {}, nonce);
       if (action !== 'focus') peers.length = 1;
-      const id = C.newNonce(), finish = result => { if (actions.delete(id)) { clearTimeout(timer); if (!res.destroyed) json(res, 200, { result }, nonce); } };
+      const id = C.newNonce(), finish = result => { if (actions.delete(id)) { clearTimeout(timer); if (!res.destroyed && !res.closed && !res.writableEnded) json(res, 200, { result }, nonce); } };
       const pending = { origin: conn, action, peers: new Set(peers), claimed: null, finish };
       const timer = setTimeout(() => finish(pending.claimed ? 'failed' : undefined), C.ACTION_WAIT_MS); timer.unref();
       actions.set(id, pending); res.on('close', () => finish());

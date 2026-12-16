@@ -11,7 +11,9 @@ const { presentation } = require('../lib/inspection.js');
 const { createHubCore } = require('../lib/hub-core.js');
 const { pidAlive } = require('../lib/discover.js');
 const { createNormaliser } = require('../lib/normalise.js');
-const { shellPaths, commandLine } = require('../lib/shell-paths.js');
+const { shellPaths, shellTouches, commandLine } = require('../lib/shell-paths.js');
+const { readFileHistory } = require('../lib/file-history.js');
+const geminiProvider = require('../lib/providers/gemini.js');
 const { readThinking } = require('../lib/thinking.js');
 const { readSession } = require('../lib/session-content.js');
 const { buildBundle, parseReplayBundle, extractMarkers, defaultFilename } = require('../lib/replay-export.js');
@@ -21,6 +23,8 @@ const L = require('../media/layout.js');
 const N = require('../media/nav.js');
 const TH = require('../media/themes.js');
 const E = require('../media/engine.js');
+const PageChips = require('../media/page-chips.js');
+const lookLattice = require('../media/look-lattice.js');
 const lookLoom = require('../media/look-loom.js');
 const lookEditorTheme = require('../media/look-editor-theme.js');
 const lookControlRoom = require('../media/look-control-room.js');
@@ -305,4 +309,170 @@ test('tools fixes: export-demo handles single-quoted refs and unsafe assetPrefix
   assert.equal(liveCheck.parseArgs(['--within=45']).within, 45);
   assert.equal(liveCheck.parseArgs(['--help']).help, true);
   assert.equal(pack.packageBytes('README.MD', Buffer.from('a\r\nb')).toString('utf8'), 'a\nb');
+});
+
+test('pack.zip writes DOS_DATE to Central Directory offset 14 (not mod-time offset 12)', () => {
+  const buf = pack.zip([{ name: 'a.txt', data: Buffer.from('hi') }]);
+  const cd = buf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  assert.ok(cd > 0, 'Central Directory Header must be present');
+  assert.equal(buf.readUInt16LE(10), 0, 'Local Header mod-time should be 0');
+  assert.equal(buf.readUInt16LE(cd + 12), 0, 'CDH mod-time (offset 12) should be 0');
+  assert.equal(buf.readUInt16LE(cd + 14), buf.readUInt16LE(12), 'CDH mod-date (offset 14) must match Local Header mod-date');
+  assert.notEqual(buf.readUInt16LE(cd + 14), 0, 'CDH mod-date must be non-zero');
+});
+
+test('replay-export does not leak outside.path in clash markers, preserves strictOutside, and rejects traversal names', () => {
+  const evs = [
+    baseEvt({ t: 1000, session: 's1', ev: 'resource.touch', kind: 'file', op: 'write', path: { outside: true, name: 'env.txt', path: 'C:\\Users\\alice\\secret\\env.txt' } }),
+    baseEvt({ t: 1100, session: 's2', ev: 'resource.touch', kind: 'file', op: 'write', path: { outside: true, name: 'env.txt', path: 'C:\\Users\\alice\\secret\\env.txt' } })
+  ];
+  const clashes = extractMarkers(evs).filter(m => m.kind === 'clash');
+  assert.equal(clashes.length, 1);
+  assert.ok(clashes[0].label.includes('env.txt'));
+  assert.ok(!clashes[0].label.includes('alice') && !clashes[0].label.includes('secret'));
+
+  const strict = buildBundle([baseEvt({ t: 1000, ev: 'resource.touch', kind: 'file', op: 'read', path: { outside: true, name: 'a.txt', path: '/secret/a.txt' } })], {}, { strictOutside: true });
+  assert.equal(strict.events.filter(e => e.ev === 'resource.touch').length, 0, 'strictOutside rejects outside objects carrying raw path');
+
+  for (const bad of ['~/secret', 'C:relative.txt', { outside: true, name: '../etc/passwd' }, { outside: true, name: 'dir/file' }, { outside: true, name: 'C:foo' }]) {
+    const b = buildBundle([baseEvt({ t: 1000, ev: 'session.start' }), baseEvt({ t: 1100, ev: 'resource.touch', kind: 'file', op: 'read', path: bad })]);
+    assert.equal(b.events.filter(e => e.ev === 'resource.touch').length, 0, 'must drop unsafe path ' + JSON.stringify(bad));
+  }
+});
+
+test('file-history handles Codex item_completed with null item without throwing', async (t) => {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wy-fh-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'rollout.jsonl');
+  const target = path.join(dir, 'src.js');
+  const rows = [
+    { timestamp: '2026-05-01T00:00:01Z', type: 'session_meta', payload: { id: 'codex-s1', cwd: dir } },
+    { timestamp: '2026-05-01T00:00:02Z', type: 'event_msg', payload: { type: 'item_completed', item: null } },
+    { timestamp: '2026-05-01T00:00:03Z', type: 'event_msg', payload: { type: 'item_completed', item: { id: 'it1', type: 'FileChange', status: 'completed', changes: [{ path: target, kind: 'update', diff: '@@ -1 +1 @@\n-a\n+b' }] } } }
+  ];
+  fs.writeFileSync(file, rows.map(r => JSON.stringify(r)).join('\n') + '\n');
+  const out = await readFileHistory(file, { agent: 'codex', session: 'codex-s1', cwd: dir, root: dir, file: target });
+  assert.ok(Array.isArray(out) && out.length === 1);
+});
+
+test('shell-paths handles null opts, empty home, and uppercase grep/sed flags (-E/-F/-e)', (t) => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wy-sp2-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'src', 'a.js'), 'TODO\n');
+  const info = C.rootInfo(root);
+  assert.ok(shellTouches('cat src/a.js', info, root, null).length === 1);
+  assert.ok(shellTouches('cat src/a.js', info, root, { home: '' }).length === 1);
+  for (const cmd of ['grep -E "TODO" src/a.js', 'grep -F "TODO" src/a.js', 'grep -e "TODO" src/a.js']) {
+    const out = shellPaths(cmd, { cwd: root, root, shell: 'posix' });
+    assert.ok(out.some(x => x.path.endsWith(path.join('src', 'a.js'))), cmd);
+  }
+});
+
+test('gemini adapter ignores agent_id equal to session on non-invoke tools and replay anchors sibling tool calls', async (t) => {
+  const adapter = geminiProvider.createAdapter();
+  const rec = adapter.normalise({ hook_event_name: 'BeforeTool', session_id: 'gem-s1', agent_id: 'gem-s1', cwd: isWin ? 'C:\\repo' : '/repo', tool_name: 'read_file', tool_input: {} }, { t: 1000, route: 'gemini' });
+  assert.ok(rec && !rec.events.some(e => e.ev === 'subagent.start'));
+
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wy-gem-rep-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'session-gem-rep-1.jsonl');
+  const t0 = Date.parse('2026-05-01T00:00:00Z');
+  const rows = [
+    { sessionId: 'gem-rep-1', startTime: '2026-05-01T00:00:00Z' },
+    {
+      id: 'm1', timestamp: '2026-05-01T00:00:10Z', type: 'gemini',
+      toolCalls: [
+        { id: 'c1', name: 'read_file', timestamp: '2026-05-01T00:00:25Z', args: {}, status: 'success' },
+        { id: 'c2', name: 'read_file', args: {}, status: 'success' }
+      ]
+    }
+  ];
+  fs.writeFileSync(file, rows.map(r => JSON.stringify(r)).join('\n') + '\n');
+  const rep = await readReplay(file, 'gem-rep-1', { agent: 'gemini' });
+  const starts = rep.events.filter(e => e.ev === 'tool.start').map(e => e.t);
+  assert.deepEqual(starts, [t0 + 25000, t0 + 10000]);
+});
+
+test('model validates snapshot invariants strictly and cleans up removeSession cleanly', () => {
+  const m = M.create();
+  m.apply(baseEvt({ t: 1000, ev: 'session.start' }));
+  m.apply(baseEvt({ t: 1010, ev: 'tool.start', call: 'c1', tool: 'Edit' }));
+  m.apply(baseEvt({ t: 1020, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'write', path: 'a.js' }));
+  m.apply(baseEvt({ t: 1030, session: 'sess-0002', ev: 'session.start' }));
+  m.apply(baseEvt({ t: 1040, session: 'sess-0002', ev: 'tool.start', call: 'c2', tool: 'Edit' }));
+  m.apply(baseEvt({ t: 1050, session: 'sess-0002', ev: 'resource.touch', call: 'c2', kind: 'file', op: 'write', path: 'a.js' }));
+  assert.equal(m.arcs.size, 1);
+
+  const snap = m.serialize();
+  const badMap = JSON.parse(snap);
+  badMap.state.nodes = { $map: [['only-key']] };
+  assert.throws(() => M.load(JSON.stringify(badMap)));
+
+  const badState = JSON.parse(snap);
+  badState.state = [];
+  assert.throws(() => M.load(JSON.stringify(badState)));
+
+  m.apply(baseEvt({ t: 1060, ev: 'session.end' }));
+  m.tidy();
+  assert.equal(m.arcs.size, 0);
+  assert.equal(m.sessions.has('claude:sess-0001'), false);
+  assert.doesNotThrow(() => M.load(m.serialize()));
+});
+
+test('page-chips.filterModel preserves structure and clears changed/closed even with folded stacks', () => {
+  const m = M.create();
+  m.apply(baseEvt({ t: 1000, ev: 'session.start' }));
+  for (let i = 0; i < 11; i++) m.apply(baseEvt({ t: 1100 + i, ev: 'tool.start', call: 't' + i, tool: 'Tool' + i }));
+  const filtered = PageChips.filterModel(m, { status: 'all', providers: ['claude'], collapseSubagents: false });
+  assert.equal(filtered.changed.size, 0);
+  assert.equal(filtered.closed.length, 0);
+  assert.equal(filtered.structure, m.structure);
+});
+
+test('engine Redraw isolates throttled data from motion frames and View.destroy cleans up timers', () => {
+  let now = 0;
+  const frames = [], timers = new Map();
+  let nextTimer = 1, cleared = 0, drawn = [];
+  const redraw = new E.Redraw(r => { drawn.push([...r].sort()); now += 4; }, {
+    now: () => now,
+    raf: fn => frames.push(fn),
+    setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; },
+    clearTimeout: id => { if (timers.delete(id)) cleared++; }
+  });
+  redraw.request('data');
+  frames.shift()();
+  now = 10;
+  redraw.request('motion');
+  redraw.request('data');
+  assert.equal(frames.length, 1);
+  assert.equal(timers.size, 1);
+  frames.shift()();
+  assert.deepEqual(drawn[1], ['motion'], 'motion frame must not pull in throttled data');
+  now = 40;
+  const [tid, tObj] = [...timers.entries()][0];
+  timers.delete(tid);
+  tObj.fn();
+  frames.shift()();
+  assert.deepEqual(drawn[2], ['data'], 'deferred data flushes after gap');
+
+  redraw.request('data');
+  assert.equal(timers.size, 1);
+  redraw.cancel();
+  assert.equal(cleared, 1);
+});
+
+test('look-lattice rejects bogus resource keys, look-editor-theme handles % RGB and rgba slash alpha, themes validates page colours', () => {
+  assert.throws(() => lookLattice.mesh('resource.bogus'));
+  const ed = TH.apply(lookEditorTheme, TH.fromLook(lookEditorTheme), (name, fb) => {
+    if (name === '--vscode-editor-background') return 'rgb(100% 100% 100%)';
+    if (name === '--vscode-widget-border') return 'rgba(0 0 0 / 0)';
+    if (name === '--vscode-panel-border') return 'hsla(0 0% 0% / 0%)';
+    if (name === '--vscode-contrastBorder') return '#223344';
+    return fb;
+  });
+  assert.equal(ed.theme, 'light');
+  assert.equal(ed.palette.line, '#223344');
+  assert.ok(TH.readEntry({ titleColor: 'not-a-color' }).problems.length > 0);
+  assert.deepEqual(TH.readEntry({ titleShadow: '0 0 8px #fff' }).problems, []);
 });

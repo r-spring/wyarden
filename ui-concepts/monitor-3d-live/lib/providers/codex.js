@@ -25,13 +25,14 @@ const hasText = v => typeof v === 'string' && v.length > 0;
 const cwdOf = v => (C.cleanAbs(v) ? v : null);
 const marked = h => h?.type === 'command' && h.statusMessage === MARKER;
 const nativeEvent = ev => ev[0].toLowerCase() + ev.slice(1);
-const sameFile = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+const cleanFile = p => C.lexical(String(p).replace(/^\\\\\?\\([A-Za-z]:[\\/])/, '$1'));
+const sameFile = (a, b) => (process.platform === 'win32' ? cleanFile(a).toLowerCase() === cleanFile(b).toLowerCase() : cleanFile(a) === cleanFile(b));
 const bridgeCmd = (cmd, ev) => C.isBridgeCommand(cmd, provider, ev);
 const jsonTokens = text => text.replace(/"(?:[^"\\]|\\.)*"|[ \t\r\n]+/g, t => (t[0] === '"' ? JSON.stringify(JSON.parse(t)) : ''));
 
 function configDirs({ home = os.homedir(), env = process.env } = {}) {
   const dir = env.CODEX_HOME || path.join(home, '.codex');
-  return path.isAbsolute(dir) ? [path.normalize(dir)] : [];
+  return path.isAbsolute(dir) && !C.isNetworkPath(dir) ? [path.normalize(dir)] : [];
 }
 
 function readConfig(dir, commandFor, strictBridge = false) {
@@ -139,9 +140,9 @@ async function status(dirs, _hub, { executable, commandFor, inspectHooks = inspe
     if (!own?.size || c.state === 'stale') return result;
     const trust = stampOf(path.join(dir, 'config.toml'));
     let last = asked.get(dir);
-    if (last?.text !== c.before || last.trust !== trust || last.inspectHooks !== inspectHooks ||
+    if (last?.text !== c.before || last.trust !== trust || last.inspectHooks !== inspectHooks || last.executable !== executable ||
         Date.now() - last.at >= (last.answered ? TRUST_MS : ASK_MS)) {
-      const entry = { text: c.before, trust, inspectHooks, at: Date.now(), answered: false };
+      const entry = { text: c.before, trust, inspectHooks, executable, at: Date.now(), answered: false };
       entry.answer = Promise.resolve().then(() => inspectHooks(dir, { executable })).catch(() => null)
         .then(data => { entry.answered = Array.isArray(data?.data); return data; });
       asked.set(dir, last = entry);
@@ -309,11 +310,12 @@ function containedRollout(rawPath, dirs) {
   if (!C.isLocalAbs(file) || !path.isAbsolute(file)) return '';
   try {
     if (!fs.lstatSync(file).isFile()) return '';
-    const realFile = fs.realpathSync(file);
+    const realFile = C.localRealSync(file);
+    if (!realFile) return '';
     for (const dir of dirs) {
       if (typeof dir !== 'string' || !dir || C.isNetworkPath(dir)) continue;
-      let realSessions;
-      try { realSessions = fs.realpathSync(path.join(dir, 'sessions')); } catch { continue; }
+      const realSessions = C.localRealSync(path.join(dir, 'sessions'));
+      if (!realSessions) continue;
       const rel = C.relativeIn(realSessions, realFile);
       if (rel !== null && rel !== '.') return realFile;
     }

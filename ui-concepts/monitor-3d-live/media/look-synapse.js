@@ -80,7 +80,7 @@
         'F frames everything, and R goes back to the start.'
     },
     camera: { start: { yaw: -0.45, pitch: 0.10 }, turn: 'free', tilt: [-1.0, 1.0], drag: 'slide', altDrag: 'turn', wheel: 'zoom', zoom: [260, 14000], select: 'none' },
-    layout({ model, selected, isolated, separated, palette: pal }) {
+    layout({ model, selected, isolated, separated, palette: pal, heightOf }) {
       const grow = separated ? LONG : 1, STRAND = { S: pal.cls.subagent, T: E.decor(pal, 0), R: E.decor(pal, 1) };
       const places = new Map(), mids = new Map(), paths = new Map(), cells = new Map(), servers = [];
       const shown = n => isolated == null || n.col === isolated || n.col === -1;
@@ -112,7 +112,7 @@
           }
         }
         mids.set(n.id, M); paths.set(n.id, [M]);
-        const h = halfOf(n);
+        const h = (typeof heightOf === 'function' ? heightOf(n.id) / 2 : 0) || halfOf(n);
         places.set(n.id, hangs ? { at: [M[0], M[1] + h, M[2]], up: [0, -1, 0], forward: [0, 0, -1], side } : { at: [M[0], M[1] - h, M[2]], side });
       }
       for (const cell of cells.values()) for (const br of BRANCHES) {

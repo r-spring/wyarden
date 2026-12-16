@@ -111,7 +111,7 @@ function codexEdits(row, state) {
     if (row.type === 'session_meta' && s && s !== state.session) throw new Error('Unexpected session record');
     if (C.isAbsolute(ev.cwd)) state.cwd = ev.cwd;
   } else if (row.type === 'event_msg') {
-    if (ev.type === 'item_completed' && (item?.status === undefined || item?.status === 'completed')) {
+    if (ev.type === 'item_completed' && item && (item.status === undefined || item.status === 'completed')) {
       if (item.type === 'FileChange') state.keep(item.id, codexChanges(item.changes, state), row.timestamp, true);
       else if (item.type === 'CommandExecution') state.keep(item.id, commandEdit(state, item.command, item.cwd), row.timestamp);
     } else if (ev.type === 'patch_apply_begin') { const e = codexChanges(ev.changes, state); if (e.length) state.pending.set(ev.call_id, e); }
@@ -205,8 +205,8 @@ function pendingEdits() {
 async function readFileHistory(record, target, signal) {
   const reader = Object.hasOwn(readers, target.agent) ? readers[target.agent] : null;
   if (!reader || !C.isSessionId(target.session) || !(target.outside === true || C.isAbsolute(target.root)) || !C.isAbsolute(target.file) || !isLocal(record)) return null;
-  const real = await fs.promises.realpath(record);
-  if (!isLocal(real) || !(await fs.promises.stat(real)).isFile()) return null;
+  const real = await C.localReal(record);
+  if (!real || !(await fs.promises.stat(real)).isFile()) return null;
   const edits = new Map(), matches = fileMatch(target);
   const keep = (id, changes, at, native = false) => {
     if (id == null || !changes?.length || edits.get(id)?.native) return;
@@ -220,8 +220,8 @@ async function readFileHistory(record, target, signal) {
   };
   await read(real);
   if (target.agent === 'claude') {
-    const folder = path.join(path.dirname(real), target.session, 'subagents'), actual = await fs.promises.realpath(folder).catch(() => '');
-    if (isLocal(actual) && C.relativeIn(folder, actual) === '.') {
+    const folder = path.join(path.dirname(real), target.session, 'subagents'), actual = await C.localReal(folder);
+    if (actual && C.relativeIn(folder, actual) === '.') {
       let files = 0;
       for (const sub of await claudeSubagentFolders(actual)) {
         for (const child of await fs.promises.readdir(sub, { withFileTypes: true }).catch(() => [])) {

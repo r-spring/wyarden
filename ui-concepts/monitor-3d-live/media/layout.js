@@ -17,27 +17,44 @@
   /** @param {number} slot */
   const slotOffset = slot => [(slot % 3 - 1) * SLOT_PITCH, (Math.floor(slot / 3) - 1) * SLOT_PITCH];
 
+  const rowCache = new WeakMap();
+  /** @param {number} row @param {any} model */
+  function rowExtra(row, model) {
+    let longest = SLOTS;
+    for (let c = row * COLUMNS_PER_ROW; c < (row + 1) * COLUMNS_PER_ROW; c++)
+      for (const f of floorsOf(c)) longest = Math.max(longest, model.cells.get(c + '|' + f)?.slots.length || 0);
+    return Math.ceil((longest - SLOTS) / 3) * SLOT_PITCH;
+  }
+
   /** @param {number} col @param {any} [model] */
   function columnOrigin(col, model) {
     if (col === DOCK) return [-PITCH, 0];
+    const targetRow = Math.floor(col / COLUMNS_PER_ROW);
     let extra = 0;
-    for (let row = 0; model && row < Math.floor(col / COLUMNS_PER_ROW); row++) {
-      let longest = SLOTS;
-      for (let c = row * COLUMNS_PER_ROW; c < (row + 1) * COLUMNS_PER_ROW; c++)
-        for (const f of floorsOf(c)) longest = Math.max(longest, model.cells.get(c + '|' + f)?.slots.length || 0);
-      extra += Math.ceil((longest - SLOTS) / 3) * SLOT_PITCH;
+    if (model && targetRow > 0) {
+      if (typeof model.rev === 'number') {
+        let entry = rowCache.get(model);
+        if (!entry || entry.rev !== model.rev || entry.cells !== model.cells) {
+          entry = { rev: model.rev, cells: model.cells, extras: [0] };
+          rowCache.set(model, entry);
+        }
+        for (let r = entry.extras.length; r <= targetRow; r++) entry.extras[r] = entry.extras[r - 1] + rowExtra(r - 1, model);
+        extra = entry.extras[targetRow];
+      } else {
+        for (let row = 0; row < targetRow; row++) extra += rowExtra(row, model);
+      }
     }
-    return [(col % COLUMNS_PER_ROW) * PITCH, Math.floor(col / COLUMNS_PER_ROW) * ROW_PITCH + extra];
+    return [(col % COLUMNS_PER_ROW) * PITCH, targetRow * ROW_PITCH + extra];
   }
   /** @param {{ col: number, floor: string, slot: number }} place @param {number} [spread] @param {any} [model] @param {number[]} [origin] */
   function position(place, spread, model, origin = columnOrigin(place.col, model)) {
     const [dx, dz] = slotOffset(place.slot);
     return [origin[0] + dx, floorY(place.floor, spread), origin[1] + dz];
   }
-  /** @param {number} col @param {string} floor @param {number} [spread] @param {any} [model] */
-  function tile(col, floor, spread, model) {
-    const o = columnOrigin(col, model), y = floorY(floor, spread), h = CELL / 2;
-    const back = h + Math.ceil(((model?.cells.get(col + '|' + floor)?.slots.length || SLOTS) - SLOTS) / 3) * SLOT_PITCH;
+  const tileBack = (col, floor, model) => CELL / 2 + Math.ceil(((model?.cells.get(col + '|' + floor)?.slots.length || SLOTS) - SLOTS) / 3) * SLOT_PITCH;
+  /** @param {number} col @param {string} floor @param {number} [spread] @param {any} [model] @param {number[]} [origin] */
+  function tile(col, floor, spread, model, origin = columnOrigin(col, model)) {
+    const o = origin, y = floorY(floor, spread), h = CELL / 2, back = tileBack(col, floor, model);
     return [[o[0] - h, y, o[1] - h], [o[0] + h, y, o[1] - h], [o[0] + h, y, o[1] + back], [o[0] - h, y, o[1] + back]];
   }
   /** @param {number[]} [cols] @param {number} [spread] @param {boolean} [withDock] @param {any} [model] */
@@ -47,7 +64,8 @@
     for (const col of all) {
       const o = columnOrigin(col, model);
       min[0] = Math.min(min[0], o[0] - h); max[0] = Math.max(max[0], o[0] + h);
-      min[2] = Math.min(min[2], o[1] - h); max[2] = Math.max(max[2], ...floorsOf(col).map(f => tile(col, f, spread, model)[2][2]));
+      min[2] = Math.min(min[2], o[1] - h);
+      for (const f of floorsOf(col)) max[2] = Math.max(max[2], o[1] + tileBack(col, f, model));
     }
     return { min, max };
   }

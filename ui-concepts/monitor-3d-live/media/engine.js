@@ -63,8 +63,9 @@
   }
 
   function arch(a, b, t, lift) {
-    const mid = [(a[0] + b[0]) / 2, Math.max(a[1], b[1]) + lift, (a[2] + b[2]) / 2], u = 1 - t;
-    return [0, 1, 2].map(i => u * u * a[i] + 2 * u * t * mid[i] + t * t * b[i]);
+    const mx = (a[0] + b[0]) / 2, my = Math.max(a[1], b[1]) + lift, mz = (a[2] + b[2]) / 2;
+    const u = 1 - t, u2 = u * u, ut = 2 * u * t, t2 = t * t;
+    return [u2 * a[0] + ut * mx + t2 * b[0], u2 * a[1] + ut * my + t2 * b[1], u2 * a[2] + ut * mz + t2 * b[2]];
   }
 
   function hull(points) {
@@ -938,11 +939,12 @@
     return { center: item.base, right, forward, flat: false };
   }
   function strokeEllipse(ctx, P, b, rx, ry, steps, angleAt, stroke, color, alpha, width, dash) {
+    const bc = b.center, br = b.right, bf = b.forward;
     ctx.beginPath();
     let pen = false, segs = 0;
     for (let i = 0; i <= steps; i++) {
       const a = angleAt(i), u = Math.cos(a) * rx, v = Math.sin(a) * ry;
-      const q = P([0, 1, 2].map(j => b.center[j] + u * b.right[j] + v * b.forward[j]));
+      const q = P([bc[0] + u * br[0] + v * bf[0], bc[1] + u * br[1] + v * bf[1], bc[2] + u * br[2] + v * bf[2]]);
       if (!q) { pen = false; continue; }
       if (pen) { ctx.lineTo(q.x, q.y); segs++; } else { ctx.moveTo(q.x, q.y); pen = true; }
     }
@@ -963,7 +965,8 @@
   function drawToolBrackets(ctx, P, item, cam, middle, stroke, color, active, lw, ratio) {
     const s = (item.mesh.plinthRadius || plinthRadiusOf(item.mesh)) * item.k * .72, b = gaugeBasis(item, cam, middle);
     const sy = b.flat ? clamp(item.mesh.height * item.k / 2 + 3, 10, s) : s, arm = s * .38, army = sy * .38;
-    const pt = (u, v) => P([0, 1, 2].map(j => b.center[j] + u * b.right[j] + v * b.forward[j]));
+    const bc = b.center, br = b.right, bf = b.forward;
+    const pt = (u, v) => P([bc[0] + u * br[0] + v * bf[0], bc[1] + u * br[1] + v * bf[1], bc[2] + u * br[2] + v * bf[2]]);
     ctx.beginPath();
     let segs = 0;
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -984,10 +987,13 @@
     stroke(color, .92, zoomLineWidth(1.8, item.c.scale, ratio, 1.4), NO_DASH);
   }
   function fitText(ctx, text, room) {
-    if (!(room > 0) || ctx.measureText(text).width <= room) return text;
-    let cut = text;
-    while (cut.length > 3 && ctx.measureText(cut + '…').width > room) cut = cut.slice(0, -1);
-    return cut.length < text.length ? cut + '…' : text;
+    if (!(room > 0) || text.length <= 3 || ctx.measureText(text).width <= room) return text;
+    let lo = 3, hi = text.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (ctx.measureText(text.slice(0, mid) + '…').width <= room) lo = mid; else hi = mid - 1;
+    }
+    return text.slice(0, lo) + '…';
   }
 
   /* ---------- drawing on change ---------- */
@@ -997,35 +1003,46 @@
       this.drawFn = draw;
       this.raf = env.raf || (fn => root.requestAnimationFrame(fn));
       this.setTimeout = env.setTimeout || ((fn, ms) => setTimeout(fn, ms));
+      this.clearTimeout = env.clearTimeout || (id => clearTimeout(id));
       this.now = env.now || (() => performance.now());
       this.gap = DATA_GAP; this.frames = 0; this.byReason = {};
-      this.pending = false; this.reasons = new Set(); this.timer = null; this.lastData = -Infinity;
+      this.pending = false; this.reasons = new Set(); this.deferred = new Set(); this.timer = null; this.lastData = -Infinity; this.destroyed = false;
+    }
+    arm(ms) {
+      if (this.timer !== null || this.destroyed) return;
+      this.timer = this.setTimeout(() => {
+        this.timer = null;
+        if (this.destroyed || !this.deferred.size) return;
+        const left = this.lastData + this.gap - this.now();
+        if (left > 0) { this.arm(left); return; }
+        for (const r of this.deferred) this.reasons.add(r);
+        this.deferred.clear();
+        this.queue();
+      }, ms);
     }
     request(reason) {
-      this.reasons.add(reason);
-      if (this.pending) return;
+      if (this.destroyed) return;
       if (reason === 'data' || reason === 'decay') {
         const wait = this.lastData + this.gap - this.now();
-        if (wait > 0) {
-          const arm = ms => {
-            this.timer = this.setTimeout(() => {
-              this.timer = null;
-              if (!this.reasons.size || this.pending) return;
-              const slow = [...this.reasons].every(r => r === 'data' || r === 'decay'), left = slow ? this.lastData + this.gap - this.now() : 0;
-              if (left > 0) arm(left); else this.queue();
-            }, ms);
-          };
-          if (this.timer === null) arm(wait);
+        const immediate = this.pending && [...this.reasons].some(r => r !== 'motion');
+        if (wait > 0 && !immediate) {
+          this.deferred.add(reason);
+          this.arm(wait);
           return;
         }
+      } else if (reason !== 'motion' && this.deferred.size) {
+        for (const r of this.deferred) this.reasons.add(r);
+        this.deferred.clear();
       }
-      this.queue();
+      this.reasons.add(reason);
+      if (!this.pending) this.queue();
     }
     queue() {
-      if (this.pending) return;
+      if (this.pending || this.destroyed) return;
       this.pending = true;
       this.raf(() => {
         this.pending = false;
+        if (this.destroyed) return;
         const reasons = this.reasons; this.reasons = new Set();
         if (!reasons.size) return;
         const data = reasons.has('data') || reasons.has('decay');
@@ -1035,6 +1052,10 @@
         this.drawFn(reasons);
         if (data) this.gap = Math.max(DATA_GAP, Math.min(100, 2 * (this.now() - this.lastData)));
       });
+    }
+    cancel() {
+      this.destroyed = true; this.pending = false; this.reasons.clear(); this.deferred.clear();
+      if (this.timer !== null) { this.clearTimeout(this.timer); this.timer = null; }
     }
   }
 
@@ -1495,7 +1516,7 @@
       else if (word === 'face') {
         const d = mid && normal([mid[0] - center[0], mid[1] - center[1], mid[2] - center[2]]);
         if (!d) return;
-        aim(Math.atan2(-d[0], -d[2]), Math.asin(d[1])); c.target = center.slice();
+        aim(Math.atan2(-d[0], -d[2]), Math.asin(clamp(d[1], -1, 1))); c.target = center.slice();
       } else if (word === 'behind') {
         if (!rec || rec.n.cls !== 'agent') return;
         const x = mid[0] - center[0], z = mid[2] - center[2], far = Math.hypot(x, z);
@@ -1506,7 +1527,7 @@
         const eye = [c.target[0] - c.distance * cp * Math.sin(c.yaw), c.target[1] + c.distance * Math.sin(c.pitch), c.target[2] - c.distance * cp * Math.cos(c.yaw)];
         const v = [to[0] - eye[0], to[1] - eye[1], to[2] - eye[2]], far = Math.hypot(...v);
         if (!(far > 1e-6)) return;
-        aim(Math.atan2(v[0], v[2]), Math.asin(-v[1] / far)); c.target = to.slice(); c.distance = within(far, W.zoom);
+        aim(Math.atan2(v[0], v[2]), Math.asin(clamp(-v[1] / far, -1, 1))); c.target = to.slice(); c.distance = within(far, W.zoom);
       } else {
         const p = S.focus; if (!p) return;
         aim(p.yaw !== undefined ? p.yaw : c.yaw, p.pitch !== undefined ? p.pitch : c.pitch);
@@ -1535,7 +1556,7 @@
       for (const d of dots) { const q = this.paintDot(main, d, this.frameNow); if (q) layers.shown.push(q); }
       main.setTransform(1, 0, 0, 1, 0, 0); main.globalAlpha = 1; main.drawImage(over.canvas, 0, 0);
       layers.dots = dots; layers.fresh = true;
-      if (!this.pulses.size) this.releaseMotionLayers();
+      if (!this.pulses.size || (!dots.length && !layers.shown.length)) this.releaseMotionLayers();
       if (this.onFrame) this.onFrame(this.stats, reasons || new Set());
     }
     needsMotionLayers() {
@@ -1546,6 +1567,7 @@
     releaseMotionLayers() { if (!this.layers) return; this.layers.under.canvas.width = 0; this.layers.over.canvas.width = 0; this.layers = null; }
     motionLayers() {
       const cw = this.canvas.width, ch = this.canvas.height;
+      if (!(cw > 0 && ch > 0)) return null;
       let Ly = this.layers;
       if (!Ly) {
         if (this.noLayers) return null;
@@ -1584,7 +1606,7 @@
       layers.dots = live;
       let moving = false;
       for (const [id, at] of this.pulses) { if (started - at < GLOW_MS) moving = true; else this.pulses.delete(id); }
-      if (moving) this.redraw.request('motion');
+      if (moving && (layers.dots.length || layers.shown.length)) this.redraw.request('motion');
       else this.releaseMotionLayers();
       this.stats = { ...this.stats, frames: this.redraw.frames, ms: this.redraw.now() - started };
       if (this.onFrame) this.onFrame(this.stats, reasons);
@@ -1706,7 +1728,7 @@
       this.paintStaticBackdrop(kept, false, false, 'floors', kept ? kept.key : '');
       for (const floor of L.FLOORS) {
         const color = (pal.floor && pal.floor[floor]) || pal.cls[floor], floorCols = cols.filter(c => L.floorsOf(c).includes(floor));
-        const tiles = floorCols.map(c => L.tile(c, floor, spread, model).map(P));
+        const tiles = floorCols.map(c => L.tile(c, floor, spread, model, origins.get(c)).map(P));
         if (pal.floorFill) {
           ctx.globalAlpha = pal.floorFill; ctx.fillStyle = color; ctx.beginPath();
           for (const t of tiles) if (t.every(Boolean)) { ctx.moveTo(t[0].x, t[0].y); for (let i = 1; i < 4; i++) ctx.lineTo(t[i].x, t[i].y); ctx.closePath(); }
@@ -1717,7 +1739,7 @@
         if (floor === 'mcp') {
           ctx.beginPath();
           for (const col of floorCols) {
-            const wd = L.tile(col, floor, spread, model), p = 7;
+            const wd = L.tile(col, floor, spread, model, origins.get(col)), p = 7;
             const ring = [[wd[0][0] - p, wd[0][1], wd[0][2] - p], [wd[1][0] + p, wd[1][1], wd[1][2] - p], [wd[2][0] + p, wd[2][1], wd[2][2] + p], [wd[3][0] - p, wd[3][1], wd[3][2] + p]].map(P);
             for (let i = 0; i < 4; i++) seg(ring[i], ring[(i + 1) % 4]);
           }
@@ -1725,7 +1747,7 @@
         } else if (floor === 'tool') {
           ctx.beginPath();
           for (const col of floorCols) {
-            const wd = L.tile(col, floor, spread, model);
+            const wd = L.tile(col, floor, spread, model, origins.get(col));
             for (let i = 0; i < 4; i++) {
               const a = wd[i], p0 = P(a);
               const step = to => { const dx = to[0] - a[0], dz = to[2] - a[2], d = Math.hypot(dx, dz) || 1; return [a[0] + dx / d * 18, a[1], a[2] + dz / d * 18]; };
@@ -1746,16 +1768,16 @@
             if (col === L.DOCK) continue;
             const ag = model.nodes.get('a:' + model.columns[col]), name = ag && typeof ag.space === 'string' ? ag.space.trim() : '';
             if (!name) continue;
-            const tile = L.tile(col, floor, spread, model), at = P(tile[0]), end = P(tile[1]);
+            const tile = L.tile(col, floor, spread, model, origins.get(col)), at = P(tile[0]), end = P(tile[1]);
             titles.push({ floor, color, at, text: look.caption(name), room: at && end ? Math.max(24, Math.abs(end.x - at.x) * (L.PITCH / L.CELL) - 8) : 0 });
             named++;
           }
         }
-        if (!named && floorCols.length) titles.push({ floor, color, at: P(L.tile(floorCols[0], floor, spread, model)[0]) });
+        if (!named && floorCols.length) titles.push({ floor, color, at: P(L.tile(floorCols[0], floor, spread, model, origins.get(floorCols[0]))[0]) });
       }
       ctx.beginPath();
       for (const col of cols) if (col !== L.DOCK) {
-        const top = L.tile(col, 'agent', spread, model), bot = L.tile(col, 'resource', spread, model);
+        const o = origins.get(col), top = L.tile(col, 'agent', spread, model, o), bot = L.tile(col, 'resource', spread, model, o);
         for (let i = 0; i < 4; i++) seg(P(top[i]), P(bot[i]));
       }
       stroke(pal.line, pal.post, zoomLineWidth(.7, ref, ratio, .85));
@@ -1855,7 +1877,8 @@
         const at = P(t.at), name = t.kind === 'name';
         if (!at || at.scale < ZOOMED.title) continue;
         ctx.font = px(name ? 10 : 9) + look.font;
-        const text = t.end ? fitText(ctx, t.text, P(t.end) ? Math.max(24, Math.abs(P(t.end).x - at.x) - 8) : 0) : t.text;
+        const end = t.end ? P(t.end) : null;
+        const text = t.end ? fitText(ctx, t.text, end ? Math.max(24, Math.abs(end.x - at.x) - 8) : 0) : t.text;
         const box = { x: at.x - 2, y: at.y + 4, w: ctx.measureText(text).width + 4, h: 12 * k };
         if (placed.some(b => overlap(b, box))) continue;
         ctx.globalAlpha = name ? 1 : .85; ctx.fillStyle = t.color; ctx.fillText(text, box.x + 2, box.y + 9.5 * k);
@@ -1885,8 +1908,19 @@
         const rec = S.nodes.get(n.id);
         if (!rec) continue;
         const mesh = rec.mesh, at = rec.at, sz = rec.k;
-        const pts = rec.face === 'lie' ? mesh.vertices.map(q => P([0, 1, 2].map(i => at[i] + sz * (q[0] * fb.r[i] - q[1] * fb.f[i] + q[2] * fb.u[i]))))
-          : rec.face ? mesh.vertices.map(q => P([0, 1, 2].map(i => at[i] + sz * (q[0] * fb.r[i] + (q[1] - mesh.height / 2) * fb.u[i] + q[2] * fb.f[i]))))
+        const pts = rec.face === 'lie' ? mesh.vertices.map(q => P([
+          at[0] + sz * (q[0] * fb.r[0] - q[1] * fb.f[0] + q[2] * fb.u[0]),
+          at[1] + sz * (q[0] * fb.r[1] - q[1] * fb.f[1] + q[2] * fb.u[1]),
+          at[2] + sz * (q[0] * fb.r[2] - q[1] * fb.f[2] + q[2] * fb.u[2])
+        ]))
+          : rec.face ? mesh.vertices.map(q => {
+            const qy = q[1] - mesh.height / 2;
+            return P([
+              at[0] + sz * (q[0] * fb.r[0] + qy * fb.u[0] + q[2] * fb.f[0]),
+              at[1] + sz * (q[0] * fb.r[1] + qy * fb.u[1] + q[2] * fb.f[1]),
+              at[2] + sz * (q[0] * fb.r[2] + qy * fb.u[2] + q[2] * fb.f[2])
+            ]);
+          })
           : rec.verts.map(P);
         const c = P(rec.mid);
         if (!c || pts.some(q => !q)) continue;
@@ -1920,7 +1954,7 @@
       let links = 0; this.drawnLinks = []; this.drawnArcs = [];
       const drawLink = (link, faded) => {
         const a = vis.get(model.visibleId(link.from)), b = vis.get(model.visibleId(link.to));
-        if (!a || !b || a === b) return;
+        if (!a || !b || a === b) { if (!faded) this.pulses.delete(link.id); return; }
         const color = pal.cls[link.kind === 'touch' ? 'resource' : link.kind];
         const dash = faded ? [2, 6] : link.kind === 'touch' ? (link.op === 'read' ? [5, 4] : link.op === 'search' ? [1, 4] : link.op === 'unknown' ? [7, 3, 1, 3] : NO_DASH) : NO_DASH;
         const width = faded ? 1 : link.kind === 'touch' ? 1.5 : 1.9, ls = (a.c.scale + b.c.scale) / 2;
@@ -1930,12 +1964,12 @@
         let mid = null, end, before, along = null;
         if (!route) {
           const curved = link.kind === 'mcp';
-          if (!curved && !boxInView(Math.min(a.c.x, b.c.x), Math.min(a.c.y, b.c.y), Math.max(a.c.x, b.c.x), Math.max(a.c.y, b.c.y), w, h)) return;
+          if (!curved && !boxInView(Math.min(a.c.x, b.c.x), Math.min(a.c.y, b.c.y), Math.max(a.c.x, b.c.x), Math.max(a.c.y, b.c.y), w, h)) { if (!faded) this.pulses.delete(link.id); return; }
           const from = middle(a); let to = middle(b);
           if (curved && b.n.cls === 'mcp') { const pt = portAt(b, link.port); if (pt) to = pt[1]; }
           const steps = curved ? 14 : 1, lift = curved ? 46 : 0, pts = [P(from)];
           for (let i = 1; i <= steps; i++) pts.push(P(curved ? arch(from, to, i / steps, lift) : to));
-          if (!pointsInView(pts, w, h)) return;
+          if (!pointsInView(pts, w, h)) { if (!faded) this.pulses.delete(link.id); return; }
           ctx.beginPath(); for (let i = 1; i <= steps; i++) seg(pts[i - 1], pts[i]);
           const half = Math.ceil(steps / 2);
           if (pts[half - 1] && pts[half]) mid = { x: (pts[half - 1].x + pts[half].x) / 2, y: (pts[half - 1].y + pts[half].y) / 2 };
@@ -1944,7 +1978,7 @@
           if (moving) along = ms => P(curved ? arch(from, to, ms / GLOW_MS, lift) : from.map((v, i) => v + (to[i] - v) * ms / GLOW_MS));
         } else {
           const pts = route.points, cnt = pts.length, on = pts.map(P), half = Math.ceil((cnt - 1) / 2);
-          if (!pointsInView(on, w, h)) return;
+          if (!pointsInView(on, w, h)) { if (!faded) this.pulses.delete(link.id); return; }
           ctx.beginPath(); for (let i = 1; i < cnt; i++) seg(on[i - 1], on[i]);
           if (on[half - 1] && on[half]) mid = { x: (on[half - 1].x + on[half].x) / 2, y: (on[half - 1].y + on[half].y) / 2 };
           stroke(color, faded ? .55 : .95, zoomLineWidth(width * route.weight, ls, ratio, faded ? .85 : Math.min(2, route.weight)), dash);
@@ -1978,7 +2012,9 @@
         if (!a || !b || a === b) continue;
         const id = arc.id !== undefined ? arc.id : key, route = S ? S.routeFor({ kind: 'clash', id, a: arc.a, b: arc.b }, a.rec, b.rec) : null;
         this.drawnArcs.push(id);
-        const on = route ? route.points.map(P) : Array.from({ length: 15 }, (_, i) => P(i ? arch(middle(a), middle(b), i / 14, 58) : middle(a)));
+        let on;
+        if (route) on = route.points.map(P);
+        else { const from = middle(a), to = middle(b); on = Array.from({ length: 15 }, (_, i) => P(i ? arch(from, to, i / 14, 58) : from)); }
         if (!pointsInView(on, w, h)) continue;
         const as = (a.c.scale + b.c.scale) / 2;
         ctx.beginPath(); for (let i = 1; i < on.length; i++) seg(on[i - 1], on[i]);
@@ -2130,6 +2166,7 @@
     pick(x, y) {
       let best = null;
       for (const h of this.hit) {
+        if ((x < h.minX || x > h.maxX || y < h.minY || y > h.maxY) && (Math.abs(h.x - x) > MIN_HIT || Math.abs(h.y - y) > MIN_HIT)) continue;
         const d = Math.hypot(h.x - x, h.y - y);
         if (d > MIN_HIT && !inHull(h.hull, x, y)) continue;
         if (!best || d < best.d - .5 || (Math.abs(d - best.d) <= .5 && h.depth < best.depth)) best = { id: h.id, d, depth: h.depth };
@@ -2205,7 +2242,15 @@
         else if (key === 'r') { e.preventDefault(); this.resetCamera(); }
       }, opt);
     }
-    destroy() { if (this._inputAbort) { this._inputAbort.abort(); this._inputAbort = null; } }
+    destroy() {
+      this.cancelCameraAnimation();
+      if (this.glowTimer !== null) { this.redraw.clearTimeout(this.glowTimer); this.glowTimer = null; }
+      this.redraw.cancel();
+      this.releaseMotionLayers();
+      if (this.backdropLayer) { this.backdropLayer.canvas.width = 0; this.backdropLayer = null; }
+      this.quietDots = null;
+      if (this._inputAbort) { this._inputAbort.abort(); this._inputAbort = null; }
+    }
   }
 
   const decor = (pal, i) => (Array.isArray(pal.decor) && pal.decor[i]) || [pal.accent, pal.line, pal.muted, pal.caption][i % 4];
