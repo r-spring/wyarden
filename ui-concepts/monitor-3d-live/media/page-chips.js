@@ -247,6 +247,7 @@
       const lines = [w.name];
       if (w.folders.length > 1 || (w.folders.length === 1 && w.folders[0] !== w.name)) lines.push('Folders: ' + w.folders.join(', ') + '.');
       lines.push('Open in ' + (w.apps.length ? w.apps.join(', ') : 'a window') + (w.here ? ' (this window).' : '.'));
+      if (state.workspaces?.canFocusWindow) lines.push('Click to filter. Double-click or press Alt+Enter to focus the open window.');
       return lines.join('\n');
     }
     function renderChips() {
@@ -255,15 +256,24 @@
         sessions: total ?? list.reduce((s, w) => s + w.sessions, 0), needs: totalNeeds ?? list.reduce((s, w) => s + w.needs, 0) }, ...list];
       const ew = m.elsewhere && typeof m.elsewhere === 'object' ? { sessions: countOrNull(m.elsewhere.sessions) || 0, needs: countOrNull(m.elsewhere.needs) || 0 } : null;
       if (ew && (ew.sessions > 0 || m.scope === ELSEWHERE)) entries.push({ key: ELSEWHERE, name: 'Other folders', here: false, apps: [], folders: [], windows: 0, ...ew });
-      const sig = JSON.stringify(entries.map(w => [w.key, w.name, w.here]));
+      const sig = JSON.stringify([m.canFocusWindow, entries.map(w => [w.key, w.name, w.here])]);
       if (sig !== state.chipsSignature) {
         const focused = chips.contains(document.activeElement) ? document.activeElement.dataset.scope : undefined;
         state.chipsSignature = sig; chipOf.clear();
         chips.replaceChildren(...entries.map(w => {
           const button = el('button', 'chip'), count = el('span', 'chip-count'), needs = el('span', 'chip-needs'), note = el('span', 'chip-note');
-          button.type = 'button'; button.dataset.scope = w.key; button.append(el('span', 'chip-name', w.name), count, needs, note);
-          button.addEventListener('click', () => chooseScope(w.key));
-          chipOf.set(w.key, { button, count, needs, note }); return button;
+          const idle = el('span', 'chip-idle');
+          button.type = 'button'; button.dataset.scope = w.key; button.append(el('span', 'chip-name', w.name), count, idle, needs, note);
+          button.addEventListener('click', e => { if (!(e.detail > 1)) chooseScope(w.key); });
+          if (m.canFocusWindow && w.key !== 'all' && w.key !== ELSEWHERE) {
+            button.setAttribute('aria-keyshortcuts', 'Alt+Enter');
+            const focus = () => feed.post({ type: 'focusWorkspace', scope: w.key });
+            button.addEventListener('dblclick', focus);
+            button.addEventListener('keydown', e => {
+              if (e.altKey && e.key === 'Enter') { e.preventDefault(); if (!e.repeat) focus(); }
+            });
+          }
+          chipOf.set(w.key, { button, count, idle, needs, note }); return button;
         }));
         if (focused && chipOf.has(focused)) chipOf.get(focused).button.focus();
       }
@@ -271,11 +281,15 @@
       for (const w of entries) {
         const chip = chipOf.get(w.key), switching = state.pending === w.key;
         setText(chip.count, known ? String(w.sessions) : ''); chip.count.hidden = !known;
+        const idle = countOrNull(m.idleByScope?.[w.key]) || 0;
+        setText(chip.idle, idle ? idle + ' idle' : ''); chip.idle.hidden = !idle;
         setText(chip.needs, w.needs ? '▲ ' + (w.needs === 1 ? 'needs you' : w.needs + ' need you') : ''); chip.needs.hidden = !w.needs;
         setText(chip.note, switching ? 'switching…' : ''); chip.note.hidden = !switching;
         chip.button.setAttribute('aria-pressed', String(shown === w.key));
         if (switching) chip.button.setAttribute('aria-busy', 'true'); else chip.button.removeAttribute('aria-busy');
-        const label = w.name + (known ? ', ' + plural(w.sessions, 'live session', 'live sessions') : '') + (w.needs ? ', ' + w.needs + ' waiting for you' : '') + (switching ? ', switching' : '');
+        const label = w.name + (known ? ', ' + plural(w.sessions, 'live session', 'live sessions') : '') +
+          (idle ? ', ' + plural(idle, 'idle parent agent', 'idle parent agents') : '') +
+          (w.needs ? ', ' + w.needs + ' waiting for you' : '') + (switching ? ', switching' : '');
         if (chip.button.getAttribute('aria-label') !== label) chip.button.setAttribute('aria-label', label);
         const title = chipTitle(w); if (chip.button.title !== title) chip.button.title = title;
       }
@@ -387,7 +401,7 @@
       const raw = P.rawModel;
       const signature = JSON.stringify([state.pinned, [...(raw?.sessions.values() || [])].map(s => {
         const a = raw.nodes.get(s.agentId);
-        return [s.key, s.col, s.kind, a?.title || a?.space || a?.root || s.session, P.model?.nodes.has(s.agentId)];
+        return [s.key, s.col, s.kind, a?.title || a?.space || a?.root || s.session, M.isIdleParent(a), P.model?.nodes.has(s.agentId)];
       })]);
       if (signature === sessionSignature) return;
       sessionSignature = signature;
@@ -400,6 +414,7 @@
         const row = el('div', 'filter-session-row'), a = raw.nodes.get(s.agentId);
         const nameBtn = mkBtn('filter-session-name', (s.kind ? providerLabel(s.kind) : 'Agent') + ' · ' + ((a && (a.title || a.space || a.root)) || s.session));
         nameBtn.dataset.selectSession = s.key;
+        if (M.isIdleParent(a)) nameBtn.prepend(el('span', 'chip-idle', 'Idle'), ' ');
         const visible = P.model?.nodes.has(s.agentId);
         nameBtn.disabled = !visible; nameBtn.title = visible ? 'Select session in scene' : 'Hidden by active filters';
         nameBtn.addEventListener('click', () => {

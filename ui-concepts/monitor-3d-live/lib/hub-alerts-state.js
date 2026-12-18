@@ -111,7 +111,7 @@ function createAlertsState({ models, sessions, longTurnMs = DEFAULT_LONG_TURN_MS
     };
   }
 
-  return { needsOwner, updateHighContext, resolveFailedTool, onDelivered, waitingEntry, sessionMeta, clashList, beginBuild };
+  return { agentNodeOf, needsOwner, updateHighContext, resolveFailedTool, onDelivered, waitingEntry, sessionMeta, clashList, beginBuild };
 }
 
 module.exports = { createAlertsState, initialAlertFields, MAX_ALERTS, HIGH_CONTEXT_ON, HIGH_CONTEXT_OFF, FAIL_STREAK_MIN, DEFAULT_LONG_TURN_MS };

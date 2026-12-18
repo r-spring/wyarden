@@ -678,7 +678,9 @@
     return model;
   }
 
+  const isIdleParent = node => node?.cls === 'agent' && node.status === 'idle' && !node.open;
   const api = {
+    isIdleParent,
     Model, create: (options = {}) => new Model(options), load, validate, groupOf, VERSION, EVENTS, AGENT_KINDS, CLASSES, CLASS_NAME,
     RESOURCE_KINDS, TOUCH_KINDS, OPS, WHYS, OUTCOMES, STATES, HISTORY, MEMBER_CAP, PORT_CAP, STACK_CAP, ARC_CAP, STALE_MS, TITLE_MAX, COUNTS, NODE_LIMIT
   };

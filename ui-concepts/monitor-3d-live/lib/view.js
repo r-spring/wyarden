@@ -265,6 +265,14 @@ class MonitorView {
   pause() { this.stopLookups(); if (!this.ready) return; this.ready = false; this.deps.client.update({ scope: null }); }
   post(message) { if (this.panel && this.ready) void this.panel.webview.postMessage({ v: C.VERSION, ...message }); }
   own() { return C.windowKey(this.deps.folders().map(f => f.path)); }
+  async focusWorkspace(key) {
+    if (!validScope(key) || key === C.ALL || key === C.ELSEWHERE) return;
+    if (this.workspaces?.list?.some(w => w.key === key)) {
+      if (this.own() === key) return this.deps.focusWindow(true);
+      if (await this.deps.client.act('focusWindow', { id: key }) === 'workspace') return;
+    }
+    throw new Error('the window closed or its monitor did not respond');
+  }
   wanted() { const s = this.context.workspaceState.get(SCOPE_KEY); return validScope(s) ? s : C.ALL; }
   setScope(scope) {
     if (!validScope(scope)) return;
@@ -292,6 +300,9 @@ class MonitorView {
         .catch(e => warn('the setting could not be saved', e));
     } else if (message.type === 'settings-open') this.openSettings().catch(e => warn('the settings could not be opened', e));
     else if (message.type === 'scope') this.setScope(message.scope);
+    else if (message.type === 'focusWorkspace' && this.ready) {
+      return this.focusWorkspace(message.scope).catch(e => warn('could not focus the workspace', e));
+    }
     else if (message.type === 'call-details') {
       const r = callRequest(message); this.callRead?.abort();
       if (r && this.ready) { this.callRead = new AbortController(); return this.showCall(r, this.callRead.signal); }
@@ -372,11 +383,19 @@ class MonitorView {
     const { client } = this.deps;
     let result;
     try {
-      const wsOnly = message.action === 'workspace';
-      const request = actions.checkAct(wsOnly ? { ...message, action: 'focus' } : message);
-      if (request) {
-        const deps = Object.assign(this.actionDeps(), { elsewhere: undefined, workspaceOnly: wsOnly, claim: () => client.claim(message.id) });
-        result = await actions[request.action](this.vscode, deps, request);
+      if (message.action === 'focusWindow') {
+        const key = message.target?.id;
+        if (key && key === this.own() && await client.claim(message.id) && key === this.own()) {
+          await this.deps.focusWindow(true);
+          result = 'workspace';
+        }
+      } else {
+        const wsOnly = message.action === 'workspace';
+        const request = actions.checkAct(wsOnly ? { ...message, action: 'focus' } : message);
+        if (request) {
+          const deps = Object.assign(this.actionDeps(), { elsewhere: undefined, workspaceOnly: wsOnly, claim: () => client.claim(message.id) });
+          result = await actions[request.action](this.vscode, deps, request);
+        }
       }
     } catch { result = 'failed'; }
     await client.actionDone(message.id, result);
@@ -404,6 +423,8 @@ class MonitorView {
     const here = [...new Set([this.own(), ...this.deps.folders().map(f => C.wsKey(f.path))].filter(Boolean))];
     const msg = {
       type: 'workspaces', list: m.list, hidden: m.hidden, scope: m.scope, here,
+      ...(m.canFocusWindow === true && { canFocusWindow: true }),
+      ...(m.idleByScope && { idleByScope: Object.fromEntries(Object.entries(m.idleByScope).filter(([k, v]) => validScope(k) && count(v))) }),
       ...(Number.isFinite(m.total) && { total: m.total }), ...(Number.isFinite(m.totalNeeds) && { totalNeeds: m.totalNeeds }),
       ...(typeof m.watching === 'boolean' && { watching: m.watching }),
       ...(validScope(m.own) && m.own !== C.ALL && m.own !== C.ELSEWHERE && { own: m.own }),

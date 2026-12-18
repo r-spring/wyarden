@@ -287,7 +287,7 @@
       return backed(c);
     }
     const icon = (key, color, size) => swatchCanvas(size, ctx => E.drawIcon(ctx, P.applied, key, color, size));
-    const badge = (status, size) => swatchCanvas(size, ctx => E.drawBadge(ctx, M.STATES[status].shape, size / 2, size / 2, size * .3, P.applied.palette.state[status], K.swatchBack(P.applied) || P.applied.palette.panel));
+    const badge = (status, size) => swatchCanvas(size, ctx => E.drawBadge(ctx, M.STATES[status].shape, size / 2, size / 2, size * .3, P.applied.palette.state[status], K.swatchBack(P.applied) || P.applied.palette.panel, status === 'idle'));
 
     function followCall(node, rows) {
       const context = node ? JSON.stringify([state.scope, node.id]) : '';

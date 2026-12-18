@@ -939,6 +939,29 @@ test('total and totalNeeds count each live session once, one no window owns too;
   assert.deepEqual([ws.list.find(x => x.key === kB).sessions, ws.list.find(x => x.key === kB).needs], [2, 1]);
 });
 
+test('workspace focus uses an attached window even with no sessions and never routes a stale key', () => {
+  const h = harness();
+  h.win('A', [P], 'all'); h.win('B', [OTHER], null);
+  const target = { id: kOther };
+  assert.deepEqual(h.core.actionWindows('A', 'focusWindow', target), ['B']);
+  h.core.detach('B');
+  assert.deepEqual(h.core.actionWindows('A', 'focusWindow', target), []);
+});
+
+test('idle counts follow live parents, once per scope, excluding subagents, calls and waits', () => {
+  const h = harness();
+  h.win('A', [P], 'all'); h.win('B', [P, OTHER], null);
+  h.hook('s1', P, { ev: 'session.start' }, { ev: 'subagent.start', sub: 'a1' });
+  h.hook('s2', OTHER, start);
+  h.hook('s3', P, { ev: 'wait.start', why: 'permission' });
+  h.core.flushWorkspaces();
+  assert.deepEqual(h.lastWs('A').idleByScope, { all: 1, elsewhere: 0, [kP]: 1, [contract.windowKey([P, OTHER])]: 1 });
+  assert.equal(M.isIdleParent({ cls: 'subagent', status: 'idle' }), false);
+  h.hook('s1', P, { ev: 'turn.start', turn: 'p1' });
+  h.core.flushWorkspaces();
+  assert.equal(h.lastWs('A').idleByScope.all, 0);
+});
+
 /* ---------- 0.1.1: the title of a session's tab ---------- */
 
 test('Titles: a fresh session starts with its title; a change gives one session.info to all and each owner; the same gives none; gone gives ""', () => {

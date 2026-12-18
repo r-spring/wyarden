@@ -535,8 +535,9 @@
 
   const badgeSize = s => clamp(1.5 + s * 8.5, 2.6, 8);
   const badgeDiscRadius = (shape, s) => (shape === 'dot' ? s * .42 + clamp(s * .28, .9, 1.6) : s + clamp(s * .42, 1, 2.5));
-  function drawBadge(ctx, shape, x, y, s, color, backdrop) {
+  function drawBadge(ctx, shape, x, y, s, color, backdrop, idleParent = false) {
     if (!shape) return;
+    if (idleParent) { backdrop = '#5ee59c'; color = '#092c20'; }
     ctx.setLineDash(NO_DASH); ctx.globalAlpha = .92; ctx.fillStyle = backdrop;
     ctx.beginPath(); ctx.arc(x, y, badgeDiscRadius(shape, s), 0, TAU); ctx.fill();
     ctx.globalAlpha = 1; ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineWidth = Math.max(.75, s * .24);
@@ -2110,7 +2111,7 @@
           drawBadge(ctx, v.badge, (item.minX + item.maxX) / 2, (item.minY + item.maxY) / 2, badgeSize(s) * .8, pal.state.failed, pal.bg);
         } else if (v.badge) {
           const bs = badgeSize(s), out = badgeDiscRadius(v.badge, bs) * BADGE_OUT, x = item.maxX + out, y = item.minY - out, col = pal.state[n.status];
-          if (v.badge !== 'dot' || !quietDots?.draw(ctx, x, y, bs, col)) drawBadge(ctx, v.badge, x, y, bs, col, pal.bg);
+          if (v.badge !== 'dot' || !quietDots?.draw(ctx, x, y, bs, col)) drawBadge(ctx, v.badge, x, y, bs, col, pal.bg, M.isIdleParent(n));
         }
       }
 

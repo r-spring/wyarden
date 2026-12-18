@@ -151,6 +151,9 @@ function createHubCore(options = {}) {
     const allM = e.ev === 'resource.touch' && e.kind === 'file' && e.op === 'write' ? models.get(ALL) : null;
     const arcsBefore = allM ? allM.arcs.size : 0, pathsBefore = allM ? arcPathCount(allM) : 0;
     const applied = [], shared = e.ev === 'resource.touch' ? {} : null;
+    // Some providers emit calls without a turn.start. Refresh only when availability changes.
+    const caller = /^(tool|mcp)\./.test(e.ev) && models.get(ALL)?.nodes.get('a:' + s.key);
+    const wasIdle = caller && Model.isIdleParent(caller);
     for (const scope of scopes) {
       const model = models.get(scope);
       if (!model) continue;
@@ -160,7 +163,8 @@ function createHubCore(options = {}) {
     if (applied.length < scopes.length) counts.rejected++;
     seq = e.seq; counts.applied++;
     for (const scope of applied) sendRecords(scope, e);
-    if (COUNTING.test(e.ev) || (allM && (allM.arcs.size !== arcsBefore || arcPathCount(allM) !== pathsBefore))) markWorkspaces();
+    if (COUNTING.test(e.ev) || (caller && wasIdle !== Model.isIdleParent(caller)) ||
+        (allM && (allM.arcs.size !== arcsBefore || arcPathCount(allM) !== pathsBefore))) markWorkspaces();
     return true;
   }
   const envelope = (s, t, ev, src, extra) => ({ v: VERSION, t, agent: s.agent, session: s.session, ws: s.root?.ws || '', ev, grade: 'derived', src, ...extra });
@@ -477,11 +481,18 @@ function createHubCore(options = {}) {
 
   function workspaceList() {
     let total = 0, totalNeeds = 0, totalLongDone = 0;
+    const idleByScope = { [ALL]: 0, [ELSEWHERE]: 0 };
     const per = new Map(), elsewhere = { sessions: 0, needs: 0 }, alertAll = bucket(), alertElsewhere = bucket(), alertPer = new Map();
     const alertBuild = alerts.beginBuild();
     for (const s of sessions.values()) {
       if (s.ended) continue;
-      const needs = alerts.needsOwner(s), isFailing = s.failStreak >= FAIL_STREAK_MIN;
+      const parent = alerts.agentNodeOf(s), needs = parent?.status === 'needs', isFailing = s.failStreak >= FAIL_STREAK_MIN;
+      // Count each live session once in All, even when several workspaces share it.
+      if (Model.isIdleParent(parent)) {
+        idleByScope[ALL]++;
+        if (!s.owners.length) idleByScope[ELSEWHERE]++;
+        for (const owner of s.owners) idleByScope[owner] = (idleByScope[owner] || 0) + 1;
+      }
       const isHigh = Boolean(s.highContext && s.context > 0 && s.contextMax > 0), pct = isHigh ? Math.round(s.context * 100 / s.contextMax) : 0;
       total++; if (needs) totalNeeds++; if (s.lastLongDone) totalLongDone++;
       alertBuild.visit(s, needs);
@@ -501,14 +512,14 @@ function createHubCore(options = {}) {
     const built = alertBuild.finish(), byWorkspace = {};
     for (const [k, a] of alertPer) if (a.failing || a.highContext) byWorkspace[k] = a;
     const alertCounts = { all: { ...alertAll, waiting: totalNeeds, clashes: models.get(ALL)?.arcs?.size || built.clashes.length, longDone: totalLongDone }, elsewhere: alertElsewhere, byWorkspace };
-    return { list, total, totalNeeds, elsewhere, ...built, alertCounts };
+    return { list, total, totalNeeds, idleByScope, elsewhere, ...built, alertCounts };
   }
   function sendWorkspaces(w, b, watching = core.needsDiscovery(), baseJson = JSON.stringify(b)) {
     const key = `${w.scope ?? ''}|${w.own || ''}|${watching ? 1 : 0}|${baseJson}`;
     if (key === w.lastWorkspaces) return false;
     w.lastWorkspaces = key;
     const msg = { type: 'workspaces', list: b.list, hidden: 0, scope: w.scope, total: b.total, totalNeeds: b.totalNeeds,
-      watching, own: w.own || '', elsewhere: b.elsewhere, waiting: b.waiting, clashes: b.clashes,
+      watching, own: w.own || '', canFocusWindow: true, idleByScope: b.idleByScope, elsewhere: b.elsewhere, waiting: b.waiting, clashes: b.clashes,
       highContext: b.highContext, failing: b.failing, longDone: b.longDone, alertCounts: b.alertCounts };
     send(w.id, msg);
     return true;
@@ -620,6 +631,7 @@ function createHubCore(options = {}) {
 
   core.actionWindows = (origin, action, target) => {
     if (!windows.has(origin)) return [];
+    if (action === 'focusWindow') return [...(workspaces.get(target?.id)?.windows || [])].filter(id => id !== origin);
     const parsed = typeof target?.id === 'string' && parseNodeId(target.id), s = parsed && sessions.get(parsed.key);
     if (!s) return [];
     const found = core.resolve(target), peers = [...windows.values()].filter(w => w.id !== origin);

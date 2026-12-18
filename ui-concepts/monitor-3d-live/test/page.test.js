@@ -393,6 +393,16 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(h.errors, []);
   });
 
+  it('workspace chips show idle parent counts and only real windows request focus', T, async () => {
+    await h.open();
+    await h.deliver({ ...S.workspaces({ scope: K.shop }), canFocusWindow: true, idleByScope: { all: 1, [K.notes]: 1 } });
+    await h.clearPosted();
+    await h.eval(`for (const key of ['all', '${K.notes}']) document.querySelector('[data-scope="' + key + '"]').dispatchEvent(new MouseEvent('dblclick'))`);
+    assert.deepEqual(await h.posted(), [{ v: 1, type: 'focusWorkspace', scope: K.notes }]);
+    assert.equal(await h.eval(`document.querySelector('[data-scope="${K.notes}"] .chip-idle').textContent`), '1 idle');
+    assert.equal(await h.eval(`document.querySelector('[data-scope="${K.shop}"] .chip-idle').hidden`), true);
+  });
+
   it('6. chips: "All", this window\'s first, a click posts only "scope", aria-pressed follows the hub, focus survives an update', T, async () => {
     await h.open();
     await h.deliver(S.workspaces({ scope: K.shop, here: [K.docs] }));

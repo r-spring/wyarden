@@ -96,6 +96,16 @@ function makeView(t, { folders = [{ path: '/home/example/proj', name: 'proj' }],
 }
 const say = (panel, message) => panel.handlers.message(message);
 
+test('only the matching window can claim focus, without a session or an open-folder command', async t => {
+  const calls = [], { view, client } = makeView(t, { deps: { focusWindow: async only => calls.push(only) } });
+  client.claim = async () => true;
+  client.actionDone = async (id, result) => calls.push([id, result]);
+  const key = view.own();
+  await view.fromPeer({ action: 'focusWindow', target: { id: key }, id: 'match' });
+  await view.fromPeer({ action: 'focusWindow', target: { id: 'all' }, id: 'invalid' });
+  assert.deepEqual(calls, [true, ['match', 'workspace'], ['invalid', undefined]]);
+});
+
 test('the policy allows what carries the page\'s nonce, and nothing else: no host, no wildcard', () => {
   const text = policy('abc123');
   assert.equal(text, "default-src 'none'; script-src 'nonce-abc123'; style-src 'nonce-abc123'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'");

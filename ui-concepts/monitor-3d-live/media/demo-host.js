@@ -53,9 +53,16 @@
   }
   function workspaces() {
     const count = new Map(WS_LIST.map(w => [w.key, { sessions: 0, needs: 0 }]));
-    for (const s of world.sessions.values()) { const n = world.nodes.get(s.agentId), c = n && count.get(n.ws); if (c) { c.sessions++; if (n.status === 'needs') c.needs++; } }
+    const idleByScope = { all: 0 };
+    for (const s of world.sessions.values()) {
+      const n = world.nodes.get(s.agentId), c = n && count.get(n.ws);
+      if (!c) continue;
+      c.sessions++;
+      if (n.status === 'needs') c.needs++;
+      if (!s.ended && M.isIdleParent(n)) { idleByScope.all++; idleByScope[n.ws] = (idleByScope[n.ws] || 0) + 1; }
+    }
     const list = WS_LIST.map(w => ({ key: w.key, name: w.name, windows: 1, apps: w.apps, folders: w.folders, ...count.get(w.key) }));
-    send({ type: 'workspaces', list, scope, hidden: 0, own: S.WS.store.key, here: [S.WS.store.key], total: list.reduce((n, w) => n + w.sessions, 0), totalNeeds: list.reduce((n, w) => n + w.needs, 0) });
+    send({ type: 'workspaces', list, scope, idleByScope, hidden: 0, own: S.WS.store.key, here: [S.WS.store.key], total: list.reduce((n, w) => n + w.sessions, 0), totalNeeds: list.reduce((n, w) => n + w.needs, 0) });
   }
   const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity', gemini: 'Gemini CLI' };
   function tape(e, w) {

@@ -4,6 +4,12 @@
 
 ![Four synthetic sessions in Wyarden’s NEXUS view, with call lines from agents to tools and files](https://raw.githubusercontent.com/r-spring/wyarden/main/docs/img/wyarden-overview.webp)
 
+## Find an idle agent
+
+Look for a green hourglass beside a parent agent or the green **Idle** label in the session list. The green count on a workspace shows how many parents are idle. **All** counts a shared session once. Child agents never contribute to either indicator.
+
+Click a workspace name to filter the scene. Double-click it or press **Alt+Enter** on it to bring its open editor window forward. If that window has closed, Wyarden leaves it closed. **All** and **Other folders** only filter the scene.
+
 ## Get started
 
 1. In VS Code or VSCodium, open the project folder where your agent is working. Add a sibling Git worktree as a separate workspace folder if the agent runs there.

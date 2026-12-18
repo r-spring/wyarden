@@ -66,10 +66,14 @@ button:disabled { opacity: .5; cursor: default; }
 #chips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; max-height: 56px; overflow-y: auto; padding: 2px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; height: 24px; min-height: 0; padding: 1px 8px; font-size: 11px; }
 .chip:focus-visible { outline-offset: 0; }
+.chip > span { pointer-events: none; }
+.chip-idle { flex: none; padding: 0 5px; border-radius: 8px; background: #5ee59c; color: #092c20; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip-count { flex: none; min-width: 18px; padding: 0 5px; border-radius: 8px; background: color-mix(in srgb, var(--line) 45%, transparent); color: var(--ink); text-align: center; font-variant-numeric: tabular-nums; }
 .chip-needs { flex: none; color: var(--needs); font-weight: 600; white-space: nowrap; }
-.chip-note { flex: none; color: var(--muted); font-style: italic; white-space: nowrap; }
+/* Keep a pending chip in place between the two clicks, including on a wrapped row. */
+.chip[aria-busy="true"] { cursor: progress; outline: 1px dashed currentColor; outline-offset: -2px; }
+.chip-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .env-badge { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--line) 22%, var(--panel)); color: var(--muted); font-size: 10px; font-weight: 600; line-height: 18px; letter-spacing: .04em; white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; cursor: default; user-select: none; }
 .scopes-actions { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .scopes-actions .pin-btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; min-height: 0; padding: 1px 8px; font-size: 11px; white-space: nowrap; flex: none; }

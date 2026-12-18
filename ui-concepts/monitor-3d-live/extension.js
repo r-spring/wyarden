@@ -89,7 +89,14 @@ function activate(context) {
     record: (agent, id, cwd) => (agent === 'claude' ? discover.claudeRecord(id, cwd) : thinkingRecords.recordOf(agent, id)),
     ancestors: pid => procs.ancestors(pid), hostPid: process.pid,
     showCommand: () => vscode.workspace.getConfiguration('wyardenMonitor').get('showSessionCommand', ''),
-    focusWindow: async () => {
+    focusWindow: async (windowOnly = false) => {
+      // Run inside the target window. VS Code's FocusWindowAction forces foreground focus.
+      // https://github.com/microsoft/vscode/blob/main/src/vs/workbench/electron-browser/actions/windowActions.ts#L365-L402
+      if (windowOnly) {
+        try { await vscode.commands.executeCommand('workbench.action.focusWindow'); }
+        catch { await vscode.commands.executeCommand('workbench.action.switchToMainWindow'); }
+        return;
+      }
       try { await vscode.commands.executeCommand('workbench.action.switchToMainWindow'); } catch {}
       try { await vscode.commands.executeCommand('workbench.action.focusWindow'); }
       catch { await vscode.commands.executeCommand('workbench.action.focusFirstEditorGroup'); }
