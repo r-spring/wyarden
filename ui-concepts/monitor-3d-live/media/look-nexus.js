@@ -4,7 +4,7 @@
   const S = (typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.MonitorEngine).shapes;
   const look = {
     id: 'nexus', name: 'NEXUS', themeName: 'NEXUS', themes: ['glasshouse', 'editor-theme'], theme: 'dark',
-    claims: { classes: true, providers: true },
+    claims: { classes: true, providers: true }, providerShapes: true,
     font: "Consolas, 'Cascadia Code', 'SFMono-Regular', 'Liberation Mono', monospace",
     lineWidth: 1.15, glow: true, caption: t => t.toUpperCase(),
     palette: {

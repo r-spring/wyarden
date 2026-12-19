@@ -21,6 +21,7 @@
   const text = v => (typeof v === 'string' ? v.trim() : '');
   const agentName = n => [providerName(n.kind), text(n.root)].filter(Boolean).join(' ');
   const sessionName = n => text(n.title) || agentName(n);
+  const modelLabel = n => [E.modelName(n.model), text(n.effort)].filter(Boolean).join(' · ');
   const subagentName = n => text(n.type) || 'Subagent';
 
   function cellNodes(model, col, floor) {
@@ -69,7 +70,8 @@
     if (n.cls === 'agent') {
       const wait = n.wait && n.wait.why !== 'idle' ? ` (${n.wait.why}${n.wait.tool ? ' for ' + n.wait.tool : ''})` : '';
       const t = text(n.title), sp = text(n.space);
-      return `Agent: ${providerName(n.kind)}${t ? `, “${t}”` : ''}${sp ? ', in ' + sp : text(n.root) ? ', folder ' + text(n.root) : ''}, ${st}${wait} since ${clock(n.since)}. ${plural(n.calls, 'call')}, ${n.open} open, ${n.failed} failed.`;
+      const model = modelLabel(n);
+      return `Agent: ${providerName(n.kind)}${model ? ', ' + model : ''}${t ? `, “${t}”` : ''}${sp ? ', in ' + sp : text(n.root) ? ', folder ' + text(n.root) : ''}, ${st}${wait} since ${clock(n.since)}. ${plural(n.calls, 'call')}, ${n.open} open, ${n.failed} failed.`;
     }
     if (n.cls === 'subagent') return `Subagent of ${providerName(providerOf(n, model))}: ${n.label}. ${st}. ${plural(n.calls, 'call')}.`;
     if (n.cls === 'tool') return `Tool: ${n.label}. ${st}. ${plural(n.calls, 'call')}, ${n.open} open, ${n.failed} failed.`;
@@ -81,10 +83,10 @@
   }
 
   const FIND_RANK = { agent: 0, subagent: 1, tool: 2, resource: 3, mcp: 4 };
-  const findText = n => (n.cls === 'agent' ? [providerName(n.kind), text(n.title), text(n.root), text(n.space), n.label].join(' ')
+  const findText = n => (n.cls === 'agent' ? [providerName(n.kind), modelLabel(n), text(n.model), text(n.title), text(n.root), text(n.space), n.label].join(' ')
     : n.cls === 'resource' && !n.drawer ? [n.label, ...(n.members instanceof Map ? n.members.keys() : [])].join(' ') : String(n.label || ''));
   const findLabel = n => (n.cls === 'agent'
-    ? providerName(n.kind) + (text(n.title) ? ` “${text(n.title)}”` : '') + (text(n.root) ? ' · ' + text(n.root) : '')
+    ? [providerName(n.kind) + (text(n.title) ? ` “${text(n.title)}”` : ''), modelLabel(n), text(n.root)].filter(Boolean).join(' · ')
     : `${n.cls === 'resource' ? (n.drawer ? 'Folder' : n.file ? 'File' : 'Resource') : (own(FIND_NAMES, n.cls) ? FIND_NAMES[n.cls] : 'Node')}: ${n.label}`);
 
   function find(model, query, max = 8) {

@@ -432,7 +432,7 @@ for (const id of BUILT) {
     }
     // The captions, with the agent that needs its owner selected.
     view.setSelected(FIXED.SELECTED); frame();
-    const lines = firstLines(look, view, drawn);
+    const lines = firstLines(view, drawn);
     assert.ok(lines.length >= 4 && lines.every(line => typeof line.color === 'string'), 'every caption\'s first line was found: ' + JSON.stringify(lines.filter(line => !line.color)));
     assert.equal(lines.find(line => line.id === FIXED.SELECTED).color, pal.ink, 'the selected caption keeps the ink');
     let own = 0;
@@ -729,11 +729,10 @@ function covers(rect, w, h) {
   const u = rect.under || { x: 0, y: 0, sx: 1, sy: 1 }, left = u.x + rect.x * u.sx, top = u.y + rect.y * u.sy;
   return left <= 1e-6 && top <= 1e-6 && left + rect.w * u.sx >= w - 1e-6 && top + rect.h * u.sy >= h - 1e-6;
 }
-/** The first line of every caption in a frame: [{ id, color }]. It is drawn in the middle of its box, 11 px (times the look's caption scale) under the box's top. */
-function firstLines(look, view, drawn) {
-  const k = Math.max(1, Math.min(2, (Number(look.captionSize) || 10) / 10));
+/** Captions beside a solid align to the leader. Above or below, they are centred. */
+function firstLines(view, drawn) {
   return view.labels.map(box => {
-    const text = drawn.texts.find(t => t.text === box.lines[0] && Math.abs(t.x - (box.x + box.w / 2)) < .01 && Math.abs(t.y - (box.y + 11 * k)) < .01);
+    const text = drawn.texts.find(t => t.text === box.lines[0] && t.x >= box.x && t.x <= box.x + box.w && t.y >= box.y && t.y <= box.y + box.h);
     return { id: box.id, color: text ? text.color : null };
   });
 }
@@ -829,17 +828,17 @@ test('the contract: an outline colour apart from the fill, faces, and a caption 
   assert.ok(toolFills.every(f => f.moves > 0));
   // A flat polygon is filled as drawn: one face, as many corners as the mesh.
   assert.ok(drawn.fills.filter(hasFill('agent')).some(f => f.moves === 1 && f.lines === 2), 'the triangle is filled by its one face');
-  // The caption size: 15 px at rest (16.5 selected, 13.5 for the state's line), and a caption's box grows with it.
+  // Model names carry more weight than the effort row. Both scale with the look.
   const sizes = new Set(drawn.texts.map(t => /(\d+(?:\.\d+)?)px/.exec(t.font)[1]));
-  assert.ok(sizes.has('15') && sizes.has('13.5'), [...sizes].join(' '));
+  assert.ok(sizes.has('18') && sizes.has('15'), [...sizes].join(' '));
   assert.ok(!sizes.has('10') && !sizes.has('11'), 'no caption is left at the default size: ' + [...sizes].join(' '));
-  // Measured on the scene's first four sessions: at their zoom the nearest agent's caption has two lines, its model and
-  // its title. A fifth session's floor sets the camera back past the zoom that shows titles.
+  // Compare the same model with the same number of visible lines.
   const four = () => { const m = M.create(); for (const e of FIXED.events()) if (e.agent !== 'gemini') m.apply(e); return m; };
   const plain = sceneIn(LOOKS.nexus, four());
-  const tall = Math.max(...sceneIn(KNOBS, four()).view.labels.map(b => b.h)), usual = Math.max(...plain.view.labels.map(b => b.h));
-  assert.equal(usual, 2 * 12 + 3);
-  assert.equal(tall, 2 * 12 * 1.5 + 3);
+  const caption = sc => sc.view.labels.find(b => b.id === FIXED.SELECTED);
+  const tall = caption(sceneIn(KNOBS, four())), usual = caption(plain);
+  assert.equal(tall.lines.length, usual.lines.length);
+  assert.ok(tall.h > usual.h);
   // merge carries faces, and a mesh of the looks before this contract has none.
   assert.equal(E.shapes.merge(E.shapes.box(2, 2, 2), E.shapes.box(2, 2, 2, 2)).faces, undefined);
   const mixed = E.shapes.merge(E.shapes.box(2, 2, 2), E.shapes.polygon([[0, 0, 0], [1, 0, 0], [0, 1, 0]]));
@@ -975,7 +974,7 @@ test('the contract: a caption in its node\'s colour: the first line at rest, nev
   assert.ok(least(pal.cls.tool) < 4.5 && least(pal.cls.agent) >= 4.5 && least(pal.cls.resource) >= 4.5 && least(pal.cls.mcp) >= 4.5, M.CLASSES.map(cls => cls + ' ' + least(pal.cls[cls]).toFixed(2)).join(', '));
   view.setSelected(FIXED.SELECTED);
   view.camera.distance /= 2; frame();                     // close enough that tools are named (E.ZOOMED)
-  const lines = firstLines(KNOBS, view, drawn), by = {};
+  const lines = firstLines(view, drawn), by = {};
   for (const line of lines) {
     const n = model.nodes.get(line.id), cls = n.cls === 'stack' ? n.of : n.cls;
     if (line.id === FIXED.SELECTED) { assert.equal(line.color, pal.ink, 'the selected caption keeps the ink'); continue; }
@@ -998,15 +997,15 @@ test('the contract: a caption in its node\'s colour: the first line at rest, nev
   // Pointed at, a caption has the ink, as the selected one has.
   const other = lines.find(line => line.id !== FIXED.SELECTED && line.color === pal.cls.agent);
   view.hover = other.id; frame();
-  assert.equal(firstLines(KNOBS, view, drawn).find(line => line.id === other.id).color, pal.ink, 'the pointed-at caption keeps the ink');
+  assert.equal(firstLines(view, drawn).find(line => line.id === other.id).color, pal.ink, 'the pointed-at caption keeps the ink');
   // With providers' colours, an agent's caption has its provider's.
   const provided = Object.assign({}, LOOKS.nexus, { palette: Object.assign({}, LOOKS.nexus.palette, { captionNode: true }) }), p = sceneIn(provided);
-  const agents = firstLines(provided, p.view, p.drawn).filter(line => p.model.nodes.get(line.id).cls === 'agent');
+  const agents = firstLines(p.view, p.drawn).filter(line => p.model.nodes.get(line.id).cls === 'agent');
   assert.ok(agents.length >= 3);
   for (const line of agents) assert.equal(line.color, provided.palette.provider[p.view.providerOf(p.model.nodes.get(line.id))], line.id);
   // And NEXUS itself, which does not ask: every caption at rest in palette.caption.
   const n = sceneIn(LOOKS.nexus);
-  assert.deepEqual([...new Set(firstLines(LOOKS.nexus, n.view, n.drawn).map(line => line.color))], [LOOKS.nexus.palette.caption]);
+  assert.deepEqual([...new Set(firstLines(n.view, n.drawn).map(line => line.color))], [LOOKS.nexus.palette.caption]);
 });
 
 test('the contract: a backdrop at the limits is one path for each item, is kept between frames, and is behind everything', () => {

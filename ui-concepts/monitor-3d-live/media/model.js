@@ -16,7 +16,7 @@
   const OPS = ['read', 'write', 'search', 'unknown'], WHYS = ['permission', 'question', 'idle'], OUTCOMES = ['done', 'failed', 'interrupted'];
   const STATES = {
     needs: { name: 'needs you', shape: 'pyramid', rank: 0 }, failed: { name: 'failed', shape: 'cross', rank: 1 },
-    working: { name: 'working', shape: 'globe', rank: 2 }, unclear: { name: 'unclear', shape: 'diamond', rank: 3 },
+    working: { name: 'working', shape: 'ring', rank: 2 }, unclear: { name: 'unclear', shape: 'diamond', rank: 3 },
     idle: { name: 'idle', shape: 'hourglass', rank: 4 }, done: { name: 'done', shape: 'dot', rank: 5 },
     rest: { name: 'at rest', shape: '', rank: 6 }
   };

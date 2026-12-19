@@ -218,7 +218,7 @@ class Harness {
   static async start(browserPath, media = MEDIA) {
     const h = new Harness();
     h.server = await startServer(media);
-    h.profile = fs.mkdtempSync(path.join(os.tmpdir(), 'wym-'));
+    h.profile = fs.mkdtempSync(path.join(process.env.WYARDEN_BROWSER_TMP || os.tmpdir(), 'wym-'));
     const args = ['--headless=new', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--user-data-dir=' + h.profile,
       '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update',
       '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--mute-audio', '--hide-scrollbars',

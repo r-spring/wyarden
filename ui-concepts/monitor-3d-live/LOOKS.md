@@ -91,6 +91,8 @@ ground: { shape: 'straight', from: [.5, 0], to: [.5, 1], stops: [[0, '#f5f7f1'],
 
 The `tool` mesh is drawn only for a tool whose kind of call is not one of the engine's own (`E.TOOL_KINDS`: read, edit, search, execute, fetch, agent, ask, mcp). Those eight have one shape and one colour each, the same in every look, and a look is never asked for them.
 
+NEXUS and Board set `providerShapes: true`. Their live agents, provider swatches and inspector icons use the engine's faceted solids. Other looks keep their own agent mesh. The engine draws the model name at a minimum of 17 CSS pixels, with effort and task on separate lines. It measures those lines before placing them beside, above or below the node.
+
 - **Build with `E.shapes`:** `box(w, h, d, y)`, `prism(sides, radius, h, y, turn)`, `pyramid(sides, radius, h, y, turn)`, `octahedron(radius, y)`, `icosahedron(radius, y)`, `dodecahedron(radius, y)`, `ring(radius, count, plane, y)` with plane `'xz'`, `'xy'` or `'zy'`, `path(vertices, closed)`, `polygon(vertices)`, `merge(...meshes)`.
 - **A mesh stays in its own slot:** it stands on y = 0, is centred on x = 0 and z = 0, reaches at most 31 from the centre (a resource 17, because it grows with use), and is at most 80 tall.
 - **Its icon shows it whole.** The legend and the inspector draw each mesh as a small icon. A mesh the usual view holds is drawn in it; a taller one is seen from farther back until all of it fits. So give a mesh the height its original has, up to 80. One exception: a mesh about 42 to 45 tall keeps the usual view and loses its tip, at most 6 % of the icon's size, because that is how the NEXUS mock-up's agent (a look until 0.5.0) was always drawn.

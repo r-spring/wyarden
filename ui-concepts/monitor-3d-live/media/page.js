@@ -341,7 +341,7 @@
       item(icon('resource.context', pal.cls.resource, 22), 'Context', 'context'), item(icon('stack', neutral, 22), '+N idle, folded'));
     const providers = el('div', 'legend-grid');
     for (const kind of byProvider ? Object.keys(E.PROVIDERS || {}) : []) {
-      const color = Object.prototype.hasOwnProperty.call(pal.provider, kind) ? pal.provider[kind] : pal.cls.agent, mark = icon('agent', color, 22);
+      const color = Object.prototype.hasOwnProperty.call(pal.provider, kind) ? pal.provider[kind] : pal.cls.agent, mark = icon(E.agentMesh(look, kind), color, 22);
       mark.dataset.color = color; providers.append(item(mark, E.PROVIDERS[kind], 'provider:' + kind));
     }
     const tools = el('div', 'legend-grid');
@@ -367,7 +367,7 @@
       el('h3', '', 'Tools (a shape and a colour for each kind of call)'), tools,
       el('h3', '', 'Files (shape by type, colour by activity, stripe by folder)'), files,
       el('h3', '', 'States (a mark beside the shape; a failed tool has its cross inside)'), states, el('h3', '', 'Calls'), calls,
-      el('p', 'hint', 'Newest files stand in the front row; older files collapse into folder drawers (click to fan out). Double-click any resource to zoom in and inspect its diff or command on the asset (Esc zooms back out). A resource grows with the number of times it was touched.'));
+      el('p', 'hint', 'Point to a node or select it to highlight its connections. Zoom in for names and activity. Click a folder drawer to see its files. Double-click a resource to inspect it and press Esc to zoom back out. A resource grows with use.'));
     countLegend();
   }
   function countLegend() {

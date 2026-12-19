@@ -108,6 +108,40 @@
 
   /* ---------- meshes, tool kinds & file types ---------- */
 
+  // A provider keeps its silhouette through status changes and camera moves.
+  const agentMesh = (look, kind) => look.providerShapes && hasOwn(PROVIDERS, kind) ? 'agent.' + kind : 'agent';
+  function providerSolid(kind) {
+    let mesh;
+    const faces = [];
+    if (kind === 'grok' || kind === 'gemini') {
+      const count = kind === 'grok' ? 4 : 6;
+      mesh = shapes.prism(count, 29, count === 4 ? 42 : 33, 0, Math.PI / count);
+      const base = Array.from({ length: count }, (_, i) => i * 2);
+      faces.push(base, base.map(i => i + 1));
+      for (const i of base) {
+        const j = (i + 2) % (2 * count);
+        faces.push([i, j, j + 1, i + 1]);
+      }
+    } else {
+      mesh = kind === 'claude' ? shapes.octahedron(30) : kind === 'antigravity' ? shapes.pyramid(5, 31, 54) : shapes.icosahedron(30);
+      if (kind === 'antigravity') faces.push([0, 1, 2, 3, 4]);
+      // The other faces are triangles. Find each once, when the mesh is cached.
+      const neighbours = mesh.vertices.map(() => new Set());
+      for (const [i, j] of mesh.lines) { neighbours[i].add(j); neighbours[j].add(i); }
+      for (const [i, adj] of neighbours.entries()) for (const j of adj) if (j > i) {
+        for (const k of adj) if (k > j && neighbours[j].has(k)) faces.push([i, j, k]);
+      }
+    }
+    // Wind the faces outwards so the projection can skip the back of the solid.
+    const mid = Math.max(...mesh.vertices.map(v => v[1])) / 2;
+    for (const face of faces) {
+      const [a, b, c] = face.map(i => mesh.vertices[i]);
+      const n = cross(b.map((v, i) => v - a[i]), c.map((v, i) => v - a[i]));
+      if (n[0] * a[0] + n[1] * (a[1] - mid) + n[2] * a[2] < 0) face.reverse();
+    }
+    return { ...mesh, facets: faces };
+  }
+
   const shapes = {
     box(w, h, d, y = 0) {
       const x = w / 2, z = d / 2, y1 = y + h;
@@ -300,6 +334,7 @@
     return FOLDER_COLORS[(h >>> 0) % FOLDER_COLORS.length];
   }
   function lookMesh(look, key) {
+    if (key.startsWith('agent.') && look.providerShapes) return providerSolid(key.slice(6));
     if (key.startsWith('tool.') && hasOwn(TOOL_KINDS, key.slice(5))) return TOOL_KINDS[key.slice(5)].mesh();
     if (key.startsWith('file.')) {
       const t = key.slice(5);
@@ -312,6 +347,26 @@
   function trace(ctx, polygons) {
     ctx.beginPath();
     for (const poly of polygons) { poly.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); }
+  }
+  // Light the visible facets from the upper left. Use the projected normal so
+  // the light stays fixed as the user orbits. At close range reveal the wires.
+  function paintFacets(ctx, mesh, pts, color, alpha, pal) {
+    const dark = luminance(pal.bg) < luminance(pal.ink);
+    for (const face of mesh.facets) {
+      const a = pts[face[0]], b = pts[face[1]], c = pts[face[2]];
+      const ux = b.x - a.x, uy = b.y - a.y, vx = c.x - a.x, vy = c.y - a.y;
+      const nz = ux * vy - uy * vx;
+      if (nz <= 0) continue;
+      const uz = (b.depth - a.depth) * a.scale, vz = (c.depth - a.depth) * a.scale;
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz;
+      const light = (.48 * nx + .72 * ny + .5 * nz) / Math.hypot(nx, ny, nz);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y);
+      for (let j = 1; j < face.length; j++) { const p = pts[face[j]]; ctx.lineTo(p.x, p.y); }
+      ctx.closePath(); ctx.fillStyle = color; ctx.globalAlpha = alpha; ctx.fill();
+      ctx.fillStyle = (light > .58) === dark ? pal.ink : pal.bg;
+      ctx.globalAlpha = alpha * (light > .58 ? (light - .58) * .56 : (.58 - light) * .34);
+      ctx.fill();
+    }
   }
   const captionScale = look => clamp(Number(look.captionSize) || 10, 10, 20) / 10;
   const hairlineWidth = ratio => clamp(1.05 / Math.max(1, Number(ratio) || 1), 0.35, 0.65);
@@ -534,7 +589,7 @@
   }
 
   const badgeSize = s => clamp(1.5 + s * 8.5, 2.6, 8);
-  const badgeDiscRadius = (shape, s) => (shape === 'dot' ? s * .42 + clamp(s * .28, .9, 1.6) : s + clamp(s * .42, 1, 2.5));
+  const badgeDiscRadius = (shape, s) => (shape === 'dot' || shape === 'ring' ? s * .42 + clamp(s * .28, .9, 1.6) : s + clamp(s * .42, 1, 2.5));
   function drawBadge(ctx, shape, x, y, s, color, backdrop, idleParent = false) {
     if (!shape) return;
     if (idleParent) { backdrop = '#5ee59c'; color = '#092c20'; }
@@ -544,7 +599,7 @@
     ctx.beginPath();
     if (shape === 'pyramid') { ctx.moveTo(x, y - s); ctx.lineTo(x + s, y + s * .8); ctx.lineTo(x - s, y + s * .8); ctx.closePath(); ctx.fill(); }
     else if (shape === 'cross') { ctx.moveTo(x - s * .8, y - s * .8); ctx.lineTo(x + s * .8, y + s * .8); ctx.moveTo(x + s * .8, y - s * .8); ctx.lineTo(x - s * .8, y + s * .8); ctx.lineWidth = Math.max(1.1, s * .36); ctx.stroke(); }
-    else if (shape === 'globe') { ctx.arc(x, y, s * .9, 0, TAU); ctx.moveTo(x - s * .9, y); ctx.lineTo(x + s * .9, y); ctx.moveTo(x + s * .4, y); ctx.ellipse(x, y, s * .4, s * .9, 0, 0, TAU); ctx.stroke(); }
+    else if (shape === 'ring') { ctx.arc(x, y, s * .42, 0, TAU); ctx.lineWidth = clamp(s * .17, 1, 1.35); ctx.stroke(); }
     else if (shape === 'diamond') { ctx.moveTo(x, y - s); ctx.lineTo(x + s * .8, y); ctx.lineTo(x, y + s); ctx.lineTo(x - s * .8, y); ctx.closePath(); ctx.fill(); }
     else if (shape === 'hourglass') { ctx.moveTo(x - s * .7, y - s * .9); ctx.lineTo(x + s * .7, y - s * .9); ctx.lineTo(x - s * .7, y + s * .9); ctx.lineTo(x + s * .7, y + s * .9); ctx.closePath(); ctx.stroke(); }
     else if (shape === 'dot') { ctx.arc(x, y, s * .42, 0, TAU); ctx.fill(); }
@@ -582,8 +637,9 @@
     return cam;
   }
   function drawIcon(ctx, look, key, color, size) {
-    const mesh = lookMesh(look, key), pts = mesh.vertices.map(v => project(v, iconCamera(mesh, size), size, size));
+    const mesh = lookMesh(look, key), camera = iconCamera(mesh, size), pts = mesh.vertices.map(v => project(v, camera, size, size));
     ctx.clearRect(0, 0, size, size);
+    if (mesh.facets) { paintFacets(ctx, mesh, pts, color, 1, look.palette); ctx.globalAlpha = 1; return; }
     ctx.globalAlpha = Math.min(1, look.palette.fill * 1.6); ctx.fillStyle = color;
     trace(ctx, filled(mesh, pts, hull(pts))); ctx.fill();
     ctx.globalAlpha = 1; ctx.strokeStyle = look.palette.outline || color; ctx.lineWidth = 1.2; ctx.lineJoin = 'round'; ctx.setLineDash(NO_DASH); ctx.beginPath();
@@ -732,8 +788,8 @@
     return { sessions: [...by.values()].sort((a, b) => a.col - b.col), servers };
   }
 
-  const meshKeyOf = n => (n.cls === 'stack' ? 'stack' : n.drawer ? (n.drawerOpen ? 'file.drawer-open' : 'file.drawer')
-    : n.cls === 'resource' ? (n.kind === 'file' ? 'file.' + fileTypeOf(n) : 'resource.' + n.kind) : toolKind(n) ? 'tool.' + n.toolClass : n.cls);
+  const meshKeyOf = (n, look, fileType) => (n.cls === 'agent' ? agentMesh(look, n.kind) : n.drawer ? (n.drawerOpen ? 'file.drawer-open' : 'file.drawer')
+    : n.cls === 'resource' ? (n.kind === 'file' ? 'file.' + (fileType || fileTypeOf(n)) : 'resource.' + n.kind) : toolKind(n) ? 'tool.' + n.toolClass : n.cls);
   const sizeOf = n => (n.drawer ? 1 + Math.min(.45, Math.log2(1 + (n.count || 1)) * .12) : n.cls === 'resource' ? 1 + Math.min(MAX_GROWTH, Math.log2(1 + n.touches) * .16) : 1);
 
   function askSpace(look, model, input, view) {
@@ -761,7 +817,7 @@
     let out;
     try {
       out = sp.layout(Object.freeze({ model: base, selected: base.nodes.has(selected) ? selected : '', isolated, separated, palette: pal,
-        heightOf: id => { const n = model.nodes.get(id); return n ? meshOf(meshKeyOf(n)).height * sizeOf(n) : 0; } }));
+        heightOf: id => { const n = model.nodes.get(id); return n ? meshOf(meshKeyOf(n, look)).height * sizeOf(n) : 0; } }));
       if (extra.length) extendGroups(out, model, extra, isolated, selected, wordsOf(sp));
     } catch (e) { return refuse('layout throws: ' + told(e)); }
     try { return { S: buildSpace(sp, out, look, model, { selected, isolated, separated }, view, meshOf), error: '' }; }
@@ -997,6 +1053,46 @@
     return text.slice(0, lo) + '…';
   }
 
+  // End-on views project the sessions into a vertical stack. Line up their
+  // names outside the stack, clearing the workspace titles on the tile edges.
+  function captionColumn(agents, tiles, width) {
+    if (agents.length < 2) return null;
+    const left = Math.min(...agents.map(a => a.minX)), right = Math.max(...agents.map(a => a.maxX));
+    const top = Math.min(...agents.map(a => a.minY)), bottom = Math.max(...agents.map(a => a.maxY));
+    if (right - left > Math.min(220, width / 4, bottom - top)) return null;
+    let start = left, end = right;
+    for (const t of tiles) {
+      if (t.x > right + 90 || t.x + t.w < left - 90 || t.y < top - 80 || t.y > bottom + 80) continue;
+      start = Math.min(start, t.x); end = Math.max(end, t.x + t.w);
+    }
+    return { left: Math.floor(start) - 24, right: Math.ceil(end) + 24 };
+  }
+
+  // Captions stay in screen pixels. Give a session a short leader into free
+  // space beside it, falling back to rows above or below in a horizontal run.
+  function placeCaption(item, bw, bh, third, w, h, placed, obstacles, focus, column) {
+    const { n, c, minX, minY, maxX, maxY } = item, agent = n.cls === 'agent';
+    const mark = item.v.badge ? badgeDiscRadius(item.v.badge, badgeSize(c.scale)) * (1 + BADGE_OUT) : 0;
+    const at = (x, y, side = 0) => ({ x, y, w: bw, h: bh, id: n.id, side });
+    const cx = clamp(c.x - bw / 2, 0, w - bw), cy = clamp(c.y - bh / 2, 0, h - bh);
+    const below = at(cx, maxY + (agent ? 10 : n.cls === 'resource' ? 9 : 3)), above = at(cx, minY - bh - Math.max(mark + 2, 6));
+    const gap = agent ? Math.max(24, mark + 4) : 5;
+    const right = at(maxX + (agent ? gap : mark + gap), cy, 1), left = at(minX - bw - gap, cy, -1);
+    const tries = agent ? [right, left, below, above] : third === 0 ? [left, below, above, right]
+      : third === 2 ? [right, below, above, left] : [below, above, right, left];
+    if (agent) {
+      if (column) tries.unshift(at(column.right, cy, 1), at(column.left - bw, cy, -1));
+      for (const dy of [bh + 4, -bh - 4]) {
+        tries.push(at(right.x, cy + dy, 1), at(left.x, cy + dy, -1), dy > 0 ? at(cx, below.y + dy) : at(cx, above.y + dy));
+      }
+    }
+    const fits = b => b.x >= 0 && b.x + bw <= w && b.y >= 0 && b.y + bh <= h && !placed.some(o => overlap(o, b));
+    const box = tries.find(b => fits(b) && !obstacles.some(o => overlap(o, b)));
+    if (box || !focus) return box;
+    // Keep the focused caption on screen even on a narrow panel.
+    return tries.find(fits) || [at(cx, clamp(below.y, 0, h - bh)), at(cx, clamp(above.y, 0, h - bh))].find(fits);
+  }
+
   /* ---------- drawing on change ---------- */
 
   class Redraw {
@@ -1150,7 +1246,7 @@
           elevate: n.writes > 0 ? 4 : 0, drawer: true, drawerOpen: !!n.drawerOpen };
       }
       const isFile = n.cls === 'resource' && n.kind === 'file', fileType = isFile ? fileTypeOf(n) : '', activity = isFile ? fileActivityOf(n) : '', folder = isFile ? folderOf(n) : '';
-      return { mesh: n.cls === 'stack' ? 'stack' : fileType ? 'file.' + fileType : n.cls === 'resource' ? 'resource.' + n.kind : toolKind(n) ? 'tool.' + n.toolClass : n.cls,
+      return { mesh: meshKeyOf(n, this.look, fileType),
         color: this.colorOf(n), badge: M.STATES[n.status] ? M.STATES[n.status].shape : '', outline: n.cls === 'agent' && n.status === 'done' ? 'dashed' : 'solid',
         size: n.cls === 'resource' ? 1 + Math.min(MAX_GROWTH, Math.log2(1 + n.touches) * .16) : 1,
         fileType, activity, folder, folderColor: folder ? folderColorOf(folder) : '', ext: isFile ? fileExtOf(n) : '', elevate: activity === 'edit' ? 5 : 0 };
@@ -1161,13 +1257,14 @@
       return m;
     }
     contextGaugeOf(n) { return contextGauge(n, this.look?.palette, this.look?.lineWidth); }
-    captionOf(n, full) {
-      const header = n.cls === 'agent' ? this.headerOf(n) || (this.titleOf(n) ? '' : 'session') : '';
+    captionOf(n, full, name = modelName(n.model)) {
+      if (n.cls === 'agent') {
+        return name ? (this.look.providerShapes ? name : this.look.caption(name))
+          : this.titleOf(n, full ? TITLE_SHOWN : TITLE_RESTING) || this.look.caption('session');
+      }
       const raw = n.drawer ? (n.drawerOpen ? '▾ ' : '▸ ') + (full ? n.label : n.short || n.label) : full ? n.label : n.short || n.label;
-      const text = n.cls === 'agent' && !header ? this.titleOf(n, TITLE_RESTING) : this.look.caption((n.cls === 'agent' ? header : raw) || '');
-      return spaceKit.cut(text, full ? 64 : n.cls === 'agent' ? 40 : 22);
+      return spaceKit.cut(this.look.caption(raw || ''), full ? 64 : 22);
     }
-    headerOf(n) { const m = modelName(n.model), e = typeof n.effort === 'string' ? n.effort.trim() : ''; return m ? m + (e ? ' · ' + e : '') : ''; }
     titleOf(n, max = TITLE_SHOWN) { return spaceKit.cut(n.cls === 'agent' && typeof n.title === 'string' ? n.title.trim() : '', max); }
     doingOf(n) {
       const s = n.cls === 'agent' && this.model.sessions ? this.model.sessions.get(n.owner) : null;
@@ -1591,7 +1688,7 @@
     paintDot(ctx, d, now) {
       const q = d.at(now - d.pulse);
       if (!q) return null;
-      ctx.globalAlpha = 1; ctx.fillStyle = d.color; ctx.beginPath(); ctx.arc(q.x, q.y, 3, 0, TAU); ctx.fill();
+      ctx.globalAlpha = d.alpha; ctx.fillStyle = d.color; ctx.beginPath(); ctx.arc(q.x, q.y, 3, 0, TAU); ctx.fill();
       return q;
     }
     drawDots(reasons, layers) {
@@ -1956,6 +2053,12 @@
       const stroke = (c, a, lw, dash) => { ctx.globalAlpha = a; ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.setLineDash(dash || NO_DASH); ctx.stroke(); };
 
       const busy = new Set(), now = this.frameNow = started;
+      // Hover previews a route without changing the selection. A selected parent
+      // also reveals the second leg of each call, from the tool to its resources.
+      const focused = id => id === this.hover || id === this.selected || id === this.inspected;
+      const parent = id => { const n = vis.get(id)?.n; return n?.cls === 'agent' ? n.owner : null; };
+      const hoverOwner = parent(this.hover), selectedOwner = parent(this.selected);
+      const hasFocus = vis.has(this.hover) || vis.has(this.selected) || vis.has(this.inspected);
       for (const link of model.takeClosed()) this.afterglow.push({ link, until: now + GLOW_MS });
       this.afterglow = this.afterglow.filter(g => g.until > now);
       let links = 0; this.drawnLinks = []; this.drawnArcs = [];
@@ -1965,6 +2068,10 @@
         const color = pal.cls[link.kind === 'touch' ? 'resource' : link.kind];
         const dash = faded ? [2, 6] : link.kind === 'touch' ? (link.op === 'read' ? [5, 4] : link.op === 'search' ? [1, 4] : link.op === 'unknown' ? [7, 3, 1, 3] : NO_DASH) : NO_DASH;
         const width = faded ? 1 : link.kind === 'touch' ? 1.5 : 1.9, ls = (a.c.scale + b.c.scale) / 2;
+        const direct = focused(a.n.id) || focused(b.n.id);
+        const related = link.session && (link.session === hoverOwner || link.session === selectedOwner);
+        const strength = direct ? .96 : related ? .6 : hasFocus ? .09 : .21 + .28 * clamp(ls - .8, 0, 1);
+        const alpha = faded ? strength * .55 : strength;
         const pulse = faded ? undefined : this.pulses.get(link.id), moving = pulse !== undefined && now - pulse < GLOW_MS;
         const route = S ? S.routeFor(link, a.rec, b.rec) : null;
         if (!faded) { links++; busy.add(a.n.id); busy.add(b.n.id); this.drawnLinks.push(link.id); }
@@ -1980,7 +2087,7 @@
           ctx.beginPath(); for (let i = 1; i <= steps; i++) seg(pts[i - 1], pts[i]);
           const half = Math.ceil(steps / 2);
           if (pts[half - 1] && pts[half]) mid = { x: (pts[half - 1].x + pts[half].x) / 2, y: (pts[half - 1].y + pts[half].y) / 2 };
-          stroke(color, faded ? .55 : .95, zoomLineWidth(width, ls, ratio, faded ? .85 : 1.1), dash);
+          stroke(color, alpha, zoomLineWidth(width, ls, ratio, faded ? .85 : 1.1), dash);
           end = pts[steps]; before = pts[steps - 1];
           if (moving) along = ms => P(curved ? arch(from, to, ms / GLOW_MS, lift) : from.map((v, i) => v + (to[i] - v) * ms / GLOW_MS));
         } else {
@@ -1988,7 +2095,7 @@
           if (!pointsInView(on, w, h)) { if (!faded) this.pulses.delete(link.id); return; }
           ctx.beginPath(); for (let i = 1; i < cnt; i++) seg(on[i - 1], on[i]);
           if (on[half - 1] && on[half]) mid = { x: (on[half - 1].x + on[half].x) / 2, y: (on[half - 1].y + on[half].y) / 2 };
-          stroke(color, faded ? .55 : .95, zoomLineWidth(width * route.weight, ls, ratio, faded ? .85 : Math.min(2, route.weight)), dash);
+          stroke(color, alpha, zoomLineWidth(width * route.weight, ls, ratio, faded ? .85 : Math.min(2, route.weight)), dash);
           end = on[cnt - 1]; before = on[cnt - 2];
           if (moving) {
             const far = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
@@ -2007,12 +2114,12 @@
         if (!faded && link.kind === 'touch' && link.op === 'write' && end && before) {
           const ang = Math.atan2(end.y - before.y, end.x - before.x), back = Math.min(14, Math.hypot(end.x - before.x, end.y - before.y) * .4);
           const head = clamp(2.5 + ls * 6, 3.5, 7), tip = { x: end.x - Math.cos(ang) * back, y: end.y - Math.sin(ang) * back };
-          ctx.setLineDash(NO_DASH); ctx.fillStyle = color; ctx.globalAlpha = 1; ctx.beginPath();
+          ctx.setLineDash(NO_DASH); ctx.fillStyle = color; ctx.globalAlpha = alpha; ctx.beginPath();
           ctx.moveTo(tip.x, tip.y); ctx.lineTo(tip.x - Math.cos(ang - .5) * head, tip.y - Math.sin(ang - .5) * head); ctx.lineTo(tip.x - Math.cos(ang + .5) * head, tip.y - Math.sin(ang + .5) * head); ctx.closePath(); ctx.fill();
         }
         if (mid && faded && link.ok === false) drawBadge(ctx, 'cross', mid.x, mid.y, 4, pal.state.failed, pal.bg);
         if (mid && !faded && link.unclear) drawBadge(ctx, 'diamond', mid.x, mid.y, 4, pal.state.unclear, pal.bg);
-        if (!faded && along) { const d = { at: along, pulse, color }; if (this.dots) this.dots.push(d); else this.paintDot(ctx, d, now); }
+        if (!faded && along) { const d = { at: along, pulse, color, alpha: Math.min(1, alpha * 2) }; if (this.dots) this.dots.push(d); else this.paintDot(ctx, d, now); }
       };
       for (const [key, arc] of model.arcs) {
         const a = vis.get(model.visibleId(arc.a)), b = vis.get(model.visibleId(arc.b));
@@ -2056,6 +2163,9 @@
         const cm = (n.cls === 'agent' || n.cls === 'mcp' || n.cls === 'tool') ? Math.max(CULL_MARGIN, (item.mesh.plinthRadius || 32) * item.k * s + 16) : CULL_MARGIN;
         if (!itemInView(item, w, h, cm)) continue;
         const chosen = n.id === this.selected, hovered = n.id === this.hover, inspected = n.id === this.inspected, lit = !!S && S.lit.has(n.id);
+        const detail = clamp((s - .85) / .65, 0, 1);
+        const quiet = n.cls !== 'agent' && !focused(n.id) && !lit && n.status !== 'failed' && n.status !== 'needs';
+        const edgeAlpha = quiet && !pal.outline ? .56 + .44 * detail : 1;
         if (n.cls === 'mcp') drawMcpPlinth(ctx, P, item, this.camera, middle, stroke, v.color, n.open > 0 || chosen || hovered || inspected, look.lineWidth, ratio);
         else if (n.cls === 'tool' && s > .24) drawToolBrackets(ctx, P, item, this.camera, middle, stroke, v.color, n.open > 0 || chosen || hovered || inspected, look.lineWidth, ratio);
         if (v.elevate > 0 && item.foot) { const a = P(item.foot), b = P(item.base); if (a && b) { ctx.beginPath(); seg(a, b); stroke(v.folderColor || v.color, .62, zoomLineWidth(1.1, s, ratio, .9), NO_DASH); } }
@@ -2067,19 +2177,30 @@
           if (comp) { ctx.globalAlpha = comp.alpha; ctx.fillStyle = comp.color; ctx.fill(); }
           else { if (pal.solid) { ctx.globalAlpha = pal.solid; ctx.fillStyle = pal.bg; ctx.fill(); } if (opacity) { ctx.globalAlpha = opacity; ctx.fillStyle = v.color; ctx.fill(); } }
         }
+        const solid = item.mesh.facets;
+        if (solid) paintFacets(ctx, item.mesh, item.pts, v.color, 1 - .75 * detail, pal);
         if (chosen || hovered) {
-          if (item.mesh.faces || (!pal.solid && !opacity)) trace(ctx, [item.hull]);
+          if (solid) {
+            const radius = Math.max(...item.hull.map(q => Math.hypot(q.x - item.c.x, q.y - item.c.y)));
+            ctx.beginPath(); ctx.arc(item.c.x, item.c.y, radius + 5, 0, TAU);
+          } else if (item.mesh.faces || (!pal.solid && !opacity)) trace(ctx, [item.hull]);
           const hd = clamp(3 * s, 1.5, 3);
           stroke(pal.ink, chosen ? 1 : .6, chosen ? zoomLineWidth(2.4, s, ratio, 1.8) : zoomLineWidth(1.4, s, ratio, 1.1), chosen ? NO_DASH : [hd, hd]);
         }
         const boxPx = Math.max(item.maxX - item.minX, item.maxY - item.minY);
-        const simple = !chosen && !hovered && !inspected && !item.mesh.faces && ((n.file && boxPx * ratio < 10) || (item.mesh.lines.length >= 24 && boxPx * ratio < 11));
-        if (simple) { if (!pal.solid && !opacity) trace(ctx, [item.hull]); }
+        const simple = quiet && !item.mesh.faces && ((n.cls === 'subagent' && boxPx < 25) || (n.file && boxPx * ratio < 10) || (item.mesh.lines.length >= 24 && boxPx * ratio < 11));
+        if (solid || simple) trace(ctx, [item.hull]);
         else { ctx.beginPath(); for (const [a, b] of item.mesh.lines) seg(item.pts[a], item.pts[b]); }
         const du = clamp(4 * s, 1.8, 4), dash = v.outline === 'dashed' ? [du, du] : NO_DASH, edge = pal.outline || v.color, fe = chosen || lit || inspected;
         const ew = zoomLineWidth(look.lineWidth * (fe ? 1.5 : 1), s, ratio, fe ? 1.35 : 1), gl = look.glow ? glowStroke(ew, s) : null;
         if (gl) stroke(v.color, gl.alpha, gl.width, dash);
-        stroke(edge, 1, ew, dash);
+        stroke(edge, edgeAlpha, ew, dash);
+        if (solid && detail > 0) {
+          ctx.beginPath();
+          for (const [a, b] of item.mesh.lines) seg(item.pts[a], item.pts[b]);
+          if (gl) stroke(v.color, gl.alpha * detail, gl.width, dash);
+          stroke(edge, detail, ew, dash);
+        }
         if (n.cls === 'resource' && v.folderColor && s > .24) {
           const barY = item.maxY + clamp(2.5 * s, .8, 1.6);
           ctx.beginPath(); ctx.moveTo(item.minX + 1, barY); ctx.lineTo(item.maxX - 1, barY);
@@ -2115,43 +2236,77 @@
         }
       }
 
-      const cap = f.reference < .45 ? 18 : f.reference < 1 ? 34 : 64, wanted = [];
+      const cap = f.reference < .45 ? 18 : f.reference < 1 ? 34 : 64, wanted = [], obstacles = [];
+      const counts = new Map(), tasks = new Map(), agents = [];
       for (const item of vis.values()) {
-        if (!itemInView(item, w, h)) continue;
+        if (!itemInView(item, w, h, 0)) continue;
         const n = item.n, s = item.c.scale, rank = M.STATES[n.status].rank;
+        if (n.cls === 'agent') agents.push(item);
+        if (n.cls === 'agent' || rank < 2 || focused(n.id)) {
+          const mark = item.v.badge ? badgeDiscRadius(item.v.badge, badgeSize(s)) * (1 + BADGE_OUT) : 0;
+          obstacles.push({ x: item.minX - 3, y: item.minY - mark - 2, w: item.maxX - item.minX + mark + 6, h: item.maxY - item.minY + mark + 5 });
+        }
         const prio = n.id === this.selected ? 0 : n.id === this.hover ? 1 : n.cls === 'agent' ? 2 + rank / 10 : s < ZOOMED.names ? -1
           : n.cls === 'stack' ? 3 : (n.status === 'needs' || n.status === 'failed') ? 4 : busy.has(n.id) ? 5 : n.drawer ? 5.5
           : n.cls === 'mcp' ? 6 : f.near(n) ? 6.5 : 7 + rank / 10;
-        if (prio >= 0) wanted.push({ item, priority: prio });
+        if (prio < 0) continue;
+        const name = n.cls === 'agent' ? modelName(n.model) : '';
+        const modelKey = name.toLowerCase(), shortTitle = name ? this.titleOf(n, TITLE_RESTING) : '';
+        const taskKey = modelKey + '\n' + shortTitle;
+        if (name) {
+          counts.set(modelKey, (counts.get(modelKey) || 0) + 1);
+          tasks.set(taskKey, (tasks.get(taskKey) || 0) + 1);
+        }
+        wanted.push({ item, priority: prio, name, modelKey, shortTitle, taskKey });
       }
       wanted.sort((a, b) => a.priority - b.priority || a.item.c.depth - b.item.c.depth || (a.item.n.id < b.item.n.id ? -1 : 1));
+      const column = captionColumn(agents, this.tileLabels, w);
       this.labels = [];
       let resting = 0, skipped = 0;
       ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-      for (const { item, priority } of wanted) {
-        const n = item.n, focus = priority < 2, s = item.c.scale, pointed = n.id === this.hover;
+      for (const { item, priority, name, modelKey, shortTitle, taskKey } of wanted) {
+        const n = item.n, focus = priority < 2, s = item.c.scale, pointed = n.id === this.hover, agent = n.cls === 'agent';
         if (!focus && resting >= cap) { skipped++; continue; }
-        const lines = [{ text: this.captionOf(n, focus), font: (focus ? 'bold ' : '') + px(focus ? 11 : 10) + look.font, color: focus ? pal.ink : captionColor(pal, item.v.color) }];
-        const title = n.cls !== 'agent' || !this.headerOf(n) ? '' : pointed ? this.titleOf(n) : s >= ZOOMED.title ? this.titleOf(n, TITLE_RESTING) : '';
-        if (title) lines.push({ text: title, font: px(10) + look.font, color: pointed ? pal.ink : pal.caption, title: true });
-        if (n.cls !== 'stack' && (pointed || s >= (n.cls === 'agent' ? ZOOMED.detail : ZOOMED.nameDetail))) lines.push({ text: look.caption(this.detailOf(n)), font: px(9) + look.font, color: pal.muted });
+        const mainFont = look.providerShapes ? '"Segoe UI", system-ui, sans-serif' : look.font;
+        const nameSize = Math.max(17, 12 * k), bodySize = Math.max(12, 10 * k);
+        const lines = [{ text: this.captionOf(n, focus, name), font: agent ? 'bold ' + nameSize + 'px ' + mainFont : (focus ? 'bold ' : '') + px(focus ? 11 : 10) + look.font,
+          color: focus ? pal.ink : captionColor(pal, item.v.color), height: agent ? nameSize + 4 : 12 * k }];
+        const repeated = modelKey && counts.get(modelKey) > 1;
+        const effort = agent && typeof n.effort === 'string' ? n.effort.trim() : '';
+        if (effort) lines.push({ text: effort.toUpperCase(), font: 'bold ' + bodySize + 'px ' + look.font, color: pal.muted });
+        if (modelKey && (focus || repeated || s >= ZOOMED.title)) {
+          const task = focus ? this.titleOf(n) : shortTitle;
+          const title = tasks.get(taskKey) > 1 ? '#' + (n.col + 1) + '  ' + (task || n.space || 'Session') : task || (repeated ? 'Session ' + (n.col + 1) : '');
+          if (title) lines.push({ text: title, font: bodySize + 'px ' + mainFont, color: focus ? pal.ink : pal.caption, title: true });
+        }
+        if (n.cls !== 'stack' && (pointed || s >= (agent ? ZOOMED.detail : ZOOMED.nameDetail))) lines.push({ text: look.caption(this.detailOf(n)), font: px(9) + look.font, color: pal.muted });
         const doing = pointed ? this.doingOf(n) : '';
         if (doing) lines.push({ text: look.caption(doing), font: px(9) + look.font, color: pal.muted });
-        const bw = Math.max(...lines.map(l => { ctx.font = l.font; return ctx.measureText(l.text).width; })) + 8, bh = lines.length * 12 * k + 3;
-        const marks = n.cls === 'resource' ? 9 : 3, mark = item.v.badge ? badgeDiscRadius(item.v.badge, badgeSize(s)) * (1 + BADGE_OUT) : 0;
-        const at = (x, y) => ({ x, y, w: bw, h: bh, id: n.id });
-        const below = at(item.c.x - bw / 2, item.maxY + marks), above = at(item.c.x - bw / 2, item.minY - bh - (mark ? mark + 2 : 4));
-        const right = at(item.maxX + (mark ? mark + 3 : 5), item.c.y - bh / 2), left = at(item.minX - bw - 5, item.c.y - bh / 2);
-        const third = f.third(item), tries = third === 0 ? [left, below, above, right] : third === 2 ? [right, below, above, left] : [below, above, right, left];
-        const blocked = b => b.x < 0 || b.x + b.w > w || b.y < 0 || b.y + b.h > h || placed.some(o => overlap(o, b));
-        let box = tries.find(b => !blocked(b));
-        if (!box && n.cls === 'agent') { const row2 = at(below.x, below.y + bh + 3); if (!blocked(row2)) box = row2; }
-        if (!box) { if (!focus || placed.some(o => o.id && overlap(o, below))) { skipped++; continue; } box = below; }
-        box.lines = lines.map(l => l.text); box.title = title; placed.push(box); this.labels.push(box);
+        let bw = 0, bh = 3;
+        for (const line of lines) {
+          ctx.font = line.font;
+          const room = Math.min(w - 12, agent && !focus ? 210 : 480);
+          let width = ctx.measureText(line.text).width;
+          if (width > room) { line.text = fitText(ctx, line.text, room); width = ctx.measureText(line.text).width; }
+          bw = Math.max(bw, width + 8);
+          bh += line.height || (agent ? bodySize + 3 : 12 * k);
+          line.y = bh - (agent ? 5 : 3 + k);
+        }
+        const box = placeCaption(item, bw, bh, f.third(item), w, h, placed, obstacles, focus, column);
+        if (!box) { skipped++; continue; }
+        box.lines = lines.map(l => l.text); box.title = lines.find(l => l.title)?.text || ''; placed.push(box); this.labels.push(box);
         if (!focus) resting++;
+        const side = agent && box.side;
+        if (side) {
+          ctx.beginPath();
+          ctx.moveTo(side > 0 ? item.maxX + 8 : item.minX - 8, item.c.y);
+          ctx.lineTo(side > 0 ? box.x : box.x + bw, box.y + bh / 2);
+          stroke(focus ? pal.ink : pal.caption, focus ? .95 : .6, 1);
+        }
+        ctx.textAlign = !side ? 'center' : side > 0 ? 'left' : 'right';
         if (pal.captionBack > 0) { ctx.globalAlpha = pal.captionBack; ctx.fillStyle = pal.bg; ctx.fillRect(box.x, box.y, box.w, box.h); }
-        lines.forEach((l, i) => {
-          const x = box.x + bw / 2, y = box.y + (11 + i * 12) * k; ctx.font = l.font;
+        lines.forEach(l => {
+          const x = box.x + (!side ? bw / 2 : side > 0 ? 4 : bw - 4), y = box.y + l.y; ctx.font = l.font;
           if (pal.captionHalo > 0) { ctx.globalAlpha = pal.captionHalo; ctx.strokeStyle = pal.bg; ctx.lineWidth = 3; ctx.setLineDash(NO_DASH); ctx.strokeText(l.text, x, y); }
           ctx.globalAlpha = 1; ctx.fillStyle = l.color; ctx.fillText(l.text, x, y);
         });
@@ -2268,7 +2423,7 @@
     GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, CONTEXT_WARN, CONTEXT_URGENT,
     rgbOf, luminance, contrast, captionColor, nodeFill, badgeSize, badgeDiscRadius, BADGE_OUT, dotSprites,
     ICON, iconCamera, plinthRadiusOf, contextGauge, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA,
-    PROVIDERS, TOOL_KINDS, FILE_TYPES, FILE_ACTIVITY, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf,
+    PROVIDERS, agentMesh, TOOL_KINDS, FILE_TYPES, FILE_ACTIVITY, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf,
     TITLE_SHOWN, TITLE_RESTING, ZOOMED, modelName, hairlineWidth, zoomLineWidth, glowStroke
   };
   if (inNode) module.exports = api; else root.MonitorEngine = api;

@@ -901,6 +901,78 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(h.errors, []);
   });
 
+  it('model overview keeps a dense scene selectable by pointer and keyboard', T, async () => {
+    await h.open({ width: 1800, height: 960 });
+    await h.deliver(S.snapshotRecords('all', M.create()));
+    await sleep(150);
+    assert.equal(await h.eval(text('#empty')), 'No live agent session.');
+    assert.deepEqual(await h.eval('Monitor3D.view.labels'), []);
+
+    const m = M.create(), titles = ['Build the waterfront', 'Plot the bike route', 'Check trail access', 'Export the map'];
+    const start = Date.now() - 120000;
+    let seq = 0;
+    for (const [i, title] of titles.entries()) {
+      const agent = i ? 'codex' : 'claude', session = 'map-' + i;
+      const add = e => m.apply({ v: 1, agent, session, ws: 'map', grade: 'exact', src: 'hook:test', t: start + ++seq * 500, ...e });
+      add({ ev: 'session.start', title, space: 'Atlas', model: i ? 'gpt-6.3-astra' : 'claude-fable-5-2', effort: i % 2 ? 'persistent' : 'xhigh' });
+      add({ ev: 'turn.start', turn: 'map' });
+      add({ ev: 'tool.start', call: 'read', tool: 'Read', class: 'read' });
+      for (let j = 0; j < 6; j++) add({ ev: 'resource.touch', call: 'read', kind: 'file', path: 'tiles/part-' + j + '.js', op: 'read' });
+      if (i) continue;
+      for (let j = 0; j < 54; j++) {
+        const sub = 'worker-' + j;
+        add({ ev: 'subagent.start', sub, type: 'Explore' });
+        if (j % 5) add({ ev: 'subagent.stop', sub });
+        else add({ ev: 'tool.start', call: sub, by: sub, tool: 'Search', class: 'search' });
+      }
+      add({ ev: 'mcp.start', call: 'notes', server: 'atlas', tool: 'lookup' });
+    }
+    await h.deliver(S.snapshotRecords('all', m, seq));
+    await sleep(250);
+    // View the session columns end-on, with subagents spanning the viewport.
+    await h.eval(`(() => {
+      const v = Monitor3D.view, ctx = v.ctx, stroke = ctx.stroke;
+      window.callAlphas = [];
+      ctx.stroke = function () {
+        if (this.strokeStyle === v.look.palette.cls.tool) callAlphas.push(this.globalAlpha);
+        return stroke.call(this);
+      };
+      v.setMotion(false); v.camera.yaw = 1.53; v.camera.pitch = .68; v.frame();
+    })()`);
+    await sleep(150);
+    const labels = await h.eval('Monitor3D.view.labels');
+    const base = await h.eval('Math.max(...callAlphas)');
+    const target = await h.eval(findNode("n => n.cls === 'agent' && n.kind === 'claude'"));
+    assert.ok(target);
+    await h.click(target.x, target.y);
+    const away = await h.eval(EMPTY_POINT);
+    await h.mouse('mouseMoved', away.x, away.y);
+    await sleep(200);
+    if (process.env.WYARDEN_PAGE_SHOTS) await h.screenshot(path.join(process.env.WYARDEN_PAGE_SHOTS, 'model-overview.png'));
+    assert.equal(await h.eval(visible('#empty')), false);
+    assert.equal(await h.eval('Monitor3D.state.selected'), target.id);
+    assert.equal(await h.eval('Monitor3D.view.stats.links'), m.links.size);
+    assert.ok(await h.eval('Math.max(...callAlphas)') > base, 'focused calls brighten');
+    assert.equal(await h.eval(overlapping), 0);
+    assert.equal(labels.filter(l => l.lines[0] === 'GPT 6.3 Astra').length, 3);
+    assert.equal(new Set(labels.map(l => l.x)).size, 1, 'the end-on view keeps all four names aligned beyond the floor titles');
+    for (const title of titles.slice(1)) assert.ok(labels.some(l => l.title === title), title);
+    assert.deepEqual(await h.eval('Monitor3D.view.labels.find(l => l.id === Monitor3D.state.selected).lines.slice(0, 3)'), ['Fable 5.2', 'XHIGH', titles[0]]);
+    await h.key('f', 'KeyF', 70, 2);
+    await h.cdp.send('Input.insertText', { text: 'astra xhigh' });
+    await h.key('Enter', 'Enter', 13);
+    assert.equal(await h.eval('Monitor3D.state.selected'), 'a:codex:map-2');
+    assert.match(await h.eval(text('#live')), /GPT 6\.3 Astra · xhigh/);
+    await h.key('Enter', 'Enter', 13);
+    assert.equal(await h.eval('Monitor3D.view.isolated'), 2);
+    await h.key('Escape', 'Escape', 27);
+    assert.equal(await h.eval('Monitor3D.view.isolated'), null);
+    await h.key('Escape', 'Escape', 27);
+    assert.equal(await h.eval('Monitor3D.state.selected'), '');
+    assert.deepEqual(h.errors, []);
+    measured.modelOverview = { nodes: m.nodes.size, callsAndTouches: m.links.size, sessions: m.sessions.size };
+  });
+
   it('19. a caption has no plate behind it: the only filled rectangle bigger than a write mark is the whole scene\'s background', T, async () => {
     await h.open();
     await h.deliver(S.scene({ agents: 4 }).message);
@@ -920,7 +992,7 @@ describe('the live page in a headless browser', () => {
     measured.captionRects = { background: 1, writeMarks: rects.length - 1 };
   });
 
-  it('20. an agent\'s tab title shows directly under its name only while the real pointer is on it', T, async () => {
+  it('20. repeated models show task titles at rest and pointing reveals a unique model’s task', T, async () => {
     await h.open();
     await h.deliver(S.scene({ agents: 4 }).message);
     await sleep(700);
@@ -928,9 +1000,10 @@ describe('the live page in a headless browser', () => {
     await h.eval(CLEAR + '; Monitor3D.view.redraw.request("input")');
     await sleep(250);
     let texts = (await h.eval('window.__drawn.texts')).map(t => t.text);
-    for (const title of S.TITLES) assert.ok(!texts.some(t => t.startsWith(title.slice(0, 12))), 'at rest no title is drawn: ' + title);
+    assert.ok(texts.includes(S.TITLES[0]), 'the repeated model has a task label');
+    assert.ok(!texts.includes(S.TITLES[1]), 'the unique model has no task label at this distance');
 
-    const agent = await h.eval(findNode("n => n.cls === 'agent' && !!n.title"));
+    const agent = await h.eval(findNode("n => n.cls === 'agent' && n.kind === 'codex' && !!n.title"));
     assert.ok(agent, 'an agent with a title to point at');
     const title = await h.eval(`Monitor3D.model.nodes.get(${JSON.stringify(agent.id)}).title`);
     let a = await h.counters();
@@ -944,8 +1017,7 @@ describe('the live page in a headless browser', () => {
     const box = await h.eval(`Monitor3D.view.labels.find(l => l.id === ${JSON.stringify(agent.id)})`);
     assert.equal(box.title, title);
     const t = shown[shown.length - 1];
-    // Positions are sums of fractions of a pixel, so "the same x, 12 px lower" is compared within a hundredth of a pixel.
-    assert.ok(drawn.some(n => n.text === box.lines[0] && Math.abs(n.x - t.x) < .01 && Math.abs(n.y - (t.y - 12)) < .01), 'directly under the agent\'s name, ' + box.lines[0]);
+    assert.ok(drawn.some(n => n.text === box.lines[0] && Math.abs(n.x - t.x) < .01 && n.y < t.y), 'task sits under the model and effort');
     assert.ok(b[0] - a[0] >= 1 && b[0] - a[0] <= 2, 'frames for pointing at it: ' + (b[0] - a[0]));
     assert.equal(await h.eval(overlapping), 0, 'the title clears the other captions');
 
@@ -975,9 +1047,9 @@ describe('the live page in a headless browser', () => {
     await h.eval(CLEAR + '; Monitor3D.view.redraw.request("input")');
     await sleep(250);
     const texts = (await h.eval('window.__drawn.texts')).map(t => t.text);
-    const agents = await h.eval(`Monitor3D.view.labels.filter(l => Monitor3D.model.nodes.get(l.id).cls === 'agent').map(l => [Monitor3D.model.nodes.get(l.id).kind, l.lines[0]])`);
+    const agents = await h.eval(`Monitor3D.view.labels.filter(l => Monitor3D.model.nodes.get(l.id).cls === 'agent').map(l => [Monitor3D.model.nodes.get(l.id).kind, l.lines.slice(0, 2)])`);
     assert.ok(agents.length >= 2, 'agent captions: ' + agents.length);
-    for (const [kind, name] of agents) assert.equal(name, { claude: 'OPUS 5.5 · XHIGH', codex: 'GPT 6.2 ASTRA · MAX' }[kind], kind);
+    for (const [kind, lines] of agents) assert.deepEqual(lines, { claude: ['Opus 5.5', 'XHIGH'], codex: ['GPT 6.2 Astra', 'MAX'] }[kind], kind);
     assert.ok(!texts.some(t => /^(CLAUDE|CODEX)$/i.test(t)), 'no provider is named in the scene: ' + texts.join(' | '));
     for (const code of S.FOLDERS) assert.ok(!texts.some(t => t.toLowerCase().includes(code)), 'the folder code ' + code + ' is not drawn');
     // The two providers' colours, as the look gives them, are on the canvas around each agent.

@@ -1,5 +1,5 @@
 // What the scene draws, checked in Node with a canvas that only writes down what it is asked to draw: the two solids,
-// colour by provider, captions with no plate behind them, the tab's title under an agent only while it is pointed at,
+// colour by provider, captions without plates, task titles for repeated models and focused agents,
 // and the workspace's name on the tile an agent stands on. Every name here is invented.
 'use strict';
 const test = require('node:test');
@@ -120,8 +120,15 @@ test('the two solids: an icosahedron has 12 corners and 30 edges, a dodecahedron
   }
 });
 
-test('in both looks an agent is an icosahedron and a subagent a dodecahedron, and the other classes kept their shapes', () => {
+test('in both themes providers have distinct solids, with the original generic agent and subagent icons', () => {
   for (const look of Object.values(LOOKS)) {
+    const { view } = scene(M.create(), look);
+    const solids = M.AGENT_KINDS.map(kind => view.meshFor(view.visual({ cls: 'agent', kind }).mesh));
+    assert.equal(new Set(solids.map(m => JSON.stringify(m.vertices))).size, M.AGENT_KINDS.length);
+    for (const m of solids) {
+      assert.equal(m.vertices.length - m.lines.length + m.facets.length, 2, 'a closed convex solid');
+      assert.ok(m.height > look.mesh('agent').vertices.reduce((h, v) => Math.max(h, v[1]), 0) || m.plinthRadius > 28);
+    }
     assert.equal(look.mesh('agent').vertices.length, 12, look.id);
     assert.equal(look.mesh('agent').lines.length, 30, look.id);
     assert.equal(look.mesh('subagent').vertices.length, 20, look.id);
@@ -225,19 +232,23 @@ test('an agent is named by its model and effort, never its provider; zoomed in, 
   const { view, drawn, frame, filled } = scene(model);
   const zoom = by => { view.camera.distance = start / by; frame(); }, start = view.camera.distance;
   zoom(.5);
-  assert.deepEqual(view.labels.map(b => b.lines), [['OPUS 5.5 · XHIGH']], 'zoomed out: the session\'s header alone, no tool, file or state');
+  assert.deepEqual(view.labels.map(b => b.lines), [['Opus 5.5', 'XHIGH']], 'zoomed out: model and effort on separate lines');
+  const farFont = drawn.texts.find(t => t.text === 'Opus 5.5').font;
+  assert.match(farFont, /^bold 17px /);
   assert.ok(!filled().some(t => /CLAUDE|C0FFEE/i.test(t)), 'neither its provider nor its folder\'s code is in the scene');
   zoom(1.2);
-  const texts = drawn.texts.filter(t => t.how === 'fill'), name = texts.find(t => t.text === 'OPUS 5.5 · XHIGH'), title = texts.find(t => t.text === 'Fix the checkout total and th…');
+  const texts = drawn.texts.filter(t => t.how === 'fill'), name = texts.find(t => t.text === 'Opus 5.5'), title = texts.find(t => t.text === 'Fix the checkout total and th…');
+  const effort = texts.find(t => t.text === 'XHIGH');
+  assert.equal(name.font, farFont, 'the model stays the same size on screen');
   assert.ok(title, 'zoomed in: the first ' + E.TITLE_RESTING + ' characters of the title, as written: ' + texts.map(t => t.text).join(' | '));
   assert.equal(title.text.length, E.TITLE_RESTING);
   assert.equal(title.x, name.x);
-  assert.equal(title.y, name.y + 12, 'directly under its model');
+  assert.ok(name.y < effort.y && effort.y < title.y, 'model, effort, then task');
   view.hover = id; frame();
   const whole = drawn.texts.find(t => t.how === 'fill' && t.text === 'Fix the checkout total and the tax line');
   assert.ok(whole, 'pointed at: more of the title');
   const state = drawn.texts.find(t => t.how === 'fill' && /^WORKING/.test(t.text));
-  assert.equal(state.y, whole.y + 12, 'and its state under the title');
+  assert.ok(state.y > whole.y, 'and its state under the title');
   assert.equal(view.labels.find(b => b.id === id).title, 'Fix the checkout total and the tax line');
   // Before its model is known, the title is its header; with neither, it is a session.
   const plain = M.create();
@@ -1087,18 +1098,20 @@ test('visual acuity: lines thin cleanly with zoom and high-DPI ratio, glow fades
   session(model, 'acuity-0001', { model: 'claude-opus-5-5', title: 'Acuity check' });
   const sc = strokeScene(model, LOOKS.nexus);
   const agentColor = LOOKS.nexus.palette.provider.claude;
-  const agentEdges = () => sc.strokes.filter(s => s.color === agentColor && s.alpha === 1 && s.lines >= 12);
-  const agentGlows = () => sc.strokes.filter(s => s.color === agentColor && s.alpha > 0 && s.alpha < .2 && s.lines >= 12);
+  const agentEdges = () => sc.strokes.filter(s => s.color === agentColor && s.alpha === 1 && s.lines >= 3);
+  const agentGlows = () => sc.strokes.filter(s => s.color === agentColor && s.alpha > 0 && s.alpha < .2 && s.lines >= 3);
 
   sc.view.setSize(1280, 720, 2);
   sc.view.camera.distance = 650;
   sc.frame();
   const nearW = agentEdges()[0].width;
+  assert.ok(sc.strokes.some(s => s.color === agentColor && s.lines === 12), 'zooming in reveals the octahedron wireframe');
   assert.ok(agentGlows().length >= 1, 'zoomed-in NEXUS agent keeps its edge glow');
 
   sc.view.camera.distance = 3600;
   sc.frame();
   const farW2x = agentEdges()[0].width;
+  assert.ok(agentEdges().every(s => s.lines < 12), 'the distant solid has no back edges');
   assert.ok(farW2x < nearW * 0.6, 'zoomed-out agent edges thin sharply (' + farW2x + ' vs ' + nearW + ')');
   assert.equal(agentGlows().length, 0, 'zoomed-out NEXUS drops glow halos so colors do not bleed');
 
