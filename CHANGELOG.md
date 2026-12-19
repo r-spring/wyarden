@@ -1,5 +1,12 @@
 # Wyarden changelog
 
+## 1.3.0
+
+- **Read model names from across the room.** Model names stay large when you zoom out, with the effort level underneath. Short task titles help distinguish sessions running the same model. In NEXUS and Board, each provider has a distinct solid shape.
+- **Follow one session in a busy scene.** Hover over or select an agent to highlight its calls while unrelated lines fade. An open ring marks work in progress and a filled dot marks completed work. Search by model and effort together with **Ctrl+F** or **/**.
+- **Return to an open workspace.** Double-click its name or press **Alt+Enter** to bring its editor window forward. A single click still filters the scene. Green hourglasses and workspace counts show which parent agents are idle.
+- **Live updates and reliability.** Wyarden batches scene updates, reuses transcript and diff elements, and tracks Gemini subagents through completion. The extension verifies the local hub before sending workspace data. Both stores receive the same build verified by the release workflow.
+
 ## 1.2.1
 
 - **No more false "Needs you" for Codex auto-review and stuck waits.** Codex fires its `PermissionRequest` hook before its automatic Guardian reviewer (`approvals_reviewer: "auto_review"` / `"guardian_subagent"`) evaluates the call; Wyarden now reads the session rollout's active `approvals_reviewer` (and skips `dontAsk` / `bypassPermissions` modes) so auto-reviewed approvals never move a working Codex session into **Needs you**. For human-reviewed approvals, Codex waits now tie to the open `PreToolUse` call ID so `PostToolUse` clears them even when `tool_input` differs, `review_only` `PreToolUse` hooks no longer open orphan calls, and follow-up turns without `UserPromptSubmit` close cleanly on `Stop`.
