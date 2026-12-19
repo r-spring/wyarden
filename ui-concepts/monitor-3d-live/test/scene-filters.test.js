@@ -158,6 +158,7 @@ describe('scene filters UI (DOM stub)', () => {
         dispatch(t, e = {}) { e.target = e.target || node; for (const fn of listeners.get(t) || []) fn(e); },
         append(...kids) { for (const k of kids) { const c = typeof k === 'string' ? makeNode('#text', '', k) : k; c.parentElement = c.parentNode = node; node.children.push(c); } },
         appendChild(k) { node.append(k); return k; },
+        prepend(...kids) { node.replaceChildren(...kids, ...node.children); },
         insertBefore(k, ref) { k.parentElement = k.parentNode = node; const i = node.children.indexOf(ref); if (i >= 0) node.children.splice(i, 0, k); else node.children.push(k); },
         replaceChildren(...kids) { node.children = []; node.append(...kids); },
         remove() { if (node.parentElement) { const i = node.parentElement.children.indexOf(node); if (i >= 0) node.parentElement.children.splice(i, 1); node.parentElement = node.parentNode = null; } },
@@ -167,7 +168,7 @@ describe('scene filters UI (DOM stub)', () => {
           if (sel === 'button[data-filter-provider]') return node.tagName === 'BUTTON' && 'filterProvider' in node.dataset;
           if (sel === 'button[data-filter-provider]:not([data-filter-provider="all"])') return node.tagName === 'BUTTON' && 'filterProvider' in node.dataset && node.dataset.filterProvider !== 'all';
           if (sel === 'button[data-filter-subagents]') return node.tagName === 'BUTTON' && 'filterSubagents' in node.dataset;
-          if (sel === '.chip') return node.classList.contains('chip');
+          if (sel === '.chip' || sel === '.chip-idle') return node.classList.contains(sel.slice(1));
           return false;
         },
         closest(sel) { let c = node; while (c) { if (c.matches(sel)) return c; c = c.parentElement; } return null; },
@@ -227,6 +228,8 @@ describe('scene filters UI (DOM stub)', () => {
     toggle.dispatch('click');
     const panel = body.children.find(c => c.id === 'filter-panel');
     assert.equal(panel.hidden, false);
+    assert.deepEqual(panel.querySelectorAll('.chip-idle').map(b => b.parentElement.dataset.selectSession).sort(),
+      ['antigravity:looks-antigravity-04', 'gemini:looks-gemini-05']);
     const activeBtn = panel.querySelectorAll('button[data-filter-status]').find(b => b.dataset.filterStatus === 'active');
     activeBtn.parentElement.dispatch('click', { target: activeBtn });
     assert.deepEqual(JSON.parse(JSON.stringify(filterCalls)), [{ status: 'active' }]);

@@ -405,8 +405,8 @@ test('After session.end: a drop (ended) 20 s later, and the session is forgotten
 
 test('A model refuses an event: counted as rejected and sent nowhere; a bad payload too', () => {
   const Boom = {
-    create() { const m = M.create(); const apply = m.apply.bind(m); m.apply = e => { if (e.tool === 'Boom') throw new Error('refused'); apply(e); }; return m; },
-    validate: M.validate, AGENT_KINDS: M.AGENT_KINDS
+    ...M,
+    create() { const m = M.create(); const apply = m.apply.bind(m); m.apply = e => { if (e.tool === 'Boom') throw new Error('refused'); apply(e); }; return m; }
   };
   const h = harness({ options: { Model: Boom } });
   h.win('A', [P], 'all');
