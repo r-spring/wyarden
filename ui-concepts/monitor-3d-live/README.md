@@ -36,6 +36,6 @@ Wyarden uses a local hub. The selected inspector reads a file’s edit history o
 
 Wyarden is free and built by one person. Donations pay for new features and fixes, for keeping all five providers working as they change, and for adding more coding agents. [Sponsor on GitHub](https://github.com/sponsors/r-spring)
 
-Also from the same maker: [Entomatical](https://github.com/r-spring/entomatical-public), a VS Code board that gives each coding-agent task its own card, Git branch and worktree, so you can review the changes before they land. Wyarden shows each card’s agent at work.
+Also from the same maker: [Entomatica](https://github.com/r-spring/entomatica), a VS Code board that gives each coding-agent task its own card, Git branch and worktree, so you can review the changes before they land. Wyarden shows each card’s agent at work.
 
 [Website](https://wyarden.com/) · [Source and releases](https://github.com/r-spring/wyarden) · [Issues](https://github.com/r-spring/wyarden/issues) · [GitHub Sponsors](https://github.com/sponsors/r-spring)

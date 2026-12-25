@@ -70,8 +70,8 @@ Wyarden is free and open source under GPL-3.0, built and maintained by Robert Sp
 
 **[Sponsor on GitHub](https://github.com/sponsors/r-spring)**. Installs, stars, bug reports and contributions help too.
 
-### Also from Robert: Entomatical
+### Also from Robert: Entomatica
 
-[Entomatical](https://github.com/r-spring/entomatical-public) is a VS Code board for coding-agent work. Each task gets its own card, Git branch and worktree. Run Claude Code, Codex, Grok or Antigravity on it, follow the session, and review the changes before they come back into your project. Wyarden shows each card’s agent at work. [Download Entomatical for Windows or Linux](https://github.com/r-spring/entomatical-public/releases/latest)
+[Entomatica](https://github.com/r-spring/entomatica) is a VS Code board for coding-agent work. Each task gets its own card, Git branch and worktree. Run Claude Code, Codex, Grok or Antigravity on it, follow the session, and review the changes before they come back into your project. Wyarden shows each card’s agent at work. [Download Entomatica for Windows or Linux](https://github.com/r-spring/entomatica/releases/latest)
 
 [License](https://github.com/r-spring/wyarden/blob/main/LICENSE) · [Robert’s GitHub profile](https://github.com/r-spring)
