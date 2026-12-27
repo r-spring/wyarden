@@ -180,9 +180,23 @@
         },
         "wyardenMonitor.collectors.autoUpdate": {
           "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "Opt in to automatically bringing already-installed collectors up to date after Wyarden is updated. Off by default. It never adds a collector you have not set up with **Set Up Collectors…**. Codex still asks you to approve a changed command in `/hooks`."
+        },
+        "wyardenMonitor.entomatica.enabled": {
+          "type": "boolean",
           "default": true,
           "scope": "application",
-          "markdownDescription": "After Wyarden is updated, bring its collectors up to date by itself: its own entries where they are already set up, and its collector command. It never adds a collector you have not set up with **Set Up Collectors…**. A notification says which files changed and what to restart. Codex still asks you to approve a changed command in `/hooks`."
+          "markdownDescription": "Passively connect to Entomatica Add-on Bus v2 when `~/.entomatica/addons/bus.json` exists. Does nothing when Entomatica is not running."
+        },
+        "wyardenMonitor.replay.largeFileMB": {
+          "type": "number",
+          "default": 50,
+          "minimum": 1,
+          "maximum": 1000,
+          "scope": "application",
+          "markdownDescription": "Threshold in MB above which standalone replay files prompt with estimated load time and offer Load all, Load the last hour, or Cancel."
         },
         "wyardenMonitor.timestamps.style": {
           "type": "string",

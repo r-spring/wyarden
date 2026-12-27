@@ -6,7 +6,9 @@ const { createAlertsState, initialAlertFields, DEFAULT_LONG_TURN_MS, FAIL_STREAK
 
 const { ALL, ELSEWHERE, LIMITS, VERSION } = C;
 const NO_WINDOW = 'no window', MAX_SESSIONS = 500, MAX_DUPES = 500, MAX_INSTRUCTIONS = 64, MAX_TAILS = 24, MAX_FOLDERS = 64, TITLE_MAX = 120;
-const RANK = { 'sessions-file': 1, process: 1, 'gemini:record': 1, 'codex:app-server': 1, transcript: 2, hook: 3 };
+const MAX_ENTOMATICA_TASKS = 1000, MAX_ENTOMATICA_PROCS = 2000, MAX_ENTOMATICA_CLASHES = 200;
+const RANK = { 'sessions-file': 1, process: 1, 'gemini:record': 1, 'codex:app-server': 1, transcript: 2, hook: 3, entomatica: 4 };
+const ENTOMATICA_DIRECT = new Set(['task.update', 'process.start', 'process.update', 'process.end', 'clash.update']);
 const COUNTING = /^(session|turn|wait)\./, STATUSES = new Set(['busy', 'idle', 'waiting']);
 const className = e => e?.constructor?.name || typeof e;
 const keptCwd = cwd => (typeof cwd === 'string' && cwd.length <= C.MAX_PATH && C.isAbsolute(cwd) ? cwd : null);
@@ -50,6 +52,7 @@ function createHubCore(options = {}) {
 
   const snapshotModel = () => Model.create({ trackView: false });
   const sessions = new Map(), windows = new Map(), models = new Map([[ALL, snapshotModel()], [ELSEWHERE, snapshotModel()]]);
+  const entomaticaTasks = new Map(), entomaticaProcesses = new Map(), entomaticaClashes = new Map();
   let workspaces = new Map(), byFolder = new Map();
   const counts = { received: 0, applied: 0, duplicates: 0, rejected: 0, tooLarge: 0, ignored: 0, replayed: 0 };
   const info = { role: 'thread', tails: 0, off: [] }, hookAt = {};
@@ -254,7 +257,129 @@ function createHubCore(options = {}) {
 
   /* ---------- ingest ---------- */
 
+  const putBounded = (map, key, val, cap) => { map.delete(key); map.set(key, val); while (map.size > cap) map.delete(map.keys().next().value); };
+  const toModelEvent = (evt, t) => {
+    const base = { ...evt, v: VERSION, src: 'entomatica', grade: 'exact', t };
+    if (evt.ev === 'task.update' && evt.task && typeof evt.task === 'object') {
+      const tk = evt.task;
+      return {
+        ...base,
+        ...(typeof tk.title === 'string' && { title: tk.title.slice(0, TITLE_MAX) }),
+        ...(typeof tk.model === 'string' && { model: tk.model.slice(0, TITLE_MAX) }),
+        ...(typeof tk.effort === 'string' && { effort: tk.effort.slice(0, TITLE_MAX) }),
+        ...(tk.state !== undefined && { taskState: tk.state }),
+        ...(tk.attention !== undefined && { attention: tk.attention }),
+        ...(tk.line !== undefined && { line: tk.line }),
+        ...(tk.branch !== undefined && { branch: tk.branch }),
+        ...(tk.worktree !== undefined && { worktree: tk.worktree }),
+        ...(tk.parent !== undefined && { parentTask: tk.parent }),
+        ...(tk.needs !== undefined && { needs: tk.needs }),
+        ...(tk.grade !== undefined && { taskGrade: tk.grade }),
+        ...(tk.checks !== undefined && { checks: tk.checks }),
+        ...(tk.goal_mode !== undefined && { goalMode: Boolean(tk.goal_mode) }),
+        ...(tk.swarm_mode !== undefined && { swarmMode: Boolean(tk.swarm_mode) })
+      };
+    }
+    if ((evt.ev === 'process.start' || evt.ev === 'process.update' || evt.ev === 'process.end') && evt.proc && typeof evt.proc === 'object') {
+      const p = evt.proc;
+      return {
+        ...base,
+        id: p.id, procKind: p.kind || 'other', pid: p.pid ?? null,
+        program: p.program || '', doing: p.doing || '', command: p.command || '',
+        shared: Boolean(p.shared), exit: p.exit ?? null
+      };
+    }
+    if (evt.ev === 'clash.update') {
+      return {
+        ...base,
+        ...(typeof evt.resourceTarget === 'string' && { resource_target: evt.resourceTarget }),
+        ...(Array.isArray(evt.taskIds) && { task_ids: evt.taskIds }),
+        ...(evt.op === 'delete' && { resolved: true })
+      };
+    }
+    return base;
+  };
+  const forwardEntomatica = (scopes, record) => {
+    const out = { ...toModelEvent(record, record.t), seq: ++seq };
+    counts.applied++;
+    for (const scope of scopes) sendRecords(scope, out);
+    return out;
+  };
+  core.ingestEntomatica = function ingestEntomatica(evt, opts = {}) {
+    if (Array.isArray(evt)) { for (const item of evt) core.ingestEntomatica(item, opts); return; }
+    if (!evt || typeof evt !== 'object' || typeof evt.ev !== 'string') { counts.rejected++; return; }
+    const t = Number.isFinite(evt.t) ? evt.t : (Number.isFinite(opts.t) ? opts.t : now());
+    counts.received++;
+    if (evt.ev === 'clash.update') {
+      const boardId = typeof evt.boardId === 'string' ? evt.boardId : 'default';
+      const target = typeof evt.resourceTarget === 'string' ? evt.resourceTarget : '';
+      if (!target) { counts.rejected++; return; }
+      const ckey = `${boardId}:${target}`;
+      if (evt.op === 'delete') entomaticaClashes.delete(ckey);
+      else putBounded(entomaticaClashes, ckey, evt, MAX_ENTOMATICA_CLASHES);
+      const scopes = new Set([ALL]);
+      if (Array.isArray(evt.taskIds)) {
+        for (const tid of evt.taskIds) {
+          for (const s of sessions.values()) if (s.entomaticaTask?.id === tid) for (const sc of scopesOf(s)) scopes.add(sc);
+        }
+      }
+      forwardEntomatica([...scopes], { ...evt, src: 'entomatica', grade: 'exact', t });
+      markWorkspaces();
+      return;
+    }
+    const agent = Model.AGENT_KINDS.includes(evt.agent) ? evt.agent : null;
+    if (!agent || !C.isSessionId(evt.session)) { counts.rejected++; return; }
+    const key = `${agent}:${evt.session}`;
+    let s = sessions.get(key);
+    if (!s) s = makeSession(agent, evt.session, key, t);
+    s.lastAt = t;
+    better(s, 'entomatica');
+    if (evt.ev === 'task.update') {
+      const boardId = typeof evt.boardId === 'string' ? evt.boardId : 'default';
+      const task = evt.task && typeof evt.task === 'object' ? evt.task : { id: evt.taskId };
+      const tkey = `${boardId}:${evt.taskId ?? task.id}`;
+      if (evt.op === 'delete') entomaticaTasks.delete(tkey);
+      else putBounded(entomaticaTasks, tkey, task, MAX_ENTOMATICA_TASKS);
+      s.entomaticaTask = task;
+      if (typeof task.worktree === 'string' && keptCwd(task.worktree)) {
+        setCwd(s, task.worktree);
+        if (s.cwdNorm) syncOwners(s, t);
+      }
+      const infoPatch = {};
+      for (const k of ['title', 'model', 'effort']) {
+        if (typeof task[k] === 'string' && task[k] && task[k].length <= TITLE_MAX && task[k] !== s[k]) {
+          s[k] = task[k]; infoPatch[k] = task[k];
+        }
+      }
+      putInto(s, t, 'entomatica');
+      if (Object.keys(infoPatch).length && evt.op !== 'delete') hubEvent(s, t, 'session.info', 'entomatica', infoPatch);
+      forwardEntomatica(scopesOf(s), { ...evt, src: 'entomatica', grade: 'exact', t });
+      if (evt.op === 'delete' && !s.ended) hubEvent(s, t, 'session.end', 'entomatica', { reason: 'deleted' });
+      markWorkspaces();
+      return;
+    }
+    if (evt.ev === 'process.start' || evt.ev === 'process.update' || evt.ev === 'process.end') {
+      const boardId = typeof evt.boardId === 'string' ? evt.boardId : 'default';
+      const proc = evt.proc && typeof evt.proc === 'object' ? evt.proc : null;
+      if (!proc || typeof proc.id !== 'string' || !proc.id) { counts.rejected++; return; }
+      const pkey = `${boardId}:${evt.taskId ?? proc.task_id ?? ''}:${proc.id}`;
+      if (evt.ev === 'process.end' || evt.op === 'delete') entomaticaProcesses.delete(pkey);
+      else putBounded(entomaticaProcesses, pkey, proc, MAX_ENTOMATICA_PROCS);
+      putInto(s, t, 'entomatica');
+      forwardEntomatica(scopesOf(s), { ...evt, src: 'entomatica', grade: 'exact', t });
+      return;
+    }
+    const modelEvt = { ...evt, v: VERSION, t, src: 'entomatica', grade: 'exact' };
+    try { Model.validate(modelEvt); } catch { counts.rejected++; return; }
+    if (seenBefore(s, modelEvt)) { counts.duplicates++; return; }
+    onEvent(s, modelEvt, t);
+  };
+
   core.ingest = function ingest(payload, opts = {}) {
+    if (payload && typeof payload === 'object' && payload.src === 'entomatica' && ENTOMATICA_DIRECT.has(payload.ev)) {
+      core.ingestEntomatica(payload, opts);
+      return;
+    }
     const t = Number.isFinite(opts.t) ? opts.t : now();
     counts.received++;
     let out;
@@ -646,7 +771,7 @@ function createHubCore(options = {}) {
   };
 
   core.setInfo = more => { if (more && typeof more === 'object') Object.assign(info, more); };
-  const SOURCE_KEY = { hook: 'hook', transcript: 'transcript', 'sessions-file': 'sessionsFile', 'codex:app-server': 'codexAppServer', 'gemini:record': 'geminiRecord', process: 'process' };
+  const SOURCE_KEY = { hook: 'hook', transcript: 'transcript', 'sessions-file': 'sessionsFile', 'codex:app-server': 'codexAppServer', 'gemini:record': 'geminiRecord', process: 'process', entomatica: 'entomatica' };
   core.status = () => {
     let shown = 0, elsewhere = 0, waiting = 0, failing = 0, highContext = 0, longDone = 0;
     const sources = { hook: 0, transcript: 0, sessionsFile: 0 }, t = now(), unheard = {};
@@ -672,8 +797,10 @@ function createHubCore(options = {}) {
   };
 
   core.models = models;
+  core.RANK = RANK;
+  core.entomaticaState = () => ({ tasks: [...entomaticaTasks.values()], processes: [...entomaticaProcesses.values()], clashes: [...entomaticaClashes.values()] });
   core.session = key => sessions.get(key);
   return core;
 }
 
-module.exports = { createHubCore, MAX_SESSIONS, MAX_DUPES, MAX_TAILS };
+module.exports = { createHubCore, MAX_SESSIONS, MAX_DUPES, MAX_TAILS, RANK };

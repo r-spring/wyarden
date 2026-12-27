@@ -100,9 +100,88 @@
     return list.length ? list.slice(0, 3) : [themes.keys().next().value];
   }
   function chosen(look, themes, picked, kind) {
-    if (typeof picked === 'string' && themes.has(picked)) return picked;
+    if (typeof picked === 'string' && (themes.has(picked) || picked === 'entomatica-sync')) return picked;
     const list = presets(look, themes);
     return list.find(id => { const t = themes.get(id); return t.kind === kind || (typeof t.fromPage === 'function' && !t.fixedKind); }) || list[0];
+  }
+  const NEXUS_FALLBACK = {
+    bg: '#040b12', panel: '#07121b', line: '#28566b', ink: '#e8fcff', caption: '#c3dde4', muted: '#86a7b6', accent: '#61e5f5',
+    cls: { agent: '#61e5f5', subagent: '#6a95ff', tool: '#7ee6ab', resource: '#b9a2ff', mcp: '#ffb36a' },
+    provider: { claude: '#ff8a2a', codex: '#4d8dff', antigravity: '#c45cff', grok: '#3ddc4b', gemini: '#22d3b0' },
+    floor: { agent: '#6f8996' },
+    state: { needs: '#ffe14d', failed: '#ff647f', working: '#f4feff', unclear: '#b8c4cc', idle: '#9db4bf', done: '#7b919d' },
+    clash: '#ff647f'
+  };
+  function lumOfColour(text) {
+    const s = String(text || '').trim().toLowerCase();
+    let rgb = null, m;
+    if ((m = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(s))) {
+      const h = m[1].length <= 4 ? m[1].split('').map(c => c + c).join('') : m[1];
+      rgb = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+    } else if ((m = /^rgba?\(\s*([\d.]+)(%?)[\s,]+([\d.]+)(%?)[\s,]+([\d.]+)(%?)/.exec(s))) {
+      rgb = [[m[1], m[2]], [m[3], m[4]], [m[5], m[6]]].map(([v, p]) => (p ? Number(v) * 2.55 : Number(v)));
+    } else if (typeof E.luminance === 'function') return E.luminance(s);
+    if (!rgb || !rgb.every(Number.isFinite)) return null;
+    const lin = v => { const c = Math.min(255, Math.max(0, v)) / 255; return c <= .03928 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4); };
+    return .2126 * lin(rgb[0]) + .7152 * lin(rgb[1]) + .0722 * lin(rgb[2]);
+  }
+  function entomaticaSyncTheme(readVar) {
+    const reader = typeof readVar === 'function' ? readVar
+      : name => (typeof root.getComputedStyle === 'function' && root.document?.documentElement ? root.getComputedStyle(root.document.documentElement).getPropertyValue(name) : '');
+    const get = name => {
+      let raw = '';
+      try { raw = reader(name); } catch { return ''; }
+      const v = typeof raw === 'string' ? raw.trim() : '';
+      return isColour(v) ? v : '';
+    };
+    const bgRaw = get('--ea-bg');
+    const lum = bgRaw ? lumOfColour(bgRaw) : null;
+    const kind = lum !== null && lum > .179 ? 'light' : 'dark';
+    const base = copy(kind === 'light' ? OWN.glasshouse.palette : NEXUS_FALLBACK);
+    const bg = bgRaw || base.bg;
+    const fg = get('--ea-fg');
+    const muted = get('--ea-muted');
+    const accent = get('--ea-accent');
+    const ok = get('--ea-ok');
+    const warn = get('--ea-warn');
+    const err = get('--ea-err');
+    const cls = { ...base.cls };
+    if (accent && !Object.entries(cls).some(([k, c]) => k !== 'agent' && c.toLowerCase() === accent.toLowerCase())) cls.agent = accent;
+    if (ok && !Object.entries(cls).some(([k, c]) => k !== 'tool' && c.toLowerCase() === ok.toLowerCase())) cls.tool = ok;
+    if (warn && !Object.entries(cls).some(([k, c]) => k !== 'mcp' && c.toLowerCase() === warn.toLowerCase())) cls.mcp = warn;
+    const palette = {
+      bg,
+      panel: get('--ea-panel') || base.panel,
+      line: get('--ea-border') || base.line,
+      ink: fg || base.ink,
+      caption: fg || base.caption,
+      muted: muted || base.muted,
+      accent: accent || base.accent,
+      cls,
+      provider: { ...base.provider },
+      floor: { ...base.floor },
+      state: {
+        needs: warn || base.state.needs,
+        failed: err || base.state.failed,
+        working: fg || base.state.working,
+        unclear: muted || base.state.unclear,
+        idle: muted || base.state.idle,
+        done: ok || base.state.done
+      },
+      clash: err || base.clash
+    };
+    return {
+      id: 'entomatica-sync',
+      name: 'Entomatica Sync',
+      kind,
+      palette,
+      page: {},
+      fromPage: read => { const next = entomaticaSyncTheme(read); return { kind: next.kind, palette: next.palette, page: next.page }; }
+    };
+  }
+  function resolveTheme(themes, id, readVar) {
+    if (id === 'entomatica-sync') return entomaticaSyncTheme(readVar);
+    return themes && typeof themes.get === 'function' ? themes.get(id) : undefined;
   }
   function apply(look, theme, read) {
     const base = read && typeof look.fromPage === 'function' ? fresh(look, read) : look;
@@ -186,6 +265,7 @@
   }
   const seed = t => (typeof t.fromPage === 'function' ? {} : { name: t.name, kind: t.kind, ...copy(t.palette), ...copy(t.page || {}) });
 
-  const api = { COLOURS, PAGE_COLOURS, GROUP_KEYS, ORDER, OWN, CHROMES, RENAMED, renamed, fromLook, shipped, presets, chosen, apply, withOwn, readEntry, seed, isColour };
+  const PROC_KINDS = E.PROC_KINDS || [];
+  const api = { COLOURS, PAGE_COLOURS, GROUP_KEYS, ORDER, OWN, CHROMES, RENAMED, PROC_KINDS, renamed, fromLook, shipped, presets, chosen, resolveTheme, entomaticaSyncTheme, apply, withOwn, readEntry, seed, isColour };
   if (inNode) module.exports = api; else root.MonitorThemes = api;
 })(typeof window === 'undefined' ? globalThis : window);

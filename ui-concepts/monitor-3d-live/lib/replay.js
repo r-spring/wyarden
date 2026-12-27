@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const readline = require('node:readline');
 const C = require('./contract.js');
 const collectors = require('./collectors.js');
 const { claudeConfigDirs, liveClaudeSessions } = require('./discover.js');
@@ -16,7 +17,9 @@ const { liveGeminiSessions } = require('./providers/gemini.js');
 const { geminiDir } = require('./providers/gemini-config.js');
 const { PROVIDERS, describeEntries, RECORD_CAP, MAX_SUBS, isObject, isLocalDir } = require('./replay-providers.js');
 
-const LIST_MAX = 30, EVENTS_MAX = 20000;
+const LIST_MAX = 30, EVENTS_MAX = 20000, LARGE_FILE_BYTES = 50 * 1024 * 1024;
+const LAST_HOUR_MS = 3600_000;
+const BYTES_PER_MS_ESTIMATE = 25 * 1024;
 const HOME_KEY = Object.freeze({ claude: 'dirs', codex: 'codexHome', grok: 'grokHome', antigravity: 'antigravityHome', gemini: 'geminiHome' });
 
 /** @param {{ dirs?: string[], home?: string, env?: NodeJS.ProcessEnv }} [options] */
@@ -98,4 +101,120 @@ async function readReplay(file, session, options = {}) {
   return { events: events.length > EVENTS_MAX ? events.slice(-EVENTS_MAX) : events, cut: plan.cut || events.length > EVENTS_MAX, skipped: plan.skipped };
 }
 
-module.exports = { listRecent, readReplay, liveSessionKeys, LIST_MAX, RECORD_CAP, EVENTS_MAX, MAX_SUBS };
+/** @param {Record<string, any>} row */
+function extractTime(row) {
+  const raw = row.t ?? row.at ?? row.timestamp ?? row.created_at ?? row.params?._meta?.agentTimestampMs;
+  const t = typeof raw === 'number' ? raw : typeof raw === 'string' ? Date.parse(raw) : NaN;
+  return Number.isFinite(t) && Math.abs(t) <= 8.64e15 ? t : undefined;
+}
+
+/**
+ * Inspect a local replay record's size before streaming it.
+ * @param {string} file
+ * @param {number} [thresholdBytes]
+ * @returns {Promise<{ sizeBytes: number, exceedsThreshold: boolean, estimatedLoadMs: number, choices: ['all', 'last-hour', 'cancel'] }>}
+ */
+async function checkReplaySize(file, thresholdBytes = LARGE_FILE_BYTES) {
+  if (!C.isLocalPath(file)) throw new Error('not a session record');
+  const st = await fs.promises.lstat(file);
+  if (!st.isFile() || !(await C.localReal(file))) throw new Error('not a session record');
+  const limit = Number.isFinite(thresholdBytes) && thresholdBytes >= 0 ? thresholdBytes : LARGE_FILE_BYTES;
+  const sizeBytes = st.size;
+  const estimatedLoadMs = sizeBytes === 0 ? 0 : Math.max(1, Math.round(sizeBytes / BYTES_PER_MS_ESTIMATE));
+  return {
+    sizeBytes,
+    exceedsThreshold: sizeBytes > limit,
+    estimatedLoadMs,
+    choices: ['all', 'last-hour', 'cancel']
+  };
+}
+
+/**
+ * Stream an NDJSON replay file line-by-line without applying EVENTS_MAX unless options.maxEvents is given.
+ * @param {string} file
+ * @param {string} session
+ * @param {{ mode?: 'all' | 'last-hour', maxEvents?: number, onEvent?: (evt: Record<string, any>) => void }} [options]
+ * @returns {Promise<{ events: Array<Record<string, any>>, totalCount: number, skipped: number, mode: 'all' | 'last-hour', lastAt: number }>}
+ */
+async function streamReplay(file, session, options = {}) {
+  const o = isObject(options) ? options : {};
+  const mode = o.mode === 'last-hour' ? 'last-hour' : 'all';
+  const maxEvents = Number.isSafeInteger(o.maxEvents) && o.maxEvents > 0 ? o.maxEvents : null;
+  const onEvent = typeof o.onEvent === 'function' ? o.onEvent : null;
+  if (!C.isLocalPath(file) || !C.isSessionId(session)) throw new Error('not a session record');
+  const st = await fs.promises.lstat(file);
+  if (!st.isFile() || !(await C.localReal(file))) throw new Error('not a session record');
+
+  const cutoff = mode === 'last-hour' ? st.mtimeMs - LAST_HOUR_MS : -Infinity;
+  /** @type {Array<Record<string, any>>} */
+  const events = [];
+  let totalCount = 0, skipped = 0, lastAt = 0;
+
+  const stream = fs.createReadStream(file, { encoding: 'utf8' });
+  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  try {
+    for await (const raw of rl) {
+      const line = raw.trim();
+      if (!line) continue;
+      /** @type {any} */
+      let parsed;
+      try { parsed = JSON.parse(line); } catch { skipped++; continue; }
+      if (!isObject(parsed)) { skipped++; continue; }
+      const at = extractTime(parsed);
+      if (mode === 'last-hour' && at !== undefined && at < cutoff) { skipped++; continue; }
+      if (at !== undefined && at > lastAt) lastAt = at;
+      totalCount++;
+      if (onEvent) onEvent(parsed);
+      events.push(parsed);
+      if (maxEvents !== null && events.length >= maxEvents * 2) events.splice(0, events.length - maxEvents);
+    }
+  } finally {
+    rl.close();
+    stream.destroy();
+  }
+
+  return {
+    events: maxEvents !== null && events.length > maxEvents ? events.slice(-maxEvents) : events,
+    totalCount,
+    skipped,
+    mode,
+    lastAt
+  };
+}
+
+/** @param {Record<string, any>} evt */
+function tailEventKey(evt) {
+  const sKey = `${typeof evt.agent === 'string' ? evt.agent : ''}:${typeof evt.session === 'string' ? evt.session : ''}`;
+  const ev = typeof evt.ev === 'string' ? evt.ev : '';
+  const ref = evt.call || evt.processId || evt.id;
+  if (ref) {
+    const extra = ev === 'resource.touch' ? `:${typeof evt.path === 'string' ? evt.path : typeof evt.url === 'string' ? evt.url : ''}` : '';
+    return `${sKey}|${ev}|${String(ref)}${extra}`;
+  }
+  return `${sKey}|${ev}@${Number.isFinite(evt.t) ? evt.t : 0}`;
+}
+
+/**
+ * Merge historical replay events and live tail events without duplicates, sorted chronologically by t.
+ * @param {Array<Record<string, any>>} historyEvents
+ * @param {Array<Record<string, any>>} liveEvents
+ * @returns {Array<Record<string, any>>}
+ */
+function joinLiveTail(historyEvents, liveEvents) {
+  /** @type {Map<string, Record<string, any>>} */
+  const byKey = new Map();
+  for (const list of [Array.isArray(historyEvents) ? historyEvents : [], Array.isArray(liveEvents) ? liveEvents : []]) {
+    for (const evt of list) {
+      if (!isObject(evt)) continue;
+      byKey.set(tailEventKey(evt), evt);
+    }
+  }
+  const merged = [...byKey.values()].map((evt, idx) => ({ evt, idx }));
+  merged.sort((a, b) => ((Number.isFinite(a.evt.t) ? a.evt.t : 0) - (Number.isFinite(b.evt.t) ? b.evt.t : 0)) || (a.idx - b.idx));
+  return merged.map(m => m.evt);
+}
+
+module.exports = {
+  listRecent, readReplay, streamReplay, checkReplaySize, joinLiveTail, liveSessionKeys,
+  LIST_MAX, RECORD_CAP, EVENTS_MAX, LARGE_FILE_BYTES, MAX_SUBS
+};

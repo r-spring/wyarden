@@ -89,6 +89,7 @@ function cleanHostInfo(info) {
 class MonitorView {
   constructor(vscode, context, deps) {
     this.vscode = vscode; this.context = context; this.deps = deps;
+    this.entomatica = deps?.entomatica || null;
     this.panel = undefined; this.ready = false; this.workspaces = undefined; this.hubState = 'connecting'; this.pendingScope = false;
     this.thinking = createWatch({
       resolve: target => this.deps.client.resolve(target),
@@ -495,7 +496,108 @@ class MonitorView {
     const kind = this.vscode.window.activeColorTheme.kind, K = this.vscode.ColorThemeKind;
     this.post({ type: 'look', kind: kind === K.Light || kind === K.HighContrastLight ? 'light' : 'dark' });
   }
-  sendThemes() { this.post({ type: 'themes', themes: this.vscode?.workspace?.getConfiguration?.()?.get(THEMES_SETTING, null) ?? null }); }
+  sendThemes() {
+    const themes = this.vscode?.workspace?.getConfiguration?.()?.get(THEMES_SETTING, null) ?? null;
+    const adapter = this.deps?.entomatica || this.entomatica;
+    let entomaticaTokens = null;
+    if (adapter && typeof adapter.themeTokens === 'function') {
+      try { const v = adapter.themeTokens(); if (C.isObject(v)) entomaticaTokens = v; } catch {}
+    }
+    this.post({ type: 'themes', themes, ...(entomaticaTokens && { entomaticaTokens }) });
+  }
+  /**
+   * Focus a session via Entomatica Bus v2 first; fall back to actions.js only if unavailable.
+   * @param {string} boardId
+   * @param {string} taskId
+   * @param {string} [agentId]
+   */
+  async focusEntomaticaSession(boardId, taskId, agentId) {
+    const adapter = this.deps?.entomatica || this.entomatica;
+    if (adapter && typeof adapter.focusSession === 'function') {
+      try {
+        const res = await adapter.focusSession(boardId, taskId, agentId);
+        if (res !== false && res?.ok !== false) return { source: 'entomatica', result: res };
+      } catch (e) {
+        this.deps?.log?.('entomatica focusSession: ' + (e instanceof Error ? e.message : String(e)));
+      }
+    }
+    if (typeof taskId !== 'string' || !taskId) return { source: 'unavailable', result: null };
+    const id = taskId.startsWith('a:') || taskId.startsWith('s:') ? taskId : (agentId ? `s:${taskId}:${agentId}` : `a:${taskId}`);
+    const cls = id.startsWith('s:') ? 'subagent' : 'agent';
+    const request = actions.checkAct({ action: 'focus', target: { class: cls, id } });
+    if (!request) return { source: 'unavailable', result: null };
+    const result = await actions.focus(this.vscode, this.actionDeps(), request);
+    return { source: 'actions', result };
+  }
+  /**
+   * Focus a file or diff via Entomatica Bus v2 when available.
+   * @param {string} boardId
+   * @param {string} taskId
+   * @param {string} filePath
+   * @param {'diff' | 'open'} [mode]
+   */
+  async focusEntomaticaFile(boardId, taskId, filePath, mode) {
+    const adapter = this.deps?.entomatica || this.entomatica;
+    if (!adapter || typeof adapter.focusFile !== 'function') return null;
+    const safeMode = mode === 'diff' ? 'diff' : 'open';
+    return adapter.focusFile(boardId, taskId, filePath, safeMode);
+  }
+  /**
+   * Pull-only on-demand inspector dispatch via Entomatica Bus v2 (never caches transcripts).
+   * @param {'conversation' | 'terminal' | 'tool' | 'file-diff' | 'fileDiff' | 'file_diff'} kind
+   * @param {Record<string, any>} [params]
+   */
+  async inspectEntomatica(kind, params = {}) {
+    const adapter = this.deps?.entomatica || this.entomatica;
+    if (!adapter) return null;
+    const p = C.isObject(params) ? params : {};
+    if (kind === 'conversation' && typeof adapter.inspectConversation === 'function') {
+      return adapter.inspectConversation(p.boardId, p.taskId, p.agentId, p.cursor, p.limit);
+    }
+    if (kind === 'terminal' && typeof adapter.inspectTerminal === 'function') {
+      return adapter.inspectTerminal(p.boardId, p.taskId, p.lines);
+    }
+    if (kind === 'tool' && typeof adapter.inspectTool === 'function') {
+      return adapter.inspectTool(p.boardId, p.taskId, p.callId);
+    }
+    if ((kind === 'file-diff' || kind === 'fileDiff' || kind === 'file_diff') && typeof adapter.inspectFileDiff === 'function') {
+      return adapter.inspectFileDiff(p.boardId, p.taskId, p.path);
+    }
+    return null;
+  }
+  /**
+   * Publish declarative bar.pill (status-pill) and card.badge (clash-badge) slot payloads.
+   * @param {{ idle?: number, wait?: number, waiting?: number, clash?: number, clashes?: number, procs?: number, cardBadges?: Array<{ taskId: string, label: string, kind?: string }> }} [summary]
+   */
+  publishEntomaticaSlots(summary) {
+    const adapter = this.deps?.entomatica || this.entomatica;
+    if (!adapter || typeof adapter.updateSlot !== 'function') return false;
+    const s = C.isObject(summary) ? summary : {};
+    const num = v => (count(v) ? v : 0);
+    const cleanSlotText = (v, max) => C.cleanText(typeof v === 'string' ? v.replace(/[<>]/g, '') : '', max);
+    const idle = num(s.idle), wait = num(s.wait ?? s.waiting), clash = num(s.clash ?? s.clashes), procs = num(s.procs);
+    const parts = ['3D'];
+    if (idle > 0) parts.push(`${idle} idle`);
+    if (wait > 0) parts.push(`${wait} wait`);
+    if (clash > 0) parts.push(`${clash} clash`);
+    if (procs > 0) parts.push(`${procs} procs`);
+    void Promise.resolve(adapter.updateSlot('status-pill', {
+      mount: 'bar.pill', text: cleanSlotText(parts.join(' · '), 120), idle, wait, clash, procs
+    })).catch(() => {});
+    const badges = [];
+    for (const b of Array.isArray(s.cardBadges) ? s.cardBadges : []) {
+      if (!C.isObject(b) || typeof b.taskId !== 'string' || !b.taskId) continue;
+      const label = cleanSlotText(b.label, 48);
+      if (!label) continue;
+      const kind = typeof b.kind === 'string' && /^[a-z0-9-]{1,24}$/.test(b.kind) ? b.kind : 'info';
+      badges.push({ taskId: cleanSlotText(b.taskId, 128), label, kind });
+      if (badges.length >= 64) break;
+    }
+    void Promise.resolve(adapter.updateSlot('clash-badge', {
+      mount: 'card.badge', clash, badges
+    })).catch(() => {});
+    return true;
+  }
   sendSettings() {
     const cfg = typeof this.vscode?.workspace?.getConfiguration === 'function' ? this.vscode.workspace.getConfiguration() : null;
     const read = (sec, choices) => Object.fromEntries(Object.entries(choices).flatMap(([k, among]) => { const v = cfg?.get(`${sec}.${k}`); return among.includes(v) ? [[k, v]] : []; }));

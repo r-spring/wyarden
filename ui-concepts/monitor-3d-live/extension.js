@@ -75,8 +75,37 @@ function activate(context) {
     return collectorProbe;
   }
 
+  const cfg = typeof vscode.workspace?.getConfiguration === 'function' ? vscode.workspace.getConfiguration('wyardenMonitor') : null;
+  const entomaticaEnabled = cfg ? cfg.get('entomatica.enabled', true) !== false : true;
+  /** @type {any} */
+  let entomaticaAdapter = null;
+  if (entomaticaEnabled) {
+    try {
+      const ea = require('./lib/entomatica-adapter.js');
+      const busFile = typeof ea.busFilePath === 'function' ? ea.busFilePath() : path.join(os.homedir(), '.entomatica', 'addons', 'bus.json');
+      if (typeof busFile === 'string' && fs.existsSync(busFile) && typeof ea.createEntomaticaAdapter === 'function') {
+        entomaticaAdapter = ea.createEntomaticaAdapter({ busFile, log: m => log('entomatica', m) });
+        if (typeof entomaticaAdapter?.connect === 'function') {
+          void Promise.resolve(entomaticaAdapter.connect()).catch(e => log('entomatica', e instanceof Error ? e.message : String(e)));
+        }
+        sub({
+          dispose: () => {
+            try {
+              if (typeof entomaticaAdapter.disconnect === 'function') entomaticaAdapter.disconnect();
+              else if (typeof entomaticaAdapter.close === 'function') entomaticaAdapter.close();
+              else if (typeof entomaticaAdapter.dispose === 'function') entomaticaAdapter.dispose();
+            } catch {}
+          }
+        });
+      }
+    } catch (e) {
+      log('entomatica', 'adapter unavailable: ' + (e instanceof Error ? e.message : String(e)));
+    }
+  }
+
   const view = new MonitorView(vscode, context, {
     client, folders, collectors: () => collectorsNow,
+    ...(entomaticaAdapter && { entomatica: entomaticaAdapter }),
     remoteName: typeof vscode.env.remoteName === 'string' ? vscode.env.remoteName : '',
     hubHost: os.hostname(), hostInfo: process.platform + '/' + process.arch,
     onScope: () => showBar(), onSettingChange: () => showBar(),
@@ -289,10 +318,11 @@ function activate(context) {
   cmd('wyardenMonitor.removeCollectors', () => reviewCollectors('remove'));
 
   async function updateCollectors() {
+    const extCfg = typeof vscode.workspace?.getConfiguration === 'function' ? vscode.workspace.getConfiguration('wyardenMonitor') : null;
+    if (extCfg?.get('collectors.autoUpdate', false) !== true) return;
     const version = String(context.extension?.packageJSON?.version || '');
     if (!version || !context.globalState || context.globalState.get('collectorsUpdatedFor') === version) return;
     await context.globalState.update('collectorsUpdatedFor', version);
-    if (!vscode.workspace.getConfiguration('wyardenMonitor').get('collectors.autoUpdate', true)) return;
     const todo = collectors.planUpdate(Object.fromEntries(providerIds.map(p => [p, collectors.dirsFor(p)])), hub, bridge);
     if (!todo.length) return;
     const results = applyTodo(todo, false);
@@ -308,6 +338,8 @@ function activate(context) {
   }
   const updateTimer = setTimeout(() => {
     if (changing) return;
+    const extCfg = typeof vscode.workspace?.getConfiguration === 'function' ? vscode.workspace.getConfiguration('wyardenMonitor') : null;
+    if (extCfg?.get('collectors.autoUpdate', false) !== true) return;
     autoUpdating ??= updateCollectors().catch(e => log('collectors', 'update after install failed: ' + e.message)).finally(() => { autoUpdating = undefined; });
   }, 3000);
   sub({ dispose: () => clearTimeout(updateTimer) });

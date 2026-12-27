@@ -1,5 +1,6 @@
 // @ts-check
 'use strict';
+// Collectors are strictly opt-in OFF by default: nothing here auto-installs or runs hooks automatically.
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');

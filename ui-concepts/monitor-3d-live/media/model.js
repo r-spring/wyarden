@@ -7,10 +7,15 @@
   const PORT_CAP = 8, PORT_MAX = 32, STACK_CAP = 200, ARC_CAP = 24, WRITER_CAP = 2000, CLOSED_CAP = 64, OPEN_CAP = 64;
   const STALE_MS = 30000, OVERFLOW_CAP = 64, NODE_LIMIT = 100000;
   const EVENTS = ['session.start', 'session.end', 'turn.start', 'turn.end', 'tool.start', 'tool.end', 'resource.touch',
-    'mcp.start', 'mcp.end', 'subagent.start', 'subagent.stop', 'wait.start', 'wait.end', 'session.info'];
+    'mcp.start', 'mcp.end', 'subagent.start', 'subagent.stop', 'wait.start', 'wait.end', 'session.info',
+    'task.update', 'process.start', 'process.update', 'process.end', 'clash.update'];
   const INFO = ['title', 'space', 'model', 'effort'], COUNTS = ['context', 'contextMax'];
   const AGENT_KINDS = ['claude', 'codex', 'grok', 'antigravity', 'gemini'];
   const CLASSES = ['agent', 'subagent', 'tool', 'resource', 'mcp'];
+  const PROC_KINDS = ['asks', 'provider', 'test', 'build', 'server', 'git', 'install', 'mcp', 'browser', 'search', 'script', 'shell', 'session', 'other'];
+  const TASK_STATES = ['queued', 'starting', 'running', 'review', 'failed', 'done'];
+  const ATTENTIONS = ['working', 'idle', 'waiting'];
+  const TASK_STATUS_MAP = { queued: 'idle', starting: 'working', running: 'working', review: 'needs', failed: 'failed', done: 'done' };
   const CLASS_NAME = { agent: 'Agent', subagent: 'Subagent', tool: 'Tool', resource: 'Resource', mcp: 'MCP server', stack: 'Stack' };
   const RESOURCE_KINDS = ['file', 'url', 'context'], TOUCH_KINDS = ['file', 'dir', 'url', 'search', 'mcp-resource'];
   const OPS = ['read', 'write', 'search', 'unknown'], WHYS = ['permission', 'question', 'idle'], OUTCOMES = ['done', 'failed', 'interrupted'];
@@ -50,6 +55,42 @@
       if (e.ev === 'session.info' && !INFO.some(k => typeof e[k] === 'string') && !COUNTS.some(k => e[k] !== undefined)) fail('session.info: nothing to say');
     } else if (e.ev === 'wait.start' && !WHYS.includes(e.why)) fail(`wait.start: unknown why "${e.why}"`);
     else if (e.ev === 'turn.end' && !OUTCOMES.includes(e.outcome)) fail(`turn.end: unknown outcome "${e.outcome}"`);
+    else if (e.ev === 'process.start' || e.ev === 'process.update' || e.ev === 'process.end') {
+      need('id');
+      if (e.id.length > 120) fail(`${e.ev}: id is too long`);
+      if (e.pid !== undefined && e.pid !== null && !(Number.isSafeInteger(e.pid) && e.pid >= 0 && e.pid < 1e9)) fail(`${e.ev}: pid must be a non-negative integer`);
+      if (e.exit !== undefined && e.exit !== null && !Number.isSafeInteger(e.exit)) fail(`${e.ev}: exit must be an integer or null`);
+      if (e.program !== undefined && e.program !== null && (typeof e.program !== 'string' || e.program.length > TITLE_MAX)) fail(`${e.ev}: program must be a short text`);
+      if (e.doing !== undefined && e.doing !== null && (typeof e.doing !== 'string' || e.doing.length > 400)) fail(`${e.ev}: doing must be a short text`);
+      if (e.command !== undefined && e.command !== null && (typeof e.command !== 'string' || e.command.length > 1024)) fail(`${e.ev}: command must be a short text`);
+      if (e.procKind !== undefined && e.procKind !== null && typeof e.procKind !== 'string') fail(`${e.ev}: procKind must be a string`);
+      if (e.shared !== undefined && typeof e.shared !== 'boolean') fail(`${e.ev}: shared must be a boolean`);
+    } else if (e.ev === 'task.update') {
+      const okId = v => (typeof v === 'string' && v.length <= 64) || (Number.isSafeInteger(v) && v >= 0 && v < 1e9);
+      for (const k of INFO) if (e[k] !== undefined && (typeof e[k] !== 'string' || e[k].length > TITLE_MAX)) fail(`task.update: ${k} must be a short text`);
+      if (e.taskId !== undefined && e.taskId !== null && !okId(e.taskId)) fail('task.update: taskId must be a short id');
+      if (e.taskState !== undefined && e.taskState !== null && !TASK_STATES.includes(e.taskState)) fail(`task.update: unknown taskState "${e.taskState}"`);
+      if (e.attention !== undefined && e.attention !== null && !ATTENTIONS.includes(e.attention)) fail(`task.update: unknown attention "${e.attention}"`);
+      if (e.line !== undefined && e.line !== null && (typeof e.line !== 'string' || e.line.length > 400)) fail('task.update: line must be a short text');
+      if (e.branch !== undefined && e.branch !== null && (typeof e.branch !== 'string' || e.branch.length > 200)) fail('task.update: branch must be a short text');
+      if (e.worktree !== undefined && e.worktree !== null && (typeof e.worktree !== 'string' || e.worktree.length > 400)) fail('task.update: worktree must be a short text');
+      if (e.parentTask !== undefined && e.parentTask !== null && !okId(e.parentTask)) fail('task.update: parentTask must be a short id or null');
+      if (e.needs !== undefined && (!Array.isArray(e.needs) || e.needs.length > 64 || !e.needs.every(okId))) fail('task.update: needs must be a bounded list of ids');
+      if (e.checks !== undefined && e.checks !== null && !['string', 'boolean', 'number', 'object'].includes(typeof e.checks)) fail('task.update: invalid checks');
+      if (typeof e.checks === 'string' && e.checks.length > 120) fail('task.update: checks text is too long');
+      if (Array.isArray(e.checks) && e.checks.length > 32) fail('task.update: checks list is too long');
+      if (e.taskGrade !== undefined && e.taskGrade !== null && (typeof e.taskGrade !== 'string' || e.taskGrade.length > 40)) fail('task.update: taskGrade must be a short text');
+      if (e.goalMode !== undefined && e.goalMode !== null && typeof e.goalMode !== 'boolean' && (typeof e.goalMode !== 'string' || e.goalMode.length > 40)) fail('task.update: invalid goalMode');
+      if (e.swarmMode !== undefined && e.swarmMode !== null && typeof e.swarmMode !== 'boolean' && (typeof e.swarmMode !== 'string' || e.swarmMode.length > 40)) fail('task.update: invalid swarmMode');
+    } else if (e.ev === 'clash.update') {
+      const target = e.resource_target ?? e.path;
+      if (typeof target !== 'string' || !target || target.length > 400) fail('clash.update: resource_target is missing');
+      for (const k of ['task_ids', 'tasks', 'sessions']) {
+        if (e[k] !== undefined && (!Array.isArray(e[k]) || e[k].length > 32 || !e[k].every(v => (typeof v === 'string' && v.length > 0 && v.length <= 120) || (Number.isSafeInteger(v) && v >= 0)))) {
+          fail(`clash.update: ${k} must be a bounded list of task or session ids`);
+        }
+      }
+    }
   }
 
   /** @param {any} e @returns {{ kind: string, key: string, member: string, outside?: boolean, whole?: boolean }} */
@@ -279,6 +320,69 @@
       if (!n) n = this.own(s, this.addNode({ id, cls: 'tool', col: s.col, tool: name, label: name, toolClass: e.class || 'other', calls: 0, failed: 0, lastOk: null, lastMs: null, lastError: '' }));
       else this.surface(n);
       return n;
+    }
+    /** @param {any} s @param {any} e */
+    processNode(s, e) {
+      const id = `p:${s.key}:${e.id}`;
+      const rawKind = typeof e.procKind === 'string' ? e.procKind : typeof e.kind === 'string' ? e.kind : '';
+      const procKind = PROC_KINDS.includes(rawKind) ? rawKind : 'other';
+      let n = this.nodes.get(id);
+      if (!n) {
+        const program = typeof e.program === 'string' ? e.program : '';
+        const doing = typeof e.doing === 'string' ? e.doing : '';
+        const tool = program || procKind;
+        n = this.own(s, this.addNode({
+          id, cls: 'tool', col: s.col, tool, label: program || doing || (procKind + ' ' + short(e.id)),
+          toolClass: 'other', isProcess: true, processId: e.id, procKind,
+          pid: e.pid ?? null, program, doing, command: typeof e.command === 'string' ? e.command : '',
+          shared: !!e.shared, exit: null, ended: false, calls: 1, open: 1, failed: 0,
+          status: 'working', grade: e.grade, since: e.t, lastOk: null, lastMs: null, lastError: ''
+        }));
+      } else {
+        if (e.ev !== 'process.end') this.surface(n);
+        if (rawKind) n.procKind = procKind;
+        if (e.pid !== undefined) n.pid = e.pid;
+        if (typeof e.program === 'string') { n.program = e.program; n.tool = e.program || n.procKind || n.tool; }
+        if (typeof e.doing === 'string') n.doing = e.doing;
+        if (typeof e.command === 'string') n.command = e.command;
+        if (typeof e.shared === 'boolean') n.shared = e.shared;
+        n.label = n.program || n.doing || (n.procKind + ' ' + short(e.id));
+      }
+      return n;
+    }
+    /** @param {any} s @param {any} raw @returns {string} */
+    resolveTaskNodeId(s, raw) {
+      const want = String(raw);
+      if (this.nodes.has(want)) return want;
+      for (const n of this.nodes.values()) {
+        if (n.cls === 'agent' && (String(n.taskId ?? '') === want || n.session === want || n.owner === want)) return n.id;
+      }
+      return want.includes(':') ? 'a:' + want : 'a:' + s.kind + ':' + want;
+    }
+    /** @param {any} s @param {any} e */
+    applyClashUpdate(s, e) {
+      const target = e.resource_target ?? e.path;
+      const peers = [];
+      const pushPeer = id => { if (id && id !== s.agentId && !peers.includes(id)) peers.push(id); };
+      if (typeof e.b === 'string' && e.b) pushPeer(this.resolveTaskNodeId(s, e.b));
+      if (typeof e.otherSession === 'string' && e.otherSession) pushPeer(this.resolveTaskNodeId(s, e.otherSession));
+      const list = Array.isArray(e.task_ids) ? e.task_ids : Array.isArray(e.tasks) ? e.tasks : Array.isArray(e.sessions) ? e.sessions : null;
+      if (list) for (const item of list) pushPeer(this.resolveTaskNodeId(s, item));
+      const aId = typeof e.a === 'string' && e.a ? this.resolveTaskNodeId(s, e.a) : s.agentId;
+      for (const bId of peers) {
+        if (bId === aId) continue;
+        const id = [aId, bId].sort().join(' ~ '), arc = this.arcs.get(id);
+        if (e.active === false || e.resolved === true) {
+          if (!arc) continue;
+          const idx = arc.paths.indexOf(target);
+          if (idx >= 0) arc.paths.splice(idx, 1);
+          if (!arc.paths.length) this.arcs.delete(id);
+          continue;
+        }
+        if (arc) { if (!arc.paths.includes(target) && arc.paths.length < 8) arc.paths.push(target); continue; }
+        if (this.arcs.size >= ARC_CAP) { this.leftOut.arcs++; continue; }
+        this.arcs.set(id, { id, a: aId, b: bId, paths: [target] });
+      }
     }
     server(name, e) {
       const id = 'm:' + name;
@@ -521,6 +625,49 @@
         }
         case 'subagent.start': { const sub = this.subagent(s, e.sub, e); sub.type = e.type || sub.type; sub.parentCall = e.parentCall || ''; sub.label = (sub.type || 'subagent') + ' ' + short(e.sub); this.touch(sub); this.setStatus(sub, 'working', e); break; }
         case 'subagent.stop': { const sub = this.subagent(s, e.sub, e); sub.type = e.type || sub.type; sub.reported = Number.isFinite(e.calls) ? e.calls : null; sub.ms = Number.isFinite(e.ms) ? e.ms : null; this.touch(sub); this.setStatus(sub, 'done', e); break; }
+        case 'process.start': {
+          const pn = this.processNode(s, e);
+          pn.ended = false; pn.exit = null; pn.open = 1; pn.lastOk = null; pn.lastError = '';
+          this.touch(pn); this.setStatus(pn, 'working', e); this.syncFolded(pn); break;
+        }
+        case 'process.update': {
+          const pn = this.processNode(s, e);
+          if (!pn.ended) { pn.open = 1; this.setStatus(pn, 'working', e); }
+          this.touch(pn); this.syncFolded(pn); break;
+        }
+        case 'process.end': {
+          const pn = this.processNode(s, e);
+          const exit = e.exit === undefined ? null : e.exit;
+          pn.exit = exit; pn.ended = true; pn.endedAt = e.t; pn.open = 0;
+          pn.lastOk = exit === 0 ? true : exit == null ? null : false;
+          if (pn.lastOk === false) { pn.failed = (pn.failed || 0) + 1; pn.lastError = 'exit ' + exit; }
+          this.touch(pn); this.setStatus(pn, exit === 0 ? 'done' : exit == null ? 'rest' : 'failed', e); this.syncFolded(pn); break;
+        }
+        case 'task.update': {
+          for (const k of INFO) if (typeof e[k] === 'string') agent[k] = e[k];
+          for (const k of ['taskId', 'taskState', 'attention', 'line', 'branch', 'worktree', 'parentTask', 'goalMode', 'swarmMode']) {
+            if (e[k] !== undefined) agent[k] = k === 'taskId' && e[k] !== null ? String(e[k]) : e[k];
+          }
+          if (e.needs !== undefined) agent.needs = e.needs.map(v => String(v));
+          if (e.checks !== undefined) agent.checks = e.checks && typeof e.checks === 'object' ? (Array.isArray(e.checks) ? e.checks.slice() : { ...e.checks }) : e.checks;
+          if (e.taskGrade !== undefined) agent.taskGrade = e.taskGrade;
+          const nextState = e.taskState;
+          if (nextState === 'done') { s.turnOpen = false; agent.wait = null; this.setStatus(agent, 'done', e); }
+          else if (nextState === 'failed') { s.turnOpen = false; agent.wait = null; this.setStatus(agent, 'failed', e); }
+          else if (e.attention === 'waiting' || nextState === 'review') {
+            if (!agent.wait) agent.wait = { why: 'question', tool: '', since: e.t, grade: e.grade };
+            this.setStatus(agent, 'needs', e);
+          } else if (e.attention === 'idle') {
+            s.turnOpen = false;
+            this.setStatus(agent, 'idle', e);
+          } else if (e.attention === 'working' || (nextState && TASK_STATUS_MAP[nextState] === 'working')) {
+            s.turnOpen = true; agent.wait = null; this.setStatus(agent, 'working', e);
+          } else if (nextState && TASK_STATUS_MAP[nextState]) {
+            this.setStatus(agent, TASK_STATUS_MAP[nextState], e);
+          }
+          this.markChanged(agent.id); break;
+        }
+        case 'clash.update': this.applyClashUpdate(s, e); break;
       }
     }
 
@@ -577,7 +724,7 @@
     if (!Number.isFinite(s.counts.events) || !Number.isFinite(s.counts.rejected) || !Number.isFinite(s.leftOut.events) || !Number.isFinite(s.leftOut.arcs)) return 'the counters';
     if (s.nodes.size > NODE_LIMIT) return 'more nodes than a model can hold';
     for (const [id, n] of s.nodes) {
-      if (!txt(id) || !/^[astmrk]:/.test(id) || !obj(n) || n.id !== id) return 'a node id';
+      if (!txt(id) || !/^[astmrkp]:/.test(id) || !obj(n) || n.id !== id) return 'a node id';
       if (n.cls !== 'stack' && !CLASSES.includes(n.cls)) return 'a node class';
       if (!int(n.col) || n.col < L.DOCK || n.col >= L.MAX_COLUMNS || !L.FLOORS.includes(n.floor)) return 'a node place';
       if (!int(n.slot) || n.slot < -1 || n.slot >= L.SLOTS + STACK_CAP || typeof n.folded !== 'boolean') return 'a node slot';
@@ -682,6 +829,7 @@
   const api = {
     isIdleParent,
     Model, create: (options = {}) => new Model(options), load, validate, groupOf, VERSION, EVENTS, AGENT_KINDS, CLASSES, CLASS_NAME,
+    PROC_KINDS, TASK_STATES, ATTENTIONS,
     RESOURCE_KINDS, TOUCH_KINDS, OPS, WHYS, OUTCOMES, STATES, HISTORY, MEMBER_CAP, PORT_CAP, STACK_CAP, ARC_CAP, STALE_MS, TITLE_MAX, COUNTS, NODE_LIMIT
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.MonitorModel = api;

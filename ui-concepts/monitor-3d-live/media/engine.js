@@ -267,6 +267,28 @@
     mcp: { name: 'MCP resource', color: '#9c755f', mesh: () => shapes.merge(shapes.box(16, 14, 12), shapes.path([[-4, 14, 0], [-4, 24, 0]]), shapes.path([[4, 14, 0], [4, 24, 0]])) }
   };
   const toolKind = n => (n.cls === 'tool' && hasOwn(TOOL_KINDS, n.toolClass) ? n.toolClass : '');
+  const PROC_KINDS = Array.isArray(M.PROC_KINDS) ? M.PROC_KINDS : ['asks', 'provider', 'test', 'build', 'server', 'git', 'install', 'mcp', 'browser', 'search', 'script', 'shell', 'session', 'other'];
+  const PROC_SHAPES = {
+    // Execution
+    test: { group: 'execution', name: 'Test process', color: '#45b36b', mesh: () => shapes.merge(shapes.prism(6, 11, 10, 0), shapes.prism(6, 5, 11, 10), shapes.path([[-4, 15, -6], [-1, 12, -6], [5, 20, -6]])) },
+    build: { group: 'execution', name: 'Build process', color: '#59a14f', mesh: () => shapes.merge(shapes.box(22, 8, 16, 0), shapes.box(14, 10, 12, 8), shapes.box(20, 6, 8, 18)) },
+    server: { group: 'execution', name: 'Server process', color: '#39a99d', mesh: () => shapes.merge(shapes.box(16, 28, 14, 0), shapes.path([[-5, 8, -7.2], [5, 8, -7.2]]), shapes.path([[-5, 15, -7.2], [5, 15, -7.2]]), shapes.path([[-5, 22, -7.2], [5, 22, -7.2]])) },
+    script: { group: 'execution', name: 'Script process', color: '#6dbf67', mesh: () => shapes.merge(shapes.box(16, 24, 6, 0), shapes.ring(5, 8, 'xy', 24), shapes.path([[-4, 14, -3.2], [1, 11, -3.2], [-4, 8, -3.2]])) },
+    shell: { group: 'execution', name: 'Shell process', color: '#4e9a78', mesh: () => shapes.merge(shapes.box(22, 18, 10, 2), shapes.path([[-7, 13, -5.2], [-3, 10, -5.2], [-7, 7, -5.2]]), shapes.path([[-1, 7, -5.2], [6, 7, -5.2]])) },
+    // Tools & IO
+    git: { group: 'tools', name: 'Git process', color: '#e07a5f', mesh: () => shapes.merge(shapes.path([[0, 0, 0], [0, 16, 0], [-8, 24, 0]]), shapes.path([[0, 12, 0], [8, 20, 0]]), shapes.ring(3.5, 8, 'xy', 3.5), shapes.shift(shapes.ring(3.5, 8, 'xy', 24), -8), shapes.shift(shapes.ring(3.5, 8, 'xy', 20), 8)) },
+    install: { group: 'tools', name: 'Install process', color: '#d9913b', mesh: () => shapes.merge(shapes.box(20, 14, 16, 0), shapes.path([[0, 28, 0], [0, 16, 0]]), shapes.path([[-6, 21, 0], [0, 15, 0], [6, 21, 0]])) },
+    mcp: { group: 'tools', name: 'MCP process', color: '#9c755f', mesh: () => shapes.merge(shapes.box(16, 12, 12, 0), shapes.ring(9, 10, 'xz', 12), shapes.path([[-4, 12, 0], [-4, 24, 0]]), shapes.path([[4, 12, 0], [4, 24, 0]])) },
+    browser: { group: 'tools', name: 'Browser process', color: '#5b8fd9', mesh: () => shapes.merge(shapes.box(24, 18, 6, 2), shapes.path([[-12, 15, -3.2], [12, 15, -3.2]]), shapes.ring(5, 10, 'xy', 8.5)) },
+    search: { group: 'tools', name: 'Search process', color: '#64b5b0', mesh: () => shapes.merge(shapes.ring(9, 12, 'xy', 19), shapes.path([[6.4, 12.6, 0], [14, 0, 0]]), shapes.path([[-4, 19, 0], [4, 19, 0]]), shapes.path([[0, 15, 0], [0, 23, 0]])) },
+    // Agents
+    asks: { group: 'agents', name: 'Ask process', color: '#f28482', mesh: () => shapes.merge(shapes.pyramid(4, 10, 12, 14, Math.PI / 4), flip(shapes.pyramid(4, 10, 10, 4, Math.PI / 4)), shapes.path([[0, 0, 0], [0, 4, 0]])) },
+    provider: { group: 'agents', name: 'Provider process', color: '#e6b84c', mesh: () => shapes.merge(shapes.octahedron(11, 4), shapes.ring(15, 14, 'xz', 15)) },
+    session: { group: 'agents', name: 'Session process', color: '#9e84d9', mesh: () => shapes.merge(shapes.prism(5, 13, 22, 0), shapes.prism(5, 6, 12, 5, Math.PI / 5)) },
+    // Fallback
+    other: { group: 'other', name: 'Process', color: '#8d99ae', mesh: () => shapes.merge(shapes.prism(6, 12, 16, 2), shapes.ring(7, 8, 'xz', 20)) }
+  };
+  const procKindOf = n => (n && n.isProcess && hasOwn(PROC_SHAPES, n.procKind) ? n.procKind : 'other');
 
   const FILE_TYPES = {
     code: { name: 'Code file', mesh: () => shapes.merge(shapes.box(16, 26, 6), shapes.path([[-1.5, 17, -3.2], [-5.2, 13, -3.2], [-1.5, 9, -3.2]]), shapes.path([[1.5, 17, -3.2], [5.2, 13, -3.2], [1.5, 9, -3.2]])) },
@@ -335,6 +357,7 @@
   }
   function lookMesh(look, key) {
     if (key.startsWith('agent.') && look.providerShapes) return providerSolid(key.slice(6));
+    if (key.startsWith('proc.') && hasOwn(PROC_SHAPES, key.slice(5))) return PROC_SHAPES[key.slice(5)].mesh();
     if (key.startsWith('tool.') && hasOwn(TOOL_KINDS, key.slice(5))) return TOOL_KINDS[key.slice(5)].mesh();
     if (key.startsWith('file.')) {
       const t = key.slice(5);
@@ -789,7 +812,8 @@
   }
 
   const meshKeyOf = (n, look, fileType) => (n.cls === 'agent' ? agentMesh(look, n.kind) : n.drawer ? (n.drawerOpen ? 'file.drawer-open' : 'file.drawer')
-    : n.cls === 'resource' ? (n.kind === 'file' ? 'file.' + (fileType || fileTypeOf(n)) : 'resource.' + n.kind) : toolKind(n) ? 'tool.' + n.toolClass : n.cls);
+    : n.cls === 'resource' ? (n.kind === 'file' ? 'file.' + (fileType || fileTypeOf(n)) : 'resource.' + n.kind)
+    : n.isProcess ? 'proc.' + procKindOf(n) : toolKind(n) ? 'tool.' + n.toolClass : n.cls);
   const sizeOf = n => (n.drawer ? 1 + Math.min(.45, Math.log2(1 + (n.count || 1)) * .12) : n.cls === 'resource' ? 1 + Math.min(MAX_GROWTH, Math.log2(1 + n.touches) * .16) : 1);
 
   function askSpace(look, model, input, view) {
@@ -1019,6 +1043,65 @@
     strokeEllipse(ctx, P, b, r, ry, 20, i => i / 20 * TAU, stroke, color, active ? .82 : .42, w, active ? NO_DASH : [dl, dl]);
     if (active && s >= .3) strokeEllipse(ctx, P, b, r * .74, ry * .74, 20, i => i / 20 * TAU, stroke, color, .55, zoomLineWidth(w * .8, s, ratio, .8), NO_DASH);
   }
+  function drawProcessRing(ctx, P, item, cam, middle, stroke, color, active, lw, ratio) {
+    const r = (item.mesh.plinthRadius || plinthRadiusOf(item.mesh)) * item.k * .86, b = gaugeBasis(item, cam, middle);
+    const ry = b.flat ? clamp(item.mesh.height * item.k / 2 + 3, 10, r) : r, s = item.c.scale, dl = clamp(3 * s, 1.5, 3.5);
+    strokeEllipse(ctx, P, b, r, ry, 18, i => i / 18 * TAU, stroke, color, active ? .82 : .42, zoomLineWidth((lw || 1) * .8, s, ratio, .9), active ? NO_DASH : [dl, dl]);
+  }
+  function checkPipColor(checks, pal) {
+    if (checks === undefined || checks === null || checks === false) return '';
+    if (checks === true) return pal.state.done;
+    if (typeof checks === 'string') {
+      const v = checks.toLowerCase();
+      if (/fail|err|red/.test(v)) return pal.state.failed;
+      if (/pass|ok|green|done/.test(v)) return pal.state.done;
+      if (/run|pend|wait|warn/.test(v)) return pal.state.needs;
+      return pal.muted;
+    }
+    if (typeof checks === 'number') return checks > 0 ? pal.state.done : pal.muted;
+    if (typeof checks === 'object') {
+      if (checks.ok === false || (checks.failed || 0) > 0) return pal.state.failed;
+      if ((checks.pending || 0) > 0 || checks.status === 'running') return pal.state.needs;
+      if (checks.ok === true || (checks.passed || 0) > 0) return pal.state.done;
+      return pal.muted;
+    }
+    return '';
+  }
+  function drawTaskPips(ctx, n, item, pal, s, ratio) {
+    if (!n || n.cls !== 'agent' || !(s > .22)) return 0;
+    const pips = [];
+    if (typeof n.taskState === 'string' && n.taskState) {
+      const map = { queued: pal.state.idle, starting: pal.accent, running: pal.state.working, review: pal.state.needs, failed: pal.state.failed, done: pal.state.done };
+      pips.push({ kind: 'state', color: map[n.taskState] || pal.accent });
+    }
+    if (n.goalMode) pips.push({ kind: 'goal', color: pal.accent });
+    if (n.swarmMode) pips.push({ kind: 'swarm', color: pal.cls.subagent || pal.accent });
+    const chk = checkPipColor(n.checks, pal);
+    if (chk) pips.push({ kind: 'check', color: chk });
+    if (!pips.length) return 0;
+    const r = clamp(2.2 + s * 2.2, 2.4, 4.4), gap = r * 2.5 + 2.5;
+    const x0 = item.c.x - ((pips.length - 1) * gap) / 2, y = item.maxY + r + 3;
+    const ringCol = contrast(pal.bg, pal.ink) >= 3 ? pal.ink : pal.line;
+    ctx.setLineDash(NO_DASH);
+    for (let i = 0; i < pips.length; i++) {
+      const p = pips[i], px = x0 + i * gap;
+      ctx.globalAlpha = .92; ctx.fillStyle = pal.bg;
+      ctx.beginPath(); ctx.arc(px, y, r + 1.1, 0, TAU); ctx.fill();
+      ctx.strokeStyle = ringCol; ctx.lineWidth = zoomLineWidth(.75, s, ratio, .7); ctx.stroke();
+      ctx.globalAlpha = 1; ctx.fillStyle = p.color; ctx.strokeStyle = p.color;
+      if (p.kind === 'goal') {
+        ctx.beginPath(); ctx.moveTo(px, y - r); ctx.lineTo(px + r, y); ctx.lineTo(px, y + r); ctx.lineTo(px - r, y); ctx.closePath(); ctx.fill();
+      } else if (p.kind === 'swarm') {
+        const sr = Math.max(1.1, r * .46);
+        ctx.beginPath(); ctx.arc(px - sr * .9, y - sr * .4, sr, 0, TAU); ctx.arc(px + sr * .9, y - sr * .4, sr, 0, TAU); ctx.arc(px, y + sr * .9, sr, 0, TAU); ctx.fill();
+      } else if (p.kind === 'check') {
+        ctx.beginPath(); ctx.rect(px - r * .72, y - r * .72, r * 1.44, r * 1.44); ctx.fill();
+      } else {
+        ctx.beginPath(); ctx.arc(px, y, r * .78, 0, TAU); ctx.fill();
+      }
+    }
+    return pips.length;
+  }
   function drawToolBrackets(ctx, P, item, cam, middle, stroke, color, active, lw, ratio) {
     const s = (item.mesh.plinthRadius || plinthRadiusOf(item.mesh)) * item.k * .72, b = gaugeBasis(item, cam, middle);
     const sy = b.flat ? clamp(item.mesh.height * item.k / 2 + 3, 10, s) : s, arm = s * .38, army = sy * .38;
@@ -1229,6 +1312,7 @@
     }
     colorOf(n) {
       const pal = this.look.palette, cls = n.cls === 'stack' ? n.of : n.cls;
+      if (n.isProcess) return PROC_SHAPES[procKindOf(n)].color;
       if (toolKind(n)) return TOOL_KINDS[n.toolClass].color;
       if (n.drawer) return n.folderColor || folderColorOf(n.folder) || pal.cls.resource;
       const act = fileActivityOf(n);
@@ -1278,7 +1362,18 @@
       const st = M.STATES[n.status].name, sfx = n.status === 'rest' ? '' : ' / ' + st;
       if (n.cls === 'agent') return st + (n.open ? ' / ' + n.open + ' open' : '');
       if (n.cls === 'subagent') return st;
-      if (n.cls === 'tool') return n.calls + (n.calls === 1 ? ' call' : ' calls') + sfx;
+      if (n.cls === 'tool') {
+        if (n.isProcess) {
+          const parts = [procKindOf(n)];
+          if (n.pid != null) parts.push('pid ' + n.pid);
+          if (n.shared) parts.push('shared');
+          if (n.exit != null) parts.push('exit ' + n.exit);
+          if (n.doing) parts.push(n.doing);
+          else if (n.status !== 'rest') parts.push(st);
+          return parts.join(' · ');
+        }
+        return n.calls + (n.calls === 1 ? ' call' : ' calls') + sfx;
+      }
       if (n.cls === 'mcp') return n.calls + (n.calls === 1 ? ' call' : ' calls') + ' / ' + n.ports.size + (n.ports.size === 1 ? ' tool' : ' tools') + sfx;
       if (n.cls === 'resource') {
         if (n.drawer) {
@@ -2167,6 +2262,7 @@
         const quiet = n.cls !== 'agent' && !focused(n.id) && !lit && n.status !== 'failed' && n.status !== 'needs';
         const edgeAlpha = quiet && !pal.outline ? .56 + .44 * detail : 1;
         if (n.cls === 'mcp') drawMcpPlinth(ctx, P, item, this.camera, middle, stroke, v.color, n.open > 0 || chosen || hovered || inspected, look.lineWidth, ratio);
+        else if (n.isProcess && s > .24) drawProcessRing(ctx, P, item, this.camera, middle, stroke, v.color, n.open > 0 || chosen || hovered || inspected, look.lineWidth, ratio);
         else if (n.cls === 'tool' && s > .24) drawToolBrackets(ctx, P, item, this.camera, middle, stroke, v.color, n.open > 0 || chosen || hovered || inspected, look.lineWidth, ratio);
         if (v.elevate > 0 && item.foot) { const a = P(item.foot), b = P(item.base); if (a && b) { ctx.beginPath(); seg(a, b); stroke(v.folderColor || v.color, .62, zoomLineWidth(1.1, s, ratio, .9), NO_DASH); } }
         const bold = chosen || hovered || lit || inspected || v.activity === 'edit', opacity = Math.min(1, pal.fill * (bold ? 2 : 1));
@@ -2234,6 +2330,7 @@
           const bs = badgeSize(s), out = badgeDiscRadius(v.badge, bs) * BADGE_OUT, x = item.maxX + out, y = item.minY - out, col = pal.state[n.status];
           if (v.badge !== 'dot' || !quietDots?.draw(ctx, x, y, bs, col)) drawBadge(ctx, v.badge, x, y, bs, col, pal.bg, M.isIdleParent(n));
         }
+        if (n.cls === 'agent') drawTaskPips(ctx, n, item, pal, s, ratio);
       }
 
       const cap = f.reference < .45 ? 18 : f.reference < 1 ? 34 : 64, wanted = [], obstacles = [];
@@ -2423,7 +2520,7 @@
     GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, CONTEXT_WARN, CONTEXT_URGENT,
     rgbOf, luminance, contrast, captionColor, nodeFill, badgeSize, badgeDiscRadius, BADGE_OUT, dotSprites,
     ICON, iconCamera, plinthRadiusOf, contextGauge, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA,
-    PROVIDERS, agentMesh, TOOL_KINDS, FILE_TYPES, FILE_ACTIVITY, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf,
+    PROVIDERS, agentMesh, TOOL_KINDS, PROC_KINDS, PROC_SHAPES, procKindOf, drawTaskPips, FILE_TYPES, FILE_ACTIVITY, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf,
     TITLE_SHOWN, TITLE_RESTING, ZOOMED, modelName, hairlineWidth, zoomLineWidth, glowStroke
   };
   if (inNode) module.exports = api; else root.MonitorEngine = api;

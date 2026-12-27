@@ -23,6 +23,8 @@
     "lib/collectors.js",
     "lib/contract.js",
     "lib/discover.js",
+    "lib/embedded-bridge.js",
+    "lib/entomatica-adapter.js",
     "lib/file-history.js",
     "lib/hook-bridge.js",
     "lib/hub-alerts-state.js",
