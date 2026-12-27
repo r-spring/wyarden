@@ -76,7 +76,7 @@ function activate(context) {
   }
 
   const cfg = typeof vscode.workspace?.getConfiguration === 'function' ? vscode.workspace.getConfiguration('wyardenMonitor') : null;
-  const entomaticaEnabled = cfg ? cfg.get('entomatica.enabled', true) !== false : true;
+  const entomaticaEnabled = cfg ? /** @type {unknown} */ (cfg.get('entomatica.enabled', true)) !== false : true;
   /** @type {any} */
   let entomaticaAdapter = null;
   if (entomaticaEnabled) {
@@ -84,7 +84,7 @@ function activate(context) {
       const ea = require('./lib/entomatica-adapter.js');
       const busFile = typeof ea.busFilePath === 'function' ? ea.busFilePath() : path.join(os.homedir(), '.entomatica', 'addons', 'bus.json');
       if (typeof busFile === 'string' && fs.existsSync(busFile) && typeof ea.createEntomaticaAdapter === 'function') {
-        entomaticaAdapter = ea.createEntomaticaAdapter({ busFile, log: m => log('entomatica', m) });
+        entomaticaAdapter = ea.createEntomaticaAdapter({ busFile, onState: s => log('entomatica', String(s)) });
         if (typeof entomaticaAdapter?.connect === 'function') {
           void Promise.resolve(entomaticaAdapter.connect()).catch(e => log('entomatica', e instanceof Error ? e.message : String(e)));
         }
@@ -319,7 +319,7 @@ function activate(context) {
 
   async function updateCollectors() {
     const extCfg = typeof vscode.workspace?.getConfiguration === 'function' ? vscode.workspace.getConfiguration('wyardenMonitor') : null;
-    if (extCfg?.get('collectors.autoUpdate', false) !== true) return;
+    if (/** @type {unknown} */ (extCfg?.get('collectors.autoUpdate', false)) !== true) return;
     const version = String(context.extension?.packageJSON?.version || '');
     if (!version || !context.globalState || context.globalState.get('collectorsUpdatedFor') === version) return;
     await context.globalState.update('collectorsUpdatedFor', version);
@@ -339,7 +339,7 @@ function activate(context) {
   const updateTimer = setTimeout(() => {
     if (changing) return;
     const extCfg = typeof vscode.workspace?.getConfiguration === 'function' ? vscode.workspace.getConfiguration('wyardenMonitor') : null;
-    if (extCfg?.get('collectors.autoUpdate', false) !== true) return;
+    if (/** @type {unknown} */ (extCfg?.get('collectors.autoUpdate', false)) !== true) return;
     autoUpdating ??= updateCollectors().catch(e => log('collectors', 'update after install failed: ' + e.message)).finally(() => { autoUpdating = undefined; });
   }, 3000);
   sub({ dispose: () => clearTimeout(updateTimer) });
