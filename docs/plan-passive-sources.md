@@ -14,7 +14,7 @@ Today, on Windows, Wyarden learns about Grok Build and Antigravity mostly from h
 ## Decisions
 
 1. **Passive only.** Wyarden reads; it never patches, replaces or hooks into a program's binary. Taps on a program's own server (the Grok leader socket, Antigravity's language-server API) are out.
-2. **Independent of Entomatical.** Wyarden must work alone.
+2. **Independent of any orchestrator.** Wyarden must work alone.
 3. **Live feed: each program's own telemetry (OpenTelemetry)**, sent to the Wyarden hub. It is batched and asynchronous: if the hub is down, the program drops the batch and carries on.
 4. **"Starting now" for Antigravity comes from its live transcript.** Its telemetry reports a step only when the step ends.
 5. **Two modes: live and history.**
