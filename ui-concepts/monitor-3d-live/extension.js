@@ -79,15 +79,35 @@ function activate(context) {
   const entomaticaEnabled = cfg ? /** @type {unknown} */ (cfg.get('entomatica.enabled', true)) !== false : true;
   /** @type {any} */
   let entomaticaAdapter = null;
+  /** @type {MonitorView | null} */
+  let viewRef = null;
+  const ENTOMATICA_TOPICS = ['board.tasks', 'board.processes', 'board.activity', 'telemetry.usage'];
   if (entomaticaEnabled) {
     try {
       const ea = require('./lib/entomatica-adapter.js');
       const busFile = typeof ea.busFilePath === 'function' ? ea.busFilePath() : path.join(os.homedir(), '.entomatica', 'addons', 'bus.json');
       if (typeof busFile === 'string' && fs.existsSync(busFile) && typeof ea.createEntomaticaAdapter === 'function') {
-        entomaticaAdapter = ea.createEntomaticaAdapter({ busFile, onState: s => log('entomatica', String(s)) });
-        if (typeof entomaticaAdapter?.connect === 'function') {
-          void Promise.resolve(entomaticaAdapter.connect()).catch(e => log('entomatica', e instanceof Error ? e.message : String(e)));
-        }
+        entomaticaAdapter = ea.createEntomaticaAdapter({
+          busFile,
+          onState: s => {
+            log('entomatica', String(s));
+            if (s === 'connected' && typeof entomaticaAdapter?.subscribe === 'function') {
+              const grants = Array.isArray(entomaticaAdapter.effectiveGrants) ? entomaticaAdapter.effectiveGrants : [];
+              const topics = grants.length ? ENTOMATICA_TOPICS.filter(t => grants.includes(t)) : ENTOMATICA_TOPICS.slice(0, 3);
+              const boards = Array.isArray(entomaticaAdapter.boards) && entomaticaAdapter.boards.length
+                ? entomaticaAdapter.boards
+                : [{ board_id: 'default' }];
+              if (topics.length) {
+                for (const b of boards) {
+                  const bid = typeof b?.board_id === 'string' && b.board_id ? b.board_id : 'default';
+                  void Promise.resolve(entomaticaAdapter.subscribe(bid, topics)).catch(e => log('entomatica', 'subscribe: ' + (e instanceof Error ? e.message : String(e))));
+                }
+              }
+              viewRef?.publishEntomaticaSlotsFromWorkspaces();
+            }
+          },
+          onEvent: ev => { viewRef?.fromEntomaticaEvent(ev); }
+        });
         sub({
           dispose: () => {
             try {
@@ -131,6 +151,10 @@ function activate(context) {
       catch { await vscode.commands.executeCommand('workbench.action.focusFirstEditorGroup'); }
     }
   });
+  viewRef = view;
+  if (typeof entomaticaAdapter?.connect === 'function') {
+    void Promise.resolve(entomaticaAdapter.connect()).catch(e => log('entomatica', e instanceof Error ? e.message : String(e)));
+  }
 
   client.onState = state => { log('hub', state + (client.role ? ` (${client.role})` : '')); view.setHubState(state); showBar(); };
   client.onMessage = message => {

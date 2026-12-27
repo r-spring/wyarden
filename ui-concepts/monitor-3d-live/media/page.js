@@ -10,7 +10,13 @@
   const isLook = name => typeof name === 'string' && Object.prototype.hasOwnProperty.call(LOOKS, name);
   const ELSEWHERE = 'elsewhere';
 
-  const api = window.acquireVsCodeApi();
+  const isEmbedded = typeof window.acquireVsCodeApi !== 'function'
+    && !!(window.entomaticaAddon && window.MonitorEmbeddedBridge && typeof window.MonitorEmbeddedBridge.createEmbeddedBridge === 'function');
+  let memState;
+  let feed;
+  const api = isEmbedded
+    ? { getState: () => memState, setState: s => { memState = s; }, postMessage: m => feed.post(m) }
+    : window.acquireVsCodeApi();
   const saved = readSaved(api.getState());
   const state = {
     look: saved.look || 'nexus', themes: saved.themes, kind: saved.kind || 'dark', own: null, problems: [],
@@ -21,14 +27,23 @@
   let lastOpenedDrawer = { key: '', at: 0 };
   const reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   let times = N.timeSettings(null), model = M.create(), shownModel = model, shownChanged = false, isolatedKey = '';
-  const feed = H.create(api), canvas = $('scene'), chips = $('chips');
+  feed = isEmbedded ? window.MonitorEmbeddedBridge.createEmbeddedBridge(window.entomaticaAddon) : H.create(api);
+  const canvas = $('scene'), chips = $('chips');
   const SHIPPED = T.shipped(LOOKS);
   let themes = SHIPPED;
+  const hasEntomaticaVars = () => {
+    try { return !!(K.reader(document)('--ea-bg', '')); } catch { return false; }
+  };
   const themeOf = id => {
     if (!SHIPPED.has(id) && !LOOKS[id].stub) { SHIPPED.set(id, T.fromLook(LOOKS[id])); themes = T.withOwn(SHIPPED, state.own).themes; }
+    if (!state.themes[id] && (isEmbedded || hasEntomaticaVars()) && typeof T.resolveTheme === 'function') return 'entomatica-sync';
     return T.chosen(LOOKS[id], themes, state.themes[id], state.kind);
   };
-  const dressed = id => { const tid = themeOf(id); return T.apply(LOOKS[id], themes.get(tid), K.reader(document)); };
+  const dressed = id => {
+    const tid = themeOf(id), read = K.reader(document);
+    const resolved = typeof T.resolveTheme === 'function' ? T.resolveTheme(themes, tid, read) : themes.get(tid);
+    return T.apply(LOOKS[id], resolved || themes.get(T.chosen(LOOKS[id], themes, undefined, state.kind)), read);
+  };
   let applied = dressed(state.look);
   const view = new E.View(canvas, { model: shownModel, look: applied, onSelect: id => select(id, 'scene'), beforeDataFrame, onFrame, onKey });
   const { filterModel, groupFileDrawers, normalizeFilters, normalizePinned, activeFilterCount } = window.MonitorPageChips;
@@ -403,7 +418,7 @@
   }
   function hubSentence() {
     const h = state.hub;
-    if (!h) return 'Hub: starting…';
+    if (!h) return isEmbedded ? 'Bus: starting…' : 'Hub: starting…';
     return h.state === 'up' ? (h.role === 'hub' ? 'Hub: running in this window.' : 'Hub: connected.')
       : h.state === 'blocked' ? 'Hub: another program holds its port.' : h.state === 'stopped' ? 'Hub: stopped.' : 'Hub: starting…';
   }
@@ -449,7 +464,7 @@
   function renderEmpty() {
     const box = $('empty'), ws = workspaceList().find(x => x.key === state.scope);
     let text = '';
-    if (!state.snapshots) text = 'Waiting for the hub…';
+    if (!state.snapshots) text = isEmbedded ? 'Waiting for Entomatica…' : 'Waiting for the hub…';
     else if (!model.sessions.size && !model.overflow.size) text = state.scope === 'all' ? 'No live agent session.'
       : state.scope === ELSEWHERE ? 'No live agent session in a folder that no window has open.' : 'No live agent session in ' + (ws ? ws.name : 'this workspace') + '.';
     else if (!shownModel.sessions.size && isFiltered()) text = 'No sessions match the active filters.';
@@ -542,7 +557,7 @@
     $('live').textContent = 'Look: ' + (K.entry(id) || LOOKS[id]).name + (LOOKS[id].stub ? ', not built yet' : '') + ', in ' + applied.themeName + '.';
   }
   function chooseTheme(id) {
-    if (!themes.has(id)) return;
+    if (!themes.has(id) && id !== 'entomatica-sync') return;
     state.themes[state.look] = id; applyLook(); save();
     $('live').textContent = 'Theme: ' + applied.themeName + '.';
   }
@@ -552,7 +567,8 @@
     $('live').textContent = 'The colours of ' + applied.themeName + '.';
   }
   function editThemeFile() {
-    const t = themes.get(applied.themeId);
+    const t = (typeof T.resolveTheme === 'function' ? T.resolveTheme(themes, applied.themeId, K.reader(document)) : null) || themes.get(applied.themeId);
+    if (!t) return;
     feed.post({ type: 'theme-edit', theme: t.id, colours: T.seed(t) });
     $('live').textContent = 'Opening your settings for ' + t.name + '.';
   }

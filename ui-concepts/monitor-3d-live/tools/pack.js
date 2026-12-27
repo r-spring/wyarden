@@ -5,7 +5,7 @@ const fs = require('node:fs'), path = require('node:path'), zlib = require('node
 const { execFileSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..'), REPO = path.resolve(ROOT, '..', '..');
-const SHIPPED = ['package.json', 'extension.js', 'README.md', 'lib', 'media'];
+const SHIPPED = ['package.json', 'manifest.json', 'extension.js', 'README.md', 'lib', 'media', 'ui'];
 const TEXT_EXTENSIONS = new Set(['.css', '.html', '.js', '.json', '.md', '.svg', '.txt']);
 const TYPES = { '.json': 'application/json', '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css', '.md': 'text/markdown', '.txt': 'text/plain', '.png': 'image/png', '.svg': 'image/svg+xml', '.vsixmanifest': 'text/xml' };
 const packageBytes = (name, bytes) => (TEXT_EXTENSIONS.has(path.extname(name).toLowerCase()) ? Buffer.from(bytes.toString('utf8').replace(/\r\n/g, '\n')) : bytes);

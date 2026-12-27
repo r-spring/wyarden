@@ -151,7 +151,8 @@ describe('Entomatica v2 manifest, adapter, hub-core rank, and embedded bridge', 
     const manifest = JSON.parse(raw);
     assert.equal(manifest.schema, 2);
     assert.equal(manifest.id, 'wyarden.monitor-3d');
-    assert.equal(manifest.mode, 'hybrid');
+    assert.equal(manifest.mode, 'companion');
+    assert.equal(manifest.entry, undefined);
     assert.equal(manifest.ui.panels[0].entry, 'ui/page.html');
     assert.deepEqual(
       manifest.ui.slots.map(s => s.mount),

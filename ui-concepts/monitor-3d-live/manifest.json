@@ -8,11 +8,7 @@
     "name": "Wyarden",
     "ed25519": null
   },
-  "mode": "hybrid",
-  "entry": {
-    "windows-x64": "bin/wyarden-bridge.exe",
-    "linux-x64": "bin/wyarden-bridge"
-  },
+  "mode": "companion",
   "requires": [
     "board.tasks",
     "board.processes",

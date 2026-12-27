@@ -32,11 +32,67 @@ const PICKED = Object.freeze({
 const HEX = /^#[0-9a-f]{6}$/i;
 const REMOTE_LABELS = Object.freeze({ wsl: 'WSL', 'ssh-remote': 'SSH', 'dev-container': 'Container', 'attached-container': 'Container', codespaces: 'Codespaces', tunnel: 'Tunnel' });
 const LABELS = Object.freeze({ claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity', gemini: 'Gemini CLI' });
+const ENTOMATICA_TASK_STATES = new Set(['queued', 'starting', 'running', 'review', 'failed', 'done']);
+const ENTOMATICA_ATTENTIONS = new Set(['working', 'idle', 'waiting']);
+const MAX_ENTOMATICA_SESSIONS = 2048, MAX_ENTOMATICA_PROCS = 4096, MAX_ENTOMATICA_CLASHES = 256;
 const known = (choices, key, value) => Object.hasOwn(choices, key) && choices[key].includes(value);
 const validScope = scope => scope === C.ALL || scope === C.ELSEWHERE || (typeof scope === 'string' && /^[0-9a-f]{12}$/.test(scope));
 const count = v => Number.isSafeInteger(v) && v >= 0;
 const policy = nonce => `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'`;
 const fillTemplate = (tpl, v) => tpl.split('{{csp}}').join(v.csp).split('{{nonce}}').join(v.nonce).split('{{base}}').join(v.base);
+
+/** @param {any} ev @returns {Record<string, any> | null} */
+function normalizeEntomaticaRecord(ev) {
+  if (!ev || typeof ev !== 'object' || typeof ev.ev !== 'string') return null;
+  const t = Number.isFinite(ev.t) ? ev.t : Date.now();
+  const base = { ...ev, v: C.VERSION, src: 'entomatica', grade: 'exact', t };
+  if (ev.ev === 'task.update' && ev.task && typeof ev.task === 'object') {
+    const tk = ev.task;
+    return {
+      ...base,
+      ...(typeof tk.title === 'string' && { title: tk.title.slice(0, 120) }),
+      ...(typeof tk.model === 'string' && { model: tk.model.slice(0, 120) }),
+      ...(typeof tk.effort === 'string' && { effort: tk.effort.slice(0, 120) }),
+      ...(typeof tk.state === 'string' && ENTOMATICA_TASK_STATES.has(tk.state) && { taskState: tk.state }),
+      ...(typeof tk.attention === 'string' && ENTOMATICA_ATTENTIONS.has(tk.attention) && { attention: tk.attention }),
+      ...(typeof tk.line === 'string' && { line: tk.line.slice(0, 400) }),
+      ...(typeof tk.branch === 'string' && { branch: tk.branch.slice(0, 200) }),
+      ...(typeof tk.worktree === 'string' && { worktree: tk.worktree.slice(0, 400) }),
+      ...(tk.parent !== undefined && tk.parent !== null && { parentTask: tk.parent }),
+      ...(Array.isArray(tk.needs) && { needs: tk.needs.slice(0, 64) }),
+      ...(typeof tk.grade === 'string' && { taskGrade: tk.grade.slice(0, 40) }),
+      ...(tk.checks !== undefined && tk.checks !== null && { checks: tk.checks }),
+      ...(tk.goal_mode !== undefined && { goalMode: Boolean(tk.goal_mode) }),
+      ...(tk.swarm_mode !== undefined && { swarmMode: Boolean(tk.swarm_mode) })
+    };
+  }
+  if ((ev.ev === 'process.start' || ev.ev === 'process.update' || ev.ev === 'process.end') && ev.proc && typeof ev.proc === 'object') {
+    const p = ev.proc;
+    if (typeof p.id !== 'string' || !p.id) return null;
+    return {
+      ...base,
+      id: p.id.slice(0, 120),
+      procKind: typeof p.kind === 'string' ? p.kind : 'other',
+      pid: Number.isSafeInteger(p.pid) && p.pid >= 0 ? p.pid : null,
+      program: typeof p.program === 'string' ? p.program.slice(0, 120) : '',
+      doing: typeof p.doing === 'string' ? p.doing.slice(0, 400) : '',
+      command: typeof p.command === 'string' ? p.command.slice(0, 1024) : '',
+      shared: Boolean(p.shared),
+      exit: Number.isSafeInteger(p.exit) ? p.exit : null
+    };
+  }
+  if (ev.ev === 'clash.update') {
+    const target = typeof ev.resourceTarget === 'string' ? ev.resourceTarget : typeof ev.resource_target === 'string' ? ev.resource_target : '';
+    if (!target) return null;
+    return {
+      ...base,
+      resource_target: target.slice(0, 400),
+      ...(Array.isArray(ev.taskIds) && { task_ids: ev.taskIds.slice(0, 32) }),
+      ...(ev.op === 'delete' && { resolved: true })
+    };
+  }
+  return base;
+}
 
 function checkSetting({ key, value }) {
   return typeof key === 'string' && (known(TIME_CHOICES, key, value) || known(ALERT_CHOICES, key, value) || known(REMOTE_CHOICES, key, value)) ? { key, value } : null;
@@ -90,6 +146,12 @@ class MonitorView {
   constructor(vscode, context, deps) {
     this.vscode = vscode; this.context = context; this.deps = deps;
     this.entomatica = deps?.entomatica || null;
+    /** @type {Map<string, { boardId: string, taskId: string | number }>} */
+    this.entomaticaSessions = new Map();
+    /** @type {Set<string>} */
+    this.entomaticaProcs = new Set();
+    /** @type {Map<string, Array<string | number>>} */
+    this.entomaticaClashes = new Map();
     this.panel = undefined; this.ready = false; this.workspaces = undefined; this.hubState = 'connecting'; this.pendingScope = false;
     this.thinking = createWatch({
       resolve: target => this.deps.client.resolve(target),
@@ -322,19 +384,160 @@ class MonitorView {
       const r = actions.checkAct(message);
       if (!r) return;
       if (r.action === 'focus') {
-        const running = actions.focus(this.vscode, this.actionDeps(), r);
+        const running = this.runFocusAction(r);
         running.catch(e => warn('that could not be shown', e));
         if (typeof this.vscode.window.setStatusBarMessage === 'function') {
           this.vscode.window.setStatusBarMessage('$(sync~spin) 3D Monitor: looking for the session…', running.then(() => undefined, () => undefined));
         }
-      } else actions.open(this.vscode, this.actionDeps(), r).catch(e => warn('that could not be opened', e));
+      } else this.runOpenAction(r).catch(e => warn('that could not be opened', e));
     }
+  }
+
+  isEntomaticaConnected() {
+    const adapter = this.deps?.entomatica || this.entomatica;
+    if (!adapter) return false;
+    return adapter.state === undefined || adapter.state === 'connected';
+  }
+  /**
+   * Extract Entomatica board/task/agent/file metadata from a monitor node id.
+   * @param {string} id
+   * @returns {{ boardId: string, taskId: string | number, agentId?: string, filePath?: string } | null}
+   */
+  entomaticaTargetOf(id) {
+    if (typeof id !== 'string') return null;
+    const m = /^([asr]):([a-z]+):([^:]+)(?::([\s\S]*))?$/.exec(id);
+    if (!m) return null;
+    const [, prefix, , session, rest = ''] = m;
+    let mapped = this.entomaticaSessions.get(session) || null;
+    if (!mapped && session.startsWith('ent-')) {
+      const body = session.slice(4), dash = body.lastIndexOf('-');
+      if (dash > 0 && dash < body.length - 1) {
+        const rawTask = body.slice(dash + 1);
+        mapped = { boardId: body.slice(0, dash), taskId: /^\d+$/.test(rawTask) ? Number(rawTask) : rawTask };
+      }
+    }
+    if (!mapped) return null;
+    if (prefix === 'a') return { boardId: mapped.boardId, taskId: mapped.taskId };
+    if (prefix === 's') return { boardId: mapped.boardId, taskId: mapped.taskId, ...(rest && { agentId: rest }) };
+    if (prefix === 'r') {
+      if (rest.startsWith('file:') && rest.length > 5) return { boardId: mapped.boardId, taskId: mapped.taskId, filePath: rest.slice(5) };
+      if (rest.startsWith('outside:') && rest.length > 8) return { boardId: mapped.boardId, taskId: mapped.taskId, filePath: rest.slice(8) };
+    }
+    return null;
+  }
+  async runFocusAction(r) {
+    if (this.isEntomaticaConnected()) {
+      const ent = this.entomaticaTargetOf(r.target.id);
+      if (ent && !ent.filePath) {
+        const adapter = this.deps?.entomatica || this.entomatica;
+        if (adapter && typeof adapter.focusSession === 'function') {
+          try {
+            const res = typeof adapter.request === 'function'
+              ? await adapter.focusSession({ board_id: ent.boardId, task_id: ent.taskId, ...(ent.agentId && { agent_id: ent.agentId }) })
+              : await adapter.focusSession(ent.boardId, ent.taskId, ent.agentId);
+            if (res !== false && res?.ok !== false && res?.focused !== false) return res;
+          } catch (e) {
+            this.deps?.log?.('entomatica focusSession: ' + (e instanceof Error ? e.message : String(e)));
+          }
+        }
+      }
+    }
+    return actions.focus(this.vscode, this.actionDeps(), r);
+  }
+  async runOpenAction(r) {
+    if (this.isEntomaticaConnected()) {
+      const ent = this.entomaticaTargetOf(r.target.id);
+      if (ent && ent.filePath) {
+        const filePath = r.member && ent.filePath.endsWith('/') ? ent.filePath + r.member : ent.filePath;
+        try {
+          const res = await this.focusEntomaticaFile(ent.boardId, ent.taskId, filePath, 'open');
+          if (res && res !== false && res.ok !== false && res.focused !== false) return res;
+        } catch (e) {
+          this.deps?.log?.('entomatica focusFile: ' + (e instanceof Error ? e.message : String(e)));
+        }
+      }
+    }
+    return actions.open(this.vscode, this.actionDeps(), r);
+  }
+  /**
+   * Translate and forward live Entomatica Bus v2 events into the monitor webview.
+   * @param {any} input
+   */
+  fromEntomaticaEvent(input) {
+    const items = Array.isArray(input) ? input : [input];
+    const records = [];
+    let slotDirty = false;
+    for (const raw of items) {
+      if (!raw || typeof raw !== 'object') continue;
+      if (typeof raw.session === 'string' && raw.session && typeof raw.boardId === 'string' && raw.boardId && raw.taskId !== undefined && raw.taskId !== null) {
+        this.entomaticaSessions.delete(raw.session);
+        this.entomaticaSessions.set(raw.session, { boardId: raw.boardId, taskId: raw.taskId });
+        while (this.entomaticaSessions.size > MAX_ENTOMATICA_SESSIONS) {
+          this.entomaticaSessions.delete(this.entomaticaSessions.keys().next().value);
+        }
+      }
+      if (raw.ev === 'process.start' || raw.ev === 'process.update' || raw.ev === 'process.end') {
+        const pid = raw.proc?.id ?? raw.id;
+        if (typeof pid === 'string' && pid) {
+          const pk = `${raw.boardId || 'default'}:${raw.taskId ?? ''}:${pid}`;
+          if (raw.ev === 'process.end' || raw.op === 'delete') {
+            if (this.entomaticaProcs.delete(pk)) slotDirty = true;
+          } else if (!this.entomaticaProcs.has(pk)) {
+            this.entomaticaProcs.add(pk);
+            while (this.entomaticaProcs.size > MAX_ENTOMATICA_PROCS) {
+              this.entomaticaProcs.delete(this.entomaticaProcs.values().next().value);
+            }
+            slotDirty = true;
+          }
+        }
+      } else if (raw.ev === 'clash.update') {
+        const target = typeof raw.resourceTarget === 'string' ? raw.resourceTarget : typeof raw.resource_target === 'string' ? raw.resource_target : '';
+        if (target) {
+          const ck = `${raw.boardId || 'default'}:${target}`;
+          if (raw.op === 'delete' || raw.resolved === true) this.entomaticaClashes.delete(ck);
+          else {
+            const ids = Array.isArray(raw.taskIds) ? raw.taskIds : Array.isArray(raw.task_ids) ? raw.task_ids : [];
+            this.entomaticaClashes.delete(ck);
+            this.entomaticaClashes.set(ck, ids.slice(0, 32));
+            while (this.entomaticaClashes.size > MAX_ENTOMATICA_CLASHES) {
+              this.entomaticaClashes.delete(this.entomaticaClashes.keys().next().value);
+            }
+          }
+          slotDirty = true;
+        }
+      }
+      const rec = normalizeEntomaticaRecord(raw);
+      if (rec) records.push(rec);
+    }
+    if (records.length) this.fromHub({ type: 'records', scope: this.currentScope(), records });
+    if (slotDirty && this.isEntomaticaConnected()) this.publishEntomaticaSlotsFromWorkspaces();
   }
 
   async showCall(request, signal) {
     let details = {};
     try {
       const { agent, session, sub } = request, key = `${agent}:${session}`, id = sub ? `s:${key}:${sub}` : `a:${key}`;
+      if (this.isEntomaticaConnected()) {
+        const ent = this.entomaticaTargetOf(id);
+        if (ent) {
+          try {
+            const res = await this.inspectEntomatica('tool', { boardId: ent.boardId, taskId: ent.taskId, callId: request.call });
+            if (signal.aborted) return;
+            if (res && typeof res === 'object') {
+              const out = {
+                ...(res.input !== undefined && { input: res.input }),
+                ...(res.output !== undefined && { output: res.output }),
+                ...(typeof res.diff === 'string' && { diff: res.diff }),
+                ...(typeof res.summary === 'string' && res.output === undefined && { output: res.summary })
+              };
+              if (Object.keys(out).length) {
+                this.post({ type: 'call-details', request: request.request, ...out });
+                return;
+              }
+            }
+          } catch {}
+        }
+      }
       const target = await this.deps.client.resolve({ class: sub ? 'subagent' : 'agent', id });
       if (signal.aborted) return;
       if (target?.kind === (sub ? 'subagent' : 'session') && target.agent === agent && target.session === session && target.sub === sub) {
@@ -362,6 +565,25 @@ class MonitorView {
   async showFileHistory(id, request, signal) {
     let edits = null;
     try {
+      if (this.isEntomaticaConnected()) {
+        const ent = this.entomaticaTargetOf(id);
+        if (ent && ent.filePath) {
+          try {
+            const res = await this.inspectEntomatica('file-diff', { boardId: ent.boardId, taskId: ent.taskId, path: ent.filePath });
+            if (signal.aborted) return;
+            if (res && typeof res === 'object') {
+              if (Array.isArray(res.edits)) edits = res.edits;
+              else if (typeof res.diff === 'string' && res.diff) {
+                edits = [{ label: 'Diff', diff: res.diff, ...(Number.isFinite(res.at) && { at: res.at }) }];
+              }
+              if (edits !== null) {
+                this.post({ type: 'file-history', request, edits });
+                return;
+              }
+            }
+          } catch {}
+        }
+      }
       await delay(400, undefined, { signal });
       const target = await this.deps.client.resolve({ class: 'file-history', id });
       if (!signal.aborted && target?.kind === 'file-history') {
@@ -410,6 +632,7 @@ class MonitorView {
       const wanted = this.wanted(), listed = wanted === C.ALL || wanted === C.ELSEWHERE || (Array.isArray(message.list) && message.list.some(w => w?.key === wanted));
       if (message.scope === null || message.scope === wanted || !listed) this.pendingScope = false;
       this.sendWorkspaces();
+      if (this.isEntomaticaConnected()) this.publishEntomaticaSlotsFromWorkspaces();
     } else if (message.type === 'action') void this.fromPeer(message);
   }
   setHubState(state) {
@@ -508,21 +731,24 @@ class MonitorView {
   /**
    * Focus a session via Entomatica Bus v2 first; fall back to actions.js only if unavailable.
    * @param {string} boardId
-   * @param {string} taskId
+   * @param {string | number} taskId
    * @param {string} [agentId]
    */
   async focusEntomaticaSession(boardId, taskId, agentId) {
     const adapter = this.deps?.entomatica || this.entomatica;
     if (adapter && typeof adapter.focusSession === 'function') {
       try {
-        const res = await adapter.focusSession(boardId, taskId, agentId);
-        if (res !== false && res?.ok !== false) return { source: 'entomatica', result: res };
+        const res = typeof adapter.request === 'function'
+          ? await adapter.focusSession({ board_id: boardId, task_id: taskId, ...(agentId && { agent_id: agentId }) })
+          : await adapter.focusSession(boardId, taskId, agentId);
+        if (res !== false && res?.ok !== false && res?.focused !== false) return { source: 'entomatica', result: res };
       } catch (e) {
         this.deps?.log?.('entomatica focusSession: ' + (e instanceof Error ? e.message : String(e)));
       }
     }
-    if (typeof taskId !== 'string' || !taskId) return { source: 'unavailable', result: null };
-    const id = taskId.startsWith('a:') || taskId.startsWith('s:') ? taskId : (agentId ? `s:${taskId}:${agentId}` : `a:${taskId}`);
+    const rawId = typeof taskId === 'string' || typeof taskId === 'number' ? String(taskId) : '';
+    if (!rawId) return { source: 'unavailable', result: null };
+    const id = rawId.startsWith('a:') || rawId.startsWith('s:') ? rawId : (agentId ? `s:${rawId}:${agentId}` : `a:${rawId}`);
     const cls = id.startsWith('s:') ? 'subagent' : 'agent';
     const request = actions.checkAct({ action: 'focus', target: { class: cls, id } });
     if (!request) return { source: 'unavailable', result: null };
@@ -532,7 +758,7 @@ class MonitorView {
   /**
    * Focus a file or diff via Entomatica Bus v2 when available.
    * @param {string} boardId
-   * @param {string} taskId
+   * @param {string | number} taskId
    * @param {string} filePath
    * @param {'diff' | 'open'} [mode]
    */
@@ -540,7 +766,9 @@ class MonitorView {
     const adapter = this.deps?.entomatica || this.entomatica;
     if (!adapter || typeof adapter.focusFile !== 'function') return null;
     const safeMode = mode === 'diff' ? 'diff' : 'open';
-    return adapter.focusFile(boardId, taskId, filePath, safeMode);
+    return typeof adapter.request === 'function'
+      ? adapter.focusFile({ board_id: boardId, task_id: taskId, path: filePath, mode: safeMode })
+      : adapter.focusFile(boardId, taskId, filePath, safeMode);
   }
   /**
    * Pull-only on-demand inspector dispatch via Entomatica Bus v2 (never caches transcripts).
@@ -551,19 +779,52 @@ class MonitorView {
     const adapter = this.deps?.entomatica || this.entomatica;
     if (!adapter) return null;
     const p = C.isObject(params) ? params : {};
+    const busStyle = typeof adapter.request === 'function';
     if (kind === 'conversation' && typeof adapter.inspectConversation === 'function') {
-      return adapter.inspectConversation(p.boardId, p.taskId, p.agentId, p.cursor, p.limit);
+      return busStyle
+        ? adapter.inspectConversation({ board_id: p.boardId, task_id: p.taskId, ...(p.agentId && { agent_id: p.agentId }), ...(p.cursor !== undefined && { cursor: p.cursor }), ...(p.limit !== undefined && { limit: p.limit }) })
+        : adapter.inspectConversation(p.boardId, p.taskId, p.agentId, p.cursor, p.limit);
     }
     if (kind === 'terminal' && typeof adapter.inspectTerminal === 'function') {
-      return adapter.inspectTerminal(p.boardId, p.taskId, p.lines);
+      return busStyle
+        ? adapter.inspectTerminal({ board_id: p.boardId, task_id: p.taskId, ...(p.lines !== undefined && { lines: p.lines }) })
+        : adapter.inspectTerminal(p.boardId, p.taskId, p.lines);
     }
     if (kind === 'tool' && typeof adapter.inspectTool === 'function') {
-      return adapter.inspectTool(p.boardId, p.taskId, p.callId);
+      return busStyle
+        ? adapter.inspectTool({ board_id: p.boardId, task_id: p.taskId, call_id: p.callId })
+        : adapter.inspectTool(p.boardId, p.taskId, p.callId);
     }
     if ((kind === 'file-diff' || kind === 'fileDiff' || kind === 'file_diff') && typeof adapter.inspectFileDiff === 'function') {
-      return adapter.inspectFileDiff(p.boardId, p.taskId, p.path);
+      return busStyle
+        ? adapter.inspectFileDiff({ board_id: p.boardId, task_id: p.taskId, path: p.path })
+        : adapter.inspectFileDiff(p.boardId, p.taskId, p.path);
     }
     return null;
+  }
+  publishEntomaticaSlotsFromWorkspaces() {
+    const m = this.workspaces;
+    const idle = count(m?.idleByScope?.[C.ALL]) ? m.idleByScope[C.ALL] : 0;
+    const wait = count(m?.totalNeeds) ? m.totalNeeds : (Array.isArray(m?.waiting) ? m.waiting.length : 0);
+    const hubClashes = count(m?.alertCounts?.all?.clashes) ? m.alertCounts.all.clashes : (Array.isArray(m?.clashes) ? m.clashes.length : 0);
+    const clash = Math.max(hubClashes, this.entomaticaClashes.size);
+    const seen = new Set();
+    /** @type {Array<{ taskId: string, label: string, kind: string }>} */
+    const cardBadges = [];
+    const addClashBadge = rawTaskId => {
+      const tid = String(rawTaskId ?? '').trim();
+      if (!tid || seen.has(tid)) return;
+      seen.add(tid);
+      cardBadges.push({ taskId: tid, label: 'clash', kind: 'clash' });
+    };
+    for (const ids of this.entomaticaClashes.values()) for (const tid of ids) addClashBadge(tid);
+    for (const c of Array.isArray(m?.clashes) ? m.clashes : []) {
+      for (const sk of Array.isArray(c?.sessions) ? c.sessions : []) {
+        const ent = this.entomaticaTargetOf('a:' + sk);
+        if (ent) addClashBadge(ent.taskId);
+      }
+    }
+    return this.publishEntomaticaSlots({ idle, wait, clash, procs: this.entomaticaProcs.size, cardBadges });
   }
   /**
    * Publish declarative bar.pill (status-pill) and card.badge (clash-badge) slot payloads.

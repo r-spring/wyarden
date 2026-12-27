@@ -1,5 +1,13 @@
 # Wyarden changelog
 
+## 2.0.0
+
+- **Native Entomatica Add-on System v2 integration.** Ships `manifest.json` (`companion` mode) and a CSP-safe embedded `ui/page.html` panel wired through `lib/embedded-bridge.js`, connects passively to Entomatica Bus v2 when `~/.entomatica/addons/bus.json` is present, routes focus and on-demand inspection (`focus.session`, `focus.file`, `inspect.tool`, `inspect.file_diff`) through Entomatica first with seamless standalone fallbacks, and publishes live `bar.pill` (`status-pill`) and `card.badge` (`clash-badge`) slots.
+- **14 `Proc.kind` process silhouettes and task pips.** Renders distinct 3D satellite meshes for all 14 Entomatica process kinds (`asks`, `provider`, `test`, `build`, `server`, `git`, `install`, `mcp`, `browser`, `search`, `script`, `shell`, `session`, `other`), live `task.update` metadata and pips (goal mode, swarm mode, checks, status), and cross-task `clash.update` arcs.
+- **`Entomatica Sync` dynamic theme.** Automatically reads host `--ea-*` CSS variables for dark and light surfaces when embedded or synced with Entomatica while preserving all 21 shipped themes.
+- **Streaming session replay with 50 MB guard and live tail join.** Streams large transcripts without the old 20,000-event cap, warns above `wyardenMonitor.replay.largeFileMB` (default `50` MB) with load-all / last-hour / cancel choices, and deduplicates overlapping history and live tail events chronologically.
+- **Strictly opt-in collectors.** `wyardenMonitor.collectors.autoUpdate` defaults to `false` (off by default); Wyarden never installs or updates global provider hooks without explicit user action.
+
 ## 1.3.0
 
 - **Read model names from across the room.** Model names stay large when you zoom out, with the effort level underneath. Short task titles help distinguish sessions running the same model. In NEXUS and Board, each provider has a distinct solid shape.

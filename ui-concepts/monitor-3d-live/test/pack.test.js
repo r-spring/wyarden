@@ -46,7 +46,7 @@ describe('the VSIX', () => {
     const { out, entries } = require('../tools/pack.js').build();
     const names = zipNames(fs.readFileSync(out));
     assert.deepEqual(names, entries.map(e => e.name), 'the archive holds what pack.js listed');
-    for (const name of ['extension/media/page.html', 'extension/media/page.js', 'extension/media/host-feed.js', 'extension/LICENSE.txt']) assert.ok(names.includes(name), name);
+    for (const name of ['extension/manifest.json', 'extension/ui/page.html', 'extension/media/page.html', 'extension/media/page.js', 'extension/media/host-feed.js', 'extension/LICENSE.txt']) assert.ok(names.includes(name), name);
     assert.deepEqual(names.filter(n => /(^|\/)(tools|test)\/|preview/i.test(n)), [], 'nothing of tools/ or test/, and nothing named preview');
   });
   it('names in its manifest only files it holds, with the links and banner a gallery shows', () => {
