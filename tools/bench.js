@@ -17,10 +17,10 @@ const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 
 const C = require('../lib/contract.js');
-const collectors = require('../lib/collectors.js');
-const { createNormaliser } = require('../lib/normalise.js');
 const { createHubCore } = require('../lib/hub-core.js');
-const { readReplay } = require('../lib/replay.js');
+const { createEntoAdapter } = require('../lib/ento-adapter.js');
+const { createPrefsStore } = require('../lib/prefs.js');
+const replayExport = require('../lib/replay-export.js');
 const M = require('../media/model.js');
 const E = require('../media/engine.js');
 const NEXUS = require('../media/look-nexus.js');
@@ -49,51 +49,53 @@ function makeTempDir(prefix) {
 }
 
 /**
- * Build synthetic Claude hook payloads across `sessions` concurrent sessions generating 500+ nodes.
- * @param {string[]} workspaces
+ * Build synthetic Entomatica board.tasks + board.activity payloads across `sessions` concurrent tasks.
+ * @param {string[]} boardIds
  * @param {{ sessions?: number, callsPerSession?: number, uniqueFilesPerSession?: number }} [options]
- * @returns {Array<{ payload: Record<string, any>, t: number }>}
+ * @returns {Array<{ kind: 'task' | 'activity', boardId: string, record: Record<string, any>, t: number }>}
  */
-function buildHubPayloads(workspaces, options = {}) {
+function buildHubPayloads(boardIds, options = {}) {
   const sessions = options.sessions ?? 12;
   const callsPerSession = options.callsPerSession ?? 120;
   const uniqueFiles = options.uniqueFilesPerSession ?? 36;
+  /** @type {Array<{ kind: 'task' | 'activity', boardId: string, record: Record<string, any>, t: number }>} */
   const out = [];
   const fileCursor = new Array(sessions).fill(0);
   let t = 1800000000000;
 
   for (let s = 0; s < sessions; s++) {
-    const sid = 'bench-sess-' + String(s).padStart(2, '0');
-    const cwd = workspaces[s % workspaces.length];
+    const boardId = boardIds[s % boardIds.length];
+    const taskId = s + 1;
     out.push({
+      kind: 'task',
+      boardId,
       t: (t += 10),
-      payload: {
-        hook_event_name: 'SessionStart',
-        session_id: sid,
-        cwd,
-        source: 'startup',
-        model: 'claude-opus-5-5'
-      }
-    });
-    out.push({
-      t: (t += 10),
-      payload: {
-        hook_event_name: 'UserPromptSubmit',
-        session_id: sid,
-        cwd,
-        prompt_id: 'turn-' + s + '-0',
-        prompt: 'Synthetic benchmark prompt'
+      record: {
+        id: taskId,
+        board_id: boardId,
+        title: 'Bench Task #' + taskId,
+        state: 'running',
+        provider: 'claude',
+        model: 'claude-opus-5-5',
+        cwd_label: boardId,
+        updated: t
       }
     });
     for (let sub = 0; sub < 2; sub++) {
       out.push({
+        kind: 'activity',
+        boardId,
         t: (t += 5),
-        payload: {
-          hook_event_name: 'SubagentStart',
-          session_id: sid,
-          cwd,
-          agent_id: 'sub-' + s + '-' + sub,
-          agent_type: sub === 0 ? 'Explore' : 'Plan'
+        record: {
+          type: 'agent',
+          board_id: boardId,
+          task_id: taskId,
+          id: 'sub-' + s + '-' + sub,
+          parent: 'main-' + s,
+          role: sub === 0 ? 'Explore' : 'Plan',
+          state: 'running',
+          depth: 1,
+          started: t
         }
       });
     }
@@ -101,224 +103,155 @@ function buildHubPayloads(workspaces, options = {}) {
 
   for (let i = 0; i < callsPerSession; i++) {
     for (let s = 0; s < sessions; s++) {
-      const sid = 'bench-sess-' + String(s).padStart(2, '0');
-      const cwd = workspaces[s % workspaces.length];
+      const boardId = boardIds[s % boardIds.length];
+      const taskId = s + 1;
       const callId = 'call-' + s + '-' + i;
       const toolIdx = i % (TOOL_NAMES.length + 2);
       const fileIdx = fileCursor[s] % uniqueFiles;
-      const filePath = path.join(cwd, 'src', 'mod-' + String(fileIdx).padStart(2, '0') + '.js');
-      let toolName;
-      /** @type {Record<string, any>} */
-      let toolInput;
+      const relPath = 'src/mod-' + String(fileIdx).padStart(2, '0') + '.js';
 
       if (toolIdx < TOOL_NAMES.length) {
-        toolName = TOOL_NAMES[toolIdx];
+        const toolName = TOOL_NAMES[toolIdx];
+        out.push({
+          kind: 'activity', boardId, t: (t += 5),
+          record: { type: 'call', board_id: boardId, task_id: taskId, call_id: callId, tool: toolName, state: 'start', at: t }
+        });
         if (toolName === 'Read' || toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit') {
           fileCursor[s]++;
-          toolInput = { file_path: filePath };
+          out.push({
+            kind: 'activity', boardId, t: (t += 1),
+            record: { type: 'resource', board_id: boardId, task_id: taskId, call_id: callId, kind: 'file', op: toolName === 'Read' ? 'read' : 'write', path: relPath, outside: false, at: t }
+          });
         } else if (toolName === 'Grep') {
           fileCursor[s]++;
-          toolInput = { path: path.join(cwd, 'src', 'dir-' + (fileIdx % 6)), pattern: 'bench' };
-        } else if (toolName === 'Glob') {
-          toolInput = { path: path.join(cwd, 'src'), pattern: '*.js' };
+          out.push({
+            kind: 'activity', boardId, t: (t += 1),
+            record: { type: 'resource', board_id: boardId, task_id: taskId, call_id: callId, kind: 'dir', op: 'search', path: 'src/dir-' + (fileIdx % 6), outside: false, at: t }
+          });
         } else if (toolName === 'WebFetch') {
-          toolInput = { url: 'https://docs.example.com/page/' + (fileIdx % 6) };
-        } else if (toolName === 'Bash') {
-          toolInput = { command: 'echo ok' };
-        } else {
-          toolInput = { step: i };
+          out.push({
+            kind: 'activity', boardId, t: (t += 1),
+            record: { type: 'resource', board_id: boardId, task_id: taskId, call_id: callId, kind: 'url', op: 'read', url: 'https://docs.example.com/page/' + (fileIdx % 6), outside: false, at: t }
+          });
         }
+        out.push({
+          kind: 'activity', boardId, t: (t += 4),
+          record: { type: 'call', board_id: boardId, task_id: taskId, call_id: callId, tool: toolName, state: 'end', ok: true, duration_ms: 42, at: t }
+        });
       } else {
         fileCursor[s]++;
         const srv = MCP_SERVERS[(s + toolIdx) % MCP_SERVERS.length];
-        toolName = 'mcp__' + srv + '__lookup';
-        toolInput = { path: filePath, query: 'item-' + fileIdx };
+        out.push({
+          kind: 'activity', boardId, t: (t += 5),
+          record: { type: 'call', board_id: boardId, task_id: taskId, call_id: callId, mcp_server: srv, mcp_tool: 'lookup', tool: 'lookup', state: 'start', at: t }
+        });
+        out.push({
+          kind: 'activity', boardId, t: (t += 1),
+          record: { type: 'resource', board_id: boardId, task_id: taskId, call_id: callId, kind: 'file', op: 'read', path: relPath, outside: false, at: t }
+        });
+        out.push({
+          kind: 'activity', boardId, t: (t += 4),
+          record: { type: 'call', board_id: boardId, task_id: taskId, call_id: callId, mcp_server: srv, mcp_tool: 'lookup', tool: 'lookup', state: 'end', ok: true, duration_ms: 42, at: t }
+        });
       }
-
-      out.push({
-        t: (t += 5),
-        payload: {
-          hook_event_name: 'PreToolUse',
-          session_id: sid,
-          cwd,
-          tool_name: toolName,
-          tool_use_id: callId,
-          tool_input: toolInput
-        }
-      });
-      out.push({
-        t: (t += 5),
-        payload: {
-          hook_event_name: 'PostToolUse',
-          session_id: sid,
-          cwd,
-          tool_name: toolName,
-          tool_use_id: callId,
-          tool_input: toolInput,
-          duration_ms: 42
-        }
-      });
     }
   }
   return out;
 }
 
 /**
- * Benchmark 1: ingest realistic events across 12 concurrent sessions / 500+ nodes into `createHubCore`.
+ * Benchmark 1: ingest realistic Entomatica stream events across 12 concurrent tasks / 500+ nodes.
  * @param {{ sessions?: number, callsPerSession?: number, uniqueFilesPerSession?: number }} [options]
  */
 function benchHub(options = {}) {
-  const tmpDir = makeTempDir('wyarden-bench-hub-');
-  try {
-    const workspaces = [0, 1, 2, 3].map(i => {
-      const dir = path.join(tmpDir, 'ws-' + i);
-      fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
-      return dir;
-    });
-    const items = buildHubPayloads(workspaces, options);
-    let nowMs = 1800000000000;
-    const normaliser = createNormaliser({ rootInfo: C.rootInfo, adapters: collectors.adapters() });
-    const core = createHubCore({
-      normaliser,
-      now: () => nowMs,
-      schedule: () => () => {},
-      log: () => {},
-      epoch: 'bench000',
-      rootInfo: C.rootInfo
-    });
-    core.onSend = () => {};
-    core.attach({
-      id: 'bench-win-1',
-      app: 'Code',
-      name: 'Bench Window 1',
-      pid: 1001,
-      folders: workspaces.slice(0, 2).map(p => ({ path: p, name: path.basename(p) })),
-      scope: C.ALL
-    });
-    core.attach({
-      id: 'bench-win-2',
-      app: 'Code',
-      name: 'Bench Window 2',
-      pid: 1002,
-      folders: workspaces.slice(2).map(p => ({ path: p, name: path.basename(p) })),
-      scope: C.ALL
-    });
+  const boardIds = ['board-0', 'board-1', 'board-2', 'board-3'];
+  const items = buildHubPayloads(boardIds, options);
+  let nowMs = 1800000000000;
+  const core = createHubCore({
+    now: () => nowMs,
+    schedule: () => () => {},
+    log: () => {},
+    epoch: 'bench000'
+  });
+  core.setBoards(boardIds.map(id => ({ board_id: id, name: id, active: true, trusted: true })));
+  const fakeBus = { isConnected: () => false, hasGrant: () => false, hostVersion: () => '2.0.0', on: () => {} };
+  const adapter = createEntoAdapter({ bus: fakeBus, core, prefs: createPrefsStore(), now: () => nowMs });
+  core.onSend = () => {};
+  core.attachViewer('bench-v1', C.ALL);
 
-    const t0 = performance.now();
-    for (const item of items) {
-      nowMs = item.t;
-      core.ingest(item.payload, { source: 'hook', route: 'claude', t: item.t });
-    }
-    core.flushWorkspaces();
-    const totalMs = performance.now() - t0;
-
-    const status = core.status();
-    const allModel = core.models.get(C.ALL);
-    const nodes = allModel ? allModel.nodes.size : 0;
-    const events = status.events.applied;
-    const mem = process.memoryUsage();
-    const eventsPerSec = totalMs > 0 ? (events / totalMs) * 1000 : 0;
-
-    return {
-      sessions: status.sessions.known,
-      nodes,
-      payloads: items.length,
-      events,
-      rejected: status.events.rejected,
-      totalMs: round(totalMs, 2),
-      eventsPerSec: Math.round(eventsPerSec),
-      heapUsedMB: round(mem.heapUsed / (1024 * 1024), 2),
-      rssMB: round(mem.rss / (1024 * 1024), 2)
-    };
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  const t0 = performance.now();
+  for (const item of items) {
+    nowMs = item.t;
+    if (item.kind === 'task') adapter.applyTaskRecord(item.boardId, item.record, 'upsert');
+    else adapter.applyActivityRecord(item.boardId, item.record);
   }
+  core.flushWorkspaces();
+  const totalMs = performance.now() - t0;
+
+  const status = core.status();
+  const allModel = core.models.get(C.ALL);
+  const nodes = allModel ? allModel.nodes.size : 0;
+  const events = status.events.applied;
+  const mem = process.memoryUsage();
+  const eventsPerSec = totalMs > 0 ? (events / totalMs) * 1000 : 0;
+
+  return {
+    sessions: status.sessions.known,
+    nodes,
+    payloads: items.length,
+    events,
+    rejected: status.events.rejected,
+    totalMs: round(totalMs, 2),
+    eventsPerSec: Math.round(eventsPerSec),
+    heapUsedMB: round(mem.heapUsed / (1024 * 1024), 2),
+    rssMB: round(mem.rss / (1024 * 1024), 2)
+  };
 }
 
 /**
- * Write a multi-MiB synthetic Claude Code transcript JSONL file and return its metadata.
- * @param {string} dir
- * @param {{ targetBytes?: number }} [options]
- */
-function writeSyntheticTranscript(dir, options = {}) {
-  const targetBytes = options.targetBytes ?? 3 * 1024 * 1024;
-  const session = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
-  const cwd = path.join(dir, 'project');
-  fs.mkdirSync(path.join(cwd, 'src'), { recursive: true });
-  const file = path.join(dir, session + '.jsonl');
-  const padding = 'x'.repeat(1100);
-  const tools = ['Read', 'Edit', 'Write', 'Grep', 'mcp__docs__search'];
-  const chunks = [];
-  let bytes = 0;
-  let i = 0;
-  const t0 = Date.UTC(2026, 10, 1, 12, 0, 0);
-
-  while (bytes < targetBytes) {
-    const callId = 'toolu_' + String(i).padStart(5, '0');
-    const tool = tools[i % tools.length];
-    const relFile = path.join(cwd, 'src', 'file-' + (i % 40) + '.js');
-    const input = tool === 'Grep'
-      ? { path: relFile, pattern: 'token_' + (i % 10) }
-      : tool === 'mcp__docs__search'
-        ? { path: relFile, query: 'spec' }
-        : { file_path: relFile };
-    const useLine = JSON.stringify({
-      type: 'assistant',
-      sessionId: session,
-      cwd,
-      effort: 'high',
-      timestamp: new Date(t0 + i * 1000).toISOString(),
-      message: {
-        model: 'claude-opus-5-5',
-        usage: { input_tokens: 1200 + (i % 500), cache_read_input_tokens: 4000, output_tokens: 180 },
-        content: [{ type: 'tool_use', id: callId, name: tool, input }]
-      }
-    }) + '\n';
-    const resultLine = JSON.stringify({
-      type: 'user',
-      sessionId: session,
-      cwd,
-      timestamp: new Date(t0 + i * 1000 + 400).toISOString(),
-      message: {
-        content: [{ type: 'tool_result', tool_use_id: callId, content: 'output-' + i + '-' + padding }]
-      }
-    }) + '\n';
-    chunks.push(useLine, resultLine);
-    bytes += Buffer.byteLength(useLine, 'utf8') + Buffer.byteLength(resultLine, 'utf8');
-    i++;
-  }
-
-  fs.writeFileSync(file, chunks.join(''), 'utf8');
-  const stat = fs.statSync(file);
-  return { file, session, bytes: stat.size, lines: chunks.length };
-}
-
-/**
- * Benchmark 2: multi-MiB synthetic Claude Code transcript parse + `readReplay` duration.
+ * Benchmark 2: multi-MiB redacted replay bundle validation (`parseReplayBundle` + `extractMarkers`).
  * @param {{ targetBytes?: number }} [options]
  */
 async function benchReplay(options = {}) {
-  const tmpDir = makeTempDir('wyarden-bench-replay-');
-  try {
-    const { file, session, bytes, lines } = writeSyntheticTranscript(tmpDir, options);
-    const t0 = performance.now();
-    const res = await readReplay(file, session, { agent: 'claude' });
-    const ms = performance.now() - t0;
-    const sizeMB = bytes / (1024 * 1024);
-    const mbPerSec = ms > 0 ? sizeMB / (ms / 1000) : 0;
-    return {
-      bytes,
-      sizeMB: round(sizeMB, 2),
-      lines,
-      events: res.events.length,
-      cut: res.cut,
-      skipped: res.skipped,
-      ms: round(ms, 2),
-      mbPerSec: round(mbPerSec, 2)
-    };
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  const targetBytes = options.targetBytes ?? 3 * 1024 * 1024;
+  const session = 'bench_t1';
+  const t0Epoch = Date.UTC(2026, 10, 1, 12, 0, 0);
+  /** @type {Record<string, any>[]} */
+  const events = [{
+    v: 1, t: t0Epoch, agent: 'claude', session, ws: 'board-0',
+    ev: 'session.start', grade: 'exact', src: 'entomatica:replay', root: { name: 'project' }
+  }];
+  let approxBytes = 200;
+  let i = 0;
+  while (approxBytes < targetBytes && events.length < 18000) {
+    const call = 'call_' + String(i).padStart(5, '0');
+    const rel = 'src/module-' + String(i % 80).padStart(2, '0') + '/implementation-detail-file-' + (i % 20) + '.js';
+    const e1 = { v: 1, t: t0Epoch + i * 1000, agent: 'claude', session, ws: 'board-0', ev: 'tool.start', grade: 'exact', src: 'entomatica:replay', call, tool: 'Edit', class: 'edit' };
+    const e2 = { v: 1, t: t0Epoch + i * 1000 + 50, agent: 'claude', session, ws: 'board-0', ev: 'resource.touch', grade: 'exact', src: 'entomatica:replay', call, kind: 'file', op: 'write', path: rel };
+    const e3 = { v: 1, t: t0Epoch + i * 1000 + 400, agent: 'claude', session, ws: 'board-0', ev: 'tool.end', grade: 'exact', src: 'entomatica:replay', call, tool: 'Edit', ok: (i % 19) !== 0, ms: 350 };
+    events.push(e1, e2, e3);
+    approxBytes += JSON.stringify(e1).length + JSON.stringify(e2).length + JSON.stringify(e3).length + 6;
+    i++;
   }
+  const bundle = replayExport.buildBundle(events, { agent: 'claude', title: 'Bench Replay' });
+  const raw = JSON.stringify(bundle);
+  const bytes = Buffer.byteLength(raw, 'utf8');
+  const t0 = performance.now();
+  const parsed = replayExport.parseReplayBundle(raw);
+  replayExport.extractMarkers(parsed.events);
+  const ms = performance.now() - t0;
+  const sizeMB = bytes / (1024 * 1024);
+  const mbPerSec = ms > 0 ? sizeMB / (ms / 1000) : 0;
+  return {
+    bytes,
+    sizeMB: round(sizeMB, 2),
+    lines: parsed.events.length,
+    events: parsed.events.length,
+    cut: Boolean(parsed.cut),
+    skipped: 0,
+    ms: round(ms, 2),
+    mbPerSec: round(mbPerSec, 2)
+  };
 }
 
 /**
@@ -620,7 +553,6 @@ module.exports = {
   formatMarkdown,
   parseArgs,
   buildHubPayloads,
-  writeSyntheticTranscript,
   buildSceneModel,
   createMockCanvas,
   benchmarkLook,
