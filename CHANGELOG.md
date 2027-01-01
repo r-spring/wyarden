@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Resize the details panel.** Drag the line between the scene and the details panel, or focus it and use the arrow keys. In a narrow window, where the panel lies under the scene, the same line changes its height. Double-click or Enter gives the original size back. The scene also no longer blinks while its size changes.
+- **Agent names show only on mouse-over.** The scene no longer writes an agent's or a subagent's name at rest, at any zoom or when it is selected. Point at one for its model, title, state and current or last call; the inspector still names the selected one. Workspace names on the floor stay.
 
 ## 1.1.5
 

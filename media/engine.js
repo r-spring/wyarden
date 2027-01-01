@@ -30,7 +30,7 @@
   const { ViewDraw } = inNode ? require('./engine-draw.js') : root.MonitorEngineDraw;
   const { ViewDrawRest } = inNode ? require('./engine-draw-rest.js') : root.MonitorEngineDrawRest;
   const { ViewInput } = inNode ? require('./engine-input.js') : root.MonitorEngineInput;
-  const { DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, SCENERY, EMPTY_BOX, FLOORS, WORDS, PROVIDERS, TITLE_SHOWN, TITLE_RESTING, ZOOMED, modelName,
+  const { DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, SCENERY, EMPTY_BOX, FLOORS, WORDS, PROVIDERS, TITLE_SHOWN, ZOOMED, modelName,
     project, projectSpace, arch, hull, inHull, overlap, shapes, TOOL_KINDS } = G;
   const { BACKDROP, strokes, seeded, backdropScene, compileBackdrop, GROUND, groundProblem, paintGround, groundColors } = B;
   const { CAPTION_FLOOR, luminance, contrast, captionColor, drawBadge, ICON, iconCamera, drawIcon, ViewNodes } = Nodes;
@@ -167,6 +167,6 @@
 
   const api = { View, Redraw, project, arch, hull, inHull, overlap, shapes, strokes, seeded, decor, BACKDROP, backdropScene, compileBackdrop, drawBadge, drawIcon,
     SCENERY, EMPTY_BOX, FLOORS, WORDS, spaceOf, spaceId, askSpace, compileScenery, basis, faceBasis, groups, spaceKit, projectSpace, wordsOf,
-    GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, luminance, contrast, captionColor, ICON, iconCamera, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, PROVIDERS, TOOL_KINDS, TITLE_SHOWN, TITLE_RESTING, ZOOMED, modelName };
+    GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, luminance, contrast, captionColor, ICON, iconCamera, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA, PROVIDERS, TOOL_KINDS, TITLE_SHOWN, ZOOMED, modelName };
   if (inNode) module.exports = api; else root.MonitorEngine = api;
 })(typeof window === 'undefined' ? globalThis : window);

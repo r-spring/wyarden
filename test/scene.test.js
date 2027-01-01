@@ -208,9 +208,10 @@ test('an agent and its subagents take their provider\'s colour; a tool, a file a
 
 test('a caption has no plate behind it: the only filled rectangle is the background of the whole scene', () => {
   const model = M.create();
-  session(model, 'one-0001', { space: 'Example Shop', title: 'Fix the checkout total' });
+  const id = session(model, 'one-0001', { space: 'Example Shop', title: 'Fix the checkout total' });
   for (const look of Object.values(LOOKS)) {
-    const { drawn, view } = scene(model, look);
+    const { drawn, view, frame } = scene(model, look);
+    view.hover = id; frame();
     assert.ok(view.labels.length >= 1, 'captions were drawn: ' + view.labels.length);
     assert.deepEqual(drawn.rects, [{ x: 0, y: 0, w: 1280, h: 720, color: look.palette.bg, alpha: 1 }], look.id);
     // Every caption's letters are filled once, over a thin outline in the background's colour.
@@ -220,32 +221,39 @@ test('a caption has no plate behind it: the only filled rectangle is the backgro
   }
 });
 
-test('an agent is named by its model and effort, never its provider; zoomed in, its title\'s start shows under that, and more of it while pointed at', () => {
+test('an agent is named only while pointed at, at any zoom and also when selected: by its model and effort, never its provider, with its title and state under that', () => {
   const model = M.create();
   const id = session(model, 'one-0001', { space: 'Example Shop', title: 'Fix the checkout total and the tax line', model: 'claude-opus-5-5', effort: 'xhigh' });
   const { view, drawn, frame, filled } = scene(model);
   const zoom = by => { view.camera.distance = start / by; frame(); }, start = view.camera.distance;
-  zoom(.5);
-  assert.deepEqual(view.labels.map(b => b.lines), [['OPUS 5.5 · XHIGH']], 'zoomed out: the session\'s header alone, no tool, file or state');
+  const people = () => view.labels.filter(b => ['agent', 'subagent'].includes(model.nodes.get(b.id).cls)), sub = [...model.nodes.values()].find(n => n.cls === 'subagent').id;
+  for (const by of [.5, 1.2, 3]) for (const chosen of ['', id, sub]) {
+    view.setSelected(chosen); zoom(by);
+    assert.deepEqual(people(), [], 'not pointed at: no agent or subagent is named, at zoom ' + by + ' with "' + chosen + '" selected');
+    assert.ok(!filled().some(t => /OPUS|Fix the checkout|EXPLORE/i.test(t)), filled().join(' | '));
+  }
+  view.setSelected(''); zoom(1);
+  view.hover = sub; frame();
+  assert.deepEqual(people().map(b => b.id), [sub], 'a subagent pointed at is named, and it alone');
+  view.hover = id; zoom(.5);
+  assert.deepEqual(people().map(b => b.lines[0]), ['OPUS 5.5 · XHIGH'], 'pointed at, zoomed out too');
   assert.ok(!filled().some(t => /CLAUDE|C0FFEE/i.test(t)), 'neither its provider nor its folder\'s code is in the scene');
   zoom(1.2);
-  const texts = drawn.texts.filter(t => t.how === 'fill'), name = texts.find(t => t.text === 'OPUS 5.5 · XHIGH'), title = texts.find(t => t.text === 'Fix the checkout total and th…');
-  assert.ok(title, 'zoomed in: the first ' + E.TITLE_RESTING + ' characters of the title, as written: ' + texts.map(t => t.text).join(' | '));
-  assert.equal(title.text.length, E.TITLE_RESTING);
-  assert.equal(title.x, name.x);
-  assert.equal(title.y, name.y + 12, 'directly under its model');
-  view.hover = id; frame();
-  const whole = drawn.texts.find(t => t.how === 'fill' && t.text === 'Fix the checkout total and the tax line');
-  assert.ok(whole, 'pointed at: more of the title');
+  const name = drawn.texts.find(t => t.how === 'fill' && t.text === 'OPUS 5.5 · XHIGH'), whole = drawn.texts.find(t => t.how === 'fill' && t.text === 'Fix the checkout total and the tax line');
+  assert.ok(whole, 'and its title, as written');
+  assert.equal(whole.x, name.x);
+  assert.equal(whole.y, name.y + 12, 'directly under its model');
   const state = drawn.texts.find(t => t.how === 'fill' && /^WORKING/.test(t.text));
   assert.equal(state.y, whole.y + 12, 'and its state under the title');
   assert.equal(view.labels.find(b => b.id === id).title, 'Fix the checkout total and the tax line');
   // Before its model is known, the title is its header; with neither, it is a session.
   const plain = M.create();
-  session(plain, 'two-0002', { title: 'Retry failed jobs once' });
-  session(plain, 'three-0003', { t: 5000 });
+  const titled = session(plain, 'two-0002', { title: 'Retry failed jobs once' }), bare = session(plain, 'three-0003', { t: 5000 });
   const p = scene(plain);
-  assert.ok(p.filled().includes('Retry failed jobs once') && p.filled().includes('SESSION'), 'as written, and in the look\'s letters: ' + p.filled().join(' | '));
+  p.view.hover = titled; p.frame();
+  assert.ok(p.filled().includes('Retry failed jobs once'), 'as written: ' + p.filled().join(' | '));
+  p.view.hover = bare; p.frame();
+  assert.ok(p.filled().includes('SESSION'), 'in the look\'s letters: ' + p.filled().join(' | '));
   assert.equal(E.modelName('claude-haiku-4-5-20251001'), 'Haiku 4.5');
   assert.equal(E.modelName('gpt-6.2-astra'), 'GPT 6.2 Astra');
   assert.equal(E.modelName('gemini-4-carbon-high'), 'Gemini 4 Carbon High');
@@ -298,7 +306,6 @@ test('a workspace\'s name that is too long for its tile is cut, and a scene whos
   const before = scene(old);
   assert.deepEqual(before.view.tileLabels, []);
   assert.ok(before.filled().includes('AGENTS'));
-  assert.ok(before.filled().includes('SESSION'));
 });
 
 test('the model: a session\'s title and workspace name come on its start or in session.info, and change nothing else', () => {

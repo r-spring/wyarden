@@ -319,7 +319,13 @@ for (const id of BUILT) {
 
   test('look ' + id + ': a state is a mark and a word, never a colour or a shape; and it shows every node, open call and clash that NEXUS shows', () => {
     const look = LOOKS[id], { view, drawn, model, frame } = sceneIn(look), base = sceneIn(LOOKS.nexus);
-    assert.ok(view.stats.nodes > 20 && view.labels.length >= 4, 'the scene is drawn, each of its four sessions named: ' + view.stats.nodes + ' nodes, ' + view.labels.length + ' captions');
+    assert.ok(view.stats.nodes > 20, 'the scene is drawn: ' + view.stats.nodes + ' nodes');
+    // An agent is named only while pointed at.
+    const agents = [...model.nodes.values()].filter(n => n.cls === 'agent').map(n => n.id), named = () => view.labels.map(l => l.id).filter(l => agents.includes(l));
+    assert.ok(agents.length >= 4);
+    assert.deepEqual(named(), [], id + ': no agent is named at rest');
+    for (const agent of agents) { view.hover = agent; frame(); assert.deepEqual(named(), [agent], id + ': the agent pointed at is named, and it alone'); }
+    view.hover = ''; frame();
     // Same class (and for an agent the same provider), any state: the same mesh and the same colour.
     const seen = new Map();
     for (const n of model.nodes.values()) {
@@ -424,14 +430,13 @@ for (const id of BUILT) {
       assert.deepEqual([drawn.gradients[0].kind, drawn.gradients[0].stops, first.alpha], [pal.ground.shape, pal.ground.stops, 1]);
       assert.ok(covers(first, 1280, 720), 'the fill covers the scene: ' + JSON.stringify(first));
     }
-    // The captions, with the agent that needs its owner selected.
-    view.setSelected(FIXED.SELECTED); frame();
-    const lines = firstLines(look, view, drawn);
+    // The captions: the pointed-at agent's, then those at rest at the zooms where tools, files and servers are named.
+    view.hover = FIXED.SELECTED; frame();
+    assert.equal(firstLines(look, view, drawn).find(line => line.id === FIXED.SELECTED).color, pal.ink, 'the pointed-at caption keeps the ink');
+    const lines = [3, 4, 6, 8, 12].flatMap(by => { const s = sceneIn(look); s.view.zoomAt(1 / by, 640, 360); s.frame(); return firstLines(look, s.view, s.drawn); });
     assert.ok(lines.length >= 4 && lines.every(line => typeof line.color === 'string'), 'every caption\'s first line was found: ' + JSON.stringify(lines.filter(line => !line.color)));
-    assert.equal(lines.find(line => line.id === FIXED.SELECTED).color, pal.ink, 'the selected caption keeps the ink');
     let own = 0;
     for (const line of lines) {
-      if (line.id === FIXED.SELECTED) continue;
       const n = model.nodes.get(line.id), color = view.visual(n).color;
       if (pal.captionNode !== true) { assert.equal(line.color, pal.caption, id + ': ' + line.id + ' has a caption in another colour than palette.caption'); continue; }
       // In its node's colour where that reaches the floor against every colour of the ground; else in palette.caption. Whatever its state.
@@ -810,7 +815,7 @@ function meshFillOf(palette, color, emphasis = 1) {
 }
 
 test('the contract: an outline colour apart from the fill, faces, and a caption size', () => {
-  const { view, drawn } = sceneIn(KNOBS), pal = KNOBS.palette;
+  const { view, drawn, frame } = sceneIn(KNOBS), pal = KNOBS.palette;
   // Every mesh edge is stroked in the outline colour; the class's colour is the fill.
   const edges = drawn.strokes.filter(s => s.color === pal.outline && s.width === KNOBS.lineWidth);
   assert.ok(edges.length >= view.stats.nodes, 'each node\'s edges are in the outline colour: ' + edges.length);
@@ -827,17 +832,16 @@ test('the contract: an outline colour apart from the fill, faces, and a caption 
   assert.ok(toolFills.every(f => f.moves > 0));
   // A flat polygon is filled as drawn: one face, as many corners as the mesh.
   assert.ok(drawn.fills.filter(hasFill('agent')).some(f => f.moves === 1 && f.lines === 2), 'the triangle is filled by its one face');
-  // The caption size: 15 px at rest (16.5 selected, 13.5 for the state's line), and a caption's box grows with it.
+  // The caption size: 15 px at rest (16.5 pointed at, 13.5 for the state's line), and a caption's box grows with it.
+  view.hover = FIXED.SELECTED; frame();
   const sizes = new Set(drawn.texts.map(t => /(\d+(?:\.\d+)?)px/.exec(t.font)[1]));
   assert.ok(sizes.has('15') && sizes.has('13.5'), [...sizes].join(' '));
   assert.ok(!sizes.has('10') && !sizes.has('11'), 'no caption is left at the default size: ' + [...sizes].join(' '));
-  // Measured on the scene's first four sessions: at their zoom the nearest agent's caption has two lines, its model and
-  // its title. A fifth session's floor sets the camera back past the zoom that shows titles.
-  const four = () => { const m = M.create(); for (const e of FIXED.events()) if (e.agent !== 'gemini') m.apply(e); return m; };
-  const plain = sceneIn(LOOKS.nexus, four());
-  const tall = Math.max(...sceneIn(KNOBS, four()).view.labels.map(b => b.h)), usual = Math.max(...plain.view.labels.map(b => b.h));
-  assert.equal(usual, 2 * 12 + 3);
-  assert.equal(tall, 2 * 12 * 1.5 + 3);
+  const pointed = look => { const s = sceneIn(look); s.view.hover = FIXED.SELECTED; s.frame(); return s.view.labels.find(b => b.id === FIXED.SELECTED); };
+  const usual = pointed(LOOKS.nexus), tall = pointed(KNOBS);
+  assert.ok(usual.lines.length >= 2 && tall.lines.length === usual.lines.length);
+  assert.equal(usual.h, usual.lines.length * 12 + 3);
+  assert.equal(tall.h, tall.lines.length * 12 * 1.5 + 3);
   // merge carries faces, and a mesh of the looks before this contract has none.
   assert.equal(E.shapes.merge(E.shapes.box(2, 2, 2), E.shapes.box(2, 2, 2, 2)).faces, undefined);
   const mixed = E.shapes.merge(E.shapes.box(2, 2, 2), E.shapes.polygon([[0, 0, 0], [1, 0, 0], [0, 1, 0]]));
@@ -971,34 +975,30 @@ test('the contract: a caption in its node\'s colour: the first line at rest, nev
   const pal = KNOBS.palette, { view, drawn, model, frame } = sceneIn(KNOBS);
   const least = color => Math.min(...E.groundColors(pal).map(ground => E.contrast(color, ground)));
   assert.ok(least(pal.cls.tool) < 4.5 && least(pal.cls.agent) >= 4.5 && least(pal.cls.resource) >= 4.5 && least(pal.cls.mcp) >= 4.5, M.CLASSES.map(cls => cls + ' ' + least(pal.cls[cls]).toFixed(2)).join(', '));
-  view.setSelected(FIXED.SELECTED);
-  view.camera.distance /= 2; frame();                     // close enough that tools are named (E.ZOOMED)
+  view.zoomAt(1 / 3, 640, 360); frame();                  // close enough that tools are named (E.ZOOMED)
   const lines = firstLines(KNOBS, view, drawn), by = {};
   for (const line of lines) {
     const n = model.nodes.get(line.id), cls = n.cls === 'stack' ? n.of : n.cls;
-    if (line.id === FIXED.SELECTED) { assert.equal(line.color, pal.ink, 'the selected caption keeps the ink'); continue; }
     (by[cls] = by[cls] || { colors: new Set(), states: new Set() }).colors.add(line.color);
     by[cls].states.add(n.status);
   }
-  assert.deepEqual([...by.agent.colors], [pal.cls.agent], 'an agent\'s caption is in its colour');
-  assert.ok(by.agent.states.size >= 2, 'agents in ' + by.agent.states.size + ' states have the one colour: a state never colours a caption');
+  assert.equal(by.agent, undefined, 'an agent is not named at rest');
+  assert.ok(by.tool.states.size >= 2, 'tools in ' + by.tool.states.size + ' states have the one colour: a state never colours a caption');
   assert.deepEqual([...by.tool.colors], [pal.caption], 'a tool\'s amber is under the floor: its caption keeps palette.caption');
   if (by.mcp) assert.deepEqual([...by.mcp.colors], [pal.cls.mcp]);
-  if (by.resource) assert.deepEqual([...by.resource.colors], [pal.cls.resource]);
+  assert.deepEqual([...by.resource.colors], [pal.cls.resource], 'a file\'s caption is in its colour');
   // The second line (the state's word) keeps palette.muted, and the workspace names on the tiles keep palette.caption.
   assert.ok(drawn.texts.some(t => t.color === pal.muted), 'a second line in palette.muted');
   for (const tile of view.tileLabels) assert.equal(drawn.texts.find(t => t.text === tile.text && Math.abs(t.x - (tile.x + 2)) < .01).color, pal.caption, 'a tile\'s name');
-  // Pointed at, a caption has the ink, as the selected one has.
-  const other = lines.find(line => line.id !== FIXED.SELECTED && line.color === pal.cls.agent);
+  // Pointed at or selected, a caption has the ink.
+  const other = lines.find(line => line.color === pal.cls.resource), colorOfOther = () => firstLines(KNOBS, view, drawn).find(line => line.id === other.id).color;
   view.hover = other.id; frame();
-  assert.equal(firstLines(KNOBS, view, drawn).find(line => line.id === other.id).color, pal.ink, 'the pointed-at caption keeps the ink');
-  // With providers' colours, an agent's caption has its provider's.
-  const provided = Object.assign({}, LOOKS.nexus, { palette: Object.assign({}, LOOKS.nexus.palette, { captionNode: true }) }), p = sceneIn(provided);
-  const agents = firstLines(provided, p.view, p.drawn).filter(line => p.model.nodes.get(line.id).cls === 'agent');
-  assert.ok(agents.length >= 3);
-  for (const line of agents) assert.equal(line.color, provided.palette.provider[p.view.providerOf(p.model.nodes.get(line.id))], line.id);
+  assert.equal(colorOfOther(), pal.ink, 'the pointed-at caption keeps the ink');
+  view.hover = ''; view.setSelected(other.id); frame();
+  assert.equal(colorOfOther(), pal.ink, 'the selected caption keeps the ink');
   // And NEXUS itself, which does not ask: every caption at rest in palette.caption.
   const n = sceneIn(LOOKS.nexus);
+  n.view.zoomAt(1 / 3, 640, 360); n.frame();
   assert.deepEqual([...new Set(firstLines(LOOKS.nexus, n.view, n.drawn).map(line => line.color))], [LOOKS.nexus.palette.caption]);
 });
 
@@ -1288,7 +1288,7 @@ const PICTURE = `(() => {
     const at = i * 4;
     if (Math.abs(bytes[at] - g[at]) > slack || Math.abs(bytes[at + 1] - g[at + 1]) > slack || Math.abs(bytes[at + 2] - g[at + 2]) > slack || bytes[at + 3] !== g[at + 3]) other++;
   }
-  return { hash: (h >>> 0).toString(16), drawn: other / d.length, width: v.width, height: v.height, nodes: v.stats.nodes, captions: v.labels.length, backdrop: v.backdropInfo, ground: [v.groundError, groundError] };
+  return { hash: (h >>> 0).toString(16), drawn: other / d.length, width: v.width, height: v.height, nodes: v.stats.nodes, agentsNamed: v.labels.filter(l => ['agent', 'subagent'].includes(Monitor3D.model.nodes.get(l.id).cls)).length, backdrop: v.backdropInfo, ground: [v.groundError, groundError] };
 })()`;
 /* A ground on a real canvas of 400 x 200: the pixel at each named place, as [r, g, b]. */
 const GROUND_PIXELS = `(palette => {
@@ -1559,7 +1559,7 @@ describe('the looks in a headless browser', () => {
           // Under a ground the comparison is with the gradient: were it not the one drawn, every pixel would count as drawn over it.
           if (LOOKS[id].palette.ground !== undefined) assert.ok(picture.drawn < .6, 'the ground is still most of the picture: ' + (picture.drawn * 100).toFixed(1) + ' % of the canvas is drawn over it');
           rawDrawn.set(id, +(picture.drawn * 100).toFixed(1));
-          assert.ok(picture.captions >= 4, 'each of the four sessions is named: ' + picture.captions + ' captions');
+          assert.equal(picture.agentsNamed, 0, 'no agent is named until it is pointed at');
           if (picture.backdrop) assert.deepEqual([picture.backdrop.over, picture.backdrop.error], [{}, ''], 'the backdrop is inside its limits');
           // Drawn again a minute later with nothing changed, it is the same drawing: nothing in a look depends on when it is drawn.
           const twice = await page.eval(DRAWN_TWICE);

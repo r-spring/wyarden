@@ -78,7 +78,7 @@ ground: { shape: 'straight', from: [.5, 0], to: [.5, 1], stops: [[0, '#f5f7f1'],
 - **Its limits:** it is the one fill that begins a frame, so it costs nothing more and nothing is drawn at rest. It does not move. The stage round the scene and the panels keep `bg` and `panel`. What a shape hides (`solid`), a mark's disc and a caption's halo keep `bg` too, so choose stops near `bg`.
 - **A ground that cannot be drawn** (a wrong shape, a colour the browser refuses) leaves the flat `bg`, and the test fails.
 
-**A caption in its node's colour (`captionNode: true`).** The first line of a caption at rest takes its node's colour: its class's, or its provider's where the palette has `provider`.
+**A caption in its node's colour (`captionNode: true`).** The first line of a caption at rest takes its node's colour: its class's. An agent or subagent has no caption at rest: it is named only while pointed at.
 
 - **What stays:** the selected and the pointed-at caption keep `ink`; a caption's second line keeps `muted`; the workspace names on the tiles keep `caption`. A state never colours a caption.
 - **The floor is a contrast of 4.5 to 1** (WCAG's floor for small text) against `bg` and against every stop of `ground`. A node's colour under the floor is not used: that caption keeps `caption`.
@@ -236,7 +236,7 @@ Each item is drawn as one path. All five kinds:
 | `{ label: 'name', at: p, end: p, kind, color }` | Placed as the floors' titles are: left-aligned under `at`, and left out where it meets a page overlay or an earlier label. Captions keep clear of it. `kind: 'name'` (default) passes through the look's `caption` and has the captions' colour; `'title'` is drawn as written, 9 px, in `color`. With `end`, it is cut to the room between the two points. |
 
 - **Limits, for all of a layout's scenery:** `E.SCENERY`: 3,000 segments, 1,600 corners, 600 dots, 40 texts, 48 labels, and 40 paths (items of lines, fill or dots). What is over a limit is not drawn and is counted in `view.spaceInfo.over`, as is a point that is not three finite numbers. The test refuses both.
-- **Words wait for the zoom.** A `text` or a `label` is drawn only where the scale at its point reaches `E.ZOOMED.title` (0.8 px a unit), as an agent's title is: zoomed out, the scene says only each session's model and effort. Node captions follow `E.ZOOMED` too (engine-geometry.js says which line comes at which scale, at `ZOOMED`).
+- **Words wait for the zoom.** A `text` or a `label` is drawn only where the scale at its point reaches `E.ZOOMED.title` (0.8 px a unit): zoomed out, the scene has no words. An agent or subagent is named only while pointed at, at any zoom, so a look's own words never give its title or model. The other nodes' captions follow `E.ZOOMED` too (engine-geometry.js says which line comes at which scale, at `ZOOMED`).
 - **It follows the data.** Scenery is rebuilt with every ask, so a strand may run to a real node, and a row may be lit by the selection.
 - **Never the background:** no full-width rectangle and no gradient. The test allows one fill of the whole scene, the look's ground.
 - **A colour comes from the palette handed in** (`input.palette`): one of its roles, or `E.decor(input.palette, i)`. Absent, `palette.line`. Never a colour written in the file, which no theme could change, and never a state's colour for scenery, which in another theme would say a state. A backdrop does the same with `this.palette`, so it is a method, not an arrow function.

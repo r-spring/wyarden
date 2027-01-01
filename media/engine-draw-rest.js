@@ -10,7 +10,7 @@
   const M = inNode ? require('./model.js') : root.MonitorModel;
   const G = inNode ? require('./engine-geometry.js') : root.MonitorEngineGeometry;
   const Nodes = inNode ? require('./engine-nodes.js') : root.MonitorEngineNodes;
-  const { TAU, NO_DASH, GLOW_MS, ZOOMED, TITLE_RESTING, arch, overlap, filled, trace } = G;
+  const { TAU, NO_DASH, GLOW_MS, ZOOMED, arch, overlap, filled, trace } = G;
   const { captionColor, nodeFill, badgeSize, BADGE_OUT, drawBadge, dotSprites, plinthRadiusOf, contextGauge } = Nodes;
 
   const CULL_MARGIN = 120;
@@ -269,11 +269,12 @@
       for (const item of vis.values()) {
         if (!itemInView(item, w, h)) continue;
         const n = item.n, s = item.c.scale, rank = M.STATES[n.status].rank;
+        // An agent or subagent is named only while pointed at, also when it is selected (owner, 2026-12-31).
+        if ((n.cls === 'agent' || n.cls === 'subagent') && n.id !== this.hover) continue;
         let priority = -1;
         if (n.id === this.selected) priority = 0;
         else if (n.id === this.hover) priority = 1;
-        else if (n.cls === 'agent') priority = 2 + rank / 10;
-        else if (s < ZOOMED.names) priority = -1;                       // zoomed out: the sessions' headers alone
+        else if (s < ZOOMED.names) priority = -1;                       // zoomed out: no names at rest
         else if (n.cls === 'stack') priority = 3;
         else if (n.status === 'needs' || n.status === 'failed') priority = 4;
         else if (busy.has(n.id)) priority = 5;
@@ -291,12 +292,11 @@
         if (!focus && resting >= cap) { skipped++; continue; }
         // Each line: its text, its font and its colour. The first names the node; the last gives its state.
         const lines = [{ text: this.captionOf(n, focus), font: (focus ? 'bold ' : '') + px(focus ? 11 : 10) + look.font, color: focus ? pal.ink : captionColor(pal, item.v.color) }];
-        // The title of an agent's tab, under its model, as written: its start once zoomed in, more of it while pointed at.
-        // Before the model is known the title is the header already.
+        // The title of an agent's tab, under its model, as written. Before the model is known the title is the header already.
         const pointed = n.id === this.hover;
-        const title = n.cls !== 'agent' || !this.headerOf(n) ? '' : pointed ? this.titleOf(n) : s >= ZOOMED.title ? this.titleOf(n, TITLE_RESTING) : '';
-        if (title) lines.push({ text: title, font: px(10) + look.font, color: n.id === this.hover ? pal.ink : pal.caption, title: true });
-        if (n.cls !== 'stack' && (pointed || s >= (n.cls === 'agent' ? ZOOMED.detail : ZOOMED.nameDetail))) lines.push({ text: look.caption(this.detailOf(n)), font: px(9) + look.font, color: pal.muted });
+        const title = n.cls === 'agent' && this.headerOf(n) ? this.titleOf(n) : '';
+        if (title) lines.push({ text: title, font: px(10) + look.font, color: pal.ink, title: true });
+        if (n.cls !== 'stack' && (pointed || s >= ZOOMED.nameDetail)) lines.push({ text: look.caption(this.detailOf(n)), font: px(9) + look.font, color: pal.muted });
         // And, still only while pointed at, the call it is making or the last one it made.
         const doing = n.id === this.hover ? this.doingOf(n) : '';
         if (doing) lines.push({ text: look.caption(doing), font: px(9) + look.font, color: pal.muted });
@@ -317,7 +317,7 @@
         }
         if (!box) {
           if (!focus || placed.some(other => other.id && overlap(other, below))) { skipped++; continue; }
-          box = below;                                     // the selected or pointed-at node is always named
+          box = below;                                     // the pointed-at node, or a selected one that is no agent, is always named
         }
         box.lines = lines.map(line => line.text); box.title = title;
         placed.push(box); this.labels.push(box);

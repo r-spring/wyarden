@@ -194,7 +194,7 @@
   const octagon = (x0, z0, x1, z1, c) => [[x0 + c, 0, z0], [x1 - c, 0, z0], [x1, 0, z0 + c], [x1, 0, z1 - c], [x1 - c, 0, z1],
     [x0 + c, 0, z1], [x0, 0, z1 - c], [x0, 0, z0 + c]];
   const closed = poly => poly.concat([poly[0]]);
-  const titleOf = a => { if (!a) return ''; for (const k of ['space', 'title', 'root']) if (typeof a[k] === 'string' && a[k].trim()) return a[k].trim(); return ''; };
+  const titleOf = a => { if (!a) return ''; for (const k of ['space', 'root']) if (typeof a[k] === 'string' && a[k].trim()) return a[k].trim(); return ''; };
   const mod4 = c => ((c % 4) + 4) % 4;
 
   look.space = {

@@ -465,6 +465,8 @@ describe('the live page in a headless browser', () => {
     await h.open();
     await h.deliver(S.scene({ agents: 12, ms: 900000 }).message);
     await sleep(600);
+    await h.eval('Monitor3D.view.zoomAt(1 / 20, Monitor3D.view.width / 2, Monitor3D.view.height / 2); true');      // close enough that tools and files are named
+    await sleep(300);
     const labels = await h.eval('Monitor3D.view.labels.length');
     assert.ok(labels >= 12, 'captions drawn: ' + labels);
     const pairs = await h.eval(overlapping);
@@ -851,6 +853,7 @@ describe('the live page in a headless browser', () => {
     await h.open();
     await h.deliver(S.scene({ agents: 4 }).message);
     await sleep(700);
+    await h.eval('Monitor3D.view.zoomAt(1 / 3, Monitor3D.view.width / 2, Monitor3D.view.height / 2); true');      // close enough that tools and files are named
     await h.eval(RECORD);
     await h.eval(CLEAR + '; Monitor3D.view.redraw.request("input")');
     await sleep(250);
@@ -866,7 +869,7 @@ describe('the live page in a headless browser', () => {
     measured.captionRects = { background: 1, writeMarks: rects.length - 1 };
   });
 
-  it('20. an agent\'s tab title shows directly under its name only while the real pointer is on it', T, async () => {
+  it('20. an agent\'s name, and its tab title directly under it, show only while the real pointer is on it', T, async () => {
     await h.open();
     await h.deliver(S.scene({ agents: 4 }).message);
     await sleep(700);
@@ -875,6 +878,8 @@ describe('the live page in a headless browser', () => {
     await sleep(250);
     let texts = (await h.eval('window.__drawn.texts')).map(t => t.text);
     for (const title of S.TITLES) assert.ok(!texts.some(t => t.startsWith(title.slice(0, 12))), 'at rest no title is drawn: ' + title);
+    const named = `Monitor3D.view.labels.filter(l => ['agent', 'subagent'].includes(Monitor3D.model.nodes.get(l.id).cls)).map(l => l.id)`;
+    assert.deepEqual(await h.eval(named), [], 'at rest no agent is named');
 
     const agent = await h.eval(findNode("n => n.cls === 'agent' && !!n.title"));
     assert.ok(agent, 'an agent with a title to point at');
@@ -904,6 +909,7 @@ describe('the live page in a headless browser', () => {
     b = await h.counters();
     texts = (await h.eval('window.__drawn.texts')).map(x => x.text);
     assert.ok(!texts.includes(title), 'the pointer left: the title is gone');
+    assert.deepEqual(await h.eval(named), [], 'and so is the name');
     assert.ok(b[0] - a[0] >= 1 && b[0] - a[0] <= 2, 'frames for leaving it: ' + (b[0] - a[0]));
     await sleep(1000);
     const c = await h.counters();
@@ -912,7 +918,7 @@ describe('the live page in a headless browser', () => {
     measured.titleOnPointer = { framesOn: b[0] - a[0] };
   });
 
-  it('21. an agent\'s caption is its model and effort, never its provider; the folder\'s code is not drawn, and two providers have two colours', T, async () => {
+  it('21. a pointed-at agent\'s caption is its model and effort, never its provider; the folder\'s code is not drawn, and two providers have two colours', T, async () => {
     await h.open();
     const scene = S.scene({ agents: 4 });
     await h.deliver(scene.message);
@@ -920,10 +926,15 @@ describe('the live page in a headless browser', () => {
     await h.eval(RECORD);
     await h.eval(CLEAR + '; Monitor3D.view.redraw.request("input")');
     await sleep(250);
-    const texts = (await h.eval('window.__drawn.texts')).map(t => t.text);
-    const agents = await h.eval(`Monitor3D.view.labels.filter(l => Monitor3D.model.nodes.get(l.id).cls === 'agent').map(l => [Monitor3D.model.nodes.get(l.id).kind, l.lines[0]])`);
-    assert.ok(agents.length >= 2, 'agent captions: ' + agents.length);
-    for (const [kind, name] of agents) assert.equal(name, { claude: 'OPUS 5.5 · XHIGH', codex: 'GPT 6.2 ASTRA · MAX' }[kind], kind);
+    for (const [kind, name] of [['claude', 'OPUS 5.5 · XHIGH'], ['codex', 'GPT 6.2 ASTRA · MAX']]) {
+      const agent = await h.eval(findNode(`n => n.cls === 'agent' && n.kind === '${kind}'`));
+      assert.ok(agent, 'an agent to point at: ' + kind);
+      await h.mouse('mouseMoved', agent.x, agent.y);
+      await sleep(250);
+      assert.equal(await h.eval(`(Monitor3D.view.labels.find(l => l.id === ${JSON.stringify(agent.id)}) || { lines: [] }).lines[0]`), name, kind);
+    }
+    await h.mouse('mouseMoved', 1, 1);
+    const texts = (await h.eval('window.__drawn.texts')).map(t => t.text);      // everything drawn so far, both captions included
     assert.ok(!texts.some(t => /^(CLAUDE|CODEX)$/i.test(t)), 'no provider is named in the scene: ' + texts.join(' | '));
     for (const code of S.FOLDERS) assert.ok(!texts.some(t => t.toLowerCase().includes(code)), 'the folder code ' + code + ' is not drawn');
     // The two providers' colours, as the look gives them, are on the canvas around each agent.

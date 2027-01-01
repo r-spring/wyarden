@@ -26,13 +26,13 @@
      colour (the look's palette.provider); in the scene an agent is named by its model, which says the same in words. */
   const PROVIDERS = { claude: 'Claude', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', gemini: 'Gemini' };
   const TITLE_SHOWN = 56;      // characters of a session's title shown under its agent when it is pointed at
-  const TITLE_RESTING = 30;    // characters of it shown once zoomed in to ZOOMED.title
   /* Captions by zoom (the owner, 30 November 2026): how large a node is drawn (its scale, px per unit) decides how much
-     is written. Zoomed out, each session's header alone (its model and effort); a little closer, its title under that;
-     closer still, its state, and the names of tools, files and servers. A look's own words (scenery text, a space's
-     labels) come in with the titles. The selected node is always named, in bold; the pointed-at one is written in full.
+     is written. An agent or subagent is named only while pointed at, at any zoom (the owner, 31 December 2026). Zoomed out,
+     nothing else is named; a little closer (`title`), a look's own words (scenery text, a space's labels); closer still,
+     the names of tools, files and servers, then their state. A selected tool, file or server is always named, in bold;
+     the pointed-at node is written in full.
      The inspector holds the rest. */
-  const ZOOMED = Object.freeze({ title: .8, detail: 1.3, names: 1.3, nameDetail: 2 });
+  const ZOOMED = Object.freeze({ title: .8, names: 1.3, nameDetail: 2 });
 
   /** A model id as people say it: "claude-opus-5-5" is "Opus 5.5", "claude-haiku-4-5-20251001" "Haiku 4.5", "gpt-6.2-astra"
       "GPT 6.2 Astra", "gemini-4-carbon-high" "Gemini 4 Carbon High". '' for no id. The vendor's prefix goes only where
@@ -218,7 +218,7 @@
   /* How much larger than 10 px a look's captions are: look.captionSize is the resting caption's size, from 10 to 20. */
   const captionScale = look => Math.max(1, Math.min(2, (Number(look.captionSize) || 10) / 10));
 
-  const api = { TAU, NO_DASH, DATA_GAP, GLOW_MS, DOT_ROOM, MIN_HIT, MAX_GROWTH, CAMERA, SCENERY, EMPTY_BOX, FLOORS, WORDS, PROVIDERS, TITLE_SHOWN, TITLE_RESTING, ZOOMED,
+  const api = { TAU, NO_DASH, DATA_GAP, GLOW_MS, DOT_ROOM, MIN_HIT, MAX_GROWTH, CAMERA, SCENERY, EMPTY_BOX, FLOORS, WORDS, PROVIDERS, TITLE_SHOWN, ZOOMED,
     modelName, project, projectSpace, frameProjection, arch, hull, inHull, overlap, shapes, TOOL_KINDS, toolKind, lookMesh, filled, trace, captionScale };
   if (inNode) module.exports = api; else root.MonitorEngineGeometry = api;
 })(typeof window === 'undefined' ? globalThis : window);

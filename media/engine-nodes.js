@@ -10,7 +10,7 @@
   const M = inNode ? require('./model.js') : root.MonitorModel;
   const G = inNode ? require('./engine-geometry.js') : root.MonitorEngineGeometry;
   const B = inNode ? require('./engine-backdrop.js') : root.MonitorEngineBackdrop;
-  const { TAU, NO_DASH, MAX_GROWTH, PROVIDERS, TITLE_SHOWN, TITLE_RESTING, modelName, project, hull, TOOL_KINDS, toolKind, lookMesh, filled, trace } = G;
+  const { TAU, NO_DASH, MAX_GROWTH, PROVIDERS, TITLE_SHOWN, modelName, project, hull, TOOL_KINDS, toolKind, lookMesh, filled, trace } = G;
   const { groundColors } = B;
 
   /* ---------- a caption in its node's colour ----------
@@ -231,10 +231,10 @@
     }
     captionOf(n, full) {
       // An agent is named by its model and effort, never its provider. Until its model is known, by its tab's title, else
-      // "session" (its folder's name is a code more often than a word). The title shows under the model once zoomed in.
+      // "session" (its folder's name is a code more often than a word). The title shows under the model.
       const header = n.cls === 'agent' ? this.headerOf(n) || (this.titleOf(n) ? '' : 'session') : '';
       const name = n.cls === 'agent' ? header : full ? n.label : n.short || n.label;
-      const text = n.cls === 'agent' && !header ? this.titleOf(n, TITLE_RESTING) : this.look.caption(name || ''), max = full ? 64 : n.cls === 'agent' ? 40 : 22;
+      const text = n.cls === 'agent' && !header ? this.titleOf(n) : this.look.caption(name || ''), max = full ? 64 : 22;
       return text.length > max ? text.slice(0, max - 1) + '…' : text;
     }
     /** An agent's model and effort, as "Opus 5.5 · xhigh". '' while its model is not known. */
@@ -242,10 +242,10 @@
       const model = modelName(n.model), effort = typeof n.effort === 'string' ? n.effort.trim() : '';
       return model ? model + (effort ? ' · ' + effort : '') : '';
     }
-    /** The title of an agent's tab, as written, cut to `max` characters. '' when there is none. */
-    titleOf(n, max = TITLE_SHOWN) {
+    /** The title of an agent's tab, as written, cut to TITLE_SHOWN characters. '' when there is none. */
+    titleOf(n) {
       const text = n.cls === 'agent' && typeof n.title === 'string' ? n.title.trim() : '';
-      return text.length > max ? text.slice(0, max - 1) + '…' : text;
+      return text.length > TITLE_SHOWN ? text.slice(0, TITLE_SHOWN - 1) + '…' : text;
     }
     /** What an agent is at: its newest open call, or else its last call and whether it failed. '' before its first call. */
     doingOf(n) {
