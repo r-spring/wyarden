@@ -121,7 +121,7 @@
         ctx.beginPath();                                   // the slot grid, faint
         for (const col of cols) {
           if (!L.floorsOf(col).includes(floor)) continue;
-          const o = origins.get(col), y = L.floorY(floor, spread, model), half = L.CELL / 2;
+          const o = origins.get(col), y = L.floorY(floor, spread), half = L.CELL / 2;
           for (const k of [-L.SLOT_PITCH / 2, L.SLOT_PITCH / 2]) { seg(P([o[0] + k, y, o[1] - half]), P([o[0] + k, y, o[1] + half])); seg(P([o[0] - half, y, o[1] + k]), P([o[0] + half, y, o[1] + k])); }
         }
         stroke(color, pal.floorLine * .3, .6);
@@ -297,15 +297,6 @@
       ctx.setLineDash(NO_DASH);
     }
 
-    /**
-     * The look's backdrop, behind the floors. The look is asked for it once for these columns and this floor spacing; after
-     * that a frame only projects what was kept: one path for each item, whatever the number of segments in it.
-     */
-    drawBackdrop(cols) {
-      const kept = this.prepareBackdrop(cols);
-      if (kept) this.drawBackdropOps(this.ctx, kept.ops);
-    }
-
     /** Project and draw compiled floor-backdrop items onto `ctx`. */
     drawBackdropOps(ctx, ops) {
       const look = this.look, c = this.camera, w = this.width, h = this.height, hw = w / 2, hh = h / 2, lens = Math.min(w, h) * 1.28;
@@ -432,18 +423,8 @@
       return kept;
     }
 
-    /**
-     * A spaced look's still backdrop, behind its scenery. It is told the space's box and its named points,
-     * scene = { bounds, anchors }, and is asked again only when those change: a selection, a turn or new data that
-     * leave them as they were ask nothing. It is cut to the backdrop's own limits (BACKDROP).
-     */
-    drawSpaceBackdrop(S) {
-      const kept = this.prepareSpaceBackdrop(S);
-      if (kept) this.drawOps(kept.ops, S.camera.flat, this.ctx);
-    }
-
     /** Project and draw compiled items (a backdrop's, or a space's scenery): one path for each, whatever it holds.
-        The same arithmetic as drawBackdrop and projectSpace (the camera's lens; `flat`: one scale and no near cut), with one
+        The same arithmetic as drawBackdropOps and projectSpace (the camera's lens; `flat`: one scale and no near cut), with one
         more kind: a `fill` of polygons, each traced only when every corner is in front. */
     drawOps(ops, flat, ctx = this.ctx) {
       const look = this.look, c = this.camera, w = this.width, h = this.height, hw = w / 2, hh = h / 2, lens = Math.min(w, h) * 1.28 * (c.lens || 1);

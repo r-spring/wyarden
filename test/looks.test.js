@@ -163,7 +163,7 @@ test('the 17 looks: the registry, the page\'s script tags and the look files nam
   assert.deepEqual(onDisk, IDS.map(id => 'look-' + id + '.js').sort());
   for (const id of IDS) assert.equal(LOOKS[id].id, id, 'media/look-' + id + '.js');
   assert.equal(R.entry('toString'), null);
-  assert.throws(() => R.stub('no-such-look'), /not in the list/);
+  assert.equal(typeof R.stub, 'undefined', 'unused stub() helper removed');
   // Retired looks resolve to kept replacements, while kept or prototype keys pass through unchanged.
   assert.deepEqual(R.RETIRED, { 'glasshouse-original': 'nexus', 'battle-neon': 'control-room', abacus: 'loom' });
   for (const [oldId, keptId] of Object.entries(R.RETIRED)) {

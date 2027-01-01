@@ -67,15 +67,6 @@
     panelAccent: '--panel-accent'
   };
 
-  /** The NEXUS look under another id, marked as not built. For look-<id>.js until its look is written. */
-  function stub(id) {
-    const e = entry(id);
-    if (!e) throw new Error('looks: "' + id + '" is not in the list');
-    const base = inNode ? require('./look-nexus.js') : root.MonitorLooks && root.MonitorLooks.nexus;
-    if (!base) throw new Error('looks: look-nexus.js must load before the stub of "' + id + '"');
-    return Object.assign({}, base, { id, name: e.name, stub: true });
-  }
-
   /* ---------- the page around the scene ---------- */
 
   /** read(name, fallback): a CSS variable of the page as it is now, or the fall-back when it is absent or empty. */
@@ -303,6 +294,6 @@
     });
   }
 
-  const api = { GROUPS, LIST, RETIRED, PAGE, ids, entry, fallback, stub, reader, refresh, signature, applyPage, swatchBack, watchTheme, switcher, themeSwitcher };
+  const api = { GROUPS, LIST, RETIRED, PAGE, ids, entry, fallback, reader, refresh, signature, applyPage, swatchBack, watchTheme, switcher, themeSwitcher };
   if (inNode) module.exports = api; else root.MonitorLookRegistry = api;
 })(typeof window === 'undefined' ? globalThis : window);
