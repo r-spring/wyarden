@@ -1,11 +1,9 @@
-# Runs the monitor's essential tests on pushes to main and pull requests, on Linux and Windows.
-# The Release workflow calls this one first, so no release is built from a commit whose essential tests fail.
-# Heavy headless-browser end-to-end tests are skipped by default and can be run manually via workflow_dispatch (`e2e: true`).
+# Runs Wyarden Add-on essential tests and TypeScript checks on Linux and Windows.
 name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, entomatica-addon]
   pull_request:
   workflow_call:
   workflow_dispatch:
@@ -35,15 +33,6 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - name: Give the temporary folder its real path (Windows)
-        # Windows runners give TEMP as an 8.3 short path (RUNNER~1). The record readers refuse a path that differs
-        # from its real path, so the temporary records the tests write would be refused. The folder stays the
-        # account's own: the runner's work folder lets other accounts write, and the hub refuses a profile there.
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          real=$(node -e "process.stdout.write(require('fs').realpathSync.native(require('os').tmpdir()))")
-          { echo "TEMP=$real"; echo "TMP=$real"; echo "TMPDIR=$real"; } >> "$GITHUB_ENV"
       - name: Run essential tests
         env:
           WYARDEN_SKIP_BROWSER: ${{ github.event_name == 'workflow_dispatch' && inputs.e2e && '0' || '1' }}
@@ -51,18 +40,18 @@ jobs:
         run: |
           node -e "
             const fs = require('node:fs'), path = require('node:path'), { spawnSync } = require('node:child_process');
-            const dir = 'ui-concepts/monitor-3d-live/test';
-            const e2eOnly = new Set(['bench.test.js', 'looks.test.js', 'page.test.js', 'thinking-page.test.js', 'call-details.test.js']);
+            const dir = 'test';
+            const e2eOnly = new Set(['bench.test.js', 'looks.test.js', 'page.test.js', 'thinking-page.test.js', 'e2e-full-audit.test.js']);
             const skipE2e = process.env.WYARDEN_SKIP_BROWSER === '1';
             const files = fs.readdirSync(dir).filter(f => f.endsWith('.test.js') && (!skipE2e || !e2eOnly.has(f))).sort().map(f => path.join(dir, f));
             console.log('Running ' + files.length + ' test file(s) (WYARDEN_SKIP_BROWSER=' + process.env.WYARDEN_SKIP_BROWSER + ')');
             const res = spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit' });
             process.exit(res.status ?? 1);
           "
+      - name: Validate Entomatica Add-on v2 package
+        run: node tools/pack-addon.js --check
 
   types:
-    # Type checks the files ui-concepts/monitor-3d-live/jsconfig.json lists, each of which starts with // @ts-check. TypeScript and
-    # Node's types are fetched here at pinned versions; neither is a dependency of the extension or ships in the VSIX.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -74,8 +63,6 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - name: Check the types
-        # tsc looks for Node's types only in node_modules folders above the config, and the checkout has none, so they
-        # go to a temporary folder that --typeRoots names.
         run: |
           npm install --no-save --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/types" @types/node@22.20.7
-          npx --yes -p typescript@5.9.3 tsc -p ui-concepts/monitor-3d-live/jsconfig.json --typeRoots "$RUNNER_TEMP/types/node_modules/@types"
+          npx --yes -p typescript@5.9.3 tsc -p jsconfig.json --typeRoots "$RUNNER_TEMP/types/node_modules/@types"

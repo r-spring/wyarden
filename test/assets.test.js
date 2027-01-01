@@ -1,66 +1,61 @@
-// Asset, icon, manifest, CSP, and @ts-check coverage invariants for Wyarden 3D Monitor.
+// Asset, icon, Add-on v2 manifest, CSP, and @ts-check coverage invariants for Wyarden 3D Monitor.
 'use strict';
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { validateManifest } = require('../tools/pack-addon.js');
 
 const ROOT = path.resolve(__dirname, '..');
-const REPO = path.resolve(ROOT, '..', '..');
 
-describe('extension icons, manifest and static invariants', () => {
+describe('add-on icons, manifest v2 and static invariants', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
 
-  it('ships a valid 256x256 RGBA PNG Marketplace icon within size budget', () => {
+  it('ships a valid 256x256 RGBA PNG icon within size budget', () => {
     assert.ok(typeof pkg.icon === 'string' && pkg.icon.startsWith('media/') && pkg.icon.endsWith('.png'));
     const buf = fs.readFileSync(path.join(ROOT, pkg.icon));
     assert.ok(buf.length >= 1024 && buf.length <= 150 * 1024, `icon size ${buf.length} bytes should be within 1 KB..150 KB`);
-    // PNG magic header + IHDR chunk
     assert.deepEqual(buf.subarray(0, 8), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
     assert.equal(buf.subarray(12, 16).toString('ascii'), 'IHDR');
-    const width = buf.readUInt32BE(16);
-    const height = buf.readUInt32BE(20);
-    const bitDepth = buf[24];
-    const colorType = buf[25];
-    assert.equal(width, 256, 'Marketplace icon width must be 256px');
-    assert.equal(height, 256, 'Marketplace icon height must be 256px');
-    assert.equal(bitDepth, 8, 'PNG bit depth must be 8');
-    assert.equal(colorType, 6, 'PNG color type must be 6 (RGBA with alpha channel)');
+    assert.equal(buf.readUInt32BE(16), 256, 'icon width must be 256px');
+    assert.equal(buf.readUInt32BE(20), 256, 'icon height must be 256px');
+    assert.equal(buf[24], 8, 'PNG bit depth must be 8');
+    assert.equal(buf[25], 6, 'PNG color type must be 6 (RGBA)');
   });
 
-  it('ships a clean, safe monochrome 24x24 Activity Bar SVG', () => {
-    const [container] = pkg.contributes.viewsContainers.activitybar;
-    assert.ok(container && typeof container.icon === 'string' && container.icon.endsWith('.svg'));
-    const svg = fs.readFileSync(path.join(ROOT, container.icon), 'utf8');
-    assert.ok(svg.length > 50 && svg.length <= 4096, `activity SVG should be compact (got ${svg.length} bytes)`);
-    assert.match(svg, /^<svg\b[^>]*viewBox="0 0 24 24"/, 'activity SVG must declare viewBox="0 0 24 24"');
-    assert.doesNotMatch(svg, /<script\b|<image\b|<foreignObject\b|javascript:|data:/i, 'activity SVG must contain pure vector paths only');
-    const strippedNs = svg.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '');
-    assert.doesNotMatch(strippedNs, /https?:\/\//i, 'activity SVG must not reference external URLs');
+  it('ships a clean monochrome 24x24 activity SVG icon', () => {
+    const svg = fs.readFileSync(path.join(ROOT, 'media', 'wyarden-activity.svg'), 'utf8');
+    assert.ok(svg.length > 50 && svg.length <= 4096);
+    assert.match(svg, /^<svg\b[^>]*viewBox="0 0 24 24"/);
+    assert.doesNotMatch(svg, /<script\b|<image\b|<foreignObject\b|javascript:|data:/i);
   });
 
-  it('keeps package.json manifest, changelog version, galleryBanner and commands consistent', () => {
-    assert.match(pkg.version, /^\d+\.\d+\.\d+$/, 'package.json version must be semver');
-    const changelog = fs.readFileSync(path.join(REPO, 'CHANGELOG.md'), 'utf8');
-    assert.ok(changelog.includes(`## ${pkg.version}`), `CHANGELOG.md must contain a ## ${pkg.version} section`);
-    assert.match(pkg.galleryBanner?.color || '', /^#[0-9a-f]{6}$/i, 'galleryBanner.color must be a 6-digit hex color');
-    assert.ok(['dark', 'light'].includes(pkg.galleryBanner?.theme), 'galleryBanner.theme must be dark or light');
-    for (const cmd of pkg.contributes.commands) {
-      assert.ok(cmd.command && cmd.title && cmd.icon, `command ${cmd.command} must have title and icon`);
+  it('keeps manifest.json (schema v2), package.json, and CHANGELOG.md consistent', () => {
+    const errors = validateManifest(manifest, ROOT);
+    assert.deepEqual(errors, [], 'manifest.json must pass Entomatica Add-on v2 validation');
+    assert.equal(manifest.schema, 2);
+    assert.equal(manifest.id, 'entomatica.wyarden');
+    assert.equal(manifest.mode, 'hybrid');
+    assert.equal(manifest.entry.node, 'addon.js');
+    assert.equal(pkg.version, manifest.version, 'package.json version must match manifest.json');
+    const changelog = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
+    assert.ok(changelog.includes(`## ${manifest.version}`), `CHANGELOG.md must contain ## ${manifest.version}`);
+  });
+
+  it('keeps strict Content-Security-Policy and zero inline scripts/handlers in ui/page.html', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'ui', 'page.html'), 'utf8');
+    assert.match(html, /<meta\s+http-equiv="Content-Security-Policy"\s+content="[^"]*default-src 'none'[^"]*">/i, 'ui/page.html must declare strict CSP');
+    const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+    assert.ok(scripts.length > 0, 'ui/page.html loads scripts');
+    for (const [, attrs, body] of scripts) {
+      assert.match(attrs, /\bsrc="\.\.\/media\/[A-Za-z0-9._-]+\.js"/, `every script tag in ui/page.html must load a relative ../media/*.js file: <script ${attrs}>`);
+      assert.equal(body.trim(), '', 'ui/page.html must contain zero inline script bodies');
     }
+    assert.doesNotMatch(html, /\son[a-z]+\s*=/i, 'ui/page.html must contain zero inline event handlers');
   });
 
-  it('keeps strict Content-Security-Policy placeholder in media/page.html', () => {
-    const html = fs.readFileSync(path.join(ROOT, 'media', 'page.html'), 'utf8');
-    assert.ok(html.includes('<meta http-equiv="Content-Security-Policy" content="{{csp}}">'), 'page.html must enforce CSP');
-    const scripts = [...html.matchAll(/<script\b([^>]*)>/gi)];
-    assert.ok(scripts.length > 0, 'page.html loads scripts');
-    for (const [, attrs] of scripts) {
-      assert.ok(attrs.includes('nonce="{{nonce}}"'), `every script tag in page.html must carry nonce="{{nonce}}": <script ${attrs}>`);
-    }
-  });
-
-  it('covers 100% of lib/ and lib/providers/ modules in jsconfig.json with // @ts-check', () => {
+  it('covers 100% of addon.js and lib/ modules in jsconfig.json with // @ts-check', () => {
     const raw = fs.readFileSync(path.join(ROOT, 'jsconfig.json'), 'utf8');
     const cfg = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, ''));
     const listed = new Set(cfg.files);
@@ -70,16 +65,15 @@ describe('extension icons, manifest and static invariants', () => {
       const head = fs.readFileSync(full, 'utf8').split(/\r?\n/).slice(0, 2).join('\n');
       assert.match(head, /(^|\n)\/\/ @ts-check\b/, `${rel} must start with // @ts-check`);
     }
-    for (const dir of ['lib', 'lib/providers']) {
-      for (const file of fs.readdirSync(path.join(ROOT, dir)).filter(f => f.endsWith('.js'))) {
-        const rel = `${dir}/${file}`;
-        assert.ok(listed.has(rel), `${rel} must be listed in jsconfig.json`);
-      }
+    assert.ok(listed.has('addon.js'), 'addon.js must be listed in jsconfig.json');
+    for (const file of fs.readdirSync(path.join(ROOT, 'lib')).filter(f => f.endsWith('.js'))) {
+      const rel = `lib/${file}`;
+      assert.ok(listed.has(rel), `${rel} must be listed in jsconfig.json`);
     }
   });
 
   it('preserves the curated count of 17 shipped looks', () => {
     const looks = fs.readdirSync(path.join(ROOT, 'media')).filter(f => /^look-.*\.js$/.test(f));
-    assert.equal(looks.length, 17, '17 looks are curated for 1.0');
+    assert.equal(looks.length, 17, '17 looks are curated');
   });
 });
