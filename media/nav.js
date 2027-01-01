@@ -179,8 +179,8 @@
   }
   /** Where an agent's calls come from, in plain words. The grade is named, as everywhere else. */
   const sourceOf = n => (n.collector
-    ? 'exact, from ' + (n.kind === 'claude' ? "Claude Code's" : "the agent's") + ' hooks'
-    : 'derived, read from the transcript; set up the collector for exact calls');
+    ? 'exact, streamed from Entomatica'
+    : 'derived, read from session records');
   const result = n => {
     if (n.lastOk == null) return n.lastUnobservedCall ? 'end not observed' : 'none yet';
     const outcome = n.lastOk ? 'ok' : 'failed (' + (n.lastError || 'failed') + ')';

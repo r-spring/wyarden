@@ -52,6 +52,8 @@
       onKind: null,
       /** @type {((setting: any) => void) | null} */
       onThemes: null,
+      /** @type {((vars: Record<string, string>) => void) | null} */
+      onThemeVars: null,
       /** @type {((message: any) => void) | null} */
       onThinking: null,
       /** @type {((message: any) => void) | null} */
@@ -62,7 +64,7 @@
       onSessionOlder: null,
       /** @type {((message: any) => void) | null} */
       onFileHistory: null,
-      /** @type {((timestamps: any, alerts?: any) => void) | null} */
+      /** @type {((timestamps: any, alerts?: any, remote?: any) => void) | null} */
       onSettings: null,
       errors: 0, lastError: '', received: 0, ignored: 0,
       /** @param {(event: any, scope: string) => void} onEvent */
@@ -115,6 +117,8 @@
         if (m.kind === 'dark' || m.kind === 'light') call(feed.onKind, [m.kind]); else feed.ignored++;
       } else if (m.type === 'themes') {
         call(feed.onThemes, [m.themes === undefined ? null : m.themes]);
+      } else if (m.type === 'theme-vars') {
+        if (m.vars && typeof m.vars === 'object') call(feed.onThemeVars, [m.vars]); else feed.ignored++;
       } else if (m.type === 'thinking') {
         call(feed.onThinking, [m]);
       } else if (m.type === 'call-details') {
@@ -126,7 +130,7 @@
       } else if (m.type === 'file-history') {
         call(feed.onFileHistory, [m]);
       } else if (m.type === 'settings') {
-        call(feed.onSettings, [m.timestamps, m.alerts]);
+        call(feed.onSettings, [m.timestamps, m.alerts, m.remote]);
       } else feed.ignored++;
     }
     function onMessage(e) {

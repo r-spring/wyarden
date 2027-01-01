@@ -18,8 +18,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const REPO_ROOT = path.resolve(ROOT, '..', '..');
+const REPO_ROOT = ROOT;
 const MEDIA = path.join(ROOT, 'media');
+const UI_DIR = path.join(ROOT, 'ui');
 const DEFAULT_OUT = path.join(ROOT, 'dist', 'demo');
 const TEXT_EXTENSIONS = new Set(['.css', '.html', '.js', '.json', '.md', '.svg', '.txt']);
 const TEXT_BASENAMES = new Set(['LICENSE']);
@@ -84,8 +85,15 @@ function buildInspectionBrowser(options = {}) {
 function buildDemoHtml(options = {}) {
   const root = options.root || ROOT;
   const mediaDir = options.mediaDir || path.join(root, 'media');
-  const templatePath = path.join(mediaDir, 'page.html');
-  if (!fs.existsSync(templatePath)) throw new Error('Template not found: ' + templatePath);
+  const uiTemplate = path.join(root, 'ui', 'page.html');
+  const legacyTemplate = path.join(mediaDir, 'page.html');
+  const defaultTemplate = path.join(ROOT, 'ui', 'page.html');
+  const templatePath = fs.existsSync(uiTemplate)
+    ? uiTemplate
+    : fs.existsSync(legacyTemplate)
+      ? legacyTemplate
+      : defaultTemplate;
+  if (!fs.existsSync(templatePath)) throw new Error('Template not found: ' + uiTemplate);
 
   const inspectionBrowser = buildInspectionBrowser(options);
   const template = fs.readFileSync(templatePath, 'utf8').replace(/\r\n/g, '\n');
@@ -96,14 +104,20 @@ function buildDemoHtml(options = {}) {
   const baseValue = rawPrefix || '.';
 
   let html = template
+    .replace(/<meta\s+http-equiv="Content-Security-Policy"\s+content="[^"]*"\s*\/?>/i,
+      '<meta http-equiv="Content-Security-Policy" content="' + csp + '">')
     .split('{{csp}}').join(csp)
     .split(' nonce="{{nonce}}"').join('')
     .split('{{base}}/').join(prefix)
-    .split('{{base}}').join(baseValue);
+    .split('{{base}}').join(baseValue)
+    .replace(/(href|src)="\.\.\/media\//g, '$1="' + prefix);
+
+  // Strip entomatica-host.js in static demo exports so demo-host.js cleanly owns acquireVsCodeApi.
+  html = html.replace(/<script\s+src="[^"]*entomatica-host\.js"><\/script>\s*\n?/g, '');
 
   const pageScript = '<script src="' + prefix + 'page.js"></script>';
   if (!html.includes(pageScript)) {
-    throw new Error('media/page.html does not contain the expected page.js script tag');
+    throw new Error('ui/page.html does not contain the expected page.js script tag');
   }
 
   const demoScripts =

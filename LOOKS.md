@@ -3,7 +3,7 @@
 **What a look is:** one file, `media/look-<id>.js`, that puts one object on `MonitorLooks`. It says where each thing stands (a space of its own, see "Spaces"), what shape it is, and how the scene is lettered. A look without a space stands on the floors, as NEXUS does; every other look carries a space, and the looks test fails one that does not. A look is never told a state or a time, and it adds no control.
 **What a theme is:** the colours. A look's palette is also a theme, under the look's id, that every other look can wear; the owner picks a look and a theme apart (see "Themes"). So a look must draw every colour from the palette it is handed, never from a constant.
 **What you change:** your own `media/look-<id>.js`. Nothing else: the list, the switcher, the script tags and the tests already know your id.
-**Done when:** `node --test ui-concepts/monitor-3d-live/test/looks.test.js` no longer counts your look as "to do" and fails nothing (a look other than NEXUS fails without a space of its own, and one that draws a colour its theme does not hold fails in every other theme).
+**Done when:** `node --test test/looks.test.js` no longer counts your look as "to do" and fails nothing (a look other than NEXUS fails without a space of its own, and one that draws a colour its theme does not hold fails in every other theme).
 
 ## The file
 
@@ -399,9 +399,9 @@ A theme is a set of colours that any look can wear: `media/themes.js`. The page 
 Run it from the repository's top folder. It needs Edge or Chrome; the browser is headless with a temporary profile.
 
 ```
-node --test ui-concepts/monitor-3d-live/test/looks.test.js
+node --test test/looks.test.js
 ```
 
-- **The test** checks every built look: it is complete; in every theme it is complete and draws only that theme's colours, and in its own it draws what it always drew; it keeps what it claims; it shows every node, open call and clash that NEXUS shows; its space is pure, inside its limits and really the one it was drawn in; in its starting view every node is on screen, also just after it was switched to; no two nodes stand on one spot, and Isolate shows its session and the servers; its backdrop is still and inside the limits; its background is one fill and its ground can be drawn; a caption has its node's colour only where it reaches the floor; a real click on its button shows it with 0 frames at rest and no script error; its picture differs from every other look's; it keeps to the size rule; a frame at about 200 nodes is inside the budget. It leaves a picture of the page in `ui-concepts/monitor-3d-live/.scratch/looks/<id>.png`, which git ignores.
-- **The whole suite** is `node --test "ui-concepts/monitor-3d-live/test/*.test.js"`.
+- **The test** checks every built look: it is complete; in every theme it is complete and draws only that theme's colours, and in its own it draws what it always drew; it keeps what it claims; it shows every node, open call and clash that NEXUS shows; its space is pure, inside its limits and really the one it was drawn in; in its starting view every node is on screen, also just after it was switched to; no two nodes stand on one spot, and Isolate shows its session and the servers; its backdrop is still and inside the limits; its background is one fill and its ground can be drawn; a caption has its node's colour only where it reaches the floor; a real click on its button shows it with 0 frames at rest and no script error; its picture differs from every other look's; it keeps to the size rule; a frame at about 200 nodes is inside the budget. It leaves a picture of the page in `.scratch/looks/<id>.png`, which git ignores.
+- **The whole suite** is `node --test "test/*.test.js"`.
 - **To see it yourself,** run the test and open your look's picture in `.scratch/looks/`.

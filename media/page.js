@@ -46,7 +46,9 @@
   /** A look this page has, by its own name: "toString" or "__proto__" is found on every object, and is not a look. */
   const isLook = name => typeof name === 'string' && Object.prototype.hasOwnProperty.call(LOOKS, name);
 
-  const api = window.acquireVsCodeApi();
+  const api = (window.WyardenHost && typeof window.WyardenHost.acquireApi === 'function')
+    ? window.WyardenHost.acquireApi()
+    : window.acquireVsCodeApi();
   const saved = readSaved(api.getState());
   const state = {
     look: saved.look || 'nexus',
@@ -56,19 +58,20 @@
     selected: '', expanded: '', owner: '', memo: {}, attention: '',
     scope: null, snapshots: 0,                                          // the scope the scene shows, from the last snapshot
     workspaces: null, hub: null, pending: '', pendingTimer: null,
+    remote: { showHostSummary: true },
     chipsSignature: '', announced: '',
     filters: saved.filters, pinned: saved.pinned,
     sideW: saved.sideW, sideH: saved.sideH                              // the side panel's share of the window in percent, beside and under the scene: null until the owner moves the divider
   };
   const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let times = N.timeSettings(null);           // how a time is written: the owner's settings, from the host (wyardenMonitor.timestamps.*)
+  let times = N.timeSettings(null);           // how a time is written: saved in Entomatica add-on data
 
   let model = M.create();
   let shownModel = model;
   let shownChanged = false;
   let isolatedKey = '';                      // the session key of the isolated column (setIsolated), so Isolate follows the session
   const feed = H.create(api);
-  const ELSEWHERE = 'elsewhere';           // lib/contract.js ELSEWHERE: the scope of the sessions that work in a folder no window has open
+  const ELSEWHERE = 'elsewhere';           // scope of sessions running outside tracked Entomatica boards
   const canvas = $('scene'), chips = $('chips');
   const SHIPPED = T.shipped(LOOKS);
   let themes = SHIPPED;                      // the shipped themes with the owner's laid over them
@@ -128,7 +131,7 @@
   /* What the page's parts share (page-find.js, page-inspector.js, page-settings.js, page-chips.js). Each part is called
      once below, where its section stood, and what it gives back is added to P. A value this file sets again later (the
      model, the look applied, the themes, the timestamp settings) is read through P each time, so no part keeps an old one. */
-  const P = { $, el, plural, setText, state, feed, view, canvas, chips, SHIPPED, ELSEWHERE, select, setIsolated, collectorStep, refreshLook, editThemeFile,
+  const P = { $, el, plural, setText, state, feed, view, canvas, chips, SHIPPED, ELSEWHERE, select, act, setIsolated, refreshLook, editThemeFile,
     togglePin, setFilters, resetFilters, isFiltered,
     get rawModel() { return model; },
     get model() { return shownModel; }, get applied() { return applied; },
@@ -147,7 +150,7 @@
     shownModel = buildShownModel();
     view.setModel(shownModel);
     // A snapshot of the scope already shown keeps the camera, and the isolated session while it stands (by its key:
-    // the hub's column numbers need not be the ones this page had after a Tidy).
+    // column numbers may differ after a Tidy).
     const col = iso != null && isolatedKey ? shownModel.columns.indexOf(isolatedKey) : -1;
     if (!changed && col >= 0) { view.isolated = col; view.savedCamera = back; if (col !== iso) view.frame([col]); }
     else if (iso != null && back) { view.camera = back; view.savedCamera = null; }
@@ -212,18 +215,37 @@
   }
   feed.onWorkspaces = message => { state.workspaces = message; renderChips(); renderStatus(); renderEmpty(); };
   feed.onHub = message => {
-    const selected = shownModel.nodes.get(state.selected);
-    const told = () => { const c = collectorState(selected?.kind); return (c?.state || '') + (c?.silent ? ' silent' : ''); };
-    const last = told();
+    const prevMissing = JSON.stringify(state.hub?.missingCapabilities || []);
     state.hub = message;
     renderEnvBadge();
+    renderEnginePill();
     renderStatus();
-    if (selected?.cls === 'agent' && told() !== last) renderInspector();
+    renderEmpty();
+    const nextMissing = JSON.stringify(state.hub?.missingCapabilities || []);
+    if (state.selected && nextMissing !== prevMissing) renderInspector();
   };
-  // The host says this when the page loads and when the editor's theme changes: light or dark. Until the owner picks a
-  // theme for a look, it picks among that look's three; a theme that reads the editor's colours reads them again.
+  // The host says this when the page loads and when the editor/Entomatica theme changes: light or dark.
   feed.onKind = kind => { state.kind = kind; save(); refreshLook(); };
-  // The owner's setting wyardenMonitor.themes, when the page loads and each time it changes.
+  // Entomatica theme variables pushed live (--ea-bg, --ea-surface, --ea-fg, --ea-muted, --ea-border, --ea-accent, --ea-ok, --ea-warn, --ea-err, --ea-kind).
+  const EA_VAR_RE = /^--ea-[a-z0-9-]{1,40}$/;
+  const SAFE_CSS_VAL_RE = /^[#A-Za-z0-9(),.%/_"'+\s-]{1,160}$/;
+  feed.onThemeVars = vars => {
+    if (!vars || typeof vars !== 'object') return;
+    const root = document.documentElement.style;
+    let changed = false;
+    for (const [name, raw] of Object.entries(vars)) {
+      if (!EA_VAR_RE.test(name) || typeof raw !== 'string') continue;
+      const value = raw.trim();
+      if (!value || !SAFE_CSS_VAL_RE.test(value)) continue;
+      if (root.getPropertyValue(name).trim() !== value) { root.setProperty(name, value); changed = true; }
+      if (name === '--ea-kind' && (value === 'light' || value === 'dark')) {
+        document.documentElement.dataset.eaKind = value;
+        if (state.kind !== value) { state.kind = value; save(); changed = true; }
+      }
+    }
+    if (changed) refreshLook();
+  };
+  // The owner's custom themes, when the page loads and each time they change.
   feed.onThemes = setting => {
     const own = T.withOwn(SHIPPED, setting);
     themes = own.themes; state.own = setting; state.problems = own.problems;
@@ -246,8 +268,6 @@
     updatePinSelected();
     $('isolate').disabled = view.isolated == null && !(n && n.col !== L.DOCK);
     if (from === 'scene' || from === 'keys') $('live').textContent = n ? 'Selected. ' + N.line(n, shownModel) : 'Nothing selected.';
-    // The owner's own selection is told to the host; one the model made (a node left) is not.
-    if (n && state.selected !== before && (from === 'scene' || from === 'keys')) feed.post({ type: 'select', target: { class: n.cls, id: n.id } });
     if (state.selected !== before) save();
     followThinking(from);
   }
@@ -262,12 +282,13 @@
     const next = n ? shownModel.stackId(n.col, n.floor) : shownModel.nodes.has('a:' + state.owner) ? 'a:' + state.owner : '';
     select(next, 'model');
   }
-  /** A double-click or Ctrl+Enter: a file, folder or URL is opened, a session (or a subagent's
-      session) is shown. nav.js decides which. */
-  function act(id) {
+  /** A double-click, Ctrl+Enter, or explicit inspector button: opens a file/folder/URL or focuses the session in Entomatica. */
+  function act(id, options) {
     const a = N.act(shownModel.nodes.get(id), shownModel);
     if (!a) return false;
-    feed.post({ type: 'act', action: a.action, target: { class: a.class, id: a.id } });
+    const message = { type: 'act', action: a.action, target: { class: a.class, id: a.id } };
+    if (options && options.diff === true) { message.mode = 'diff'; message.diff = true; }
+    feed.post(message);
     return true;
   }
   function inspect(id, from) {
@@ -369,7 +390,7 @@
       ...(byProvider ? [el('h3', '', 'Providers (the colour of an agent and its subagents)'), providers] : []),
       el('h3', '', 'Tools (a shape and a colour for each kind of call)'), tools,
       el('h3', '', 'States (a mark beside the shape; a failed tool has its cross inside)'), states, el('h3', '', 'Calls'), calls,
-      el('p', 'hint', 'A resource grows with the number of times it was touched. A dashed agent is a session that has ended; it leaves 20 seconds later. "exact" came from a hook; "derived" was read from a transcript or a session file.'));
+      el('p', 'hint', 'A resource grows with the number of times it was touched. A dashed agent is a session that has ended; it leaves 20 seconds later. Streamed live from Entomatica.'));
     countLegend();
   }
   function countLegend() {
@@ -382,93 +403,104 @@
     for (const key of Object.keys(countOf)) countOf[key].textContent = '(' + (counts[key] || 0) + ')';
   }
 
-  /* ---------- workspace chips: a filter on what is shown, chosen by the hub's next snapshot (page-chips.js) ---------- */
+  /* ---------- board chips: a filter on what is shown, chosen by the host's next snapshot (page-chips.js) ---------- */
 
   const { renderChips, clearPending, workspaceList, renderEnvBadge, renderFilters, updatePinSelected } = Object.assign(P, window.MonitorPageChips(P));
 
-  /* ---------- the status line and the empty scene: text only, from the host's messages ---------- */
+  /* ---------- Entomatica connection status and the empty scene ---------- */
 
-  const COMMAND = '“Wyarden 3D Monitor: Set Up Collectors…”';
-  const RESTART = { codex: 'Restart Codex and open /hooks to review Wyarden.', grok: 'Restart Grok Build.', antigravity: 'Restart Antigravity.',
-    gemini: 'Restart Gemini CLI. It runs hooks only in folders it trusts.' };
-  const collectorState = provider => state.hub?.collectors?.[provider];
-  function collectorStep(provider) {
-    const c = collectorState(provider);
-    if (c?.state === 'awaiting-approval') return 'Awaiting hook approval. In Codex, open /hooks and review the Wyarden commands.';
-    if (c?.state === 'approval-unknown') return 'Hook approval could not be read. ' + RESTART[provider];
-    if (c?.state === 'inactive') return 'Hooks are inactive. ' + RESTART[provider];
-    if (c?.state === 'runtime-unavailable') return 'Install Node.js and reopen the editor before setting up this collector.';
-    if (c?.state === 'bridge-unavailable') return 'The local collector command is unavailable. Run ' + COMMAND + '.';
-    if (c?.state === 'installed' && c.silent) return 'The collector is set up, but nothing has arrived from it while sessions worked. Restart a session started before setup; otherwise open Status.';
-    if (c?.state === 'installed') return 'Live calls appear on the next hook event. ' + RESTART[provider];
-    if (c?.state === 'unreadable' || c?.state === 'unavailable') return 'Collector status unavailable. Open Status for details.';
-    if (c?.folders === 0) return 'Start the provider once, then run ' + COMMAND + '.';
-    return 'Run ' + COMMAND + '. ' + RESTART[provider];
-  }
-  function hubSentence() {
+  function engineInfo() {
     const h = state.hub;
-    if (!h) return 'Hub: starting…';
-    if (h.state === 'up') return h.role === 'hub' ? 'Hub: running in this window.' : 'Hub: connected.';
-    if (h.state === 'blocked') return 'Hub: another program holds its port.';
-    if (h.state === 'stopped') return 'Hub: stopped.';
-    return 'Hub: starting…';
+    if (!h || typeof h !== 'object') return { status: 'connecting', missing: [], boardsCount: null, mode: '' };
+    const missing = Array.isArray(h.missingCapabilities) ? h.missingCapabilities.filter(c => typeof c === 'string' && c) : [];
+    const boardsCount = Number.isInteger(h.boardsCount) && h.boardsCount >= 0 ? h.boardsCount : null;
+    if (typeof h.status === 'string') return { status: h.status, missing, boardsCount, mode: h.mode || 'entomatica' };
+    if (h.state === 'up') return { status: 'connected', missing, boardsCount, mode: h.mode || '' };
+    if (h.state === 'stopped' || h.state === 'blocked') return { status: 'disconnected', missing, boardsCount, mode: h.mode || '' };
+    return { status: 'connecting', missing, boardsCount, mode: h.mode || '' };
   }
-  function collectorSentence() {
-    const c = state.hub && state.hub.collectors && state.hub.collectors.claude;
-    if (!c || typeof c !== 'object') return '';
-    const folders = Number(c.folders) || 0, installed = Number(c.installed) || 0;
-    const install = ' To install: run ' + COMMAND + ' from the Command Palette.';
-    if (!folders) return 'Claude Code collector: no Claude Code account folder was found.';
-    if (c.state === 'installed' && c.silent) return 'Claude Code collector: installed, but nothing has arrived from it while sessions worked. Restart a session started before setup; otherwise open Status.';
-    if (c.state === 'installed') return 'Claude Code collector: installed in ' + installed + ' of ' + plural(folders, 'account folder', 'account folders') + ' (exact calls).';
-    if (c.state === 'partly') return 'Claude Code collector: installed in ' + installed + ' of ' + plural(folders, 'account folder', 'account folders') + ' (exact calls there; derived elsewhere).' + install;
-    return 'Claude Code collector: not installed. Calls are read from transcripts (derived).' + install;
+  function engineSentence() {
+    const info = engineInfo();
+    if (info.status === 'permission_needed') {
+      return 'Permission needed in Entomatica: ' + (info.missing.length ? info.missing.join(', ') : 'required add-on capabilities') + '.';
+    }
+    if (info.status === 'disconnected') return 'Disconnected from Entomatica. Reconnecting…';
+    if (info.status === 'connected') {
+      const base = info.boardsCount !== null
+        ? 'Connected to Entomatica (' + plural(info.boardsCount, 'board', 'boards') + ').'
+        : 'Connected to Entomatica.';
+      return info.missing.length ? base + ' Permission needed: ' + info.missing.join(', ') + '.' : base;
+    }
+    return 'Connecting to Entomatica…';
   }
-  function nativeCollectorSentences() {
-    return Object.keys(RESTART).flatMap(provider => {
-      const c = collectorState(provider);
-      if (!c) return [];
-      const label = toolName(provider) + ' collector: ';
-      if (c.state === 'installed' && c.silent) return [label + 'installed, but nothing has arrived from it while sessions worked.'];
-      if (c.state === 'installed') return [label + 'installed.'];
-      if (c.state === 'awaiting-approval') return [label + 'awaiting hook approval in /hooks.'];
-      if (c.state === 'approval-unknown') return [label + 'approval unknown. Check /hooks.'];
-      if (c.state === 'inactive') return [label + 'inactive. ' + RESTART[provider]];
-      if (c.state === 'partly') return [label + 'partially configured.'];
-      if (c.state === 'runtime-unavailable') return [label + 'command runtime unavailable.'];
-      if (c.state === 'bridge-unavailable') return [label + 'local command unavailable.'];
-      if (c.state === 'unreadable' || c.state === 'unavailable') return [label + 'status unavailable.'];
-      return [label + (c.folders ? 'setup needed.' : 'no profile found.')];
-    });
+  function renderEnginePill() {
+    const pill = $('engine-pill');
+    if (!pill) return;
+    if (document.documentElement.dataset.demo === 'on' || document.documentElement.dataset.replay === 'on') {
+      pill.hidden = true;
+      return;
+    }
+    const info = engineInfo();
+    if (!state.hub) {
+      pill.hidden = true;
+      return;
+    }
+    let text = '', tip = '', tone = 'ok';
+    if (info.status === 'permission_needed' || (info.status === 'connected' && info.missing.length)) {
+      tone = 'warn';
+      text = 'Permission needed: ' + (info.missing.length ? info.missing.join(', ') : 'add-on');
+      tip = 'Enable ' + (info.missing.length ? info.missing.join(', ') : 'the requested permissions') + ' in Entomatica Settings → Add-ons.';
+    } else if (info.status === 'disconnected') {
+      tone = 'err';
+      text = 'Disconnected';
+      tip = 'Disconnected from Entomatica — reconnecting…';
+    } else if (info.status === 'connecting') {
+      tone = 'connecting';
+      text = 'Connecting…';
+      tip = 'Connecting to Entomatica…';
+    } else if (info.mode === 'entomatica') {
+      tone = 'ok';
+      text = 'Entomatica';
+      tip = 'Connected to Entomatica' + (info.boardsCount !== null ? ' · ' + plural(info.boardsCount, 'board', 'boards') : '');
+    } else {
+      pill.hidden = true;
+      return;
+    }
+    pill.hidden = false;
+    pill.dataset.status = tone;
+    setText(pill, text);
+    if (pill.title !== tip) pill.title = tip;
+    if (pill.getAttribute('aria-label') !== tip) pill.setAttribute('aria-label', tip);
   }
   function renderStatus() {
-    const parts = [hubSentence()];
+    const sentence = engineSentence();
+    const parts = [sentence];
     if (state.snapshots) {
       parts.push(isFiltered() && shownModel.sessions.size !== model.sessions.size
         ? 'Showing ' + shownModel.sessions.size + ' of ' + plural(model.sessions.size, 'session', 'sessions') + '.'
         : 'Showing ' + plural(shownModel.sessions.size, 'session', 'sessions') + '.');
     }
-    // Only a hub before 0.6.9 hides a session: a window is reloaded one at a time, so the hub can be the older one.
     const hidden = state.workspaces ? Number(state.workspaces.hidden) || 0 : 0;
-    if (hidden > 0) parts.push(hidden === 1 ? '1 more is live in a folder that is open in no window.' : hidden + ' more are live in folders that are open in no window.');
-    const collector = collectorSentence();
-    const collectors = [collector, ...nativeCollectorSentences()].filter(Boolean);
-    parts.push(...collectors);
+    if (hidden > 0) parts.push(hidden === 1 ? '1 more session is live outside tracked boards.' : hidden + ' more sessions are live outside tracked boards.');
     setText($('status'), parts.join(' '));
-    // Said aloud only when the hub or the collector changes, never for a count.
-    const spoken = [hubSentence(), ...collectors].join(' ');
-    if (spoken !== state.announced) { state.announced = spoken; setText($('status-live'), spoken); }
+    // Said aloud only when the Entomatica engine connection or permission status changes, never for a count.
+    if (sentence !== state.announced) { state.announced = sentence; setText($('status-live'), sentence); }
   }
   function scopeName(key) {
     const w = workspaceList().find(x => x.key === key);
-    return w ? w.name : 'this workspace';
+    return w ? w.name : 'this board';
   }
   function renderEmpty() {
     const box = $('empty');
+    const info = engineInfo();
     let text = '';
-    if (!state.snapshots) text = 'Waiting for the hub…';
+    if (!state.snapshots) {
+      if (info.status === 'disconnected') text = 'Disconnected from Entomatica — reconnecting…';
+      else if (info.status === 'permission_needed') text = 'Permission needed in Entomatica: ' + (info.missing.length ? info.missing.join(', ') : 'board.tasks') + '.';
+      else text = 'Connecting to Entomatica…';
+    }
     else if (!model.sessions.size && !model.overflow.size) text = state.scope === 'all' ? 'No live agent session.'
-      : state.scope === ELSEWHERE ? 'No live agent session in a folder that no window has open.' : 'No live agent session in ' + scopeName(state.scope) + '.';
+      : state.scope === ELSEWHERE ? 'No live agent session outside tracked boards.' : 'No live agent session on ' + scopeName(state.scope) + '.';
     else if (!shownModel.sessions.size && isFiltered()) text = 'No sessions match the active filters.';
     setText(box, text);
     box.hidden = !text;
@@ -581,11 +613,11 @@
     if (first) first.focus();
     $('live').textContent = 'The colours of ' + applied.themeName + '.';
   }
-  /** "Open settings file…": the host puts this theme's colours into the setting, when it has none for it yet, and opens it. */
+  /** "Edit theme file…": asks the add-on host to seed and open the Wyarden theme preferences file. */
   function editThemeFile() {
     const t = themes.get(applied.themeId);
     feed.post({ type: 'theme-edit', theme: t.id, colours: T.seed(t) });
-    $('live').textContent = 'Opening your settings for ' + t.name + '.';
+    $('live').textContent = 'Opening theme settings for ' + t.name + '.';
   }
   /** The editor's theme or the owner's setting changed: the look is worked out again, and applied only when it differs
       (another theme, or other colours or lettering). Otherwise nothing is applied and no frame is drawn. */
@@ -744,7 +776,7 @@
   if (saved.spread) setSpread(true);
   if (saved.motion && !reducedMotion) setMotion(true);
   if (saved.camera) view.camera = saved.camera;          // shown over the empty floors until the first snapshot decides
-  countLegend(); renderInspector(); renderEmpty(); renderChips(); renderStatus(); renderFilters();
+  countLegend(); renderInspector(); renderEmpty(); renderChips(); renderEnginePill(); renderStatus(); renderFilters();
   keepClear();
   // A new size clears the canvas, so it is drawn before this frame shows: a drag of the divider never blanks the scene.
   new ResizeObserver(() => { view.resize(); keepClear(); showSplit(); view.redraw.flush(); }).observe(canvas.parentElement);

@@ -86,7 +86,7 @@ describe('the thinking section in a headless browser', () => {
     await h.clearPosted();
     await h.click(agent.x, agent.y);
     await sleep(300);
-    assert.deepEqual(await posted(), [{ v: 1, type: 'select', target: { class: 'agent', id: agent.id } }, start(agent.id)], 'a click: its select, then one thinking request');
+    assert.deepEqual(await posted(), [start(agent.id)], 'a click: one thinking request, no dead select');
     await h.click(agent.x, agent.y);
     await sleep(200);
     assert.deepEqual(thinkingPosted(await h.posted()), [start(agent.id)], 'the same agent again asks nothing more');
@@ -101,7 +101,7 @@ describe('the thinking section in a headless browser', () => {
     await h.clearPosted();
     await h.click(tool.x, tool.y);
     await sleep(300);
-    assert.deepEqual(await posted(), [{ v: 1, type: 'select', target: { class: 'tool', id: tool.id } }, stop], 'a tool: one thinking stop');
+    assert.deepEqual(await posted(), [stop], 'a tool: one thinking stop, no dead select');
     const another = await h.eval("[...Monitor3D.model.nodes.values()].find(n => (n.cls === 'resource' || n.cls === 'mcp') && !n.folded).id");
     await h.clearPosted();
     await h.eval(`Monitor3D.select(${JSON.stringify(another)}, 'model')`);
@@ -216,8 +216,9 @@ describe('the thinking section in a headless browser', () => {
       [message(id, 'none', { whole: false }), 'No thinking in the last part of the transcript. Only its end was read.'],
       [message(id, 'not-yet'), 'This session\'s transcript is not written yet.'],
       [message(id, 'ended'), 'This session has ended.'],
-      [message(id, 'gone'), 'The hub names no session for this node. It is asked again.'],
-      [message(id, 'unreadable'), 'This session\'s transcript could not be read. It is tried again.']
+      [message(id, 'gone'), 'Entomatica has no active session record for this node yet.'],
+      [message(id, 'unreadable'), 'This session\'s transcript could not be read. It is tried again.'],
+      [message(id, 'permission-needed'), 'Grant inspect.ondemand in Entomatica Settings → Add-ons to read session thinking.']
     ];
     for (const [m, line] of rows) {
       await h.deliver(m);
@@ -241,7 +242,7 @@ describe('the thinking section in a headless browser', () => {
       [recorded(id, one(id), { whole: false }), '1 thought recorded. Only the end of the record was read.'],
       [message(id, 'not-yet'), 'This session\'s record was not found on disk. It is looked for again.'],
       [message(id, 'unreadable'), 'This session\'s record could not be read. It is tried again.'],
-      [message(id, 'gone'), 'The hub names no session for this node. It is asked again.']
+      [message(id, 'gone'), 'Entomatica has no active session record for this node yet.']
     ];
     const own = {
       codex: id => [
@@ -359,7 +360,7 @@ describe('the thinking section in a headless browser', () => {
     await sleep(300);
     const states = await h.eval('window.__states'), posted = await h.posted();
     assert.ok(states.length >= 2, 'the page saved its state after the text was shown');
-    assert.ok(posted.some(m => m.type === 'scope') && posted.some(m => m.type === 'select'), 'and posted to the host');
+    assert.ok(posted.some(m => m.type === 'scope') && posted.some(m => m.type === 'thinking'), 'and posted to the host');
     assert.ok(!JSON.stringify(states).includes(CANARY), 'not in the saved state');
     assert.ok(!JSON.stringify(posted).includes(CANARY), 'not posted to the host');
     assert.ok(!JSON.stringify(posted).includes('newest'), 'nothing derived from it either');
@@ -382,7 +383,7 @@ describe('the thinking section in a headless browser', () => {
       const id = kinds[kind];
       await h.clearPosted();
       await h.eval(`Monitor3D.select(${JSON.stringify(id)}, 'scene')`);
-      assert.deepEqual(await posted(), [{ v: 1, type: 'select', target: { class: 'agent', id } }, start(id)], kind + ': a select, then one thinking start message');
+      assert.deepEqual(await posted(), [start(id)], kind + ': one thinking start message, no dead select');
       const got = await h.eval(SECTION);
       assert.deepEqual([got.shown, got.status, got.items], [true, reading, []], kind + ': the section is shown');
       await h.deliver(recorded(id, [{ at: T1, text: 'Invented, for ' + kind + '.' }]));
@@ -392,7 +393,7 @@ describe('the thinking section in a headless browser', () => {
     const unknown = kinds.zed;
     await h.clearPosted();
     await h.eval(`Monitor3D.select(${JSON.stringify(unknown)}, 'scene')`);
-    assert.deepEqual(await posted(), [{ v: 1, type: 'select', target: { class: 'agent', id: unknown } }, stop], 'a select and a thinking stop');
+    assert.deepEqual(await posted(), [stop], 'a thinking stop and no dead select');
     assert.equal((await h.eval(SECTION)).hidden, true, 'no section');
     assert.equal(await h.eval("document.querySelectorAll('#thinking li').length"), 0);
     await h.clearPosted();

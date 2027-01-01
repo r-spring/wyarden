@@ -109,7 +109,7 @@
     const Observer = doc.defaultView.MutationObserver;
     if (typeof Observer !== 'function') return null;
     const observer = new Observer(() => changed());
-    observer.observe(doc.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+    observer.observe(doc.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-ea-kind', 'data-ea-theme'] });
     if (doc.body) observer.observe(doc.body, { attributes: true, attributeFilter: ['class', 'data-vscode-theme-kind', 'data-vscode-theme-id', 'data-vscode-theme-name'] });
     return observer;
   }

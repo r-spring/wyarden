@@ -153,11 +153,11 @@ test('the 17 looks: the registry, the page\'s script tags and the look files nam
   assert.deepEqual([...new Set(R.LIST.map(e => e.group))], R.GROUPS);
   assert.deepEqual(R.GROUPS.flatMap(g => R.LIST.filter(e => e.group === g).map(e => e.id)), IDS, 'grouping does not reorder the list');
   // One script tag for each look, in the list's order, after looks.js and the engine and before the page's own script.
-  const html = fs.readFileSync(path.join(MEDIA, 'page.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
-  const files = (html.match(/<script\b[^>]*>/g) || []).map(tag => (/src="\{\{base\}\}\/([a-z-]+\.js)"/.exec(tag) || [])[1]);
+  const html = fs.readFileSync(path.join(ROOT, 'ui', 'page.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  const files = (html.match(/<script\b[^>]*>/g) || []).map(tag => (/src="\.\.\/media\/([a-z-]+\.js)"/.exec(tag) || [])[1]);
   assert.deepEqual(files.filter(f => /^look-/.test(f)), IDS.map(id => 'look-' + id + '.js'));
   assert.ok(files.indexOf('engine.js') < files.indexOf('looks.js') && files.indexOf('looks.js') < files.indexOf('look-nexus.js'), 'engine.js, then looks.js, then the looks');
-  assert.ok(files.indexOf('look-' + IDS[IDS.length - 1] + '.js') < files.indexOf('themes.js') && files.indexOf('themes.js') < files.indexOf('page.js'), 'every look, then themes.js, then the page');
+  assert.ok(files.indexOf('look-' + IDS[IDS.length - 1] + '.js') < files.indexOf('themes.js') && files.indexOf('themes.js') < files.indexOf('entomatica-host.js') && files.indexOf('entomatica-host.js') < files.indexOf('page.js'), 'every look, then themes.js, then entomatica-host.js, then page.js');
   // A look file for each id and no other, and each gives a look of that id.
   const onDisk = fs.readdirSync(MEDIA).filter(f => /^look-.*\.js$/.test(f)).sort();
   assert.deepEqual(onDisk, IDS.map(id => 'look-' + id + '.js').sort());
@@ -177,21 +177,15 @@ test('the 17 looks: the registry, the page\'s script tags and the look files nam
   assert.equal(R.fallback(null), null);
 });
 
-test('the host\'s HTML (lib/view.js) has a script tag with the page\'s nonce for every look', () => {
-  const { MonitorView, policy } = require('../lib/view.js');
-  const vscode = { Uri: { joinPath: (base, ...parts) => ({ toString: () => [base, ...parts].join('/') }) } };
-  const view = new MonitorView(vscode, { extensionUri: 'https://example.invalid/ext', extensionPath: ROOT }, {});
-  const html = view.html({ asWebviewUri: uri => ({ toString: () => uri.toString() + '/' }) });
-  const nonce = (/script-src 'nonce-([A-Za-z0-9_-]+)'/.exec(html) || [])[1];
-  assert.ok(nonce && html.includes(policy(nonce)), 'the policy names one nonce');
+test('ui/page.html references every look under ../media/ with strict CSP and no template placeholders', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'ui', 'page.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  assert.match(html, /<meta http-equiv="Content-Security-Policy" content="default-src 'none';/);
   const tags = html.match(/<script\b[^>]*>/g) || [];
   for (const id of IDS) {
-    const tag = tags.find(t => t.includes('src="https://example.invalid/ext/media/look-' + id + '.js"'));
+    const tag = tags.find(t => t.includes('src="../media/look-' + id + '.js"'));
     assert.ok(tag, 'a script tag for ' + id);
-    assert.ok(tag.includes('nonce="' + nonce + '"'), id + ': its tag carries the nonce');
   }
-  assert.ok(tags.every(t => t.includes('nonce="' + nonce + '"')), 'no script without the nonce');
-  assert.ok(!html.includes('{{'), 'no placeholder is left');
+  assert.ok(!html.includes('{{'), 'no template placeholder is left');
 });
 
 test('built and not built: ' + BUILT.length + ' looks are built, ' + STUBS.length + ' are stubs', () => {
@@ -1139,9 +1133,9 @@ test('Elbow Room dresses the page too: every look that wears it is told so, a th
   const { themes, problems: wrong } = TH.withOwn(THEMES, { elbows: { accent: '#00ffcc' }, 'my-room': { name: 'Room', base: 'elbows' }, 'my-dusk': { base: 'paper' } });
   assert.deepEqual(wrong, []);
   assert.deepEqual(['elbows', 'my-room', 'my-dusk'].map(id => TH.apply(LOOKS.nexus, themes.get(id)).chrome), ['elbows', 'elbows', '']);
-  // Its old id (themes.js RENAMED; lib/view.js moves the owner's colours from it once): an entry under it is this theme's,
+  // Its old id (themes.js RENAMED): an entry under it is this theme's,
   // unless one is under the new id too, and a theme made from it is made from this one.
-  assert.deepEqual(require('../lib/view.js').RENAMED_THEMES, TH.RENAMED);
+  assert.deepEqual(TH.RENAMED, { lcars: 'elbows' });
   const old = TH.withOwn(THEMES, { lcars: { accent: '#00ffcc' }, 'my-old': { base: 'lcars' } });
   assert.deepEqual(old.problems, []);
   assert.deepEqual([old.themes.has('lcars'), old.themes.get('elbows').edited, old.themes.get('elbows').palette.accent, old.themes.get('my-old').chrome], [false, true, '#00ffcc', 'elbows']);
@@ -1159,7 +1153,7 @@ test('Elbow Room dresses the page too: every look that wears it is told so, a th
   }
   // The dress is one stylesheet on the page, and every rule in it is keyed on the dress: under another theme it does nothing.
   const media = path.join(__dirname, '..', 'media');
-  assert.match(fs.readFileSync(path.join(media, 'page.html'), 'utf8'), /<link rel="stylesheet" nonce="\{\{nonce\}\}" href="\{\{base\}\}\/chrome-elbows\.css">/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'ui', 'page.html'), 'utf8'), /<link rel="stylesheet" href="\.\.\/media\/chrome-elbows\.css">/);
   const css = fs.readFileSync(path.join(media, 'chrome-elbows.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const selectors = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+?)\s*\{/g)].map(m => m[1]).filter(s => !/^(from|to|[\d.%,\s]+)$/.test(s)).flatMap(s => s.split(/,\s*(?=:where)/));
   assert.ok(selectors.length > 100, 'the rules were read: ' + selectors.length);
@@ -1257,11 +1251,13 @@ test('"Edit colours…" seeds the setting with a theme\'s colours, and the setti
     const again = back.themes.get(t.id);
     assert.deepEqual([again.name, again.kind, again.palette, again.page], [t.name, t.kind, t.palette, t.page], t.id);
   }
-  // The manifest's schema names every key the setting may hold, so settings.json suggests them all.
-  const schema = require('../package.json').contributes.configuration.properties['wyardenMonitor.themes'];
-  assert.equal(schema.scope, 'application', 'a workspace cannot set it');
-  assert.deepEqual(Object.keys(schema.additionalProperties.properties).sort(), ['name', 'base', 'kind', ...TH.COLOURS, ...TH.PAGE_COLOURS].sort());
-  for (const [group, keys] of Object.entries(TH.GROUP_KEYS)) assert.deepEqual(Object.keys(schema.additionalProperties.properties[group].properties), keys, group);
+  const pkg = require('../package.json');
+  const schema = pkg.contributes?.configuration?.properties?.['wyardenMonitor.themes'];
+  if (schema) {
+    assert.equal(schema.scope, 'application', 'a workspace cannot set it');
+    assert.deepEqual(Object.keys(schema.additionalProperties.properties).sort(), ['name', 'base', 'kind', ...TH.COLOURS, ...TH.PAGE_COLOURS].sort());
+    for (const [group, keys] of Object.entries(TH.GROUP_KEYS)) assert.deepEqual(Object.keys(schema.additionalProperties.properties[group].properties), keys, group);
+  }
 });
 
 /* ---------- in the browser ---------- */

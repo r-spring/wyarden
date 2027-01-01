@@ -637,7 +637,7 @@ describe('inspector summary & clash timeline in a headless browser', () => {
     assert.equal(agentCheck.stats.subagents, '1');
     assert.equal(agentCheck.stats.context, '60k / 200k (30%)');
     assert.ok(agentCheck.files.some(f => f.includes('clash.js')), 'top files lists clash.js');
-    assert.deepEqual(agentCheck.buttons, ['Conversation', 'Terminal', 'Tool activity']);
+    assert.deepEqual(agentCheck.buttons, ['Focus in Entomatica', 'Conversation', 'Terminal', 'Tool activity']);
     assert.equal(agentCheck.inputs, 0);
     assert.equal(agentCheck.thinkingAfter, 'inspector');
     assert.equal(agentCheck.thinkingShown, true);
@@ -681,7 +681,8 @@ describe('inspector summary & clash timeline in a headless browser', () => {
     await sleep(200);
     assert.equal(await h.eval('Monitor3D.state.selected'), 'a:codex:br-x2');
     const posted = await h.posted();
-    assert.ok(posted.some(m => m.type === 'select' && m.target?.id === 'a:codex:br-x2'));
+    assert.ok(posted.some(m => m.type === 'thinking' && m.target?.id === 'a:codex:br-x2'));
+    assert.equal(posted.some(m => m.type === 'select'), false);
 
     assert.deepEqual(await h.eval('__m.csp'), []);
     assert.deepEqual(await h.eval('__m.errors'), []);

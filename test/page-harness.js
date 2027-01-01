@@ -20,7 +20,9 @@ const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { spawn } = require('node:child_process');
 
-const MEDIA = path.join(__dirname, '..', 'media');
+const ROOT = path.join(__dirname, '..');
+const MEDIA = path.join(ROOT, 'media');
+const UI_PAGE = path.join(ROOT, 'ui', 'page.html');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 /* ---------- which browser ---------- */
@@ -71,28 +73,56 @@ function standIn(state) {
 })();`;
 }
 
+function strictPolicy(nonce) {
+  return "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce + "'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'";
+}
+
+function renderHarnessPage(base, nonce, state, { demo = false, replay = null } = {}) {
+  let html = fs.readFileSync(UI_PAGE, 'utf8');
+  const csp = strictPolicy(nonce);
+  html = html.replace(/<meta\b[^>]*http-equiv\s*=\s*"Content-Security-Policy"[^>]*>/i,
+    '<meta http-equiv="Content-Security-Policy" content="' + csp + '">');
+  html = html.replace(/<link\b([^>]*)\bhref="\.\.\/media\/([^"]+)"([^>]*)>/gi,
+    (_, before, file, after) => '<link' + before + 'nonce="' + nonce + '" href="' + base + '/' + file + '"' + after + '>');
+  html = html.replace(/<script\b([^>]*)\bsrc="\.\.\/media\/([^"]+)"([^>]*)>/gi,
+    (_, before, file, after) => '<script' + before + 'nonce="' + nonce + '" src="' + base + '/' + file + '"' + after + '>');
+  const firstScript = html.indexOf('<script');
+  html = html.slice(0, firstScript) + '<script nonce="' + nonce + '">' + standIn(state) + '</script>\n' + html.slice(firstScript);
+  const pageTag = '<script nonce="' + nonce + '" src="' + base + '/page.js"></script>';
+  if (demo) {
+    const inspectionSrc = fs.readFileSync(path.join(ROOT, 'lib', 'inspection.js'), 'utf8').replace(/<\/script/gi, '<\\/script');
+    const demoBlock =
+      '<script nonce="' + nonce + '">window.WyInspection = (function () { const module = { exports: {} };\n' +
+      inspectionSrc + '\nreturn module.exports; })();</script>\n' +
+      '<script nonce="' + nonce + '" src="' + base + '/demo-scenario.js"></script>\n' +
+      '<script nonce="' + nonce + '" src="' + base + '/demo-host.js"></script>\n' +
+      pageTag;
+    html = html.replace(pageTag, demoBlock);
+  } else if (replay) {
+    const json = JSON.stringify(replay).replace(/</g, '\\u003c');
+    const replayBlock =
+      '<script id="replay-data" type="application/json">' + json + '</script>\n' +
+      '<script nonce="' + nonce + '" src="' + base + '/replay-host.js"></script>\n' +
+      pageTag;
+    html = html.replace(pageTag, replayBlock);
+  }
+  return html;
+}
+
 function startServer() {
   const nonce = crypto.randomBytes(18).toString('base64url');
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     const send = (code, type, body) => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' }); res.end(body); };
+    const base = 'http://127.0.0.1:' + server.address().port + '/media';
     if (url.pathname === '/' || url.pathname === '/page.html') {
-      const base = 'http://127.0.0.1:' + server.address().port + '/media';
-      const csp = require('../lib/view.js').policy(nonce);        // the host's own policy, so the page is tested under what it really gets
-      const template = fs.readFileSync(path.join(MEDIA, 'page.html'), 'utf8');
-      let html = template.split('{{csp}}').join(csp).split('{{nonce}}').join(nonce).split('{{base}}').join(base);
-      const at = html.indexOf('<script');
-      html = html.slice(0, at) + '<script nonce="' + nonce + '">' + standIn(server.nextState) + '</script>\n' + html.slice(at);
-      return send(200, TYPES['.html'], html);
+      return send(200, TYPES['.html'], renderHarnessPage(base, nonce, server.nextState));
     }
-    if (url.pathname === '/demo.html' || url.pathname === '/replay.html') {
-      // The demo's or a replay's tab page, made by the host's own code (lib/view.js html), with the same stand-in first.
-      const base = 'http://127.0.0.1:' + server.address().port + '/media';
-      const host = { vscode: { Uri: { joinPath: () => ({}) } }, context: { extensionUri: {}, extensionPath: path.join(MEDIA, '..') } };
-      let html = require('../lib/view.js').MonitorView.prototype.html.call(host, { asWebviewUri: () => base }, url.pathname === '/demo.html' || { replay: server.nextReplay });
-      const own = /nonce="([^"]+)"/.exec(html)[1], at = html.indexOf('<script');
-      html = html.slice(0, at) + '<script nonce="' + own + '">' + standIn(server.nextState) + '</script>\n' + html.slice(at);
-      return send(200, TYPES['.html'], html);
+    if (url.pathname === '/demo.html') {
+      return send(200, TYPES['.html'], renderHarnessPage(base, nonce, server.nextState, { demo: true }));
+    }
+    if (url.pathname === '/replay.html') {
+      return send(200, TYPES['.html'], renderHarnessPage(base, nonce, server.nextState, { replay: server.nextReplay || { events: [] } }));
     }
     if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
     const m = /^\/media\/([A-Za-z0-9._-]+)$/.exec(url.pathname);

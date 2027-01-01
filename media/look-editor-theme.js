@@ -65,30 +65,43 @@
     return .2126 * lin(rgb[0]) + .7152 * lin(rgb[1]) + .0722 * lin(rgb[2]);
   }
 
-  /** The whole look from the editor's variables: every value from `read` and the constants, never from what was there before. */
+  /** The whole look from Entomatica (--ea-*) and editor (--vscode-*) theme variables, with built-in fall-backs. */
   function build(read) {
-    const bg = read('--vscode-editor-background', FALL.dark.bg), lum = luminance(bg);
-    const kind = lum !== null && lum > .45 ? 'light' : 'dark', f = FALL[kind];
-    const fg = read('--vscode-foreground', f.fg), muted = read('--vscode-descriptionForeground', f.muted);
+    const bg = read('--ea-bg', read('--vscode-editor-background', FALL.dark.bg));
+    const lum = luminance(bg);
+    const eaKind = read('--ea-kind', '');
+    const kind = (eaKind === 'light' || eaKind === 'dark') ? eaKind : (lum !== null && lum > .45 ? 'light' : 'dark');
+    const f = FALL[kind];
+    const fg = read('--ea-fg', read('--ea-text', read('--vscode-foreground', f.fg)));
+    const muted = read('--ea-muted', read('--vscode-descriptionForeground', f.muted));
     const chart = name => read('--vscode-charts-' + name, f[name]);
-    const line = read('--vscode-widget-border', read('--vscode-panel-border', read('--vscode-contrastBorder', f.line)));
-    const font = read('--vscode-font-family', f.font);
+    const line = read('--ea-border', read('--vscode-widget-border', read('--vscode-panel-border', read('--vscode-contrastBorder', f.line))));
+    const font = read('--ea-font', read('--vscode-font-family', f.font));
     return {
       theme: kind,
       font,
       palette: {
-        bg, panel: read('--vscode-editorWidget-background', f.surface), line,
-        ink: read('--vscode-editor-foreground', f.ink), caption: fg, muted, accent: read('--vscode-focusBorder', f.focus),
+        bg,
+        panel: read('--ea-surface', read('--vscode-editorWidget-background', f.surface)),
+        line,
+        ink: read('--ea-fg', read('--ea-text', read('--vscode-editor-foreground', f.ink))),
+        caption: fg,
+        muted,
+        accent: read('--ea-accent', read('--vscode-focusBorder', f.focus)),
         cls: { agent: chart('blue'), subagent: chart('purple'), tool: chart('yellow'), resource: muted, mcp: chart('orange') },
         provider: Object.assign({}, PROVIDER[kind]),
         // The floor agents stand on: the text colour, so that no provider's colour runs into it.
         floor: { agent: fg },
         // board.css lines 17 to 21: running blue, needs input orange, queued the quiet text, done the disabled text, review green.
         state: {
-          needs: chart('orange'), failed: chart('red'), working: chart('blue'),
-          unclear: muted, idle: read('--vscode-disabledForeground', f.disabled), done: chart('green')
+          needs: read('--ea-warn', chart('orange')),
+          failed: read('--ea-err', chart('red')),
+          working: read('--ea-accent', chart('blue')),
+          unclear: muted,
+          idle: read('--vscode-disabledForeground', f.disabled),
+          done: read('--ea-ok', chart('green'))
         },
-        clash: read('--vscode-errorForeground', f.error),
+        clash: read('--ea-err', read('--vscode-errorForeground', f.error)),
         fill: .06, solid: .9, floorFill: 0, floorLine: .5, post: .4, captionBack: 0, captionHalo: .85
       },
       page: {

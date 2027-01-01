@@ -17,6 +17,7 @@
   const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex', grok: 'Grok', antigravity: 'Antigravity', gemini: 'Gemini' };
   function providerLabel(kind) {
     const engine = !inNode && root.MonitorEngine && root.MonitorEngine.PROVIDERS ? root.MonitorEngine.PROVIDERS[kind] : null;
+    if (typeof engine === 'string' && engine) return engine;
     if (engine && typeof engine === 'object' && typeof engine.name === 'string' && engine.name) return engine.name;
     return PROVIDER_LABEL[kind] || kind || 'Agent';
   }
@@ -153,6 +154,7 @@
         calls,
         history: s.history.slice(),
         ...(s.failures ? { failures: s.failures.slice() } : {}),
+        ...(s.unobserved instanceof Map ? { unobserved: new Map([...s.unobserved].map(([k, v]) => [k, { ...v }])) } : {}),
         nodes: keptNodes
       });
 
@@ -236,26 +238,27 @@
         .map(w => ({ key: w.key, name: name(w), here: mine(w.key), sessions: Number(w.sessions) || 0, needs: Number(w.needs) || 0, windows: Number(w.windows) || 0,
           apps: Array.isArray(w.apps) ? w.apps.filter(a => typeof a === 'string' && a) : [], folders: Array.isArray(w.folders) ? w.folders.filter(f => typeof f === 'string' && f) : [] }));
     }
-    /** The hover text: the full name; the folders when they say more than the name; the editors that have it open. */
+    /** The hover text: the board name, folders when they add detail, and tracking info. */
     function chipTitle(w) {
-      if (w.key === 'all') return 'Every live session, each counted once';
-      if (w.key === ELSEWHERE) return 'Sessions that work in a folder no editor window has open';
+      if (w.key === 'all') return 'Every live session across your Entomatica boards, each counted once';
+      if (w.key === ELSEWHERE) return 'Sessions running outside tracked Entomatica boards';
       const lines = [w.name];
       if (w.folders.length > 1 || (w.folders.length === 1 && w.folders[0] !== w.name)) lines.push('Folders: ' + w.folders.join(', ') + '.');
-      lines.push('Open in ' + (w.apps.length ? w.apps.join(', ') : 'a window') + (w.here ? ' (this window).' : '.'));
+      if (w.apps.length) lines.push('Open in ' + w.apps.join(', ') + (w.here ? ' (this window).' : '.'));
+      else lines.push(w.here ? 'Active Entomatica board.' : 'Entomatica board.');
       return lines.join('\n');
     }
     function renderChips() {
       const list = workspaceList(), m = state.workspaces || {};
-      // A session can belong to two windows, so the hub's own totals win over the sums when it sends them.
+      // A session can belong to multiple scopes, so the host's totals win over the sums when sent.
       const total = countOrNull(m.total), totalNeeds = countOrNull(m.totalNeeds);
-      const all = { key: 'all', name: 'All', here: false, apps: [], folders: [], windows: 0,
+      const all = { key: 'all', name: 'All boards', here: false, apps: [], folders: [], windows: 0,
         sessions: total !== null ? total : list.reduce((s, w) => s + w.sessions, 0), needs: totalNeeds !== null ? totalNeeds : list.reduce((s, w) => s + w.needs, 0) };
       const entries = [all].concat(list);
-      // The sessions no window owns (a hub of 0.6.9 shows them): a chip of their own, last, while there is one or it is the scope shown.
+      // Sessions running outside tracked boards: shown as an extra chip when present or selected.
       const elsewhere = m.elsewhere && typeof m.elsewhere === 'object' ? { sessions: countOrNull(m.elsewhere.sessions) || 0, needs: countOrNull(m.elsewhere.needs) || 0 } : null;
       if (elsewhere && (elsewhere.sessions > 0 || m.scope === ELSEWHERE)) {
-        entries.push({ key: ELSEWHERE, name: 'Other folders', here: false, apps: [], folders: [], windows: 0, sessions: elsewhere.sessions, needs: elsewhere.needs });
+        entries.push({ key: ELSEWHERE, name: 'Other', here: false, apps: [], folders: [], windows: 0, sessions: elsewhere.sessions, needs: elsewhere.needs });
       }
       // Rebuilt only when the chips themselves change (key, name, order), so a count, a hover text or
       // `watching` that moves never takes the focus away.
@@ -298,9 +301,14 @@
        Omitted completely on local windows so the bar stays unchanged. */
     let envBadge = null;
     function renderEnvBadge() {
+      const summaryAllowed = !(state.remote && state.remote.showHostSummary === false) &&
+        state.showHostSummary !== false &&
+        !(state.hub && state.hub.showHostSummary === false);
       const hostEnv = state.hub && state.hub.hostEnv;
-      const raw = hostEnv && typeof hostEnv.label === 'string' ? hostEnv.label.trim() : '';
-      const label = raw.slice(0, 40);
+      const rawSummary = summaryAllowed ? state.hub?.hostSummary : null;
+      const strSummary = typeof rawSummary === 'string' ? rawSummary.trim().slice(0, 64) : '';
+      const rawLabel = hostEnv && typeof hostEnv.label === 'string' ? hostEnv.label.trim() : '';
+      const label = (rawLabel || strSummary).slice(0, 40);
       if (!label) {
         if (envBadge) { envBadge.remove(); envBadge = null; }
         return;
@@ -315,10 +323,7 @@
       } else if (envBadge.parentElement !== chips) {
         chips.appendChild(envBadge);
       }
-      const summaryAllowed = !(state.remote && state.remote.showHostSummary === false) &&
-        state.showHostSummary !== false &&
-        !(state.hub && state.hub.showHostSummary === false);
-      const hs = summaryAllowed && state.hub && state.hub.hostSummary && typeof state.hub.hostSummary === 'object' ? state.hub.hostSummary : null;
+      const hs = summaryAllowed && rawSummary && typeof rawSummary === 'object' ? rawSummary : null;
       const hubHost = hs && typeof hs.hubHost === 'string' ? hs.hubHost.trim().slice(0, 64) : '';
       const remoteName = hs && typeof hs.remoteName === 'string' ? hs.remoteName.trim().slice(0, 24)
         : (hostEnv && typeof hostEnv.remote === 'string' ? hostEnv.remote.trim().slice(0, 24) : '');
@@ -327,15 +332,17 @@
         ? state.workspaces.list.length
         : (hs && typeof hs.workspaces === 'number' && Number.isFinite(hs.workspaces) && hs.workspaces >= 0 ? hs.workspaces : null);
       const hostInfo = hs && typeof hs.hostInfo === 'string' ? hs.hostInfo.trim().slice(0, 48) : '';
-      const badgeText = hs && hubHost ? (label + ' · ' + hubHost).slice(0, 64) : label;
+      const badgeText = hs && hubHost ? (label + ' · ' + hubHost).slice(0, 64) : (strSummary && !rawLabel ? strSummary : label);
       setText(envBadge, badgeText);
-      const baseTip = 'Running in ' + label + ' — shows sessions on this remote host. Local editor windows use a separate hub.';
+      const baseTip = rawLabel
+        ? 'Running in ' + label + ' — shows Entomatica sessions on this host.'
+        : 'Entomatica host: ' + badgeText;
       const detailParts = [];
       if (hs) {
         if (hubHost) detailParts.push('host: ' + hubHost);
         if (remoteName) detailParts.push('remote: ' + remoteName);
         if (role) detailParts.push('role: ' + role);
-        if (wsCount !== null) detailParts.push(wsCount + ' ' + (wsCount === 1 ? 'workspace' : 'workspaces'));
+        if (wsCount !== null) detailParts.push(wsCount + ' ' + (wsCount === 1 ? 'board' : 'boards'));
         if (hostInfo) detailParts.push(hostInfo);
       }
       const tip = detailParts.length ? baseTip + ' (' + detailParts.join(' · ') + ')' : baseTip;
@@ -595,6 +602,9 @@
       document.addEventListener('pointerdown', e => {
         if (!filterPanel.hidden && !filterPanel.contains?.(e.target) && !filterToggle.contains?.(e.target)) closeFilters(false);
       }, true);
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', positionFilterPanel);
     }
     filterPanel.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFilters(true); }

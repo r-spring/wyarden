@@ -15,21 +15,23 @@ window.MonitorPageSettings = function (P) {
 
   const gear = $('settings'), settingsPanel = $('settings-panel');
   const coloursButton = $('settings-theme-edit'), coloursBox = $('theme-colours');
-  // The editor's alerts (wyardenMonitor.alerts.*): the host tells them; the page only shows and changes the choice.
+  // Alerts & host summary preferences saved in Entomatica add-on data.
   const ALERTS = ['waiting', 'clash', 'context', 'failures', 'done'];
+  const REMOTE_BOOLS = ['showHostSummary'];
   let alerts = { waiting: false, clash: false, context: false, failures: false, done: false };
-  const EXTRA_ALERTS = [
-    ['context', 'Context nears limit (85 %)'],
-    ['failures', 'Repeated tool failures'],
-    ['done', 'Long task finishes (2 min+)']
+  const EXTRA_ROWS = [
+    ['context', 'Context nears limit (85 %)', [['true', 'Tell me'], ['false', 'Don\u2019t']]],
+    ['failures', 'Repeated tool failures', [['true', 'Tell me'], ['false', 'Don\u2019t']]],
+    ['done', 'Long task finishes (2 min+)', [['true', 'Tell me'], ['false', 'Don\u2019t']]],
+    ['showHostSummary', 'Remote host details', [['true', 'Show'], ['false', 'Hide']]]
   ];
   const allRow = settingsPanel.querySelector('.setting-all');
-  for (const [key, label] of EXTRA_ALERTS) {
+  for (const [key, label, options] of EXTRA_ROWS) {
     if (settingsPanel.querySelector('button[data-setting="' + key + '"]')) continue;
     const row = el('div', 'setting'), name = el('span', 'group-name', label), seg = el('span', 'seg');
     name.id = 'setting-' + key;
     row.setAttribute('role', 'group'); row.setAttribute('aria-labelledby', name.id);
-    for (const [val, text] of [['true', 'Tell me'], ['false', 'Don\u2019t']]) {
+    for (const [val, text] of options) {
       const b = el('button', '', text);
       b.type = 'button'; b.dataset.setting = key; b.dataset.value = val;
       seg.append(b);
@@ -37,8 +39,8 @@ window.MonitorPageSettings = function (P) {
     row.append(name, seg);
     if (allRow) settingsPanel.insertBefore(row, allRow); else settingsPanel.append(row);
   }
-  const valueOf = b => (b.dataset.setting === 'seconds' || ALERTS.includes(b.dataset.setting) ? b.dataset.value === 'true' : b.dataset.value);
-  const chosen = key => (ALERTS.includes(key) ? alerts[key] : P.times[key]);
+  const valueOf = b => (b.dataset.setting === 'seconds' || ALERTS.includes(b.dataset.setting) || REMOTE_BOOLS.includes(b.dataset.setting) ? b.dataset.value === 'true' : b.dataset.value);
+  const chosen = key => (ALERTS.includes(key) ? alerts[key] : REMOTE_BOOLS.includes(key) ? state.remote?.[key] !== false : P.times[key]);
   function showSettings() {
     for (const b of settingsPanel.querySelectorAll('button[data-setting]')) b.setAttribute('aria-pressed', String(chosen(b.dataset.setting) === valueOf(b)));
     showColours();
@@ -64,19 +66,27 @@ window.MonitorPageSettings = function (P) {
     const key = b.dataset.setting, value = valueOf(b);
     if (chosen(key) === value) return;
     if (ALERTS.includes(key)) alerts = Object.assign({}, alerts, { [key]: value });
+    else if (REMOTE_BOOLS.includes(key)) {
+      state.remote = Object.assign({}, state.remote, { [key]: value });
+      P.renderEnvBadge?.();
+    }
     else P.times = N.timeSettings(Object.assign({}, P.times, { [key]: value }));
     feed.post({ type: 'setting', key, value });
     showSettings(); tick();
     const group = b.closest('.setting')?.querySelector('.group-name')?.textContent;
-    $('live').textContent = (ALERTS.includes(key) ? group + ': ' : 'Timestamps: ') + b.textContent + '.';
+    $('live').textContent = (ALERTS.includes(key) || REMOTE_BOOLS.includes(key) ? group + ': ' : 'Timestamps: ') + b.textContent + '.';
   });
-  feed.onSettings = (value, told) => {
+  feed.onSettings = (value, told, remote) => {
     P.times = N.timeSettings(value);
     alerts = Object.fromEntries(ALERTS.map(k => [k, told?.[k] === true]));
+    if (remote && typeof remote === 'object') {
+      state.remote = Object.assign({}, state.remote, { showHostSummary: remote.showHostSummary !== false });
+      P.renderEnvBadge?.();
+    }
     showSettings(); tick();
   };
-  // Every setting of the extension, in the editor's own settings.
-  $('settings-all').addEventListener('click', () => { openSettings(false); gear.focus(); feed.post({ type: 'settings-open' }); $('live').textContent = 'Opening your settings for Wyarden 3D Monitor.'; });
+  // Opens Entomatica add-on settings for Wyarden.
+  $('settings-all').addEventListener('click', () => { openSettings(false); gear.focus(); feed.post({ type: 'settings-open' }); $('live').textContent = 'Opening Entomatica add-on settings for Wyarden.'; });
 
   /* The colours of the theme shown, a picker each, under "Edit colours". A colour shows while it is being chosen, on
      this page only; once it is chosen the host keeps it in the owner's setting wyardenMonitor.themes, as a change to

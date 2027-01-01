@@ -279,6 +279,7 @@
     if (n < cursor || n - cursor > JUMP) rebuild(n);
     else if (n > cursor) { send({ type: 'records', scope: SCOPE, records: events.slice(cursor, n) }); cursor = n; }
     show();
+    sendReadouts();
   }
   function prevMarker() {
     for (let i = markers.length - 1; i >= 0; i--) {
@@ -346,13 +347,19 @@
   let bar = null, playButton = null, speedButton = null, prevMarkButton = null, nextMarkButton = null;
   let exportButton = null, markersBar = null, slider = null, readout = null;
   const markerButtons = [];
+  const PROVIDER_SESSION_LABEL = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity', gemini: 'Gemini CLI' };
+  function replayFallbackTitle() {
+    const rawAgent = (typeof data.agent === 'string' && data.agent) || (events.find(e => typeof e.agent === 'string' && e.agent)?.agent) || '';
+    const name = PROVIDER_SESSION_LABEL[rawAgent];
+    return name ? 'a ' + name + ' session' : 'a recorded session';
+  }
   function build() {
     bar = document.createElement('div');
     bar.className = 'replay-bar'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Replay');
     const note = document.createElement('p');
     note.className = 'replay-note';
     const first = events[0], when = first && Number.isFinite(first.t) ? ' on ' + day(first.t) : '';
-    note.textContent = 'Replay of “' + (typeof data.title === 'string' && data.title ? data.title : 'a Claude Code session') + '”' + when +
+    note.textContent = 'Replay of “' + (typeof data.title === 'string' && data.title ? data.title : replayFallbackTitle()) + '”' + when +
       ', from its record. Nothing here reaches your agents.' + (data.cut ? ' The record was too long to read whole: the replay starts part way in.' : '');
     playButton = document.createElement('button');
     playButton.type = 'button'; playButton.id = 'replay-play';
@@ -445,9 +452,55 @@
     const list = key ? [{ key, name, windows: 0, sessions: 1, needs: 0 }] : [];
     send({ type: 'workspaces', list, scope: SCOPE, hidden: 0, here: [], total: 1, totalNeeds: 0 });
   }
+  let watch = '', fileWatch = null;
+  function replayToolsFor(targetId) {
+    if (typeof targetId !== 'string' || !targetId) return [];
+    const parts = targetId.split(':');
+    const agent = parts[1] || '', session = parts[2] || '', sub = parts[0] === 's' ? (parts[3] || '') : '';
+    const byCall = new Map();
+    const limit = Math.min(cursor, events.length);
+    for (let i = 0; i < limit; i++) {
+      const e = events[i];
+      if (!e || e.agent !== agent || e.session !== session) continue;
+      if (sub ? e.by !== sub : !!e.by) continue;
+      if ((e.ev === 'tool.start' || e.ev === 'mcp.start') && typeof e.call === 'string' && e.call) {
+        const name = e.ev === 'mcp.start' && e.server ? e.server + ' / ' + (e.tool || 'tool') : (e.tool || 'Tool');
+        byCall.set(e.call, { call: e.call, tool: name, title: name, at: Number.isFinite(e.t) ? e.t : undefined, finished: false });
+      } else if ((e.ev === 'tool.end' || e.ev === 'mcp.end') && typeof e.call === 'string' && e.call) {
+        const prev = byCall.get(e.call);
+        if (prev) prev.finished = true;
+      }
+    }
+    return [...byCall.values()].reverse();
+  }
+  function replayFileHistory(targetId) {
+    if (typeof targetId !== 'string' || !targetId.startsWith('r:')) return [];
+    const edits = [];
+    const limit = Math.min(cursor, events.length);
+    for (let i = 0; i < limit; i++) {
+      const e = events[i];
+      if (!e || e.ev !== 'resource.touch' || e.kind !== 'file' || e.op !== 'write') continue;
+      const key = (e.agent || '') + ':' + (e.session || '');
+      const outside = !!(e.path && typeof e.path === 'object' && e.path.outside === true);
+      const rawPath = typeof e.path === 'string' ? e.path : (outside ? (e.path.path || e.path.name || '') : '');
+      const id = 'r:' + key + ':' + (outside ? 'outside:' : 'file:') + rawPath;
+      if (id !== targetId) continue;
+      edits.push({ label: (typeof e.tool === 'string' && e.tool ? e.tool : 'File write') + ' (replay)', at: Number.isFinite(e.t) ? e.t : null, diff: null });
+    }
+    return edits.reverse();
+  }
+  function sendReadouts() {
+    if (watch) {
+      send({ type: 'thinking', id: watch, state: 'none', thoughts: [], recorded: 0, unrecorded: 0, more: 0, whole: true });
+      send({ type: 'session-content', id: watch, messages: [], commands: [], tools: replayToolsFor(watch), whole: true, more: false });
+    }
+    if (fileWatch) {
+      send({ type: 'file-history', request: fileWatch.request, edits: replayFileHistory(fileWatch.id) });
+    }
+  }
   function begin() {
     ready = true;
-    send({ type: 'hub', state: 'up', role: 'hub', collectors: {} });
+    send({ type: 'hub', mode: 'entomatica', connected: true, status: 'connected', state: 'up', role: 'hub', collectors: {} });
     send({ type: 'look', kind: saved.kind });
     if (data.themes && typeof data.themes === 'object') send({ type: 'themes', themes: data.themes });
     workspaces();
@@ -463,9 +516,28 @@
   }
   function respond(m) {
     if (!m || typeof m !== 'object') return;
-    if (m.type === 'ready') { if (!ready) begin(); else { rebuild(cursor); workspaces(); show(); } }
-    else if (m.type === 'scope') { rebuild(cursor); workspaces(); }
-    else if (m.type === 'act' || m.type === 'theme-edit') toast('This is a replay of a session that has ended: open the monitor for a live one.');
+    if (m.type === 'ready') { if (!ready) begin(); else { rebuild(cursor); workspaces(); show(); sendReadouts(); } }
+    else if (m.type === 'scope') { rebuild(cursor); workspaces(); sendReadouts(); }
+    else if (m.type === 'thinking') {
+      watch = m.target && typeof m.target.id === 'string' ? m.target.id : '';
+      if (watch) sendReadouts();
+    } else if (m.type === 'session-older') {
+      if (watch) send({ type: 'session-older', id: watch, more: false, messages: [], commands: [], tools: [] });
+    } else if (m.type === 'call-details') {
+      if (m.target && Number.isSafeInteger(m.request)) send({ type: 'call-details', request: m.request });
+    } else if (m.type === 'file-history') {
+      fileWatch = m.target && Number.isSafeInteger(m.request) ? { id: m.target, request: m.request } : null;
+      if (fileWatch) send({ type: 'file-history', request: fileWatch.request, edits: replayFileHistory(fileWatch.id) });
+    } else if (m.type === 'setting' || m.type === 'theme-colours') {
+      // Applied locally inside the replay page; replay sessions do not modify live add-on preferences.
+    } else if (m.type === 'theme-reset') {
+      send({ type: 'themes', themes: null });
+      toast('Reset replay theme colours.');
+    } else if (m.type === 'settings-open') {
+      toast('Replay mode: open Entomatica Settings → Add-ons to configure Wyarden.');
+    } else if (m.type === 'act' || m.type === 'theme-edit') {
+      toast('This is a replay of a session that has ended: open the live monitor for active sessions.');
+    }
   }
 
   document.documentElement.dataset.replay = 'on';

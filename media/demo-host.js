@@ -101,7 +101,7 @@
 
   function tape(e, w) {
     if (!listeners.event.size) return;
-    const name = w ? w.name : ({ claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity' })[e.agent];
+    const name = w ? w.name : ({ claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity', gemini: 'Gemini CLI' })[e.agent];
     const line = { agent: e.agent, name, ev: e.ev, t: e.t };
     if (e.ev === 'tool.start') { line.verb = e.tool; line.kind = e.class || 'other'; }
     else if (e.ev === 'tool.end') { line.verb = e.tool; line.ok = e.ok; line.ms = e.ms; }
@@ -196,12 +196,29 @@
         if (m.target) send(Object.assign({ type: 'call-details', request: m.request }, callDetails(m)));
         break;
       case 'act':
-        toast((editor ? 'This is a demo. For a real session, this ' : 'In your editor, this ') + (m.action === 'open'
-          ? 'opens the file beside the monitor.'
-          : 'brings the session’s window forward and shows its terminal or chat.'));
+        toast((editor ? 'This is a demo. For a real session, this ' : 'In Entomatica, this ') + (m.action === 'open'
+          ? (m.diff ? 'opens the file diff beside the monitor.' : 'opens the file beside the monitor.')
+          : 'focuses the session in Entomatica.'));
         break;
       case 'theme-edit':
-        toast((editor ? 'This is a demo: open the monitor itself to edit a theme.' : 'In your editor, this copies the theme into wyardenMonitor.themes in your settings, ready to edit.'));
+        toast((editor ? 'This is a demo: open the live monitor to edit theme files.' : 'In Entomatica, this saves custom theme colours in your Wyarden add-on data.'));
+        break;
+      case 'theme-colours':
+      case 'setting':
+        // Changes already apply live inside the demo page; no external persistence needed.
+        break;
+      case 'theme-reset':
+        send({ type: 'themes', themes: null });
+        toast('Reset demo theme colours.');
+        break;
+      case 'settings-open':
+        toast('This is a demo: open Entomatica Settings → Add-ons to configure Wyarden.');
+        break;
+      case 'session-older':
+        if (watch) send({ type: 'session-older', id: watch, more: false, messages: [], commands: [], tools: [] });
+        break;
+      case 'demo':
+        backToStory();
         break;
       case 'select': state(); break;
     }
@@ -217,8 +234,10 @@
 
   function begin() {
     ready = true;
-    send({ type: 'hub', state: 'up', role: 'hub', collectors: { claude: { state: 'installed', folders: 1, installed: 1 },
-      codex: { state: 'installed', folders: 1 }, grok: { state: 'installed', folders: 1 }, antigravity: { state: 'installed', folders: 1 } } });
+    send({ type: 'hub', mode: 'entomatica', connected: true, status: 'connected', state: 'up', role: 'hub', boardsCount: WS_LIST.length,
+      collectors: { claude: { state: 'installed', folders: 1, installed: 1 },
+        codex: { state: 'installed', folders: 1 }, grok: { state: 'installed', folders: 1 },
+        antigravity: { state: 'installed', folders: 1 }, gemini: { state: 'installed', folders: 1 } } });
     if (params.get('mode') === 'sim') startSim({});
     else {
       const at = Number(params.get('t'));
@@ -361,7 +380,7 @@
   /* ---------- the sandbox: the project's own seeded simulator ---------- */
 
   const SIM_WS = { w1: S.WS.store, w2: S.WS.app, w3: S.WS.docs };
-  const SIM_MODEL = { claude: ['claude-opus-5-5', 'xhigh'], codex: ['gpt-6.2-astra', 'high'], grok: ['grok-4.7-build-fast', 'high'], antigravity: ['gemini-4-carbon-high', ''] };
+  const SIM_MODEL = { claude: ['claude-opus-5-5', 'xhigh'], codex: ['gpt-6.2-astra', 'high'], grok: ['grok-4.7-build-fast', 'high'], antigravity: ['gemini-4-carbon-high', ''], gemini: ['gemini-2.5-pro', 'high'] };
   const SIM_TITLES = ['Fix the checkout total', 'Add dark mode to settings', 'Rewrite the install guide', 'Retry failed jobs once', 'Speed up the search index', 'Migrate auth to sessions',
     'Tidy the release script', 'Cover the queue with tests', 'Trace the flaky login test', 'Update the API reference', 'Cache the theme tokens', 'Rename the events module'];
   let simCount = 0;
@@ -419,7 +438,7 @@
     const t = () => SIM_EPOCH + Math.round(simFeed.simTime());
     const e = extra => Object.assign({ v: 1, t: t(), agent: s.kind, session: s.session, ws: agent.ws, grade: 'exact', src: 'hook:PreToolUse' }, extra);
     const id = 'inj_' + Date.now().toString(36);
-    const shell = { claude: 'Bash', codex: 'Bash', grok: 'run_terminal_command', antigravity: 'run_command' }[s.kind];
+    const shell = { claude: 'Bash', codex: 'Bash', grok: 'run_terminal_command', antigravity: 'run_command', gemini: 'run_shell_command' }[s.kind] || 'Bash';
     if (kind === 'fail') {
       deliver(e({ ev: 'tool.start', call: id, tool: shell, class: 'execute' }));
       setTimeout(() => deliver(e({ ev: 'tool.end', src: 'hook:PostToolUseFailure', call: id, tool: shell, ok: false, error: 'exit 1', ms: 900, msGrade: 'exact' })), 900);
@@ -427,7 +446,7 @@
       deliver(e({ ev: 'wait.start', src: 'hook:PermissionRequest', why: 'permission', tool: shell }));
       setTimeout(() => deliver(e({ ev: 'wait.end', grade: 'derived', src: 'hook:PostToolUse', why: 'permission', answer: 'allowed' })), 6000);
     } else if (kind === 'subagent') {
-      const sub = 'a-' + id.slice(-3), read = { claude: 'Read', codex: 'Bash', grok: 'read_file', antigravity: 'view_file' }[s.kind];
+      const sub = 'a-' + id.slice(-3), read = { claude: 'Read', codex: 'Bash', grok: 'read_file', antigravity: 'view_file', gemini: 'read_file' }[s.kind] || 'Read';
       deliver(e({ ev: 'subagent.start', src: 'hook:SubagentStart', sub, type: 'Explore' }));
       [0, 1, 2].forEach(i => {
         setTimeout(() => {

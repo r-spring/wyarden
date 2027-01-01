@@ -1,26 +1,24 @@
 <!doctype html>
 <!--
-  Wyarden 3D monitor: the page's markup, a template the extension host fills.
-  It is ui-concepts/monitor-3d/index.html with the simulated-feed controls taken out and a workspace
-  toolbar put in (docs/monitor-3d/05-working-mockup.md section 8.2).
-  The host replaces three placeholders by plain text: the policy, the nonce and the address of the
-  media folder (no trailing slash). No inline script, no inline style and no "on" attribute, so the
-  policy needs neither 'unsafe-inline' nor 'unsafe-eval'.
+  Wyarden 3D monitor: native Entomatica Add-on v2 UI page.
+  Served directly by Entomatica's VS Code add-on host (clients/vscode/addons.js) and by Wyarden's
+  optional loopback web server (lib/web-server.js), and reused unchanged for Demo and Replay views.
+  All assets use relative ../media/* paths with no inline scripts, inline styles, or event attributes.
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="{{csp}}">
-<title>3D Monitor</title>
-<link rel="stylesheet" nonce="{{nonce}}" href="{{base}}/style.css">
-<link rel="stylesheet" nonce="{{nonce}}" href="{{base}}/chrome-elbows.css">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Wyarden 3D Monitor</title>
+<link rel="stylesheet" href="../media/style.css">
+<link rel="stylesheet" href="../media/chrome-elbows.css">
 </head>
 <body>
 <a class="skip" href="#scene">Skip to the scene</a>
 
 <header class="bar">
-  <div class="brand"><strong>Monitor 3D</strong><span>Live agent sessions in the open workspaces. A click selects; nothing here edits.</span></div>
+  <div class="brand"><strong>Monitor 3D</strong><span>Live agent sessions on your Entomatica boards. A click selects; actions only run when you ask.</span></div>
   <div class="group" role="group" aria-label="Look, motion and settings">
     <span class="group-name">Look</span>
     <!-- The look switcher (where things stand, and their shapes) and the theme switcher (the colours): buttons only.
@@ -33,7 +31,7 @@
       <button type="button" id="theme-prev" aria-label="Previous theme" title="Previous theme">‹</button><button type="button" id="theme-name" aria-expanded="false" aria-controls="theme-panel"></button><button type="button" id="theme-next" aria-label="Next theme" title="Next theme">›</button>
     </span>
     <button type="button" id="motion" aria-pressed="false">Motion off</button>
-    <!-- The gear, in the top right corner: the settings (page.js). The drawing is the page's own. -->
+    <!-- The gear, in the top right corner: the settings (page-settings.js). The drawing is the page's own. -->
     <button type="button" id="settings" aria-expanded="false" aria-controls="settings-panel" aria-label="Settings" title="Settings">
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
         <g fill="currentColor">
@@ -58,13 +56,13 @@
       <span class="group-name" id="setting-theme">Theme</span>
       <button type="button" id="settings-theme-edit" aria-expanded="false" aria-controls="theme-colours">Edit colours</button>
     </div>
-    <!-- The colour pickers of the theme shown: page.js fills the groups. A colour shows while it is chosen, and the
-         host keeps it in the owner's settings. -->
+    <!-- The colour pickers of the theme shown: page-settings.js fills the groups. A colour shows while it is chosen,
+         and the add-on host keeps it in your Entomatica add-on data. -->
     <div id="theme-colours" class="theme-colours" role="group" aria-label="This theme's colours" hidden>
       <div id="theme-pickers"></div>
       <div class="setting">
-        <button type="button" id="theme-reset" title="Takes your colours for this theme out of your settings. It asks first." hidden>Reset colours…</button>
-        <button type="button" id="theme-file" title="Opens your settings file at this theme, for the colours that have no picker here.">Open settings file…</button>
+        <button type="button" id="theme-reset" title="Removes your custom colours for this theme. It asks first." hidden>Reset colours…</button>
+        <button type="button" id="theme-file" title="Opens your Wyarden theme preferences file for colours without a picker here.">Edit theme file…</button>
       </div>
     </div>
     <div class="setting" role="group" aria-labelledby="setting-style">
@@ -93,23 +91,24 @@
       <span class="seg"><button type="button" data-setting="clash" data-value="true">Tell me</button><button type="button" data-setting="clash" data-value="false">Don’t</button></span>
     </div>
     <div class="setting setting-all">
-      <span class="hint">Kept in your editor’s settings, under Wyarden 3D Monitor.</span>
-      <button type="button" id="settings-all" title="Opens your editor's settings at Wyarden 3D Monitor.">All settings…</button>
+      <span class="hint">Saved in your Entomatica add-on data.</span>
+      <button type="button" id="settings-all" title="Opens Entomatica add-on settings for Wyarden.">Add-on settings…</button>
     </div>
   </div>
 </header>
 
 <div class="scopes">
-  <span class="group-name" id="scopes-name">Workspace<span class="sr-only">: one for each open editor window</span></span>
+  <span class="group-name" id="scopes-name">Board<span class="sr-only">: one for each Entomatica board</span></span>
   <div id="chips" role="toolbar" aria-labelledby="scopes-name" aria-describedby="scopes-help"></div>
-  <p id="scopes-help" class="sr-only">Chooses which window's workspace the scene shows, or all of them. Left and Right move between the chips.</p>
+  <span id="engine-pill" class="engine-pill" role="status" hidden></span>
+  <p id="scopes-help" class="sr-only">Chooses which Entomatica board the scene shows, or all boards. Left and Right move between the chips.</p>
 </div>
 
 <main class="work">
   <section class="stage" aria-label="Scene">
     <canvas id="scene" tabindex="0" role="application" aria-label="3D scene: agents, tools, resources and MCP servers" aria-describedby="scene-help"></canvas>
-    <p id="scene-help" class="sr-only">Arrow keys move the selection: Left and Right along a floor, Up and Down between floors. Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected agent's column alone, Ctrl+Enter opens the selected file or address, or shows the selected session. Shift with an arrow key turns the camera, plus and minus zoom, F frames everything, R resets the camera. Ctrl+F or slash finds a node by name.</p>
-    <p id="empty" class="empty-scene" role="note">Waiting for the hub…</p>
+    <p id="scene-help" class="sr-only">Arrow keys move the selection: Left and Right along a floor, Up and Down between floors. Page Up and Page Down step through everything, Home and End jump to the ends, Escape clears the selection, Enter shows the selected agent's column alone, Ctrl+Enter opens the selected file or address, or focuses the selected session in Entomatica. Shift with an arrow key turns the camera, plus and minus zoom, F frames everything, R resets the camera. Ctrl+F or slash finds a node by name.</p>
+    <p id="empty" class="empty-scene" role="note">Connecting to Entomatica…</p>
     <button type="button" id="demo-offer" class="demo-offer" hidden>Show a demo with invented sessions</button>
     <div id="find" class="find" role="search" hidden>
       <input id="find-input" type="text" placeholder="Find a session, file, tool or server" aria-label="Find a node by name" role="combobox" aria-expanded="false" aria-controls="find-list" aria-autocomplete="list" autocomplete="off" spellcheck="false">
@@ -122,7 +121,7 @@
       <button type="button" id="tidy">Tidy</button>
     </div>
     <p id="live" class="sr-only" role="status" aria-live="polite"></p>
-    <p id="status" class="sr-only">Hub: starting…</p>
+    <p id="status" class="sr-only">Connecting to Entomatica…</p>
     <p id="status-live" class="sr-only" role="status" aria-live="polite"></p>
   </section>
 
@@ -136,42 +135,43 @@
   </aside>
 </main>
 
-<script nonce="{{nonce}}" src="{{base}}/layout.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/model.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-geometry.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-backdrop.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-nodes.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-space.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-camera.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-draw.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-draw-rest.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine-input.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/engine.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/looks.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-nexus.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-skyline.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-circuit-city.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-signal-house.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-editor-theme.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-control-room.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-paper.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-signal-terrain.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-lattice.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-orbital.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-event-horizon.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-synapse.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-paper-dark.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-apiary.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-loom.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-switchboard.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/look-elbows.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/themes.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/nav.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/host-feed.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/page-find.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/page-inspector.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/page-settings.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/page-chips.js"></script>
-<script nonce="{{nonce}}" src="{{base}}/page.js"></script>
+<script src="../media/layout.js"></script>
+<script src="../media/model.js"></script>
+<script src="../media/engine-geometry.js"></script>
+<script src="../media/engine-backdrop.js"></script>
+<script src="../media/engine-nodes.js"></script>
+<script src="../media/engine-space.js"></script>
+<script src="../media/engine-camera.js"></script>
+<script src="../media/engine-draw.js"></script>
+<script src="../media/engine-draw-rest.js"></script>
+<script src="../media/engine-input.js"></script>
+<script src="../media/engine.js"></script>
+<script src="../media/looks.js"></script>
+<script src="../media/look-nexus.js"></script>
+<script src="../media/look-skyline.js"></script>
+<script src="../media/look-circuit-city.js"></script>
+<script src="../media/look-signal-house.js"></script>
+<script src="../media/look-editor-theme.js"></script>
+<script src="../media/look-control-room.js"></script>
+<script src="../media/look-paper.js"></script>
+<script src="../media/look-signal-terrain.js"></script>
+<script src="../media/look-lattice.js"></script>
+<script src="../media/look-orbital.js"></script>
+<script src="../media/look-event-horizon.js"></script>
+<script src="../media/look-synapse.js"></script>
+<script src="../media/look-paper-dark.js"></script>
+<script src="../media/look-apiary.js"></script>
+<script src="../media/look-loom.js"></script>
+<script src="../media/look-switchboard.js"></script>
+<script src="../media/look-elbows.js"></script>
+<script src="../media/themes.js"></script>
+<script src="../media/nav.js"></script>
+<script src="../media/host-feed.js"></script>
+<script src="../media/page-find.js"></script>
+<script src="../media/page-inspector.js"></script>
+<script src="../media/page-settings.js"></script>
+<script src="../media/page-chips.js"></script>
+<script src="../media/entomatica-host.js"></script>
+<script src="../media/page.js"></script>
 </body>
 </html>

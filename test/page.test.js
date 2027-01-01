@@ -65,24 +65,24 @@ describe('the live page in a headless browser', () => {
     if (!skip) console.log('MEASURED ' + JSON.stringify(Object.assign({ browser: path.basename(browser.path) }, measured)));
   });
 
-  it('1. loads with no error and no policy violation, posts one "ready", and waits for the hub', T, async () => {
+  it('1. loads with no error and no policy violation, posts one "ready", and connects to Entomatica', T, async () => {
     await h.open();
     await sleep(300);
     assert.deepEqual(h.errors, []);
     assert.deepEqual(await h.eval('__m.csp'), []);
     assert.deepEqual(await h.eval('__m.errors'), []);
     assert.deepEqual(await h.posted(), [{ v: 1, type: 'ready' }]);
-    assert.equal(await h.eval(text('#empty')), 'Waiting for the hub…');
+    assert.equal(await h.eval(text('#empty')), 'Connecting to Entomatica…');
     assert.equal(await h.eval(visible('#empty')), true);
     assert.equal(await h.eval('document.querySelectorAll("script:not([nonce])").length'), 0, 'every script carries the nonce');
-    // The template itself: no inline script or style, no style or "on" attribute; every file comes from {{base}}.
-    const source = fs.readFileSync(path.join(__dirname, '..', 'media', 'page.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+    // The page markup itself: no inline script or style, no style or "on" attribute; every file comes from ../media/.
+    const source = fs.readFileSync(path.join(__dirname, '..', 'ui', 'page.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
     assert.doesNotMatch(source, /<style|\sstyle\s*=|\son[a-z]+\s*=/i);
     const tags = source.match(/<script\b[^>]*>/g) || [];
-    assert.equal(tags.length, 37);          // 18 of the page and its engine, looks.js, themes.js, and one for each of the 17 looks
-    for (const tag of tags) assert.match(tag, /^<script nonce="\{\{nonce\}\}" src="\{\{base\}\}\/[a-z-]+\.js">$/);
-    for (const tag of source.match(/<link\b[^>]*>/g) || []) assert.match(tag, /href="\{\{base\}\}\/[a-z-]+\.css"/);
-    assert.ok(source.includes('content="{{csp}}"'));
+    assert.equal(tags.length, 38);          // 19 of the page, entomatica-host and its engine, looks.js, themes.js, and one for each of the 17 looks
+    for (const tag of tags) assert.match(tag, /^<script src="\.\.\/media\/[a-z-]+\.js">$/);
+    for (const tag of source.match(/<link\b[^>]*>/g) || []) assert.match(tag, /href="\.\.\/media\/[a-z-]+\.css"/);
+    assert.match(source, /<meta http-equiv="Content-Security-Policy" content="default-src 'none';/);
   });
 
   it('each file in a folder has a separate selectable icon and edit history', T, async () => {
@@ -249,7 +249,7 @@ describe('the live page in a headless browser', () => {
     assert.equal(await h.eval('Monitor3D.model.sessions.size'), 3);
   });
 
-  it('5. a click posts one "select"; a double-click or Ctrl+Enter posts one "act": "open" on a file, "focus" on an agent', T, async () => {
+  it('5. a click selects without posting dead "select"; a double-click or Ctrl+Enter posts one "act": "open" on a file, "focus" on an agent', T, async () => {
     await h.open();
     const scene = S.scene({ agents: 4 });
     await h.deliver(scene.message);
@@ -260,7 +260,7 @@ describe('the live page in a headless browser', () => {
     await h.clearPosted();
     await h.click(tool.x, tool.y);
     await sleep(300);
-    assert.deepEqual((await h.posted()).filter(m => m.type !== 'call-details'), [{ v: 1, type: 'select', target: { class: 'tool', id: tool.id } }]);
+    assert.deepEqual((await h.posted()).filter(m => m.type !== 'call-details'), []);
     assert.equal(await h.eval('Monitor3D.state.selected'), tool.id);
 
     const file = await h.eval(findNode("n => n.cls === 'resource' && n.file"));
@@ -274,9 +274,9 @@ describe('the live page in a headless browser', () => {
     assert.equal(await h.eval('Monitor3D.state.expanded'), file.id);
     assert.equal(await h.eval(text('#inspector .insp-class')), 'File');
     assert.doesNotMatch(await h.eval(text('#inspector')), /First observed|Last observed|UTC/);
-    assert.ok(posted.filter(m => m.type === 'select').length <= 1, 'one select for the two clicks of a double-click');
+    assert.equal(posted.filter(m => m.type === 'select').length, 0, 'no dead select posted');
     assert.deepEqual(posted.filter(m => m.type === 'file-history').map(m => m.target), [file.id]);
-    assert.equal(posted.filter(m => !['act', 'select', 'call-details', 'file-history'].includes(m.type)).length, 0);
+    assert.equal(posted.filter(m => !['act', 'call-details', 'file-history'].includes(m.type)).length, 0);
 
     const agent = await h.eval(findNode("n => n.cls === 'agent'"));
     assert.ok(agent, 'an agent to double-click');
@@ -287,8 +287,8 @@ describe('the live page in a headless browser', () => {
     // A session is only shown: one "focus" that names its own agent node.
     const focus = [{ v: 1, type: 'act', action: 'focus', target: { class: 'agent', id: agent.id } }];
     assert.deepEqual(posted.filter(m => m.type === 'act'), focus, 'a double-click on an agent asks to show its session, once');
-    assert.ok(posted.filter(m => m.type === 'select').length <= 1, 'one select for the two clicks of a double-click');
-    assert.deepEqual(posted.filter(m => !['act', 'select', 'call-details', 'file-history'].includes(m.type)), [{ v: 1, type: 'thinking', target: { class: 'agent', id: agent.id }, content: true }], 'its session record is asked for once');
+    assert.equal(posted.filter(m => m.type === 'select').length, 0, 'no dead select posted');
+    assert.deepEqual(posted.filter(m => !['act', 'call-details', 'file-history'].includes(m.type)), [{ v: 1, type: 'thinking', target: { class: 'agent', id: agent.id }, content: true }], 'its session record is asked for once');
 
     await h.click(file.x, file.y);
     await sleep(200);
@@ -315,11 +315,11 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(h.errors, []);
   });
 
-  it('6. chips: "All", this window\'s first, a click posts only "scope", aria-pressed follows the hub, focus survives an update', T, async () => {
+  it('6. chips: "All boards", this board first, a click posts only "scope", aria-pressed follows host, focus survives an update', T, async () => {
     await h.open();
     await h.deliver(S.workspaces({ scope: K.shop, here: [K.docs] }));
     const labels = await h.eval("[...document.querySelectorAll('#chips .chip')].map(b => [b.dataset.scope, b.querySelector('.chip-name').textContent, b.getAttribute('aria-pressed')])");
-    assert.deepEqual(labels, [['all', 'All', 'false'], [K.docs, 'site-docs', 'false'], [K.shop, 'demo-shop', 'true'], [K.notes, 'notes-app', 'false']]);
+    assert.deepEqual(labels, [['all', 'All boards', 'false'], [K.docs, 'site-docs', 'false'], [K.shop, 'demo-shop', 'true'], [K.notes, 'notes-app', 'false']]);
     assert.equal(await h.eval('document.getElementById("chips").getAttribute("role")'), 'toolbar');
     assert.ok(await h.eval('!!document.getElementById("chips").getAttribute("aria-labelledby")'), 'the toolbar has a label');
     assert.match(await h.eval(`document.querySelector('[data-scope="${K.shop}"] .chip-needs').textContent`), /needs you/);
@@ -376,12 +376,12 @@ describe('the live page in a headless browser', () => {
     assert.equal(await h.eval('JSON.stringify(Monitor3D.view.camera)'), camera, 'a re-sent snapshot does not move the camera');
   });
 
-  it('8. nothing live: one sentence that names the workspace, or says there is none at all', T, async () => {
+  it('8. nothing live: one sentence that names the board, or says there is none at all', T, async () => {
     await h.open();
     await h.deliver(S.workspaces({ scope: K.shop }));
     await h.deliver(S.snapshotRecords(K.shop, M.create()));
     await sleep(200);
-    assert.equal(await h.eval(text('#empty')), 'No live agent session in demo-shop.');
+    assert.equal(await h.eval(text('#empty')), 'No live agent session on demo-shop.');
     assert.equal(await h.eval(visible('#empty')), true);
     await h.deliver(S.snapshotRecords('all', M.create()));
     await sleep(200);
@@ -391,9 +391,9 @@ describe('the live page in a headless browser', () => {
     assert.equal(await h.eval(visible('#empty')), false, 'the sentence goes when a session is live');
   });
 
-  it('9. no list, footer or In VS Code section, with status still announced', T, async () => {
+  it('9. no list, footer or In VS Code section, with Entomatica status still announced', T, async () => {
     await h.open();
-    assert.equal(await h.eval(text('#status')), 'Hub: starting…');
+    assert.equal(await h.eval(text('#status')), 'Connecting to Entomatica…');
     const scene = S.scene({ agents: 3, ms: 60000 });
     const sessions = scene.model.sessions.size;
     await h.deliver(S.workspaces({ hidden: 2 }));
@@ -415,49 +415,39 @@ describe('the live page in a headless browser', () => {
     assert.ok(chrome.inspected.includes('tool') && chrome.inspected.includes('file'), chrome.inspected.join(', '));
     assert.deepEqual(chrome.oldSections, []);
     assert.equal(chrome.listOrFooter, false);
-    await h.deliver(S.hub('up', 'hub', { state: 'missing', folders: 2, installed: 0 }));
+    await h.deliver({ v: 1, type: 'hub', mode: 'entomatica', connected: true, status: 'connected', boardsCount: 3 });
     await sleep(200);
-    const install = 'Claude Code collector: not installed. Calls are read from transcripts (derived). To install: run “Wyarden 3D Monitor: Set Up Collectors…” from the Command Palette.';
-    assert.equal(await h.eval(text('#status')), 'Hub: running in this window. Showing ' + sessions + ' sessions. 2 more are live in folders that are open in no window. ' + install);
-    assert.equal(await h.eval(text('#status-live')), 'Hub: running in this window. ' + install, 'announced: hub and collector');
+    assert.equal(await h.eval(text('#status')), 'Connected to Entomatica (3 boards). Showing ' + sessions + ' sessions. 2 more sessions are live outside tracked boards.');
+    assert.equal(await h.eval(text('#status-live')), 'Connected to Entomatica (3 boards).', 'announced: Entomatica engine status');
     await h.deliver(S.workspaces({ hidden: 1 }));
-    assert.match(await h.eval(text('#status')), /1 more is live in a folder that is open in no window\./);
-    assert.equal(await h.eval(text('#status-live')), 'Hub: running in this window. ' + install, 'a count change is not announced');
+    assert.match(await h.eval(text('#status')), /1 more session is live outside tracked boards\./);
+    assert.equal(await h.eval(text('#status-live')), 'Connected to Entomatica (3 boards).', 'a count change is not announced');
 
-    await h.deliver(S.hub('up', 'client', { state: 'installed', folders: 3, installed: 3 }));
-    await h.deliver(S.workspaces({ hidden: 0 }));
-    assert.equal(await h.eval(text('#status')), 'Hub: connected. Showing ' + sessions + ' sessions. Claude Code collector: installed in 3 of 3 account folders (exact calls).');
-    assert.equal(await h.eval(text('#status-live')), 'Hub: connected. Claude Code collector: installed in 3 of 3 account folders (exact calls).');
-
-    await h.deliver(S.hub('blocked', 'client', { state: 'installed', folders: 3, installed: 3 }));
-    assert.match(await h.eval(text('#status')), /^Hub: another program holds its port\./);
+    await h.deliver({ v: 1, type: 'hub', mode: 'entomatica', connected: false, status: 'disconnected' });
+    assert.match(await h.eval(text('#status')), /^Disconnected from Entomatica\. Reconnecting…/);
     assert.equal(await h.eval("getComputedStyle(document.getElementById('status')).clipPath"), 'inset(50%)', 'said to a screen reader, never shown: the page has no status line');
   });
 
-  it('reports native collector availability and Codex approval in the page and the selected session', T, async () => {
+  it('reports Entomatica capability requirements in the page and the selected session', T, async () => {
     await h.open();
     const model = M.create();
-    model.apply({ v: 1, t: Date.now(), agent: 'codex', session: 'fixture-thread', ws: 'w1', ev: 'session.start', src: 'codex:app-server', grade: 'derived' });
+    model.apply({ v: 1, t: Date.now(), agent: 'codex', session: 'fixture-thread', ws: 'w1', ev: 'session.start', src: 'entomatica', grade: 'derived' });
     await h.deliver(S.snapshotRecords('all', model));
-    await h.deliver({ v: 1, type: 'hub', state: 'up', role: 'client', collectors: {
-      codex: { state: 'awaiting-approval', folders: 1, installed: 0 },
-      grok: { state: 'installed', folders: 1, installed: 1 },
-      antigravity: { state: 'partly', folders: 1, installed: 0 }
-    } });
+    await h.deliver({ v: 1, type: 'hub', mode: 'entomatica', connected: false, status: 'permission_needed', missingCapabilities: ['board.activity', 'inspect.ondemand'] });
     await h.eval('Monitor3D.select("a:codex:fixture-thread", "scene")');
     await h.eval("document.querySelector('[data-inspector-control=tools]').click()");
-    assert.match(await h.eval(text('#status')), /Codex collector: awaiting hook approval in \/hooks\. Grok Build collector: installed\. Antigravity collector: partially configured\./);
-    assert.match(await h.eval(text('#status-live')), /awaiting hook approval/);
-    assert.match(await h.eval(text('#inspector')), /Session activity can be discovered through the Codex app server\. Awaiting hook approval/);
-    await h.deliver({ v: 1, type: 'hub', state: 'up', role: 'client', collectors: { codex: { state: 'installed', folders: 1, installed: 1 } } });
-    assert.match(await h.eval(text('#inspector')), /Live calls appear on the next hook event/);
+    assert.match(await h.eval(text('#status')), /Permission needed in Entomatica: board\.activity, inspect\.ondemand\./);
+    assert.match(await h.eval(text('#status-live')), /Permission needed in Entomatica/);
+    assert.match(await h.eval(text('#inspector')), /Grant board\.activity in Entomatica Settings → Add-ons/);
+    await h.deliver({ v: 1, type: 'hub', mode: 'entomatica', connected: true, status: 'connected' });
+    assert.match(await h.eval(text('#inspector')), /No tool activity was recorded for this selection\./);
   });
 
-  it('10. the selected agent offers conversation, terminal and tool activity in a read-only inspector', T, async () => {
+  it('10. the selected agent offers explicit Focus plus conversation, terminal and tool activity in the inspector', T, async () => {
     await h.open();
     await h.deliver(S.workspaces({}));
     await h.deliver(S.scene({ agents: 4 }).message);
-    await h.deliver(S.hub('up', 'hub', { state: 'partly', folders: 2, installed: 1 }));
+    await h.deliver({ v: 1, type: 'hub', mode: 'entomatica', connected: true, status: 'connected' });
     await sleep(800);                 // as test 5 waits: in a cold browser the first frame is not drawn after 300 ms
     const agent = await h.eval(findNode("n => n.cls === 'agent'"));
     assert.ok(agent, 'an agent to click');
@@ -465,8 +455,8 @@ describe('the live page in a headless browser', () => {
     await sleep(200);
     assert.equal(await h.eval('document.querySelectorAll("input:not([type=color]):not(#find-input), textarea, form, [contenteditable]").length'), 0, 'nothing to type in: the only inputs are the colour pickers under the gear and the find box');
     assert.deepEqual(await h.eval("[...document.querySelectorAll('#inspector button')].map(button => button.textContent)"),
-      ['Conversation', 'Terminal', 'Tool activity']);
-    // The inspector has no "In VS Code" section (the owner, 30 November 2026: it can go for good).
+      ['Focus in Entomatica', 'Conversation', 'Terminal', 'Tool activity']);
+    // The inspector has no legacy "In VS Code" section.
     assert.equal(await h.eval("[...document.querySelectorAll('#inspector h3')].filter(e => e.textContent === 'In VS Code').length + document.querySelectorAll('#inspector .actions').length"), 0);
     assert.doesNotMatch(await h.eval(text('#inspector')), /Session id|\bTurn:|UTC|Calls made/);
   });
@@ -797,11 +787,11 @@ describe('the live page in a headless browser', () => {
     assert.equal(await allNeeds(), '▲ needs you');
     assert.equal(await h.eval(`${chip(K.notes)}.title`), 'notes-app\nOpen in VS Code, VSCodium.');
     assert.equal(await h.eval('document.getElementById("chips").getAttribute("aria-labelledby")'), 'scopes-name');
-    assert.equal(await h.eval('document.getElementById("scopes-name").textContent'), 'Workspace: one for each open editor window');
-    assert.equal(await h.eval('document.getElementById("scopes-name").firstChild.nodeValue'), 'Workspace', 'the visible label stays "Workspace"');
+    assert.equal(await h.eval('document.getElementById("scopes-name").textContent'), 'Board: one for each Entomatica board');
+    assert.equal(await h.eval('document.getElementById("scopes-name").firstChild.nodeValue'), 'Board', 'the visible label is "Board"');
     assert.ok(await h.eval('(() => { const r = document.querySelector("#scopes-name .sr-only").getBoundingClientRect(); return r.width <= 1 && r.height <= 1; })()'), 'the rest is for screen readers only');
 
-    // The 0.1.1 shape: the hub's totals win, also a real 0; the hover text names the folders when they say more.
+    // The totals win, also a real 0; the hover text names the folders when they say more.
     await h.deliver(S.workspaces({ here: [K.docs], v011: true, total: 5, totalNeeds: 2 }));
     assert.equal(await allCount(), '5', 'total, not the sum 6');
     assert.equal(await allNeeds(), '▲ 2 need you');
@@ -809,16 +799,16 @@ describe('the live page in a headless browser', () => {
     assert.equal(await allCount(), '0');
     assert.equal(await allNeeds(), '', 'no mark when totalNeeds is 0');
     assert.equal(await h.eval(`${chip(K.notes)}.title`), 'notes-app\nFolders: notes-app, notes-api.\nOpen in VS Code, VSCodium.');
-    assert.equal(await h.eval(`${chip(K.shop)}.title`), 'demo-shop\nOpen in VS Code.', 'one folder with the workspace\'s own name is not repeated');
+    assert.equal(await h.eval(`${chip(K.shop)}.title`), 'demo-shop\nOpen in VS Code.', 'one folder with the board\'s own name is not repeated');
     assert.equal(await h.eval(`${chip(K.docs)}.title`), 'site-docs\nFolders: docs-site.\nOpen in VS Code (this window).');
-    assert.equal(await h.eval(`${chip('all')}.title`), 'Every live session, each counted once');
+    assert.equal(await h.eval(`${chip('all')}.title`), 'Every live session across your Entomatica boards, each counted once');
 
-    // A hub of 0.6.9 shows the sessions no window owns: a chip for them, last, only while there is one; a click asks for that scope.
-    assert.deepEqual(await order(), ['all', K.docs, K.shop, K.notes], 'a hub that says nothing of them: no chip');
+    // Sessions outside tracked boards get an "Other" chip when present or selected.
+    assert.deepEqual(await order(), ['all', K.docs, K.shop, K.notes], 'when absent: no chip');
     await h.deliver(S.workspaces({ here: [K.docs], v011: true, total: 8, totalNeeds: 2, elsewhere: { sessions: 2, needs: 1 } }));
     assert.deepEqual(await order(), ['all', K.docs, K.shop, K.notes, 'elsewhere']);
     assert.deepEqual(await h.eval(`[${chip('elsewhere')}.querySelector('.chip-name').textContent, ${chip('elsewhere')}.querySelector('.chip-count').textContent, ${chip('elsewhere')}.querySelector('.chip-needs').textContent, ${chip('elsewhere')}.title]`),
-      ['Other folders', '2', '▲ needs you', 'Sessions that work in a folder no editor window has open']);
+      ['Other', '2', '▲ needs you', 'Sessions running outside tracked Entomatica boards']);
     await h.clearPosted();
     await h.eval(`${chip('elsewhere')}.click()`);
     assert.deepEqual(await h.posted(), [{ v: 1, type: 'scope', scope: 'elsewhere' }]);
@@ -826,7 +816,7 @@ describe('the live page in a headless browser', () => {
     assert.equal(await h.eval(`${chip('elsewhere')}.getAttribute('aria-pressed')`), 'true', 'the chip of the scope shown stays, with none left');
     await h.deliver(S.snapshotRecords('elsewhere', M.create()));
     await sleep(200);
-    assert.equal(await h.eval(text('#empty')), 'No live agent session in a folder that no window has open.');
+    assert.equal(await h.eval(text('#empty')), 'No live agent session outside tracked boards.');
     await h.deliver(S.workspaces({ here: [K.docs], v011: true, total: 6, totalNeeds: 1, elsewhere: { sessions: 0, needs: 0 } }));
     assert.deepEqual(await order(), ['all', K.docs, K.shop, K.notes], 'none left, and another scope shown: the chip goes');
 
@@ -1083,7 +1073,6 @@ describe('the live page in a headless browser', () => {
     await h.dblclick(tool.x, tool.y);
     await sleep(400);
     assert.deepEqual((await h.posted()).filter(m => m.type !== 'call-details'), [
-      { v: 1, type: 'select', target: { class: 'tool', id: tool.id } },
       { v: 1, type: 'thinking', target: null }
     ]);
     await keysTo('scene');
@@ -1093,7 +1082,7 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(await h.posted(), [], 'Ctrl+Enter on a tool asks for nothing');
 
     // The scene help describes Ctrl+Enter.
-    assert.match(await h.eval(text('#scene-help')), /Ctrl\+Enter opens the selected file or address, or shows the selected session\./);
+    assert.match(await h.eval(text('#scene-help')), /Ctrl\+Enter opens the selected file or address, or focuses the selected session in Entomatica\./);
     await h.cdp.send('Emulation.setDeviceMetricsOverride', { width: 560, height: 720, deviceScaleFactor: 1, mobile: false });
     await h.eval(`Monitor3D.select(${JSON.stringify(sub.id)}, 'scene')`);
     await h.deliver({ v: 1, type: 'session-content', id: sub.id, messages: [], tools: [],
@@ -1197,27 +1186,31 @@ describe('the live page in a headless browser', () => {
   });
 
   it('29. a replay tab shows the whole session, steps back to nothing and forward again, and says nothing to the host', T, async () => {
-    const fx = require('./fixtures/replay-record.js'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wym-replay-'));
-    try {
-      const { file, session } = fx.write(dir);
-      const read = await require('../lib/replay.js').readReplay(file, session);
-      await h.open({ replay: { title: 'Fix the invented bug', events: read.events, cut: false, kind: 'dark' } });
-      await sleep(400);
-      const n = read.events.length;
-      const at = () => h.eval(`({ sessions: Monitor3D.model.sessions.size, tools: [...Monitor3D.model.nodes.values()].filter(x => x.cls === 'tool').length,
-        slider: document.getElementById('replay-at').value, max: document.getElementById('replay-at').max, readout: document.getElementById('replay-time').textContent,
-        note: document.querySelector('.replay-note').textContent, offer: !document.getElementById('demo-offer').hidden, posted: window.__posted.length })`);
-      const whole = await at();
-      assert.deepEqual([whole.sessions, whole.slider, whole.max, whole.offer, whole.posted], [1, String(n), String(n), false, 0], JSON.stringify(whole));
-      assert.ok(whole.tools >= 2 && whole.note.includes('Fix the invented bug') && whole.readout.endsWith(n + ' of ' + n), JSON.stringify(whole));
-      await h.eval('WyReplay.seek(0)');
-      await sleep(200);
-      assert.equal((await at()).sessions, 0, 'back to the start: nothing yet');
-      await h.eval(`WyReplay.seek(${n})`);
-      await sleep(200);
-      assert.equal((await at()).sessions, 1, 'and forward again');
-      assert.deepEqual(h.errors, []);
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    const t0 = Date.now() - 10000;
+    const events = [
+      { v: 1, t: t0, agent: 'claude', session: 'rep-1', ws: 'w1', ev: 'session.start', root: { name: 'demo-shop' }, grade: 'exact' },
+      { v: 1, t: t0 + 100, agent: 'claude', session: 'rep-1', ws: 'w1', ev: 'tool.start', call: 'c1', tool: 'Read', class: 'read', grade: 'exact' },
+      { v: 1, t: t0 + 200, agent: 'claude', session: 'rep-1', ws: 'w1', ev: 'tool.end', call: 'c1', tool: 'Read', ok: true, ms: 100, grade: 'exact' },
+      { v: 1, t: t0 + 300, agent: 'claude', session: 'rep-1', ws: 'w1', ev: 'tool.start', call: 'c2', tool: 'Edit', class: 'edit', grade: 'exact' },
+      { v: 1, t: t0 + 400, agent: 'claude', session: 'rep-1', ws: 'w1', ev: 'resource.touch', call: 'c2', kind: 'file', op: 'write', path: 'src/app.js', grade: 'exact' },
+      { v: 1, t: t0 + 500, agent: 'claude', session: 'rep-1', ws: 'w1', ev: 'tool.end', call: 'c2', tool: 'Edit', ok: true, ms: 200, grade: 'exact' }
+    ];
+    await h.open({ replay: { title: 'Fix the invented bug', agent: 'claude', events, cut: false, kind: 'dark' } });
+    await sleep(400);
+    const n = events.length;
+    const at = () => h.eval(`({ sessions: Monitor3D.model.sessions.size, tools: [...Monitor3D.model.nodes.values()].filter(x => x.cls === 'tool').length,
+      slider: document.getElementById('replay-at').value, max: document.getElementById('replay-at').max, readout: document.getElementById('replay-time').textContent,
+      note: document.querySelector('.replay-note').textContent, offer: !document.getElementById('demo-offer').hidden, posted: window.__posted.length })`);
+    const whole = await at();
+    assert.deepEqual([whole.sessions, whole.slider, whole.max, whole.offer, whole.posted], [1, String(n), String(n), false, 0], JSON.stringify(whole));
+    assert.ok(whole.tools >= 2 && whole.note.includes('Fix the invented bug') && whole.readout.endsWith(n + ' of ' + n), JSON.stringify(whole));
+    await h.eval('WyReplay.seek(0)');
+    await sleep(200);
+    assert.equal((await at()).sessions, 0, 'back to the start: nothing yet');
+    await h.eval(`WyReplay.seek(${n})`);
+    await sleep(200);
+    assert.equal((await at()).sessions, 1, 'and forward again');
+    assert.deepEqual(h.errors, []);
   });
 
   it('screenshots of NEXUS in both its themes at 1280 x 720, with 4 agents and three workspace chips', T, async () => {

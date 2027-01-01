@@ -458,7 +458,7 @@ function MonitorPageInspector(P) {
   'use strict';
   const E = root.MonitorEngine || nodeE, M = root.MonitorModel || nodeM, N = root.MonitorNav || nodeN;
   const K = root.MonitorLookRegistry || nodeK;      // looks.js: the list of looks, what a look may set on the page, the switchers
-  const { $, el, plural, setText, state, feed, view, collectorStep } = P;
+  const { $, el, plural, setText, state, feed, view } = P;
   const callReadout = { context: '', choice: '', key: '', request: 0, pending: false, details: {} };
   const fileReadout = { context: '', revision: 0, request: 0, panel: null };
   const contextPeaks = new Map();
@@ -467,11 +467,6 @@ function MonitorPageInspector(P) {
      read one at a time when the owner asks: {messages, commands, tools, more}, where `more` says the record has yet another. */
   const sessionReadout = { context: '', mode: 'conversation', content: null, loading: true, visible: SESSION_PAGE, panel: null,
     earlier: null, olderPending: false, lists: null, step: '' };
-
-  function styled(node, props) {
-    if (node && node.style && props) Object.assign(node.style, props);
-    return node;
-  }
 
   /* ---------- the inspector ---------- */
 
@@ -518,8 +513,8 @@ function MonitorPageInspector(P) {
 
   feed.onCallDetails = message => {
     if (message.request !== callReadout.request || !callReadout.pending) return;
-    const { input, output, presentation } = message;
-    callReadout.details = { input, output, presentation };
+    const { input, output, presentation, state: detailState } = message;
+    callReadout.details = { input, output, presentation, permissionNeeded: detailState === 'permission-needed' };
     callReadout.pending = false;
     renderInspector();
   };
@@ -553,9 +548,13 @@ function MonitorPageInspector(P) {
     return button;
   }
 
-  function renderFileHistory(edits, outside = false) {
+  function renderFileHistory(edits, outside = false, permissionNeeded = false) {
     const panel = el('div', 'activity-operation file-history');
     panel.append(el('h3', '', 'Edit history'));
+    if (permissionNeeded) {
+      panel.append(el('p', 'empty', 'Grant inspect.ondemand in Entomatica Settings → Add-ons to read edit history.'));
+      return panel;
+    }
     if (!edits?.length) {
       panel.append(el('p', 'empty', outside ? 'The file is outside the workspace, and its path could not be kept. Only its name was recorded.' :
         edits === undefined ? 'Reading edits…' : edits === null ? 'The session record is unavailable.' : 'No edits were recorded for this file.'));
@@ -589,7 +588,7 @@ function MonitorPageInspector(P) {
   feed.onFileHistory = message => {
     if (!fileReadout.context || message.request !== fileReadout.request ||
         (message.edits !== null && !Array.isArray(message.edits))) return;
-    fileReadout.panel = renderFileHistory(message.edits);
+    fileReadout.panel = renderFileHistory(message.edits, false, message.state === 'permission-needed');
     renderInspector();
   };
 
@@ -615,8 +614,70 @@ function MonitorPageInspector(P) {
     renderInspector();
   }
 
+  function renderFacts(facts) {
+    if (!Array.isArray(facts) || !facts.length) return null;
+    const dl = el('dl', 'insp-facts');
+    for (const [label, value] of facts) {
+      if (!label || value == null || value === '') continue;
+      const item = el('div', 'insp-fact');
+      item.append(el('dt', '', String(label)), el('dd', '', String(value)));
+      dl.append(item);
+    }
+    return dl.childNodes.length ? dl : null;
+  }
+
+  function renderTextLists(lists) {
+    if (!Array.isArray(lists) || !lists.length) return [];
+    const sections = [];
+    for (const list of lists) {
+      const items = Array.isArray(list?.items) ? list.items.filter(item => typeof item === 'string' && item) : [];
+      if (!items.length) continue;
+      const sec = el('section', 'insp-list');
+      if (list.title) sec.append(el('h3', '', list.title));
+      const ul = el('ul', 'insp-list-items');
+      for (const text of items) ul.append(el('li', '', text));
+      sec.append(ul);
+      sections.push(sec);
+    }
+    return sections;
+  }
+
+  function renderInspectorActions(n) {
+    if (!n || typeof P.act !== 'function') return null;
+    const target = N.act(n, P.model);
+    if (!target) return null;
+    const row = el('div', 'insp-actions');
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', 'Actions');
+    if (n.cls === 'agent' || n.cls === 'subagent') {
+      row.append(inspectorButton('Focus in Entomatica', 'act-focus', () => P.act(n.id)));
+    } else if (n.cls === 'resource' && n.file) {
+      row.append(
+        inspectorButton('Open File', 'act-open', () => P.act(n.id)),
+        inspectorButton('View Diff', 'act-diff', () => P.act(n.id, { diff: true }))
+      );
+    } else if (n.cls === 'resource' && n.kind === 'url') {
+      row.append(inspectorButton('Open URL', 'act-open', () => P.act(n.id)));
+    } else if (n.cls === 'resource' && n.kind === 'file') {
+      row.append(inspectorButton('Open Folder', 'act-open', () => P.act(n.id)));
+    }
+    return row.childNodes.length ? row : null;
+  }
+
   function renderOperation(n, d) {
     const panel = el('div', 'activity-operation');
+    if (!isSession(n)) {
+      const factsEl = renderFacts(d.facts);
+      if (factsEl) panel.append(factsEl);
+    }
+    const textSections = !isSession(n) ? renderTextLists(d.lists) : [];
+    for (const sec of textSections) panel.append(sec);
+    if (n.cls === 'stack') {
+      followCall(null, []);
+      if (!panel.childNodes.length) panel.append(el('p', 'empty', 'No folded items in this stack.'));
+      return panel;
+    }
+
     const observed = d.lists.flatMap(list => list.items).filter(item => typeof item !== 'string');
     const native = isSession(n) ? sessionLists().tools : [];
     const more = isSession(n) && sessionMore(), reading = sessionReadout.olderPending;
@@ -638,10 +699,11 @@ function MonitorPageInspector(P) {
       return button;
     };
     if (!active) {
-      const source = n.cls === 'agent' && n.kind !== 'claude' && !n.collector
-        ? (n.kind === 'codex' ? 'Session activity can be discovered through the Codex app server. ' : '') + collectorStep(n.kind)
+      const missing = Array.isArray(state.hub?.missingCapabilities) ? state.hub.missingCapabilities : [];
+      const source = n.cls === 'agent' && missing.includes('board.activity')
+        ? 'Grant board.activity in Entomatica Settings → Add-ons to stream live tool activity.'
         : 'No tool activity was recorded for this selection.';
-      panel.append(el('p', 'empty', source));
+      if (!textSections.length || isSession(n)) panel.append(el('p', 'empty', source));
       if (more) panel.append(earlierButton(''));
       return panel;
     }
@@ -676,6 +738,7 @@ function MonitorPageInspector(P) {
     }
     if (!open && (active.state?.startsWith('failed') || active.state === 'end not observed')) content.append(el('p', 'activity-outcome', active.state));
     if (callReadout.pending) content.append(el('p', 'empty', 'Reading the session record…'));
+    else if (callReadout.details.permissionNeeded) content.append(el('p', 'empty', 'Grant inspect.ondemand in Entomatica Settings → Add-ons to inspect tool details.'));
     else {
       for (const section of presentation?.sections || []) {
         content.append(activityField(section.label, section.text, section.kind));
@@ -834,16 +897,10 @@ function MonitorPageInspector(P) {
       : null;
     const summary = summarizeSession(n, P.model, facts, content);
 
-    const box = styled(el('section', 'inspector-summary'), {
-      marginTop: '8px', padding: '7px 8px', border: '1px solid var(--line)',
-      borderRadius: 'var(--radius, 3px)', background: 'color-mix(in srgb, var(--panel) 92%, var(--ink))',
-      display: 'flex', flexDirection: 'column', gap: '6px', minWidth: '0'
-    });
+    const box = el('section', 'inspector-summary');
     box.setAttribute('aria-label', 'Session summary');
 
-    const grid = styled(el('div', 'summary-grid'), {
-      display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))', gap: '5px 8px', minWidth: '0'
-    });
+    const grid = el('div', 'summary-grid');
     const failedText = summary.failedCalls + (summary.calls > 0 ? ' (' + summary.failureRate + '%)' : '');
     const callsText = summary.calls + (summary.openCalls > 0 ? ' (' + summary.openCalls + ' open)' : '');
     const items = [
@@ -855,46 +912,26 @@ function MonitorPageInspector(P) {
       ['context', 'Context', formatContextText(summary), summary.contextRate !== null && summary.contextRate >= 85]
     ];
     for (const [stat, label, value, warn] of items) {
-      const cell = styled(el('div', 'summary-item'), { display: 'flex', flexDirection: 'column', gap: '1px', minWidth: '0' });
+      const cell = el('div', 'summary-item');
       cell.dataset.stat = stat;
-      const lbl = styled(el('span', 'summary-label', label), {
-        fontSize: '10px', lineHeight: '1.2', color: 'var(--muted)', textTransform: 'uppercase',
-        letterSpacing: '.04em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
-      });
-      const val = styled(el('span', 'summary-value', value), {
-        fontSize: '11px', lineHeight: '1.35', fontWeight: '600',
-        color: warn ? 'var(--needs)' : 'var(--ink)', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere'
-      });
+      const lbl = el('span', 'summary-label', label);
+      const val = el('span', 'summary-value', value);
+      if (warn) val.dataset.warn = 'true';
       cell.append(lbl, val);
       grid.append(cell);
     }
     box.append(grid);
 
     if (summary.topFiles.length) {
-      const filesWrap = styled(el('div', 'summary-files'), {
-        display: 'flex', flexDirection: 'column', gap: '3px', paddingTop: '5px',
-        borderTop: '1px solid var(--line)', minWidth: '0'
-      });
-      filesWrap.append(styled(el('span', 'summary-label', 'Top files'), {
-        fontSize: '10px', lineHeight: '1.2', color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.04em'
-      }));
-      const list = styled(el('ul', 'summary-file-list'), {
-        display: 'flex', flexWrap: 'wrap', gap: '4px', margin: '0', padding: '0', listStyle: 'none', minWidth: '0'
-      });
+      const filesWrap = el('div', 'summary-files');
+      filesWrap.append(el('span', 'summary-label', 'Top files'));
+      const list = el('ul', 'summary-file-list');
       for (const file of summary.topFiles.slice(0, 3)) {
-        const chip = styled(el('li', 'summary-file'), {
-          display: 'inline-flex', alignItems: 'center', gap: '4px', maxWidth: '100%', padding: '1px 6px',
-          border: '1px solid var(--line)', borderRadius: 'var(--radius, 3px)', fontSize: '11px',
-          lineHeight: '1.35', color: 'var(--text)'
-        });
+        const chip = el('li', 'summary-file');
         chip.title = file.path + ' (' + file.reads + ' read, ' + file.writes + ' write)';
         chip.append(
-          styled(el('span', 'summary-file-name', file.name), {
-            minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
-          }),
-          styled(el('span', 'summary-file-count', '×' + file.touches), {
-            flex: 'none', color: 'var(--muted)', fontVariantNumeric: 'tabular-nums'
-          })
+          el('span', 'summary-file-name', file.name),
+          el('span', 'summary-file-count', '×' + file.touches)
         );
         list.append(chip);
       }
@@ -905,21 +942,16 @@ function MonitorPageInspector(P) {
   }
 
   function renderClashTimeline(entries) {
-    const panel = styled(el('section', 'clash-timeline'), { marginTop: '10px', minWidth: '0' });
+    const panel = el('section', 'clash-timeline');
     panel.setAttribute('aria-label', 'Clash timeline');
     panel.append(el('h3', '', 'Clash timeline'));
-    const list = styled(el('ol', 'clash-list'), {
-      display: 'flex', flexDirection: 'column', gap: '4px', margin: '4px 0 0', padding: '0', listStyle: 'none', minWidth: '0'
-    });
+    const list = el('ol', 'clash-list');
     entries.forEach((entry, idx) => {
-      const li = styled(el('li', 'clash-item'), { minWidth: '0' });
+      const li = el('li', 'clash-item');
       const who = entry.providerName && !entry.label.toLowerCase().startsWith(entry.providerName.toLowerCase())
         ? entry.providerName + ' · ' + entry.label
         : (entry.label || entry.providerName || entry.sessionKey);
-      const button = styled(el('button', 'clash-jump'), {
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
-        width: '100%', minHeight: '24px', padding: '3px 8px', fontSize: '11px', textAlign: 'left'
-      });
+      const button = el('button', 'clash-jump');
       button.type = 'button';
       button.dataset.inspectorControl = 'clash-' + idx;
       if (entry.agentId) button.dataset.sessionTarget = entry.agentId;
@@ -936,18 +968,11 @@ function MonitorPageInspector(P) {
         }
         P.select(entry.agentId, 'scene');
       });
-      const whoSpan = styled(el('span', 'clash-who', who), {
-        minWidth: '0', flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
-      });
-      const metaSpan = styled(el('span', 'clash-meta'), {
-        flex: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px',
-        fontSize: '10px', opacity: '0.82', fontVariantNumeric: 'tabular-nums'
-      });
-      metaSpan.append(styled(el('span', 'clash-op', entry.op), {
-        textTransform: 'uppercase', letterSpacing: '.04em', fontWeight: '600'
-      }));
+      const whoSpan = el('span', 'clash-who', who);
+      const metaSpan = el('span', 'clash-meta');
+      metaSpan.append(el('span', 'clash-op', entry.op));
       if (N.validTime(entry.at)) {
-        metaSpan.append(styled(stamp(entry.at), { color: 'inherit', fontSize: 'inherit' }));
+        metaSpan.append(stamp(entry.at));
       }
       button.append(whoSpan, metaSpan);
       li.append(button);
@@ -981,6 +1006,8 @@ function MonitorPageInspector(P) {
     const since = isSession(n) ? sessionWhen(n) : null;
     if (since) names.append(since);
     head.append(icon(v.mesh, v.color, 34), names);
+    const actionRow = renderInspectorActions(n);
+    if (actionRow) head.append(actionRow);
     if (n.cls === 'resource' && n.file) {
       followCall(null, []);
       const clashes = clashTimeline(n, P.model);
@@ -1046,9 +1073,9 @@ function MonitorPageInspector(P) {
    * (lib/thinking-watch.js) and answers this page alone. The text reaches the DOM as textContent only.
    * It is never saved, never posted back, never written to #live, and it leaves the DOM when the
    * selection leaves the agent. Nothing here asks for a frame or starts a timer: the host polls. */
-  const THINKING_STATES = ['recorded', 'unrecorded', 'none', 'not-yet', 'ended', 'gone', 'unreadable'];
-  const AGENT_ID = /^a:[a-z]+:[A-Za-z0-9_-]{1,128}$/;     // what the host takes (lib/thinking-watch.js checkThinking)
-  const SUBAGENT_ID = /^s:(?:claude|codex|grok|antigravity):[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/;
+  const THINKING_STATES = ['recorded', 'unrecorded', 'none', 'not-yet', 'ended', 'gone', 'unreadable', 'permission-needed'];
+  const AGENT_ID = /^a:[a-z]+:[A-Za-z0-9_-]{1,128}$/;     // session node id
+  const SUBAGENT_ID = /^s:(?:claude|codex|grok|antigravity|gemini):[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/;
   const THOUGHTS_MAX = 40, THOUGHT_MAX = 12000;            // lib/thinking.js LIMITS: a message past them is not the host's
   const DATE_MAX = 8.64e15;                                // the latest time a Date holds; a later one would make N.clock throw
   /** The tools whose thinking the host reads: Claude Code's transcript, and the others' own records. */
@@ -1144,7 +1171,8 @@ function MonitorPageInspector(P) {
     if (m.state === 'not-yet') return claude ? 'This session\'s transcript is not written yet.' : 'This session\'s record was not found on disk. It is looked for again.';
     if (m.state === 'ended') return 'This session has ended.';
     if (m.state === 'unreadable') return claude ? 'This session\'s transcript could not be read. It is tried again.' : 'This session\'s record could not be read. It is tried again.';
-    return 'The hub names no session for this node. It is asked again.';
+    if (m.state === 'permission-needed') return 'Grant inspect.ondemand in Entomatica Settings → Add-ons to read session thinking.';
+    return 'Entomatica has no active session record for this node yet.';
   }
   /** A tool's name as the status line says it: Grok's tool is Grok Build and Gemini's is Gemini CLI, as the collector line says. */
   const toolName = kind => (kind === 'grok' ? 'Grok Build' : kind === 'gemini' ? 'Gemini CLI' : N.providerName(kind));
