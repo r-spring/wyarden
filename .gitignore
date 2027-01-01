@@ -51,6 +51,7 @@ firebase-debug.log
 !/tools/bench-live.js
 !/tools/bench-webview.js
 /test/preview.test.js
+/ui-concepts/three-approaches/
 
 # Claude Code's project settings hold saved permissions with local paths: local only.
 /.claude/settings.json
