@@ -16,9 +16,9 @@
 
 <a href="docs/img/wyarden-overview.webp"><img src="docs/img/wyarden-overview.webp" alt="Wyarden’s NEXUS view with live coding agent sessions above their tools, files and MCP servers." width="100%"></a>
 
-## Architecture (v2 — Entomatica Add-on)
+## Architecture
 
-Wyarden v2 is a native **Entomatica Add-on v2** (`id: "entomatica.wyarden"`, `mode: "hybrid"`). Entomatica's Rust engine serves as the single motherboard for session discovery, provider observation, subagent tracking, file-clash detection, on-demand inspection, and safe session focusing — so Wyarden ships with **zero standalone hooks, zero collector installers, zero separate VS Code extension, and zero npm dependencies**.
+Wyarden is a native **Entomatica Add-on v2** (`id: "entomatica.wyarden"`, `mode: "hybrid"`). Entomatica's Rust engine serves as the single motherboard for session discovery, provider observation, subagent tracking, file-clash detection, on-demand inspection, and safe session focusing — so Wyarden ships with **zero standalone hooks, zero collector installers, zero separate VS Code extension, and zero npm dependencies**.
 
 - **Embedded Entomatica Panel (`ui/page.html` + `media/`):** Opens directly inside Entomatica as a floating window, editor tab, or sidebar view with live `--ea-*` theme synchronization and all 17 curated looks & 21 themes.
 - **Board UI Slots (`bar.pill` & `card.badge`):** Live status pill in the Entomatica bar (one-click open) plus per-card badges for file clashes, tool failure streaks, and high context usage.
@@ -33,8 +33,10 @@ Requires [Entomatica](https://entomati.ca) and Node.js 22+.
 # 1. Link this checkout directly into Entomatica (or install from a packed bundle)
 entomatica addons link "/path/to/wyarden"
 
-# 2. Review capabilities and enable Wyarden across your boards
-entomatica addons enable entomatica.wyarden --all-boards --auto-start
+# 2. Enable Wyarden on all trusted boards. Each --grant allows one capability; it needs them all
+entomatica addons enable entomatica.wyarden --all-boards --auto-start \
+  --grant board.tasks --grant board.processes --grant board.activity --grant board.multi \
+  --grant telemetry.usage --grant inspect.ondemand --grant action.focus --grant ui.slots --grant ui.panel
 
 # 3. Start Wyarden (ensures the Entomatica Add-on Bus is running)
 entomatica addons start entomatica.wyarden

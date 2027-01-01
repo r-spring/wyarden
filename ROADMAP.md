@@ -1,6 +1,6 @@
 # Wyarden 3D Monitor roadmap
 
-## Phase 4 — `2.0.0`: Native Entomatica Add-on v2 (Complete)
+## Phase 4 — `3.0.0`: Native Entomatica Add-on v2 (Complete)
 
 - [x] **Native Entomatica Add-on v2 manifest & root layout (`manifest.json`, `addon.js`):** Promoted active add-on to repo root (`id: "entomatica.wyarden"`, `mode: "hybrid"`, `entry.node: "addon.js"`, `ui/page.html`, `bar.pill` & `card.badge` slots) so `entomatica addons link` and `entomatica addons install` work directly on the repository.
 - [x] **Eliminated redundant standalone plumbing:** Removed standalone collector installers, hook bridges, raw provider hook parsers/configs, standalone HTTP hub, process scanners, raw transcript tailers, and standalone VS Code extension chrome — Entomatica's Rust motherboard owns all provider observation, inspection, and focus dispatch.
@@ -11,7 +11,7 @@
 
 ---
 
-The rest of this roadmap was written for the standalone 1.x extension. Since 2.0.0 Entomatica does the provider observation, so the items about the hub, hooks, collectors, editor windows and store publishing no longer apply as written; paths under `ui-concepts/monitor-3d-live/` and files such as `media/engine-geometry.js` are the old layout.
+The rest of this roadmap was written for the standalone 1.x extension. Since 3.0.0 Entomatica does the provider observation, so the items about the hub, hooks, collectors, editor windows and store publishing no longer apply as written; paths under `ui-concepts/monitor-3d-live/` and files such as `media/engine-geometry.js` are the old layout.
 
 **Current release:** `v1.1.5` (GitHub Releases, Open VSX, VS Code Marketplace) · **Updated:** 2026-12-14
 

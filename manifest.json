@@ -2,7 +2,7 @@
   "schema": 2,
   "id": "entomatica.wyarden",
   "name": "Wyarden 3D Monitor",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Live 3D spatial monitor for Entomatica coding agents, subagents, tools, MCP servers, file clashes, and context pressure.",
   "publisher": {
     "name": "Wyarden",

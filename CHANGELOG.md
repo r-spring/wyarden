@@ -1,20 +1,26 @@
 # Wyarden changelog
 
-## Unreleased
+## 3.0.0
 
+- **The VS Code extension is gone, and the add-on has a new id.** Wyarden now runs only inside Entomatica, as `entomatica.wyarden`. It replaces both the 1.x extension and the 2.0.0 add-on (`wyarden.monitor-3d`): remove the one you have, then install this. Version 1.3.0 stays the last one in the extension stores. Not carried over from 2.0.0: the process satellites and task pips, the `Entomatica Sync` theme and the streaming replay of large sessions.
 - **The scene of 1.2 and 1.3 in the add-on.** File shapes and folder drawers, on-asset inspection, sharper lines, batched updates and idle marks work on Entomatica's boards. Double-clicking a board's chip does not bring a window forward, as Entomatica offers no such action.
 - **Only open boards are shown.** A board has a chip, and its agents are in the scene, while a window shows it or a task on it is running. Boards appear and go within a few seconds as windows open and close. Replay still lists the tasks of closed boards. This needs an Entomatica version that reports which boards are open; with an older one every trusted board is shown, as before.
 - **Resize the details panel.** Drag the line between the scene and the details panel, or focus it and use the arrow keys. In a narrow window, where the panel lies under the scene, the same line changes its height. Double-click or Enter gives the original size back. The scene also no longer blinks while its size changes.
 - **Agent names show only on mouse-over.** The scene no longer writes an agent's or a subagent's name at rest, at any zoom or when it is selected. Point at one for its model, title, state and current or last call; the inspector still names the selected one. Workspace names on the floor stay.
-
-## 2.0.0
-
 - **Native Entomatica Add-on v2 architecture:** Wyarden is now a native Add-on for Entomatica (`manifest.json` schema v2, `id: "entomatica.wyarden"`, `mode: "hybrid"`, cross-platform `entry.node: "addon.js"`). Removed all redundant standalone collector installers, hook bridges, standalone HTTP hub, process scanners, raw transcript tailers, and standalone VS Code extension plumbing.
 - **Reusable Entomatica Bus v2 JS Client (`lib/bus-client.js`):** Zero-dependency Unix socket / Windows named pipe NDJSON client supporting `hello` auth, `boards.list`, paginated `snapshot` (`board_id: "*"`), `subscribe`/`ack`, `grants.changed`/`gap`/`shutdown`, `inspect.*`, `focus.*`, `open.url`, `ui.slot.update`, `ui.panel.post`, and `control.announce_surface`.
 - **Entomatica → Wyarden Live Adapter (`lib/ento-adapter.js`):** Maps `board.tasks`, `board.processes`, and all 5 `board.activity` variants (`agent`, `call`, `resource`, `clash`, `context`) into live scoped `MonitorModel` views, drives Entomatica `bar.pill` and per-card `card.badge` slots, routes inspector requests to `inspect.{conversation,terminal,tool,file_history,file_diff,activity_replay}`, and persists preferences atomically in `$ENTOMATICA_ADDON_DATA_DIR/prefs.json`.
 - **Fixed >12-session clash alert blindspot (`lib/hub-alerts-state.js`):** Clash alert tracking now scans all board/scope models plus explicit engine clashes instead of only the 12-column `all` model.
 - **Optional loopback browser view (`lib/web-server.js`):** Serves `ui/page.html` on `127.0.0.1:0` with a 256-bit bearer token, single-use SSE tickets, strict `Host`/`Origin`/`Sec-Fetch-Site` guards, and per-request CSP nonces.
 - **Promoted repository layout to root:** Moved the active add-on out of `ui-concepts/monitor-3d-live/` to repo root (`manifest.json`, `addon.js`, `lib/`, `ui/page.html`, `media/`, `test/`, `tools/`) so `entomatica addons link` works directly on the repository.
+
+## 2.0.0
+
+- **Native Entomatica Add-on System v2 integration.** Ships `manifest.json` (`companion` mode) and a CSP-safe embedded `ui/page.html` panel wired through `lib/embedded-bridge.js`, connects passively to Entomatica Bus v2 when `~/.entomatica/addons/bus.json` is present, routes focus and on-demand inspection (`focus.session`, `focus.file`, `inspect.tool`, `inspect.file_diff`) through Entomatica first with seamless standalone fallbacks, and publishes live `bar.pill` (`status-pill`) and `card.badge` (`clash-badge`) slots.
+- **14 `Proc.kind` process silhouettes and task pips.** Renders distinct 3D satellite meshes for all 14 Entomatica process kinds (`asks`, `provider`, `test`, `build`, `server`, `git`, `install`, `mcp`, `browser`, `search`, `script`, `shell`, `session`, `other`), live `task.update` metadata and pips (goal mode, swarm mode, checks, status), and cross-task `clash.update` arcs.
+- **`Entomatica Sync` dynamic theme.** Automatically reads host `--ea-*` CSS variables for dark and light surfaces when embedded or synced with Entomatica while preserving all 21 shipped themes.
+- **Streaming session replay with 50 MB guard and live tail join.** Streams large transcripts without the old 20,000-event cap, warns above `wyardenMonitor.replay.largeFileMB` (default `50` MB) with load-all / last-hour / cancel choices, and deduplicates overlapping history and live tail events chronologically.
+- **Strictly opt-in collectors.** `wyardenMonitor.collectors.autoUpdate` defaults to `false` (off by default); Wyarden never installs or updates global provider hooks without explicit user action.
 
 ## 1.3.0
 

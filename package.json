@@ -2,7 +2,7 @@
   "name": "wyarden-addon",
   "displayName": "Wyarden 3D Monitor",
   "description": "Native Entomatica Add-on v2: live 3D spatial monitor for coding agents, subagents, tools, MCP servers, file clashes, and context pressure.",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "license": "GPL-3.0-only",
   "main": "./addon.js",

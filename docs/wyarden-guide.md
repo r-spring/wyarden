@@ -1,5 +1,7 @@
 # Wyarden user guide
 
+> **This guide is for version 1.3.0, the editor extension.** From 3.0.0 on, Wyarden is an Entomatica add-on without stores, collectors or a hub: see the [README](../README.md) to install it. Moving around the scene and the looks and themes work as described here.
+
 Use Wyarden to see coding-agent activity in the folders you have open in VS Code or VSCodium. The screenshots show synthetic sessions. Look at a download’s release notes for the features shipped in that version. [GitHub releases](https://github.com/r-spring/wyarden/releases)
 
 - [Install](#1-install-wyarden)
