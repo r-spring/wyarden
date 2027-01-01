@@ -140,7 +140,7 @@ function collectBundleFiles(options = {}) {
   files.set(INSPECTION_FILE, Buffer.from(check.inspectionBrowser, 'utf8'));
   for (const rel of [...relSet].sort()) files.set(rel, normalizeBytes(rel, fs.readFileSync(path.join(mediaDir, rel))));
   if (layout === 'rt') {
-    const lic = options.licensePath || path.resolve(root, '..', '..', 'LICENSE');
+    const lic = options.licensePath || path.join(root, 'LICENSE');
     if (isRegularFile(lic)) files.set('LICENSE', normalizeBytes('LICENSE', fs.readFileSync(lic)));
   }
   /** @type {Record<string, { bytes: number, sha256: string }>} */ const manifestFiles = {};
