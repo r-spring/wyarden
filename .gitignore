@@ -42,16 +42,16 @@ firebase-debug.log
 /docs/publishing/
 /workflows/
 # Source utilities and benchmarks ship with the source. Preview and picture tools stay local.
-/ui-concepts/monitor-3d-live/tools/*
-!/ui-concepts/monitor-3d-live/tools/pack.js
-!/ui-concepts/monitor-3d-live/tools/live-check.js
-!/ui-concepts/monitor-3d-live/tools/check-all.js
-!/ui-concepts/monitor-3d-live/tools/export-demo.js
-!/ui-concepts/monitor-3d-live/tools/audit-looks.js
-!/ui-concepts/monitor-3d-live/tools/bench.js
-!/ui-concepts/monitor-3d-live/tools/bench-live.js
-!/ui-concepts/monitor-3d-live/tools/bench-webview.js
-/ui-concepts/monitor-3d-live/test/preview.test.js
+/tools/*
+!/tools/pack-addon.js
+!/tools/check-all.js
+!/tools/export-demo.js
+!/tools/audit-looks.js
+!/tools/bench.js
+!/tools/bench-live.js
+!/tools/bench-webview.js
+/test/preview.test.js
+/ui-concepts/three-approaches/
 
 # Claude Code's project settings hold saved permissions with local paths: local only.
 /.claude/settings.json

@@ -1,5 +1,7 @@
 # Wyarden user guide
 
+> **This guide is for version 1.3.0, the editor extension.** From 3.0.0 on, Wyarden is an Entomatica add-on without stores, collectors or a hub: see the [README](../README.md) to install it. Moving around the scene and the looks and themes work as described here.
+
 Use Wyarden to see coding-agent activity in the folders you have open in VS Code or VSCodium. The screenshots show synthetic sessions. Look at a download’s release notes for the features shipped in that version. [GitHub releases](https://github.com/r-spring/wyarden/releases)
 
 - [Install](#1-install-wyarden)
@@ -73,9 +75,10 @@ A window’s chip shows the sessions whose working directory is inside one of it
 ## Read and navigate the scene
 
 - **Move around in any look.** Left-drag to rotate, scroll the mouse wheel to zoom in or out, and right-drag to pan horizontally or vertically.
-- **Find an agent.** In NEXUS and Board, each provider has a distinct shape. Read the model name above the effort level. Sessions running the same model show short task titles. A column number distinguishes matching titles. An open ring means working and a filled dot means done.
-- **Find by name.** Press **Ctrl+F** or **/** and type a model and effort together, such as **Astra xhigh**. You can also search for a provider, tab title, folder, subagent, tool, file or MCP server. **Up** and **Down** move through the matches, **Enter** selects one and **Escape** closes the box.
-- **Follow its calls.** Hover over an agent to see its task and most recent call. Hovering or selecting brightens the related connections. Zoom in for wireframes and more labels. **Frame all** brings the session nodes back into view. Select a workspace file for its edit history, or a tool or server for its calls. **Earlier** and **Later** move between calls on a tool.
+- **Resize the details panel.** Drag the line between the scene and the details panel. Double-click it to go back to the original size.
+- **Find an agent.** In NEXUS and Board, each provider has a distinct shape. Agents and subagents are named only while you hover over them: an agent shows its model, its effort level below that, its title and its current or most recent call. An open ring means working and a filled dot means done. As you zoom in, tools, files and servers are labelled. **Frame all** brings the session nodes back into view.
+- **Find by name.** Press **Ctrl+F** or **/** and type a model and effort together, such as **Astra xhigh**. You can also search for a provider, tab title, folder, subagent, tool, file or MCP server. **Up** and **Down** move through the matches, **Enter** selects one and moves the view to it, and **Escape** closes the box.
+- **Follow its calls.** The lines connect agents to their tools, MCP servers, and touched resources. Hovering or selecting brightens the related connections. Select a workspace file for its edit history, or a tool or server for its calls. **Earlier** and **Later** move between calls on a tool.
 - **Return to work.** Double-click an agent or press **Ctrl+Enter** to bring its editor window forward. Wyarden also shows the matching session’s terminal or known chat panel when it can identify it. **Ctrl+Enter** on a file opens it beside the monitor. Wyarden asks before opening a URL.
 
 - **Filter and pin sessions.** Use the **Filter** button in the top bar to show **All**, **Active**, or **Attention** sessions, filter by provider, or collapse subagents into their parent sessions. You can also **Pin** any selected session from the top bar or filter popover so busy background agents never shift it out of the leading columns.

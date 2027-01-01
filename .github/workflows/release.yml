@@ -1,23 +1,16 @@
-# Only a VSIX built on main here gets a build attestation. Verify the signed
-# provenance before release and bind both store jobs to those exact bytes.
-# A retry reuses the original attestation and the commit behind the requested tag.
-#
-# Both stores use trusted publishing: no stored token, the job's own identity is exchanged for a
-# publishing token that lasts minutes. Each store needs a trusted publisher for this repository
-# with workflow file release.yml:
-#   Open VSX: open-vsx.org > Settings > Trusted Publishers (the account must OWN the namespace).
-#   VS Code Marketplace: marketplace.visualstudio.com/manage > publisher r-spring > Trusted Publishing.
+# Releases Wyarden Add-on v2 whenever main gets a new version in manifest.json.
+# Only an archive built on main here gets a build attestation, which is verified before the release is made.
 name: Release
 
 on:
   push:
     branches: [main]
-    paths: [ui-concepts/monitor-3d-live/package.json]
+    paths: [manifest.json]
   workflow_dispatch:
     inputs:
       tag:
-        description: An attested release tag to retry, or the unreleased version on main (vX.Y.Z)
-        required: true
+        description: The unreleased version on main (vX.Y.Z), when its first run failed
+        required: false
         type: string
 
 permissions: {}
@@ -28,7 +21,6 @@ concurrency:
 
 jobs:
   test:
-    # The tests run first: a commit whose tests fail is not released.
     permissions:
       contents: read
     uses: ./.github/workflows/test.yml
@@ -41,10 +33,6 @@ jobs:
       id-token: write
       attestations: write
     runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.prepare.outputs.tag }}
-      digest: ${{ steps.verify.outputs.digest }}
-      source: ${{ steps.verify.outputs.source }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,127 +41,49 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - name: Build from main or retrieve the existing release
-        id: prepare
+      - name: Build the add-on archive, unless this version is released
+        id: build
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
-          version="$(node -p 'require("./ui-concepts/monitor-3d-live/package.json").version')"
+          version="$(node -p 'require("./manifest.json").version')"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          TAG="${TAG:-v$version}"
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          asset="wyarden-monitor-3d-${TAG#v}.vsix"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "asset=$asset" >> "$GITHUB_OUTPUT"
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --silent 2>release-error; then
-            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --pattern SHA256SUMS \
-              --dir ui-concepts/monitor-3d-live/dist
+          tag="v$version"
+          [[ -z "$TAG" || "$TAG" == "$tag" ]]
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --silent 2>release-error; then
+            echo "Release $tag already exists."
             exit 0
           fi
           grep -q '(HTTP 404)' release-error || { cat release-error >&2; exit 1; }
-          [[ "$TAG" == "v$version" ]]
-          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" \
-            --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")
-          [[ -z "$existing" || "$existing" == "$GITHUB_SHA" ]]
-          node ui-concepts/monitor-3d-live/tools/pack.js
-          (cd ui-concepts/monitor-3d-live/dist && sha256sum "$asset" > SHA256SUMS)
-          echo "built=true" >> "$GITHUB_OUTPUT"
-      - name: Attest only the VSIX built in this run
-        if: steps.prepare.outputs.built == 'true'
+          # A tag of this name on another commit would put this archive beside other source.
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.sha")
+          [[ -z "$existing" || "$existing" == "$GITHUB_SHA" ]] || { echo "Tag $tag is on another commit: $existing" >&2; exit 1; }
+          node tools/pack-addon.js
+          asset="entomatica.wyarden-$version.zip"
+          (cd dist && sha256sum "$asset" > SHA256SUMS)
+          { echo "tag=$tag"; echo "asset=$asset"; } >> "$GITHUB_OUTPUT"
+      - name: Attest the archive built in this run
+        if: steps.build.outputs.asset
         id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: ui-concepts/monitor-3d-live/dist/${{ steps.prepare.outputs.asset }}
+          subject-path: dist/${{ steps.build.outputs.asset }}
           create-storage-record: false
-      - name: Verify the checksum, build workflow and source commit
-        id: verify
+      - name: Verify the attestation and create the release
+        if: steps.build.outputs.asset
         shell: bash
-        working-directory: ui-concepts/monitor-3d-live/dist
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.prepare.outputs.tag }}
-          ASSET: ${{ steps.prepare.outputs.asset }}
-          BUILT: ${{ steps.prepare.outputs.built }}
+          TAG: ${{ steps.build.outputs.tag }}
+          ASSET: ${{ steps.build.outputs.asset }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
-          awk -v name="$ASSET" '$2 == name || $2 == "*" name' SHA256SUMS > intended.sha256
-          [[ "$(wc -l < intended.sha256)" -eq 1 ]]
-          sha256sum --check --strict intended.sha256
-          options=()
-          if [[ "$BUILT" == true ]]; then
-            [[ -f "$BUNDLE" ]]
-            options+=(--bundle "$BUNDLE")
-            source_sha="$GITHUB_SHA"
-          else
-            source_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
-          fi
-          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
-          gh attestation verify "$ASSET" "${options[@]}" --repo "$GITHUB_REPOSITORY" \
+          (cd dist && sha256sum --check --strict SHA256SUMS)
+          gh attestation verify "dist/$ASSET" --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-            --source-ref refs/heads/main --source-digest "$source_sha" --deny-self-hosted-runners
-          echo "source=$source_sha" >> "$GITHUB_OUTPUT"
-          sha256sum "$ASSET" | awk '{print "digest=" $1}' >> "$GITHUB_OUTPUT"
-      - name: Create the verified GitHub release
-        if: steps.prepare.outputs.built == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          tag: ${{ steps.prepare.outputs.tag }}
-          asset: ${{ steps.prepare.outputs.asset }}
-        run: |
-          version="${tag#v}"
-          {
-            awk -v head="## $version" '$0 == head {on = 1; next} on && /^## / {exit} on' CHANGELOG.md
-            printf '\n### Install or update\n\n'
-            printf 'Install **Wyarden 3D Monitor** (`r-spring.wyarden-monitor-3d`) from the VS Code Marketplace or Open VSX, or download the VSIX below and choose **Extensions: Install from VSIX…** in your editor. Reload any editor window running Wyarden after updating.\n\n'
-            printf '[Wyarden setup guide](https://github.com/%s/blob/%s/docs/wyarden-guide.md) · [Verify the download](https://github.com/%s/blob/%s/CONTRIBUTING.md#release-a-build)\n' \
-              "$GITHUB_REPOSITORY" "$tag" "$GITHUB_REPOSITORY" "$tag"
-          } > notes.md
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Wyarden 3D Monitor $version" --notes-file notes.md \
-            "ui-concepts/monitor-3d-live/dist/$asset" ui-concepts/monitor-3d-live/dist/SHA256SUMS
-
-  publish:
-    needs: release
-    strategy:
-      fail-fast: false
-      matrix:
-        store: [open-vsx, marketplace]
-    permissions:
-      contents: read
-      id-token: write
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          package-manager-cache: false
-      - name: Install the locked publishing CLIs
-        working-directory: .github/publish
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release.outputs.tag }}
-          DIGEST: ${{ needs.release.outputs.digest }}
-          SOURCE_SHA: ${{ needs.release.outputs.source }}
-          STORE: ${{ matrix.store }}
-        run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
-          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
-          [[ "$tag_sha" == "$SOURCE_SHA" ]]
-          asset="wyarden-monitor-3d-${TAG#v}.vsix"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset"
-          printf '%s  %s\n' "$DIGEST" "$asset" | sha256sum --check --strict
-          bin=.github/publish/node_modules/.bin
-          if [[ "$STORE" == open-vsx ]]; then
-            "$bin/ovsx" publish "$asset" --trusted-publishing --skip-duplicate
-          else
-            "$bin/vsce" publish --packagePath "$asset" --oidc --skip-duplicate
-          fi
+            --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          gh release create "$TAG" "dist/$ASSET" dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Wyarden ${TAG#v} (Entomatica Add-on v2)" --generate-notes

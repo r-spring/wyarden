@@ -1,0 +1,29 @@
+{
+  "name": "wyarden-addon",
+  "displayName": "Wyarden 3D Monitor",
+  "description": "Native Entomatica Add-on v2: live 3D spatial monitor for coding agents, subagents, tools, MCP servers, file clashes, and context pressure.",
+  "version": "3.0.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "main": "./addon.js",
+  "icon": "media/wyarden-icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/r-spring/wyarden.git"
+  },
+  "homepage": "https://wyarden.com",
+  "bugs": {
+    "url": "https://github.com/r-spring/wyarden/issues"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node addon.js",
+    "test": "node --test test/*.test.js",
+    "check": "node tools/check-all.js",
+    "pack": "node tools/pack-addon.js",
+    "audit:looks": "node tools/audit-looks.js",
+    "export:demo": "node tools/export-demo.js"
+  }
+}

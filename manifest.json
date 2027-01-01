@@ -1,0 +1,64 @@
+{
+  "schema": 2,
+  "id": "entomatica.wyarden",
+  "name": "Wyarden 3D Monitor",
+  "version": "3.0.0",
+  "description": "Live 3D spatial monitor for Entomatica coding agents, subagents, tools, MCP servers, file clashes, and context pressure.",
+  "publisher": {
+    "name": "Wyarden",
+    "ed25519": null
+  },
+  "mode": "hybrid",
+  "entry": {
+    "node": "addon.js"
+  },
+  "requires": [
+    "board.tasks",
+    "board.processes",
+    "board.activity",
+    "board.multi",
+    "telemetry.usage",
+    "inspect.ondemand",
+    "action.focus",
+    "ui.slots",
+    "ui.panel"
+  ],
+  "optional": [],
+  "ui": {
+    "panels": [
+      {
+        "id": "monitor",
+        "title": "Wyarden 3D Monitor",
+        "entry": "ui/page.html",
+        "placement": "floating",
+        "placements": [
+          "floating",
+          "tab",
+          "sidebar"
+        ],
+        "default_placement": "floating"
+      }
+    ],
+    "slots": [
+      {
+        "id": "status-pill",
+        "mount": "bar.pill"
+      },
+      {
+        "id": "task-badge",
+        "mount": "card.badge"
+      }
+    ]
+  },
+  "storage": {
+    "requested": true,
+    "retention_options": [
+      "volatile",
+      "7d",
+      "30d",
+      "90d",
+      "keep"
+    ],
+    "default_retention": "30d"
+  }
+}
