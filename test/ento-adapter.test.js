@@ -331,4 +331,90 @@ describe('lib/ento-adapter.js', () => {
     });
     assert.equal(core.models.get('b1').sessions.get('codex:b1_t21').turnOpen, false, 'transition to idle review closes turn cleanly');
   });
+
+  it('shows only boards that are open or working, follows them as they open and close, and keeps their replays', async () => {
+    const clock = 1_700_000_000_000;
+    const bus = makeFakeBus();
+    const core = createHubCore({ now: () => clock, schedule: () => () => {} });
+    const adapter = createEntoAdapter({ bus, core, prefs: createPrefsStore(), now: () => clock });
+    const list = [{ board_id: 'b1', name: 'Open', active: true }, { board_id: 'b2', name: 'Shut', active: false }, { board_id: 'b3', name: 'Old host' }];
+    const rows = ['b1', 'b2', 'b3'].map(b => ({ id: 1, board_id: b, title: b, state: 'review', provider: 'claude', updated: clock }))
+      .concat({ id: 2, board_id: 'b2', title: 'done', state: 'done', provider: 'claude', updated: clock });
+    bus.stubs.set('boards.list', () => ({ boards: structuredClone(list) }));
+    bus.stubs.set('snapshotAll', ({ boardId, topic }) => ({ records: topic === 'board.tasks' ? rows.filter(r => boardId === '*' || r.board_id === boardId) : [], cut_cursor: 'c' }));
+    bus.stubs.set('subscribe', () => ({ stream: 's1' }));
+    const chips = () => core.workspacesSnapshot('all').list.map(w => w.key + ':' + w.sessions).sort();
+    const replays = async () => {
+      let sent; adapter.registerViewer('v', { send: m => { if (m.type === 'replay-list') sent = m.sessions; } });
+      await adapter.handleViewerMessage('v', { type: 'replay-list' });
+      return sent.map(s => s.board_id + ':' + s.task_id);
+    };
+
+    await adapter.syncFromBus();
+    assert.deepEqual(chips(), ['b1:1', 'b3:1'], 'a closed board has no chip; a host that does not say is shown');
+    assert.equal(core.workspacesSnapshot('all').total, 2, 'and its session is not counted elsewhere');
+    assert.deepEqual(await replays(), ['b2:2']);
+    adapter.applyTaskRecord('b2', { ...rows[1], title: 'renamed' });
+    adapter.applyActivityRecord('b2', { type: 'agent', board_id: 'b2', task_id: 1, id: 'main-1', state: 'running', updated: clock });
+    assert.equal(core.workspacesSnapshot('all').total, 2, 'its live records change nothing');
+
+    const asked = bus.calls.length;
+    await adapter.refreshBoards();
+    assert.deepEqual(bus.calls.slice(asked).map(c => c.method), ['boards.list'], 'nothing changed, nothing is read again');
+
+    list[1].active = true; list[0].active = false;
+    await adapter.refreshBoards();
+    assert.deepEqual(chips(), ['b2:1', 'b3:1']);
+    assert.equal(core.workspacesSnapshot('all').total, 2);
+    assert.equal(bus.calls.filter(c => c.method === 'subscribe').length, 1, 'the one subscription goes on');
+
+    list.length = 2;
+    await adapter.refreshBoards();
+    assert.deepEqual(chips(), ['b2:1'], 'a board that is gone goes too');
+    bus.stubs.set('boards.list', () => { throw new Error('busy'); });
+    await assert.rejects(adapter.refreshBoards());
+    assert.deepEqual(chips(), ['b2:1'], 'a failed look keeps what is shown');
+  });
+
+  it('puts a viewer back on its board when that opens, and reads again what it could not read or follow', async () => {
+    const clock = 1_700_000_000_000;
+    const bus = makeFakeBus(['board.tasks', 'board.activity', 'board.processes']), scopes = [];      // one board's grant: no board.multi
+    const core = createHubCore({ now: () => clock, schedule: () => () => {} });
+    const prefs = createPrefsStore();
+    const adapter = createEntoAdapter({ bus, core, prefs, now: () => clock });
+    const b2 = { board_id: 'b2', name: 'B', active: false };
+    let fail = false;
+    bus.stubs.set('boards.list', () => { if (fail) throw new Error('busy'); return { boards: [{ board_id: 'b1', name: 'A', active: true }, { ...b2 }] }; });
+    bus.stubs.set('snapshotAll', ({ topic }) => { return { records: topic === 'board.tasks' ? [{ id: 1, board_id: 'b2', title: 't', state: 'review', provider: 'claude', updated: clock }] : [] }; });
+    bus.stubs.set('subscribe', () => ({ stream: 's1' }));
+    const subscribed = () => bus.calls.filter(c => c.method === 'subscribe').length;
+
+    fail = true;
+    await adapter.syncFromBus();
+    assert.equal(subscribed(), 0);
+    fail = false;
+    await adapter.refreshBoards();
+    assert.equal(subscribed(), 1, 'a sync that failed is done again, subscription and all');
+
+    prefs.setSetting('scope', 'b2');
+    adapter.registerViewer('v', { send: m => { if (m.type === 'workspaces') scopes.push(m.scope); } });
+    await adapter.handleViewerMessage('v', { type: 'ready' });
+    assert.equal(scopes.at(-1), 'all');
+    b2.active = true;
+    bus.stubs.set('snapshotAll', () => { throw new Error('busy'); });
+    await adapter.refreshBoards();
+    assert.equal(scopes.at(-1), 'b2');
+    assert.equal(core.workspacesSnapshot('all').total, 0);
+    bus.stubs.set('snapshotAll', ({ topic }) => ({ records: topic === 'board.tasks' ? [{ id: 1, board_id: 'b2', title: 't', state: 'review', provider: 'claude', updated: clock }] : [] }));
+    await adapter.refreshBoards();
+    assert.equal(core.workspacesSnapshot('all').total, 1, 'a board that could not be read is read at the next look');
+    b2.active = false; await adapter.refreshBoards();
+    assert.equal(scopes.at(-1), 'all');
+    b2.active = true; await adapter.refreshBoards();
+    assert.equal(scopes.at(-1), 'b2', 'closed and opened again, the viewer is back on its board');
+    await adapter.handleViewerMessage('v', { type: 'scope', scope: 'all' });
+    b2.active = false; await adapter.refreshBoards();
+    b2.active = true; await adapter.refreshBoards();
+    assert.equal(scopes.at(-1), 'all', 'a viewer that chose all boards stays on them');
+  });
 });
