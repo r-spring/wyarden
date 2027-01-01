@@ -73,6 +73,7 @@ A window’s chip shows the sessions whose working directory is inside one of it
 ## Read and navigate the scene
 
 - **Move around in any look.** Left-drag to rotate, scroll the mouse wheel to zoom in or out, and right-drag to pan horizontally or vertically.
+- **Resize the details panel.** Drag the line between the scene and the details panel. Double-click it to go back to the original size.
 - **Find an agent.** Each provider has its own colour. Hover over a node for its title and its current or most recent call. As you zoom in, more labels appear. **Frame all** brings the session nodes back into view.
 - **Find by name.** Press **Ctrl+F** or **/** and type part of a name: a session’s provider, tab title or folder, or a subagent, tool, file or MCP server. **Up** and **Down** move through the matches, **Enter** selects one and moves the view to it, and **Escape** closes the box.
 - **Follow its calls.** The lines connect agents to their tools, MCP servers, and touched resources. Select a workspace file for its edit history, or a tool or server for its calls. **Earlier** and **Later** move between calls on a tool.

@@ -733,6 +733,57 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(h.errors, []);
   });
 
+  it('17b. the divider resizes the side panel by mouse and key, within limits, and the size survives a reload', T, async () => {
+    const width = () => h.eval("document.querySelector('.side').offsetWidth"), height = () => h.eval("document.querySelector('.side').offsetHeight");
+    const handle = () => h.eval("(() => { const r = document.getElementById('split').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+    const last = () => h.eval('window.__states.at(-1)');
+    const drag = async (dx, dy) => {
+      const p = await handle();
+      await h.mouse('mouseMoved', p.x, p.y); await h.mouse('mousePressed', p.x, p.y, 1);
+      for (let i = 1; i <= 5; i++) { await h.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x + dx * i / 5, y: p.y + dy * i / 5, button: 'left', buttons: 1 }); await sleep(30); }
+      await h.mouse('mouseReleased', p.x + dx, p.y + dy, 1); await sleep(80);
+    };
+    await h.open();
+    await h.deliver(S.scene({ agents: 2 }).message);
+    await sleep(300);
+    const start = await width(), camera = await h.eval('JSON.stringify(Monitor3D.view.camera)');
+    // Runs after the page's own observer and before the frame is shown: the scene must be drawn by then.
+    await h.eval(`(() => { window.__blank = []; const c = document.getElementById('scene');
+      new ResizeObserver(() => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; window.__blank.push(!d.some(v => v)); }).observe(c.parentElement); return 1; })()`);
+    await drag(-150, 0);
+    assert.ok(Math.abs(await width() - start - 150) <= 1, 'the panel grew with the pointer: ' + start + ' to ' + await width());
+    const blank = await h.eval('window.__blank');
+    assert.ok(blank.length >= 3 && !blank.includes(true), 'no step of the drag shows an empty scene: ' + blank);
+    assert.equal(await h.eval('JSON.stringify(Monitor3D.view.camera)'), camera, 'the drag is not one of the scene');
+    assert.equal(await h.eval('Monitor3D.view.width'), 1280 - await width());
+    const kept = await last(), wide = await width();
+    await h.open({ state: kept });
+    assert.ok(Math.abs(await width() - wide) <= 1, 'the size is back after a reload');
+    await drag(-2000, 0);
+    assert.equal(await h.eval('Monitor3D.view.width'), 240, 'the scene keeps its least width');
+    await drag(2000, 0);
+    assert.equal(await width(), 200, 'the panel keeps its least width');
+    await h.eval("(document.getElementById('split').focus(), 1)");
+    await h.key('ArrowLeft', 'ArrowLeft', 37);
+    await sleep(80);
+    assert.ok(Math.abs(await width() - 224) <= 1);
+    assert.equal(await h.eval("document.getElementById('split').getAttribute('aria-valuenow')"), String(Math.round(224 / 1280 * 100)));
+    const p = await handle();
+    await h.dblclick(p.x, p.y);
+    await sleep(80);
+    assert.equal(await width(), start, 'a double-click gives the page its own size back');
+    assert.equal((await last()).sideW, null);
+    await h.open({ width: 420, height: 720, state: { ...kept, sideW: 'wide' } });       // a bad value is ignored
+    const low = await height();
+    assert.equal(await h.eval("document.getElementById('split').getAttribute('aria-orientation')"), 'horizontal');
+    await drag(0, -100);
+    assert.ok(Math.abs(await height() - low - 100) <= 1, 'under the scene, the divider changes the height');
+    assert.deepEqual([(await last()).sideW, (await last()).sideH > 0], [null, true]);
+    await h.open({ width: 600, height: 200 });
+    assert.ok(Math.abs(await height() - await h.eval("document.querySelector('.work').clientHeight") * .32) <= 1, 'a short window keeps the page\'s own share');
+    assert.deepEqual(h.errors, []);
+  });
+
   it('18. a chip per editor window (0.1.1): totals, hover text, own window first; the 0.1.0 shape still works', T, async () => {
     await h.open();
     const chip = key => `document.querySelector('[data-scope="${key}"]')`;

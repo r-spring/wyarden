@@ -1,5 +1,9 @@
 # Wyarden changelog
 
+## Unreleased
+
+- **Resize the details panel.** Drag the line between the scene and the details panel, or focus it and use the arrow keys. In a narrow window, where the panel lies under the scene, the same line changes its height. Double-click or Enter gives the original size back. The scene also no longer blinks while its size changes.
+
 ## 1.1.5
 
 - **Antigravity subagents show under the agent that started them.** Antigravity keeps the parent's id out of what its hooks send, so each subagent an Antigravity conversation started showed as an agent of its own: one conversation with five subagents read as six agents. The hub now reads the subagent's own record, whose first step names the conversation that sent it, and shows it as a subagent of that agent. Its start waits up to 10 seconds for that record, which Antigravity writes a moment after the start. Each subagent's calls stay its own, though subagents number their steps alike. On Linux and macOS a running subagent can still show beside its caller, when its conversation file is held open.

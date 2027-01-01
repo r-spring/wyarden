@@ -68,14 +68,18 @@
       this.pending = true;
       this.raf(() => {
         this.pending = false;
-        const reasons = this.reasons;
-        this.reasons = new Set();
-        if (!reasons.size) return;
-        if (reasons.has('data') || reasons.has('decay')) this.lastData = this.now();
-        this.frames++;
-        for (const r of reasons) this.byReason[r] = (this.byReason[r] || 0) + 1;
-        this.drawFn(reasons);
+        this.flush();
       });
+    }
+    /** Draw what was asked for now; a frame already queued then finds nothing to do. */
+    flush() {
+      const reasons = this.reasons;
+      this.reasons = new Set();
+      if (!reasons.size) return;
+      if (reasons.has('data') || reasons.has('decay')) this.lastData = this.now();
+      this.frames++;
+      for (const r of reasons) this.byReason[r] = (this.byReason[r] || 0) + 1;
+      this.drawFn(reasons);
     }
   }
 

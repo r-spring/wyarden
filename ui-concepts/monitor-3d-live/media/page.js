@@ -57,7 +57,8 @@
     scope: null, snapshots: 0,                                          // the scope the scene shows, from the last snapshot
     workspaces: null, hub: null, pending: '', pendingTimer: null,
     chipsSignature: '', announced: '',
-    filters: saved.filters, pinned: saved.pinned
+    filters: saved.filters, pinned: saved.pinned,
+    sideW: saved.sideW, sideH: saved.sideH                              // the side panel's share of the window in percent, beside and under the scene: null until the owner moves the divider
   };
   const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let times = N.timeSettings(null);           // how a time is written: the owner's settings, from the host (wyardenMonitor.timestamps.*)
@@ -637,10 +638,39 @@
   $('isolate').addEventListener('click', () => setIsolated(view.isolated == null));
   $('tidy').addEventListener('click', () => { model.tidy(); syncShownModel(); keepIsolated(); view.dataChanged(); });
 
+  /* ---------- the divider: how much of the window the side panel has ---------- */
+
+  const split = $('split'), work = split.parentElement, side = split.nextElementSibling;
+  const stacked = window.matchMedia('(max-width: 640px)');      // as in style.css: the panel is under the scene, not beside it
+  const along = () => (stacked.matches ? { key: 'sideH', name: '--side-h', size: side.offsetHeight, whole: work.clientHeight } : { key: 'sideW', name: '--side-w', size: side.offsetWidth, whole: work.clientWidth });
+  /** Give the panel `px` of the window, or the page's own size for null. What is kept is the share style.css let it have. */
+  function sizePanel(px) {
+    const { key, name, whole } = along();
+    if (px == null) work.style.removeProperty(name); else work.style.setProperty(name, Math.max(0, px / whole * 100) + '%');
+    state[key] = px == null ? null : along().size / whole * 100;
+  }
+  function showSplit() {
+    const { size, whole } = along();
+    split.setAttribute('aria-orientation', stacked.matches ? 'horizontal' : 'vertical');
+    split.setAttribute('aria-valuenow', String(Math.round(size / whole * 100)));
+  }
+  let grabbed = 0;                           // the panel's size plus where the pointer took hold: less the pointer, its new size
+  const pointerAt = e => (stacked.matches ? e.clientY : e.clientX);
+  split.addEventListener('pointerdown', e => { if (e.button === 0) { grabbed = along().size + pointerAt(e); split.setPointerCapture(e.pointerId); } });
+  split.addEventListener('pointermove', e => { if (split.hasPointerCapture(e.pointerId)) sizePanel(grabbed - pointerAt(e)); });
+  split.addEventListener('lostpointercapture', save);
+  split.addEventListener('dblclick', () => { sizePanel(null); save(); });
+  split.addEventListener('keydown', e => {
+    const step = (stacked.matches ? { ArrowUp: 24, ArrowDown: -24 } : { ArrowLeft: 24, ArrowRight: -24 })[e.key];
+    if (!step && e.key !== 'Enter') return;
+    e.preventDefault();
+    sizePanel(step ? along().size + step : null); save();
+  });
+
   /* ---------- state across reloads: VS Code destroys a hidden tab's page ---------- */
 
   function readSaved(s) {
-    const out = { look: '', themes: {}, kind: '', camera: null, savedCamera: null, isolated: null, isolatedKey: '', spread: false, motion: false, selected: '', scope: null, follow: false,
+    const out = { look: '', themes: {}, kind: '', camera: null, savedCamera: null, isolated: null, isolatedKey: '', spread: false, motion: false, selected: '', scope: null, follow: false, sideW: null, sideH: null,
       filters: { status: 'all', providers: [], collapseSubagents: false }, pinned: [] };
     if (!s || typeof s !== 'object' || s.v !== 1) return out;
     const camera = c => (c && Number.isFinite(c.yaw) && Number.isFinite(c.pitch) && Number.isFinite(c.distance) && Array.isArray(c.target) && c.target.length === 3 && c.target.every(Number.isFinite)
@@ -658,6 +688,7 @@
     out.selected = typeof s.selected === 'string' ? s.selected : '';
     out.scope = typeof s.scope === 'string' ? s.scope : null;
     out.follow = s.follow === true;
+    for (const key of ['sideW', 'sideH']) if (s[key] > 0 && s[key] <= 100) out[key] = Number(s[key]);
     if (window.MonitorPageChips) {
       out.filters = window.MonitorPageChips.normalizeFilters(s.filters);
       out.pinned = window.MonitorPageChips.normalizePinned(s.pinned);
@@ -680,7 +711,8 @@
       selected: early ? saved.selected : state.selected, scope: early ? saved.scope : state.scope,
       follow: early ? saved.follow : view.isolated == null && cameraKey() === framed.key,        // the camera still stands where the page framed it
       filters: normalizeFilters(state.filters),
-      pinned: normalizePinned(state.pinned)
+      pinned: normalizePinned(state.pinned),
+      sideW: state.sideW, sideH: state.sideH
     };
     const text = JSON.stringify(s);
     if (text === lastSaved) return;
@@ -705,6 +737,8 @@
   /* ---------- start ---------- */
 
   buildThinking();
+  if (state.sideW) work.style.setProperty('--side-w', state.sideW + '%');
+  if (state.sideH) work.style.setProperty('--side-h', state.sideH + '%');
   view.resize();
   applyLook();
   if (saved.spread) setSpread(true);
@@ -712,7 +746,8 @@
   if (saved.camera) view.camera = saved.camera;          // shown over the empty floors until the first snapshot decides
   countLegend(); renderInspector(); renderEmpty(); renderChips(); renderStatus(); renderFilters();
   keepClear();
-  new ResizeObserver(() => { view.resize(); keepClear(); }).observe(canvas.parentElement);
+  // A new size clears the canvas, so it is drawn before this frame shows: a drag of the divider never blanks the scene.
+  new ResizeObserver(() => { view.resize(); keepClear(); showSplit(); view.redraw.flush(); }).observe(canvas.parentElement);
   const clear = new ResizeObserver(keepClear);
   clear.observe(document.querySelector('.scopes'));
   clear.observe($('view-buttons'));        // its buttons can change width without a resize: a look's font that loads late
