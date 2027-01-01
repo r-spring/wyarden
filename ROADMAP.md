@@ -1,6 +1,15 @@
-# Wyarden 3D Monitor roadmap (post-`1.0.0`)
+# Wyarden 3D Monitor roadmap
 
-This roadmap plans the optimization, architecture, and feature work following the `v1.0.0` release. Items checked off under **Shipped in `1.0.0`** are already released; unchecked items below are planned for the `1.1.x` through `2.0` releases.
+## Phase 4 — `2.0.0`: Native Entomatica Add-on v2 (Complete)
+
+- [x] **Native Entomatica Add-on v2 manifest & root layout (`manifest.json`, `addon.js`):** Promoted active add-on to repo root (`id: "entomatica.wyarden"`, `mode: "hybrid"`, `entry.node: "addon.js"`, `ui/page.html`, `bar.pill` & `card.badge` slots) so `entomatica addons link` and `entomatica addons install` work directly on the repository.
+- [x] **Eliminated redundant standalone plumbing:** Removed standalone collector installers, hook bridges, raw provider hook parsers/configs, standalone HTTP hub, process scanners, raw transcript tailers, and standalone VS Code extension chrome — Entomatica's Rust motherboard owns all provider observation, inspection, and focus dispatch.
+- [x] **Reusable Bus v2 JS SDK (`lib/bus-client.js`):** Zero-dependency NDJSON IPC client (Unix sockets + Windows named pipes) reusable across Entomatica Add-ons (Wyarden, Ento-zen, BattleRoyale).
+- [x] **Entomatica → Wyarden live adapter (`lib/ento-adapter.js`):** Consumes `boards.list`, `board.tasks`, `board.processes`, all 5 `board.activity` variants (`agent`, `call`, `resource`, `clash`, `context`), and `telemetry.usage`; publishes `bar.pill` & per-card `card.badge` slots; routes inspection & focus RPCs; persists preferences in `$ENTOMATICA_ADDON_DATA_DIR/prefs.json`.
+- [x] **Fixed >12-session / `ARC_CAP` clash-alert blindspot (`lib/hub-alerts-state.js`):** Scans all board models plus explicit engine clashes.
+- [x] **Optional loopback browser monitor (`lib/web-server.js`):** Loopback `127.0.0.1:0` server with per-run 256-bit Bearer token, single-use SSE tickets, strict `Host`/`Origin`/`Sec-Fetch-Site` guards, and per-request CSP nonces announced via `control.announce_surface`.
+
+---
 
 ## Core invariants carried forward
 
