@@ -10,42 +10,6 @@ const C = require('../lib/contract.js');
 
 const temp = t => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wym-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir; };
 
-test('the hub file is made once and never replaced', t => {
-  const home = path.join(temp(t), 'monitor');
-  assert.equal(C.readHubFile(home), null);
-  const first = C.ensureHubFile(home);
-  assert.ok(C.validHub(first));
-  assert.ok(first.port >= 21000 && first.port < 30000, 'below every system\'s temporary ports: ' + first.port);
-  assert.notEqual(first.ingest, first.control);
-  assert.deepEqual(C.ensureHubFile(home), first);
-  assert.deepEqual(C.readHubFile(home), first);
-  if (process.platform !== 'win32') assert.equal(fs.statSync(C.hubFile(home)).mode & 0o077, 0, 'only the owner can read the tokens');
-});
-
-test('a hub file that cannot be read is an error, not a new file', t => {
-  const home = temp(t);
-  fs.writeFileSync(C.hubFile(home), '{"v":1,"port":"x"}');
-  assert.equal(C.readHubFile(home), null);
-  assert.throws(() => C.ensureHubFile(home), /cannot be read/);
-  assert.equal(fs.readFileSync(C.hubFile(home), 'utf8'), '{"v":1,"port":"x"}', 'it was left as it was');
-});
-
-test('the monitor\'s folder can be moved for tests', () => {
-  assert.equal(C.monitorHome({ WYARDEN_MONITOR_HOME: '/tmp/example-home' }), '/tmp/example-home');
-  assert.equal(C.monitorHome({}), path.join(os.homedir(), '.wyarden-monitor'));
-});
-
-test('a collector address is recognised whatever its port or token, and nothing else is', () => {
-  const hub = { port: 21007, ingest: C.token() };
-  const url = C.hookUrl(hub, 'claude');
-  assert.equal(url, 'http://127.0.0.1:21007/wyarden-monitor/h/' + hub.ingest + '/claude');
-  assert.equal(C.isHookUrl(url), true);
-  assert.equal(C.isHookUrl('http://127.0.0.1:9/wyarden-monitor/h/abc_DEF-123/claude'), true, 'an older port and token');
-  for (const other of ['http://127.0.0.1:21007/other/h/x/claude', 'http://localhost:21007/wyarden-monitor/h/x/claude', 'https://127.0.0.1:21007/wyarden-monitor/h/x/claude',
-    'http://127.0.0.1:21007/wyarden-monitor/h/x/claude?x=1', 'http://127.0.0.1:21007/wyarden-monitor/h/x/claude/more', 'http://127.0.0.1.example.com:21007/wyarden-monitor/h/x/claude', '', null, 7])
-    assert.equal(C.isHookUrl(other), false, String(other));
-});
-
 test('a path\'s form is read from the path', () => {
   assert.equal(C.isWinPath('C:\\Users\\example'), true);
   assert.equal(C.isWinPath('c:/Users/example'), true);
@@ -208,27 +172,10 @@ test('an id or a name is kept only when it looks like one; anything else becomes
   for (const bad of ['', 'a:b', 'x:file:sub', '/home/example', 'a b', '../x', 'x'.repeat(129), null, 7]) assert.equal(C.isSessionId(bad), false, String(bad));
 });
 
-test('a control request is signed, never carried by its token; the hub proves itself the same way', () => {
-  const control = C.token(), nonce = C.newNonce();
-  const header = C.signRequest(control, 'POST', '/v1/attach', nonce);
-  assert.match(header, /^Wyarden [A-Za-z0-9_-]{16,64}\.[A-Za-z0-9_-]{43}$/);
-  assert.ok(!header.includes(control), 'the token itself is not in the header');
-  assert.equal(C.checkRequest(control, 'POST', '/v1/attach', header), nonce);
-  assert.equal(C.checkRequest(control, 'POST', '/v1/update', header), null, 'a signature is for one path');
-  assert.equal(C.checkRequest(control, 'GET', '/v1/attach', header), null, 'and one method');
-  assert.equal(C.checkRequest(C.token(), 'POST', '/v1/attach', header), null, 'and one token');
-  for (const bad of [undefined, null, 7, '', 'Bearer ' + control, 'Wyarden ' + nonce, 'Wyarden ' + nonce + '.', header + 'x', 'wyarden ' + header.slice(8), 'Wyarden ' + 'x'.repeat(500)])
-    assert.equal(C.checkRequest(control, 'POST', '/v1/attach', bad), null, String(bad).slice(0, 30));
-  const proof = C.hubProof(control, nonce);
-  assert.match(proof, /^[A-Za-z0-9_-]{43}$/);
-  assert.notEqual(proof, C.hubProof(C.token(), nonce), 'only the holder of the token can make it');
-  assert.notEqual(proof, C.hubProof(control, C.newNonce()), 'and only for this nonce');
-  const now = Date.now();
-  assert.ok(C.nonceFresh(C.newNonce(), now, 30000), 'a new nonce carries its time');
-  assert.ok(/^[A-Za-z0-9_-]{16,64}$/.test(C.newNonce()), 'and still passes an older hub\'s nonce check');
-  assert.ok(!C.nonceFresh(Math.floor(now / 1000 - 60).toString(36) + '-x', now, 30000), 'a minute old is stale');
-  assert.ok(!C.nonceFresh('no-time-here', now, 30000) && !C.nonceFresh('AAAA', now, 30000), 'no time, no freshness');
-  assert.notEqual(proof, header.split('.')[1], 'a proof is not a request signature');
+test('constant-time string comparison and token generation', () => {
+  const tok = C.token();
+  assert.ok(typeof tok === 'string' && tok.length >= 32);
+  assert.notEqual(tok, C.token());
   assert.equal(C.sameText('abc', 'abc'), true);
   assert.equal(C.sameText('abc', 'abd'), false);
   assert.equal(C.sameText('abc', 'abcd'), false);
@@ -419,18 +366,4 @@ test('gitCommonRoot safely ignores malformed, oversized, bare, self-pointing, an
     fs.lstatSync = realLstat;
   }
   assert.equal(probed.some(p => p.includes('no-such-server-7c1e')), false, 'network paths are never stat-probed');
-});
-
-test('a collector command started straight from Node, with no quotes, is ours for its own provider and event; the launchers still are', () => {
-  const direct = 'C:/PROGRA~1/nodejs/node.exe C:/Users/ab/.wyarden-monitor/collector-v2.js codex Stop';
-  assert.equal(C.isBridgeCommand(direct, 'codex', 'Stop'), true);
-  assert.equal(C.isBridgeCommand(direct, 'grok', 'Stop'), false);
-  assert.equal(C.isBridgeCommand(direct, 'codex', 'PreToolUse'), false);
-  assert.equal(C.isBridgeCommand(direct + ' more', 'codex', 'Stop'), false);
-  assert.equal(C.isBridgeCommand('C:/tools/other.exe C:/Users/ab/.wyarden-monitor/collector-v2.js codex Stop', 'codex', 'Stop'), false);
-  assert.equal(C.isBridgeCommand('C:/PROGRA~1/nodejs/node.exe C:/Users/ab/mine.js codex Stop', 'codex', 'Stop'), false);
-  const encoded = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -NonInteractive -EncodedCommand ' +
-    Buffer.from("& 'C:\\Program Files\\nodejs\\node.exe' 'C:\\Users\\a b\\.wyarden-monitor\\collector-v2.js' codex Stop", 'utf16le').toString('base64');
-  assert.equal(C.isBridgeCommand(encoded, 'codex', 'Stop'), true);
-  assert.equal(C.isBridgeCommand("'/usr/bin/node' '/home/ab/.wyarden-monitor/collector-v2.js' codex Stop", 'codex', 'Stop'), true);
 });

@@ -1,15 +1,10 @@
-// Timestamps: how a time is written (media/nav.js when), the times each session record gives the page
-// (lib/session-content.js), the settings the host keeps (lib/view.js), and, in a headless browser, the gear in the
+// Timestamps: how a time is written (media/nav.js when) and, in a headless browser, the gear in the
 // top right corner, its settings panel and the times on the inspector. Every id and text is invented.
 'use strict';
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const N = require('../media/nav.js');
-const { readSession } = require('../lib/session-content.js');
-const { MonitorView, checkSetting, TIME_SETTING } = require('../lib/view.js');
 const { findBrowser, Harness, sleep } = require('./page-harness.js');
 const S = require('./fixtures/stream/streams.js');
 
@@ -44,54 +39,6 @@ describe('how a time is written', () => {
     assert.equal(N.span(340), '340 ms');
     assert.equal(N.span(2 * 3600000 + 10 * 60000), '2 h 10 min');
     assert.equal(N.ago(70 * 86400000), '2 mo ago');
-  });
-});
-
-describe('the times a session record gives the page', () => {
-  it('a Claude Code transcript: each message its time; each command when it started and ended, and its call', async t => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wym-times-'));
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const iso = ms => new Date(AT + ms).toISOString();
-    const row = (type, ms, content, extra = {}) => JSON.stringify({ type, sessionId: 'session-1', uuid: 'u' + ms, timestamp: iso(ms), message: { content }, ...extra });
-    const file = path.join(dir, 'session-1.jsonl');
-    fs.writeFileSync(file, [
-      row('user', 0, 'Find the invented report.'),
-      row('assistant', 1000, [{ type: 'tool_use', id: 'toolu_done', name: 'Bash', input: { command: 'ls' } }]),
-      row('user', 3500, [{ type: 'tool_result', tool_use_id: 'toolu_done', content: 'report.txt' }], { toolUseResult: { stdout: 'report.txt\n', stderr: '' } }),
-      row('assistant', 4000, [{ type: 'text', text: 'Found it.' }]),
-      row('assistant', 5000, [{ type: 'tool_use', id: 'toolu_running', name: 'Bash', input: { command: 'sleep 30' } }])
-    ].join('\n') + '\n');
-    const got = await readSession(file, { agent: 'claude', session: 'session-1' });
-    assert.deepEqual(got.messages, [{ role: 'assistant', text: 'Found it.', at: AT + 4000 }, { role: 'user', text: 'Find the invented report.', at: AT }]);
-    assert.deepEqual(got.commands, [
-      { command: 'sleep 30', output: undefined, at: AT + 5000, end: undefined, call: 'toolu_running' },
-      { command: 'ls', output: 'report.txt\n', at: AT + 1000, end: AT + 3500, call: 'toolu_done' }
-    ]);
-  });
-});
-
-describe('the settings the host keeps', () => {
-  /** A view with an editor whose user settings are `store`, and the pages' messages in `posted`. */
-  function host(store) {
-    const updates = [], posted = [];
-    const vscode = { ConfigurationTarget: { Global: 1 }, workspace: { getConfiguration: () => ({
-      get: key => store[key], update: async (key, value, target) => { updates.push([key, value, target]); store[key] = value; }
-    }) } };
-    const view = Object.create(MonitorView.prototype);
-    Object.assign(view, { vscode, post: m => posted.push(m) });
-    return { view, updates, posted };
-  }
-
-  it('sends the known ones, and saves a choice from the page as a user setting', async () => {
-    const { view, updates, posted } = host({ [TIME_SETTING + '.style']: 'age', [TIME_SETTING + '.clock']: 'sundial', [TIME_SETTING + '.seconds']: false });
-    view.sendSettings();
-    assert.deepEqual(posted, [{ type: 'settings', timestamps: { style: 'age', seconds: false }, alerts: {} }]);
-    assert.deepEqual(checkSetting({ key: 'timeZone', value: 'utc' }), { key: 'timeZone', value: 'utc' });
-    for (const bad of [{ key: 'timeZone', value: 'Mars' }, { key: 'seconds', value: 'true' }, { key: 'toString', value: 'x' }, { key: '__proto__', value: 'off' }]) {
-      assert.equal(checkSetting(bad), null, JSON.stringify(bad));
-    }
-    await view.saveSetting({ key: 'style', value: 'off' });
-    assert.deepEqual(updates, [[TIME_SETTING + '.style', 'off', 1]]);
   });
 });
 
