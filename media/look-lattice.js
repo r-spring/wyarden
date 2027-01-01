@@ -182,8 +182,8 @@
         'Page Down step through everything, Home and End jump to the ends, Escape clears the selection, Enter opens ' +
         'the selected session’s slice into a fan, Ctrl+Enter opens the selected file or address. ' +
         'Shift with Left or Right turns the disc a little. Plus and minus lean you in or out. ' +
-        'F frames the whole disc, R goes back to the starting view. The list ' +
-        'next to the scene holds the same items as text.'
+        'F frames the whole disc, R goes back to the starting view. The inspector ' +
+        'next to the scene holds the selected item’s details as text.'
     },
     camera: {
       start: { yaw: Math.PI / 6, pitch: .80 },     // 30°, so the first four slices stand round the front; steeper than the original's .53, so the agents near the hub part

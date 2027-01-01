@@ -209,8 +209,8 @@
         'classes and the MCP servers. Page Up and Page Down step through everything, Home and End jump to the ends, ' +
         'Escape clears the selection, Enter surveys the selected session alone, Ctrl+Enter opens the selected file or ' +
         'address. Selecting walks the view to its ridge. Shift with an arrow walks a step. Plus and minus zoom, ' +
-        'F frames everything, R goes back to the pass. The list beside ' +
-        'the scene holds the same items as text.'
+        'F frames everything, R goes back to the pass. The inspector beside ' +
+        'the scene holds the selected item’s details as text.'
     },
     camera: {
       start: { yaw: 1.40, pitch: 0.85 },       // behind and above the pass, looking east down the valley; north is to the left

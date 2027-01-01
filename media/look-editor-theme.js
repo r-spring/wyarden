@@ -194,8 +194,8 @@
         "from its agent to the MCP servers, tools and resources. Page Up and Page Down step through everything, Home and End " +
         "jump to the ends, Escape clears the selection, Enter shows the selected session's card alone. " +
         "Choosing something pans to it. Shift with Left or Right moves one column, and Shift with Up or Down pans. " +
-        "Plus and minus zoom, F frames the table, R resets the view. The list beside the scene holds the " +
-        "same items as text."
+        "Plus and minus zoom, F frames the table, R resets the view. The inspector beside the scene holds the " +
+        "selected item's details as text."
     },
     camera: {
       start: { yaw: 0, pitch: 0.95 },   // square to the table, from its near edge

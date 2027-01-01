@@ -124,7 +124,7 @@ The `tool` mesh is drawn only for a tool whose kind of call is not one of the en
 | `labelFont` | the small spaced headings' font family; absent, they have `headFont`'s | | |
 
 - **Fonts are the system's.** Name a family list that ends in a generic one. No font file can load: the page's policy allows no network and no font source.
-- **Two fonts in the panels.** `headFont` sets the headings ("List", "Inspector", "Legend", the selected node's name). `labelFont` sets the small spaced headings under them ("CLASSES", "STATES", "CALLS"), so a look may have serif headings over small monospace labels. `labelSpacing` and `labelCase` belong to the same small headings.
+- **Two fonts in the panels.** `headFont` sets the headings ("Inspector", "Legend", the selected node's name). `labelFont` sets the small spaced headings under them ("CLASSES", "STATES", "CALLS"), so a look may have serif headings over small monospace labels. `labelSpacing` and `labelCase` belong to the same small headings.
 - **The panel colours are for a look whose panels and stage differ** (dark panels beside a light stage). Without them a panel uses `ink`, `caption`, `muted`, `line` and `accent`. With them, the legend's and the inspector's swatches stand on the stage's colour, so your class and state colours need only work on `bg`.
 
 **The scene keeps its size.** Use the fonts your original used; the rule below is all a font has to keep.
@@ -302,7 +302,7 @@ Left-drag rotates, the mouse wheel zooms toward the pointer, and right-drag or S
 | `'lean'` | zooms, and carries the target toward the viewer as it comes nearer: by `layout.lean` when the distance reaches `zoom[0]`, and not at all at the fitted distance. |
 | `'widen'` | adjusts the field of view through the camera's `lens` at a fixed distance. Fitting, the mouse wheel and pinch zoom use the lens too. |
 
-**Select words.** They act only on a selection the owner makes: in the scene, by keys, or in the list. A selection that comes from data never moves the view. Each move is one frame.
+**Select words.** They act only on a selection the owner makes: in the scene or by keys. A selection that comes from data never moves the view. Each move is one frame.
 
 | Word | When the owner selects a node |
 |---|---|
