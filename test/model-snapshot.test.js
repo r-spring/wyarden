@@ -71,7 +71,7 @@ test('a snapshot whose parts are of the wrong kind is refused when it is loaded,
     assert.throws(() => M.load(JSON.stringify(data)), /wrong shape|without/, what);
   }
   const many = JSON.parse(text), one = firstOf(many.state, 'tool');
-  for (let i = 0; i < 10001; i++) many.state.nodes.$map.push(['t:x:' + i, Object.assign({}, one, { id: 't:x:' + i })]);
+  for (let i = 0; i < M.NODE_LIMIT + 1; i++) many.state.nodes.$map.push(['t:x:' + i, Object.assign({}, one, { id: 't:x:' + i })]);
   assert.throws(() => M.load(JSON.stringify(many)), /more nodes/);
 });
 

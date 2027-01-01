@@ -170,4 +170,50 @@ describe('lib/hub-core.js (Entomatica per-board state store)', () => {
     core.sweep(now() + 31 * 60 * 1000);
     assert.equal(core.status().sessions.shown, 0);
   });
+
+  /** Two boards and one viewer of everything; `say` sends one event, 100 ms after the last. */
+  function told() {
+    const h = makeCore();
+    const boards = ['b-alpha', 'b-beta'].map(id => ({ board_id: id, name: id, active: true, trusted: true }));
+    h.core.setBoards(boards);
+    h.core.attachViewer('v', ALL);
+    const say = (board, session, ev, extra = {}) => { h.advance(100); return h.core.ingestEvent(board, { v: 1, t: h.now(), agent: 'claude', session, ws: board, ev, grade: 'exact', src: 'entomatica:task', ...extra }); };
+    const workspaces = () => { h.core.flushWorkspaces(); return h.sent.filter(x => x.msg.type === 'workspaces').pop().msg; };
+    return { ...h, boards, say, workspaces };
+  }
+
+  it('counts idle parent agents for each board, without subagents, open turns and waits', () => {
+    const { say, workspaces } = told();
+    say('b-alpha', 's1', 'session.start'); say('b-alpha', 's1', 'subagent.start', { sub: 'a1' });
+    say('b-beta', 's2', 'session.start');
+    say('b-alpha', 's3', 'session.start'); say('b-alpha', 's3', 'wait.start', { why: 'permission' });
+    assert.deepEqual(workspaces().idleByScope, { all: 2, elsewhere: 0, 'b-alpha': 1, 'b-beta': 1 });
+    say('b-alpha', 's1', 'turn.start', { turn: 'p1' });
+    assert.equal(workspaces().idleByScope.all, 1);
+  });
+
+  it('does not drop the wait.end of a second wait in the same second', () => {
+    const { core, say } = told();
+    say('b-alpha', 's1', 'turn.start', { turn: 't1' });
+    for (let i = 0; i < 2; i++) { say('b-alpha', 's1', 'wait.start', { why: 'permission' }); say('b-alpha', 's1', 'wait.end'); }
+    const node = core.models.get(ALL).nodes.get('a:claude:s1');
+    assert.equal(node.status, 'working');
+    assert.equal(node.wait, null);
+  });
+
+  it('tells of a clash as soon as two sessions wrote one file, and keeps an open wait when a board comes back', () => {
+    const { core, say, workspaces, boards } = told();
+    for (const s of ['s1', 's2']) {
+      say('b-alpha', s, 'session.start');
+      say('b-alpha', s, 'tool.start', { call: 'c-' + s, tool: 'Edit' });
+    }
+    assert.equal(workspaces().clashes.length, 0);
+    for (const s of ['s1', 's2']) say('b-alpha', s, 'resource.touch', { call: 'c-' + s, kind: 'file', op: 'write', path: 'a.js' });
+    assert.deepEqual(workspaces().clashes.map(c => c.path), ['a.js']);
+
+    say('b-beta', 'late', 'turn.start', { turn: 't1' }); say('b-beta', 'late', 'wait.start', { why: 'permission' });
+    core.setBoards([boards[0]]);
+    core.setBoards(boards);
+    assert.equal(core.models.get('b-beta').nodes.get('a:claude:late').status, 'needs');
+  });
 });

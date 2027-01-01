@@ -15,6 +15,23 @@
 - **Optional loopback browser view (`lib/web-server.js`):** Serves `ui/page.html` on `127.0.0.1:0` with a 256-bit bearer token, single-use SSE tickets, strict `Host`/`Origin`/`Sec-Fetch-Site` guards, and per-request CSP nonces.
 - **Promoted repository layout to root:** Moved the active add-on out of `ui-concepts/monitor-3d-live/` to repo root (`manifest.json`, `addon.js`, `lib/`, `ui/page.html`, `media/`, `test/`, `tools/`) so `entomatica addons link` works directly on the repository.
 
+## 1.3.0
+
+- **Read model names from across the room.** Model names stay large when you zoom out, with the effort level underneath. Short task titles help distinguish sessions running the same model. In NEXUS and Board, each provider has a distinct solid shape.
+- **Follow one session in a busy scene.** Hover over or select an agent to highlight its calls while unrelated lines fade. An open ring marks work in progress and a filled dot marks completed work. Search by model and effort together with **Ctrl+F** or **/**.
+- **Return to an open workspace.** Double-click its name or press **Alt+Enter** to bring its editor window forward. A single click still filters the scene. Green hourglasses and workspace counts show which parent agents are idle.
+- **Live updates and reliability.** Wyarden batches scene updates, reuses transcript and diff elements, and tracks Gemini subagents through completion. The extension verifies the local hub before sending workspace data. Both stores receive the same build verified by the release workflow.
+
+## 1.2.1
+
+- **No more false "Needs you" for Codex auto-review and stuck waits.** Codex fires its `PermissionRequest` hook before its automatic Guardian reviewer (`approvals_reviewer: "auto_review"` / `"guardian_subagent"`) evaluates the call; Wyarden now reads the session rollout's active `approvals_reviewer` (and skips `dontAsk` / `bypassPermissions` modes) so auto-reviewed approvals never move a working Codex session into **Needs you**. For human-reviewed approvals, Codex waits now tie to the open `PreToolUse` call ID so `PostToolUse` clears them even when `tool_input` differs, `review_only` `PreToolUse` hooks no longer open orphan calls, and follow-up turns without `UserPromptSubmit` close cleanly on `Stop`.
+- **Cleaner wait clearing across providers and hub handoffs.** Claude `Stop` and `StopFailure` now close any lingering permission or question wait, `turn.end` clears stale `agent.wait` metadata in the model, discovery-to-hook handoffs clear stale discovery waits once live hooks report activity, same-second `wait.end` events after a fresh `wait.start` are no longer dropped as duplicates, and idle Codex app-server threads ignore stale `activeFlags`.
+
+## 1.2.0
+
+- **Sharper zoomed-out 3D models and high-DPI rendering.** Mesh edges, floors, grids, calls, plinths, and scenery now scale cleanly with camera zoom and display pixel ratio (down to ~1 physical pixel on 2x and 3x screens) instead of staying fixed at full thickness. Neon edge glow fades out when zoomed out so closely packed models no longer bleed into one another, state-badge discs and resource activity marks scale proportionally, and the canvas now tracks native `devicePixelRatio` up to 3x across monitor and zoom changes.
+- **3D resource differentiation, folder drawers, and on-asset inspection.** Files now render with distinct 3D silhouettes by type (code, test, config, document, style, media, folder), activity colours (edited, read, searched), folder identity accents and connecting rails, and recency-ordered slots. Large file lists compact into an Active Front Row plus collapsible 3D folder drawers that fan out into shelves on click while staying searchable with `Ctrl+F`. Double-clicking a resource, tool, or MCP server smoothly zooms in and opens an anchored on-asset inspection surface (`Esc` zooms back out).
+
 ## 1.1.5
 
 - **Antigravity subagents show under the agent that started them.** Antigravity keeps the parent's id out of what its hooks send, so each subagent an Antigravity conversation started showed as an agent of its own: one conversation with five subagents read as six agents. The hub now reads the subagent's own record, whose first step names the conversation that sent it, and shows it as a subagent of that agent. Its start waits up to 10 seconds for that record, which Antigravity writes a moment after the start. Each subagent's calls stay its own, though subagents number their steps alike. On Linux and macOS a running subagent can still show beside its caller, when its conversation file is held open.

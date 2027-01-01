@@ -79,7 +79,7 @@ describe('the live page in a headless browser', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'ui', 'page.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
     assert.doesNotMatch(source, /<style|\sstyle\s*=|\son[a-z]+\s*=/i);
     const tags = source.match(/<script\b[^>]*>/g) || [];
-    assert.equal(tags.length, 38);          // 19 of the page, entomatica-host and its engine, looks.js, themes.js, and one for each of the 17 looks
+    assert.equal(tags.length, 29);          // 10 of the page, entomatica-host and the engine, looks.js, themes.js, and one for each of the 17 looks
     for (const tag of tags) assert.match(tag, /^<script src="\.\.\/media\/[a-z-]+\.js">$/);
     for (const tag of source.match(/<link\b[^>]*>/g) || []) assert.match(tag, /href="\.\.\/media\/[a-z-]+\.css"/);
     assert.match(source, /<meta http-equiv="Content-Security-Policy" content="default-src 'none';/);
@@ -111,12 +111,24 @@ describe('the live page in a headless browser', () => {
     await h.click(after.x, after.y);
     const afterRequest = (await h.posted()).findLast(m => m.type === 'file-history');
     assert.equal(afterRequest.target, after.id);
-    await h.deliver({ v: 1, type: 'file-history', request: afterRequest.request,
-      edits: [{ label: 'Edited', at: Date.parse('2026-12-01T04:05:06Z'), diff: '-old code\n+new code' }] });
+    const edit = { label: 'Edited', at: Date.parse('2026-12-01T04:05:06Z'), diff: '-old code\n+new code' };
+    await h.deliver({ v: 1, type: 'file-history', request: afterRequest.request, edits: [edit] });
     assert.match(await h.eval(text('#inspector')), /after\.js.*-old code\s*\+new code/);
     assert.doesNotMatch(await h.eval(text('#inspector')), /Access feed|before\.js|fixture-edit|In progress/);
     assert.equal(await h.eval("document.querySelectorAll('#inspector select').length"), 0);
     assert.equal((await h.posted()).some(m => m.type === 'call-details' && m.target), false);
+    await h.eval('window.firstEdit = document.querySelector("#inspector .file-history article"); true');
+    await h.deliver(S.eventRecords(scope, [event({ ev: 'resource.touch', kind: 'file', op: 'write', path: 'src/after.js', call })]));
+    await sleep(250);
+    const next = (await h.posted()).findLast(m => m.type === 'file-history');
+    assert.notEqual(next.request, afterRequest.request);
+    const added = '+one new line\n'.repeat(500);
+    await h.deliver({ v: 1, type: 'file-history', request: next.request, edits: [{ label: 'Added', diff: added }, edit] });
+    const history = await h.eval(`(() => {
+      const [fresh, older] = document.querySelectorAll('#inspector .file-history article');
+      return { kept: older === window.firstEdit, spans: fresh.querySelectorAll('.added').length, text: fresh.querySelector('.activity-diff').textContent };
+    })()`);
+    assert.deepEqual(history, { kept: true, spans: 1, text: added });
   });
 
   it('a file outside the workspace is one node for each whole path, with its edit history; one kept by name alone says so', T, async () => {
@@ -139,6 +151,61 @@ describe('the live page in a headless browser', () => {
     await h.click(bare.x, bare.y);
     assert.equal((await h.posted()).findLast(m => m.type === 'file-history').target, null);
     assert.match(await h.eval(text('#inspector')), /Only its name was recorded/);
+  });
+
+  it('coalesces live bursts and keeps unchanged inspector DOM across updates', T, async () => {
+    const model = M.create(), base = { v: 1, agent: 'claude', session: 'busy', ws: 'w1', grade: 'exact', src: 'hook:PreToolUse' };
+    model.apply({ ...base, t: 1000, ev: 'session.start', session: 'reading' });
+    model.apply({ ...base, t: 1001, ev: 'session.start' });
+    model.apply({ ...base, t: 1002, ev: 'tool.start', call: 'edit', tool: 'Edit', class: 'edit' });
+    const touch = { ...base, ev: 'resource.touch', call: 'edit', kind: 'file', op: 'write' };
+    for (let i = 0; i < 32; i++) model.apply({ ...touch, t: 1010 + i, path: 'src/' + i + '.js' });
+    await h.open();
+    await h.deliver(S.snapshotRecords('all', model));
+    const result = await h.eval(`(async () => {
+      const { feed, view, rawModel, select } = Monitor3D, id = 'a:claude:reading';
+      const settle = () => new Promise(resolve => {
+        const next = () => view.redraw.reasons.size ? requestAnimationFrame(next) : resolve();
+        requestAnimationFrame(next);
+      });
+      view.setMotion(false);
+      select(id, 'scene');
+      const messages = Array.from({ length: 25 }, (_, i) => ({ role: 'assistant', text: 'Reply ' + i, at: 1000 + i }));
+      const content = { v: 1, type: 'session-content', id, messages, commands: [], tools: [], whole: true };
+      feed.handle(content);
+      await settle();
+      const inspector = document.getElementById('inspector'), head = inspector.firstChild, card = inspector.querySelector('article');
+      let projections = 0, created = 0, shown = view.model;
+      const create = document.createElement;
+      document.createElement = function(...args) { created++; return create.apply(this, args); };
+      Object.defineProperty(view, 'model', { configurable: true, get: () => shown, set: m => { shown = m; projections++; } });
+      const before = rawModel.counts.events, frames = view.redraw.frames, start = performance.now();
+      for (let i = 0; i < 120; i++) feed.handle({ v: 1, type: 'records', scope: 'all',
+        records: [{ ...${JSON.stringify(touch)}, t: 2000 + i, path: 'src/' + (i % 32) + '.js' }] });
+      const ingestMs = performance.now() - start;
+      await settle();
+      const burst = { events: rawModel.counts.events - before, projections, frames: view.redraw.frames - frames,
+        headKept: inspector.firstChild === head, created, ingestMs, grouped: shown !== rawModel };
+      delete view.model; view.model = shown;
+      created = 0;
+      for (let i = 0; i < 10; i++) feed.handle(structuredClone(content));
+      await settle();
+      const repeated = { created, cardKept: card !== null && card.isConnected };
+      const extra = { role: 'user', text: 'New prompt' };
+      feed.handle({ ...content, messages: [extra, ...messages] });
+      await settle();
+      delete document.createElement;
+      return { burst, repeated, updated: inspector.textContent.includes(extra.text), previousKept: !!card?.isConnected, errors: feed.errors };
+    })()`);
+    measured.liveBurst = result;
+    assert.equal(result.errors, 0);
+    assert.equal(result.burst.events, 120);
+    assert.equal(result.burst.grouped, true);
+    assert.equal(result.burst.projections, 1);
+    assert.equal(result.burst.frames, 1);
+    assert.equal(result.burst.headKept, true);
+    assert.deepEqual(result.repeated, { created: 0, cardKept: true });
+    assert.equal(result.updated && result.previousKept, true);
   });
 
   it('the earlier part of a session is read when asked for: its conversation, and the tool call before the oldest one shown', T, async () => {
@@ -265,18 +332,29 @@ describe('the live page in a headless browser', () => {
 
     const file = await h.eval(findNode("n => n.cls === 'resource' && n.file"));
     assert.ok(file, 'a file resource to double-click');
+    const distBefore = await h.eval('Monitor3D.view.camera.distance');
     await h.clearPosted();
     await h.dblclick(file.x, file.y);
-    await sleep(400);
+    await sleep(450);
     let posted = await h.posted();
     const acts = posted.filter(m => m.type === 'act');
     assert.deepEqual(acts, []);
     assert.equal(await h.eval('Monitor3D.state.expanded'), file.id);
+    assert.equal(await h.eval('Monitor3D.view.inspected'), file.id);
+    assert.ok(await h.eval(`Monitor3D.view.camera.distance < ${distBefore}`), 'double-click zooms in on the file');
+    assert.equal(await h.eval("!!document.getElementById('asset-surface') && !document.getElementById('asset-surface').hidden"), true, 'on-asset surface opens on double-click');
     assert.equal(await h.eval(text('#inspector .insp-class')), 'File');
     assert.doesNotMatch(await h.eval(text('#inspector')), /First observed|Last observed|UTC/);
     assert.equal(posted.filter(m => m.type === 'select').length, 0, 'no dead select posted');
     assert.deepEqual(posted.filter(m => m.type === 'file-history').map(m => m.target), [file.id]);
     assert.equal(posted.filter(m => !['act', 'call-details', 'file-history'].includes(m.type)).length, 0);
+    // Escape zooms back out and closes the on-asset surface.
+    await h.eval("document.getElementById('scene').focus()");
+    await h.key('Escape', 'Escape', 27);
+    await sleep(400);
+    assert.equal(await h.eval('Monitor3D.view.inspected'), '');
+    assert.equal(await h.eval("document.getElementById('asset-surface').hidden"), true);
+    assert.ok(Math.abs((await h.eval('Monitor3D.view.camera.distance')) - distBefore) < 5, 'Escape restores camera distance');
 
     const agent = await h.eval(findNode("n => n.cls === 'agent'"));
     assert.ok(agent, 'an agent to double-click');
@@ -313,6 +391,13 @@ describe('the live page in a headless browser', () => {
     assert.equal(await h.eval('Monitor3D.view.isolated'), await h.eval(`Monitor3D.model.nodes.get(${JSON.stringify(agent.id)}).col`), 'Enter alone isolates the column');
     assert.deepEqual(await h.posted(), focus, 'and posts nothing');
     assert.deepEqual(h.errors, []);
+  });
+
+  it('chips show idle parent counts', T, async () => {
+    await h.open();
+    await h.deliver({ ...S.workspaces({ scope: K.shop }), idleByScope: { all: 1, [K.notes]: 1 } });
+    assert.equal(await h.eval(`document.querySelector('[data-scope="${K.notes}"] .chip-idle').textContent`), '1 idle');
+    assert.equal(await h.eval(`document.querySelector('[data-scope="${K.shop}"] .chip-idle').hidden`), true);
   });
 
   it('6. chips: "All boards", this board first, a click posts only "scope", aria-pressed follows host, focus survives an update', T, async () => {
@@ -478,9 +563,16 @@ describe('the live page in a headless browser', () => {
     await h.open();
     await h.deliver(S.scene({ agents: 12, ms: 360000 }).message);
     await sleep(600);
+    // With Combo 1 folder drawers active by default, the 497-node multi-file scene compacts significantly (>100 fewer nodes).
+    const groupedNodes = await h.eval('Monitor3D.view.stats.nodes');
+    assert.ok(groupedNodes < 400, 'Combo 1 compacts the 12-agent multi-file scene: ' + groupedNodes);
+    // Disable drawer grouping to keep exercising the full ~500-node raw engine frame budget.
+    await h.eval('Monitor3D.setDrawerGrouping(false)');
+    await sleep(250);
     // Five frames first, not counted: the script engine compiles the drawing code on its first runs, and a cold frame is not a frame at rest.
     const ms = await h.eval(`(() => { const v = Monitor3D.view, out = []; for (let i = 0; i < 5; i++) v.draw(new Set(['input'])); for (let i = 0; i < 41; i++) { v.draw(new Set(['input'])); out.push(v.stats.ms); } return out; })()`);
     const nodes = await h.eval('Monitor3D.view.stats.nodes');
+    assert.ok(nodes - groupedNodes >= 100, 'Combo 1 removed at least 100 raw file nodes: ' + nodes + ' -> ' + groupedNodes);
     measured.frame200 = { nodes, frames: ms.length, medianMs: +median(ms).toFixed(2), worstMs: +Math.max(...ms).toFixed(2) };
     assert.ok(nodes >= 450 && nodes <= 500, 'about 500 nodes: ' + nodes);
     // The plan's budget is 8 ms at 200 nodes and 16 ms at 500. The 12-agent stress fixture above exercises more nodes.
@@ -849,6 +941,83 @@ describe('the live page in a headless browser', () => {
     assert.deepEqual(h.errors, []);
   });
 
+  it('model overview keeps a dense scene selectable by pointer and keyboard', T, async () => {
+    await h.open({ width: 1800, height: 960 });
+    await h.deliver(S.snapshotRecords('all', M.create()));
+    await sleep(150);
+    assert.equal(await h.eval(text('#empty')), 'No live agent session.');
+    assert.deepEqual(await h.eval('Monitor3D.view.labels'), []);
+
+    const m = M.create(), titles = ['Build the waterfront', 'Plot the bike route', 'Check trail access', 'Export the map'];
+    const start = Date.now() - 120000;
+    let seq = 0;
+    for (const [i, title] of titles.entries()) {
+      const agent = i ? 'codex' : 'claude', session = 'map-' + i;
+      const add = e => m.apply({ v: 1, agent, session, ws: 'map', grade: 'exact', src: 'hook:test', t: start + ++seq * 500, ...e });
+      add({ ev: 'session.start', title, space: 'Atlas', model: i ? 'gpt-6.3-astra' : 'claude-fable-5-2', effort: i % 2 ? 'persistent' : 'xhigh' });
+      add({ ev: 'turn.start', turn: 'map' });
+      add({ ev: 'tool.start', call: 'read', tool: 'Read', class: 'read' });
+      for (let j = 0; j < 6; j++) add({ ev: 'resource.touch', call: 'read', kind: 'file', path: 'tiles/part-' + j + '.js', op: 'read' });
+      if (i) continue;
+      for (let j = 0; j < 54; j++) {
+        const sub = 'worker-' + j;
+        add({ ev: 'subagent.start', sub, type: 'Explore' });
+        if (j % 5) add({ ev: 'subagent.stop', sub });
+        else add({ ev: 'tool.start', call: sub, by: sub, tool: 'Search', class: 'search' });
+      }
+      add({ ev: 'mcp.start', call: 'notes', server: 'atlas', tool: 'lookup' });
+    }
+    await h.deliver(S.snapshotRecords('all', m, seq));
+    await sleep(250);
+    // View the session columns end-on, with subagents spanning the viewport.
+    await h.eval(`(() => {
+      const v = Monitor3D.view, ctx = v.ctx, stroke = ctx.stroke;
+      window.callAlphas = [];
+      ctx.stroke = function () {
+        if (this.strokeStyle === v.look.palette.cls.tool) callAlphas.push(this.globalAlpha);
+        return stroke.call(this);
+      };
+      v.setMotion(false); v.camera.yaw = 1.53; v.camera.pitch = .68; v.frame();
+    })()`);
+    await sleep(150);
+    const named = `Monitor3D.view.labels.filter(l => ['agent', 'subagent'].includes(Monitor3D.model.nodes.get(l.id).cls))`;
+    assert.deepEqual(await h.eval(named), [], 'no agent is named until it is pointed at');
+    const base = await h.eval('Math.max(...callAlphas)');
+    for (const [i, title] of titles.entries()) {
+      const agent = await h.eval(findNode(`n => n.cls === 'agent' && n.title === ${JSON.stringify(title)}`));
+      assert.ok(agent, 'reachable by pointer: ' + title);
+      await h.mouse('mouseMoved', agent.x, agent.y);
+      await sleep(150);
+      assert.deepEqual((await h.eval(named)).map(l => l.lines.slice(0, 3)), [i ? ['GPT 6.3 Astra', i % 2 ? 'PERSISTENT' : 'XHIGH', title] : ['Fable 5.2', 'XHIGH', title]]);
+      assert.equal(await h.eval(overlapping), 0);
+    }
+    const target = await h.eval(findNode("n => n.cls === 'agent' && n.kind === 'claude'"));
+    assert.ok(target);
+    await h.click(target.x, target.y);
+    const away = await h.eval(EMPTY_POINT);
+    await h.mouse('mouseMoved', away.x, away.y);
+    await sleep(200);
+    if (process.env.WYARDEN_PAGE_SHOTS) await h.screenshot(path.join(process.env.WYARDEN_PAGE_SHOTS, 'model-overview.png'));
+    assert.equal(await h.eval(visible('#empty')), false);
+    assert.equal(await h.eval('Monitor3D.state.selected'), target.id);
+    assert.equal(await h.eval('Monitor3D.view.stats.links'), m.links.size);
+    assert.ok(await h.eval('Math.max(...callAlphas)') > base, 'focused calls brighten');
+    assert.equal(await h.eval(overlapping), 0);
+    await h.key('f', 'KeyF', 70, 2);
+    await h.cdp.send('Input.insertText', { text: 'astra xhigh' });
+    await h.key('Enter', 'Enter', 13);
+    assert.equal(await h.eval('Monitor3D.state.selected'), 'a:codex:map-2');
+    assert.match(await h.eval(text('#live')), /GPT 6\.3 Astra · xhigh/);
+    await h.key('Enter', 'Enter', 13);
+    assert.equal(await h.eval('Monitor3D.view.isolated'), 2);
+    await h.key('Escape', 'Escape', 27);
+    assert.equal(await h.eval('Monitor3D.view.isolated'), null);
+    await h.key('Escape', 'Escape', 27);
+    assert.equal(await h.eval('Monitor3D.state.selected'), '');
+    assert.deepEqual(h.errors, []);
+    measured.modelOverview = { nodes: m.nodes.size, callsAndTouches: m.links.size, sessions: m.sessions.size };
+  });
+
   it('19. a caption has no plate behind it: the only filled rectangle bigger than a write mark is the whole scene\'s background', T, async () => {
     await h.open();
     await h.deliver(S.scene({ agents: 4 }).message);
@@ -881,7 +1050,7 @@ describe('the live page in a headless browser', () => {
     const named = `Monitor3D.view.labels.filter(l => ['agent', 'subagent'].includes(Monitor3D.model.nodes.get(l.id).cls)).map(l => l.id)`;
     assert.deepEqual(await h.eval(named), [], 'at rest no agent is named');
 
-    const agent = await h.eval(findNode("n => n.cls === 'agent' && !!n.title"));
+    const agent = await h.eval(findNode("n => n.cls === 'agent' && n.kind === 'codex' && !!n.title"));
     assert.ok(agent, 'an agent with a title to point at');
     const title = await h.eval(`Monitor3D.model.nodes.get(${JSON.stringify(agent.id)}).title`);
     let a = await h.counters();
@@ -895,8 +1064,7 @@ describe('the live page in a headless browser', () => {
     const box = await h.eval(`Monitor3D.view.labels.find(l => l.id === ${JSON.stringify(agent.id)})`);
     assert.equal(box.title, title);
     const t = shown[shown.length - 1];
-    // Positions are sums of fractions of a pixel, so "the same x, 12 px lower" is compared within a hundredth of a pixel.
-    assert.ok(drawn.some(n => n.text === box.lines[0] && Math.abs(n.x - t.x) < .01 && Math.abs(n.y - (t.y - 12)) < .01), 'directly under the agent\'s name, ' + box.lines[0]);
+    assert.ok(drawn.some(n => n.text === box.lines[0] && Math.abs(n.x - t.x) < .01 && n.y < t.y), 'task sits under the model and effort');
     assert.ok(b[0] - a[0] >= 1 && b[0] - a[0] <= 2, 'frames for pointing at it: ' + (b[0] - a[0]));
     assert.equal(await h.eval(overlapping), 0, 'the title clears the other captions');
 
@@ -926,12 +1094,12 @@ describe('the live page in a headless browser', () => {
     await h.eval(RECORD);
     await h.eval(CLEAR + '; Monitor3D.view.redraw.request("input")');
     await sleep(250);
-    for (const [kind, name] of [['claude', 'OPUS 5.5 · XHIGH'], ['codex', 'GPT 6.2 ASTRA · MAX']]) {
+    for (const [kind, name] of [['claude', ['Opus 5.5', 'XHIGH']], ['codex', ['GPT 6.2 Astra', 'MAX']]]) {
       const agent = await h.eval(findNode(`n => n.cls === 'agent' && n.kind === '${kind}'`));
       assert.ok(agent, 'an agent to point at: ' + kind);
       await h.mouse('mouseMoved', agent.x, agent.y);
       await sleep(250);
-      assert.equal(await h.eval(`(Monitor3D.view.labels.find(l => l.id === ${JSON.stringify(agent.id)}) || { lines: [] }).lines[0]`), name, kind);
+      assert.deepEqual(await h.eval(`(Monitor3D.view.labels.find(l => l.id === ${JSON.stringify(agent.id)}) || { lines: [] }).lines.slice(0, 2)`), name, kind);
     }
     await h.mouse('mouseMoved', 1, 1);
     const texts = (await h.eval('window.__drawn.texts')).map(t => t.text);      // everything drawn so far, both captions included
@@ -1221,6 +1389,169 @@ describe('the live page in a headless browser', () => {
     await h.eval(`WyReplay.seek(${n})`);
     await sleep(200);
     assert.equal((await at()).sessions, 1, 'and forward again');
+    assert.deepEqual(h.errors, []);
+  });
+
+  it('30. on-demand double-click inspection zooms in and displays exact diffs, shell commands and MCP payloads directly on the 3D asset, then clears on close', T, async () => {
+    await h.open({ width: 1280, height: 720 });
+    const M = require('../media/model.js'), m = M.create();
+    const b = { v: 1, agent: 'claude', session: 'insp-0001', ws: 'w1', grade: 'exact', src: 'hook:PreToolUse' };
+    m.apply({ ...b, t: 1000, ev: 'session.start', root: { name: 'demo' }, model: 'claude-opus-5-5' });
+    m.apply({ ...b, t: 1001, ev: 'turn.start', turn: 't1' });
+    m.apply({ ...b, t: 1002, ev: 'tool.start', call: 'c-edit', tool: 'Edit', class: 'edit' });
+    m.apply({ ...b, t: 1003, ev: 'resource.touch', call: 'c-edit', kind: 'file', op: 'write', path: 'src/cart/total.js' });
+    m.apply({ ...b, t: 1004, ev: 'tool.end', call: 'c-edit', tool: 'Edit', ok: true, ms: 42 });
+    m.apply({ ...b, t: 1005, ev: 'tool.start', call: 'c-bash', tool: 'Bash', class: 'execute' });
+    m.apply({ ...b, t: 1006, ev: 'tool.end', call: 'c-bash', tool: 'Bash', ok: true, ms: 310 });
+    m.apply({ ...b, t: 1007, ev: 'mcp.start', call: 'c-mcp', server: 'browser', tool: 'screenshot' });
+    m.apply({ ...b, t: 1008, ev: 'mcp.end', call: 'c-mcp', server: 'browser', tool: 'screenshot', ok: true, ms: 190 });
+    await h.deliver({ v: 1, type: 'records', scope: K.shop, records: [{ ctl: 'snapshot', epoch: 'e1', seq: 9, scope: K.shop, state: m.serialize() }] });
+    await sleep(500);
+
+    // Single-click does NOT open the on-asset 3D surface.
+    const file = await h.eval(findNode("n => n.cls === 'resource' && n.file"));
+    assert.ok(file, 'file node visible');
+    await h.click(file.x, file.y);
+    await sleep(250);
+    assert.equal(await h.eval("!document.getElementById('asset-surface') || document.getElementById('asset-surface').hidden"), true, 'single-click leaves on-asset surface closed');
+
+    // Double-clicking the file zooms in, shows loading during zoom, and renders exact diff on the asset when delivered.
+    const dist0 = await h.eval('Monitor3D.view.camera.distance');
+    await h.clearPosted();
+    await h.dblclick(file.x, file.y);
+    await sleep(450);
+    assert.ok(await h.eval(`Monitor3D.view.camera.distance < ${dist0 * .6}`), 'zoomed right in on file');
+    const histReq = (await h.posted()).find(msg => msg.type === 'file-history' && msg.target === file.id);
+    const reqId = histReq ? histReq.request : await h.eval('(() => { const p = window.__posted.filter(m => m.type === "file-history" && m.target); return p[p.length - 1]?.request || 1; })()');
+    await h.deliver({ v: 1, type: 'file-history', request: reqId, edits: [{ label: 'Edit src/cart/total.js', at: 1004, diff: '@@ -1,2 +1,2 @@\n-const tax = 0.05;\n+const tax = 0.07;\n' }] });
+    await sleep(150);
+    const fileCard = await h.eval(`(() => {
+      const s = document.getElementById('asset-surface');
+      return { hidden: s.hidden, id: s.dataset.assetId, text: s.textContent, added: s.querySelector('.added')?.textContent, removed: s.querySelector('.removed')?.textContent, hunk: s.querySelector('.hunk')?.textContent };
+    })()`);
+    assert.equal(fileCard.hidden, false);
+    assert.equal(fileCard.id, file.id);
+    assert.match(fileCard.text, /src\/cart/);
+    assert.match(fileCard.added || '', /\+const tax = 0\.07;/);
+    assert.match(fileCard.removed || '', /-const tax = 0\.05;/);
+    assert.match(fileCard.hunk || '', /@@ -1,2 \+1,2 @@/);
+
+    // Close button zooms back out and completely clears on-asset DOM.
+    await h.eval('document.querySelector("#asset-surface [data-surface-control=close]").click()');
+    await sleep(450);
+    assert.equal(await h.eval("document.getElementById('asset-surface').hidden"), true);
+    assert.equal(await h.eval("document.getElementById('asset-surface').childElementCount"), 0, 'closed surface retains zero detail DOM');
+    assert.ok(Math.abs((await h.eval('Monitor3D.view.camera.distance')) - dist0) < 5, 'zoomed back out to overview');
+
+    // Double-clicking a Bash tool zooms in and renders the exact command & output directly on the 3D asset.
+    const bash = await h.eval(findNode("n => n.cls === 'tool' && n.tool === 'Bash'"));
+    assert.ok(bash, 'Bash tool visible');
+    await h.clearPosted();
+    await h.dblclick(bash.x, bash.y);
+    await sleep(450);
+    const callReq = (await h.posted()).find(msg => msg.type === 'call-details' && msg.target);
+    assert.ok(callReq, 'call-details requested on demand');
+    await h.deliver({ v: 1, type: 'call-details', request: callReq.request, presentation: { type: 'terminal', sections: [{ label: 'Command', text: 'npm test', kind: 'code' }, { label: 'Output', text: '14 passed', kind: 'code' }] } });
+    await sleep(150);
+    const bashText = await h.eval("document.getElementById('asset-surface').textContent");
+    assert.match(bashText, /npm test/);
+    assert.match(bashText, /14 passed/);
+
+    // Close, then double-click MCP server: renders port chips + MCP payload.
+    await h.eval('document.querySelector("#asset-surface [data-surface-control=close]").click()');
+    await sleep(450);
+    const mcp = await h.eval(findNode("n => n.cls === 'mcp'"));
+    assert.ok(mcp, 'MCP server visible');
+    await h.clearPosted();
+    await h.dblclick(mcp.x, mcp.y);
+    await sleep(450);
+    const mcpReq = (await h.posted()).find(msg => msg.type === 'call-details' && msg.target);
+    assert.ok(mcpReq, 'MCP call-details requested on demand');
+    await h.deliver({ v: 1, type: 'call-details', request: mcpReq.request, input: '{"fullPage":true}', output: 'saved shot.png' });
+    await sleep(150);
+    const mcpText = await h.eval("document.getElementById('asset-surface').textContent");
+    assert.match(mcpText, /screenshot · 1/);
+    assert.match(mcpText, /saved shot\.png/);
+
+    // Escape closes cleanly and leaves 0 idle frames.
+    await h.eval("document.getElementById('scene').focus()");
+    await h.key('Escape', 'Escape', 27);
+    await sleep(450);
+    const framesBefore = await h.eval('Monitor3D.view.stats.frames');
+    await sleep(400);
+    assert.equal(await h.eval('Monitor3D.view.stats.frames'), framesBefore, '0 frames at rest after closing on-asset inspection');
+    assert.deepEqual(h.errors, []);
+  });
+
+  it('31. Combo 1 folder drawers: compacts a 20-file job into 6 active front files + drawers, click fans out in 3D, double-click inspects folder/files, and Ctrl+F auto-expands collapsed files', T, async () => {
+    await h.open({ width: 1280, height: 720 });
+    const M = require('../media/model.js'), m = M.create();
+    const b = { v: 1, agent: 'claude', session: 'drawer-0001', ws: 'w1', grade: 'exact', src: 'hook:PreToolUse' };
+    m.apply({ ...b, t: 1000, ev: 'session.start', root: { name: 'big-repo' }, model: 'claude-opus-5-5' });
+    m.apply({ ...b, t: 1001, ev: 'turn.start', turn: 't1' });
+    m.apply({ ...b, t: 1002, ev: 'tool.start', call: 'c1', tool: 'Edit', class: 'edit' });
+    let t = 1010;
+    const files = [
+      ...Array.from({ length: 5 }, (_, i) => ['docs/doc-' + i + '.md', 'read']),
+      ...Array.from({ length: 5 }, (_, i) => ['test/spec-' + i + '.test.js', 'read']),
+      ...Array.from({ length: 5 }, (_, i) => ['src/api/handler-' + i + '.js', i === 0 ? 'write' : 'read']),
+      ...Array.from({ length: 5 }, (_, i) => ['src/ui/card-' + i + '.tsx', 'write'])
+    ];
+    for (const [p, op] of files) m.apply({ ...b, t: t++, ev: 'resource.touch', call: 'c1', kind: 'file', op, path: p });
+    m.apply({ ...b, t: t++, ev: 'tool.end', call: 'c1', ok: true, ms: 90 });
+    await h.deliver({ v: 1, type: 'records', scope: K.shop, records: [{ ctl: 'snapshot', epoch: 'e1', seq: 30, scope: K.shop, state: m.serialize() }] });
+    await sleep(500);
+
+    // 20 files compacted: 6 hot front files + 3 collapsed drawers (9 standing resources total), Legend still counts all 20 files.
+    const summary = await h.eval(`(() => {
+      const res = Monitor3D.model.standing().filter(n => n.cls === 'resource');
+      const legendFiles = [...document.querySelectorAll('#legend-body .legend-item')].find(r => r.textContent.startsWith('Files'))?.textContent;
+      return { total: res.length, hot: res.filter(n => n.file).length, drawers: res.filter(n => n.drawer).map(d => d.label), legendFiles };
+    })()`);
+    assert.equal(summary.hot, 6);
+    assert.equal(summary.drawers.length, 3, 'three collapsed folder drawers: ' + summary.drawers.join(', '));
+    assert.equal(summary.total, 9);
+    assert.equal(summary.legendFiles, 'Files (20)', 'legend preserves full file count across collapsed drawers');
+
+    // Single-clicking a collapsed drawer fans its files out into the 3D scene and lists them in the inspector.
+    const apiDrawer = await h.eval(findNode("n => n.drawer && n.folder === 'src/api'"));
+    assert.ok(apiDrawer, 'src/api drawer visible');
+    await h.click(apiDrawer.x, apiDrawer.y);
+    await sleep(300);
+    assert.equal(await h.eval(`Monitor3D.model.nodes.get(${JSON.stringify(apiDrawer.id)}).drawerOpen`), true, 'click expanded src/api drawer');
+    assert.ok(await h.eval("Monitor3D.view.hit.some(x => x.id.endsWith('src/api/handler-0.js'))"), 'fanned-out file is pickable in 3D');
+    assert.match(await h.eval(text('#inspector')), /Folder drawer.*handler-0\.js/);
+
+    // Double-clicking a drawer zooms in, displays its files on #asset-surface, and clicking a file jumps right into its diff.
+    await h.dblclick(apiDrawer.x, apiDrawer.y);
+    await sleep(450);
+    assert.equal(await h.eval("document.getElementById('asset-surface').dataset.assetId"), apiDrawer.id);
+    assert.match(await h.eval("document.getElementById('asset-surface').textContent"), /handler-0\.js/);
+    await h.clearPosted();
+    await h.eval('document.querySelector("#asset-surface [data-file-id$=\\"src/api/handler-0.js\\"]").click()');
+    await sleep(450);
+    const targetId = 'r:claude:drawer-0001:file:src/api/handler-0.js';
+    assert.equal(await h.eval("document.getElementById('asset-surface').dataset.assetId"), targetId, 'clicking file inside drawer jumps to on-asset diff');
+    const histReq = (await h.posted()).find(msg => msg.type === 'file-history' && msg.target === targetId);
+    assert.ok(histReq, 'file-history requested on demand when jumping into file');
+    await h.deliver({ v: 1, type: 'file-history', request: histReq.request, edits: [{ label: 'Edit handler-0.js', at: 1020, diff: '-old()\n+new()\n' }] });
+    await sleep(150);
+    assert.match(await h.eval("document.getElementById('asset-surface').textContent"), /\+new\(\)/);
+
+    // Close inspection, then Ctrl+F a file inside a STILL-COLLAPSED drawer (docs/doc-0.md) -> auto-expands docs drawer!
+    await h.eval("document.getElementById('scene').focus()");
+    await h.key('Escape', 'Escape', 27);
+    await sleep(400);
+    const docsId = 'r:claude:drawer-0001:file:docs/doc-0.md';
+    assert.equal(await h.eval(`Monitor3D.model.nodes.get(${JSON.stringify(docsId)}).folded`), true, 'docs/doc-0.md starts collapsed');
+    await h.key('f', 'KeyF', 70, 2);
+    await h.eval("const i = document.getElementById('find-input'); i.value = 'doc-0.md'; i.dispatchEvent(new Event('input'));");
+    await sleep(150);
+    await h.key('Enter', 'Enter', 13);
+    await sleep(300);
+    assert.equal(await h.eval('Monitor3D.state.selected'), docsId, 'Ctrl+F selected collapsed file');
+    assert.equal(await h.eval(`Monitor3D.model.nodes.get(${JSON.stringify(docsId)}).folded`), false, 'Ctrl+F auto-expanded its folder drawer');
+    assert.equal(await h.eval('document.querySelectorAll("select, input:not([type=color]):not(#find-input), textarea, form, [contenteditable]").length'), 0);
     assert.deepEqual(h.errors, []);
   });
 

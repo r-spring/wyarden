@@ -1,5 +1,5 @@
 // What the scene draws, checked in Node with a canvas that only writes down what it is asked to draw: the two solids,
-// colour by provider, captions with no plate behind them, the tab's title under an agent only while it is pointed at,
+// colour by provider, captions without plates, task titles for repeated models and focused agents,
 // and the workspace's name on the tile an agent stands on. Every name here is invented.
 'use strict';
 const test = require('node:test');
@@ -122,8 +122,15 @@ test('the two solids: an icosahedron has 12 corners and 30 edges, a dodecahedron
   }
 });
 
-test('in both looks an agent is an icosahedron and a subagent a dodecahedron, and the other classes kept their shapes', () => {
+test('in both themes providers have distinct solids, with the original generic agent and subagent icons', () => {
   for (const look of Object.values(LOOKS)) {
+    const { view } = scene(M.create(), look);
+    const solids = M.AGENT_KINDS.map(kind => view.meshFor(view.visual({ cls: 'agent', kind }).mesh));
+    assert.equal(new Set(solids.map(m => JSON.stringify(m.vertices))).size, M.AGENT_KINDS.length);
+    for (const m of solids) {
+      assert.equal(m.vertices.length - m.lines.length + m.facets.length, 2, 'a closed convex solid');
+      assert.ok(m.height > look.mesh('agent').vertices.reduce((h, v) => Math.max(h, v[1]), 0) || m.plinthRadius > 28);
+    }
     assert.equal(look.mesh('agent').vertices.length, 12, look.id);
     assert.equal(look.mesh('agent').lines.length, 30, look.id);
     assert.equal(look.mesh('subagent').vertices.length, 20, look.id);
@@ -193,7 +200,8 @@ test('an agent and its subagents take their provider\'s colour; a tool, a file a
     assert.equal(view.colorOf(node('s:claude:one-0001:sub1')), pal.provider.claude, 'a subagent has its agent\'s provider colour');
     assert.equal(view.colorOf(node('s:codex:two-0002:sub1')), pal.provider.codex);
     assert.equal(view.colorOf(node('t:claude:one-0001:Read')), pal.cls.tool);
-    assert.equal(view.colorOf(node('r:claude:one-0001:file:src/a.js')), pal.cls.resource);
+    assert.equal(view.colorOf(node('r:claude:one-0001:file:src/a.js')), E.FILE_ACTIVITY.read.color, 'a read file takes its activity colour');
+    assert.equal(view.colorOf({ cls: 'resource', kind: 'url', reads: 1, writes: 0, searches: 0 }), pal.cls.resource, 'a non-file resource keeps the class colour');
     assert.equal(view.visual(node(claude)).color, pal.provider.claude, 'the legend and the inspector draw with the same colour');
     // A subagent from a snapshot made before subagents carried their provider: its session's is used.
     const old = Object.assign({}, node('s:codex:two-0002:sub1')); delete old.kind;
@@ -230,21 +238,25 @@ test('an agent is named only while pointed at, at any zoom and also when selecte
   for (const by of [.5, 1.2, 3]) for (const chosen of ['', id, sub]) {
     view.setSelected(chosen); zoom(by);
     assert.deepEqual(people(), [], 'not pointed at: no agent or subagent is named, at zoom ' + by + ' with "' + chosen + '" selected');
-    assert.ok(!filled().some(t => /OPUS|Fix the checkout|EXPLORE/i.test(t)), filled().join(' | '));
+    assert.ok(!filled().some(t => /Opus 5|Fix the checkout|EXPLORE/i.test(t)), filled().join(' | '));
   }
   view.setSelected(''); zoom(1);
   view.hover = sub; frame();
   assert.deepEqual(people().map(b => b.id), [sub], 'a subagent pointed at is named, and it alone');
   view.hover = id; zoom(.5);
-  assert.deepEqual(people().map(b => b.lines[0]), ['OPUS 5.5 · XHIGH'], 'pointed at, zoomed out too');
+  assert.deepEqual(people().map(b => b.lines.slice(0, 2)), [['Opus 5.5', 'XHIGH']], 'pointed at, zoomed out too: model and effort on separate lines');
+  const farFont = drawn.texts.find(t => t.text === 'Opus 5.5').font;
+  assert.match(farFont, /^bold 17px /);
   assert.ok(!filled().some(t => /CLAUDE|C0FFEE/i.test(t)), 'neither its provider nor its folder\'s code is in the scene');
   zoom(1.2);
-  const name = drawn.texts.find(t => t.how === 'fill' && t.text === 'OPUS 5.5 · XHIGH'), whole = drawn.texts.find(t => t.how === 'fill' && t.text === 'Fix the checkout total and the tax line');
+  const texts = drawn.texts.filter(t => t.how === 'fill'), name = texts.find(t => t.text === 'Opus 5.5'), effort = texts.find(t => t.text === 'XHIGH');
+  const whole = texts.find(t => t.text === 'Fix the checkout total and the tax line');
+  assert.equal(name.font, farFont, 'the model stays the same size on screen');
   assert.ok(whole, 'and its title, as written');
   assert.equal(whole.x, name.x);
-  assert.equal(whole.y, name.y + 12, 'directly under its model');
+  assert.ok(name.y < effort.y && effort.y < whole.y, 'model, effort, then task');
   const state = drawn.texts.find(t => t.how === 'fill' && /^WORKING/.test(t.text));
-  assert.equal(state.y, whole.y + 12, 'and its state under the title');
+  assert.ok(state.y > whole.y, 'and its state under the title');
   assert.equal(view.labels.find(b => b.id === id).title, 'Fix the checkout total and the tax line');
   // Before its model is known, the title is its header; with neither, it is a session.
   const plain = M.create();
@@ -718,7 +730,7 @@ function strokeScene(model, look = LOOKS.nexus) {
 }
 
 test('contextGauge unit rules: thresholds, invalid inputs, clamping, facts fallback, and palette token fallbacks', () => {
-  const Nodes = require('../media/engine-nodes.js');
+  const Nodes = require('../media/engine.js');
   const pal = LOOKS.nexus.palette;
 
   // Below 75%, invalid/missing inputs, non-agent nodes, and ended sessions yield null.
@@ -899,4 +911,237 @@ test('in-scene context gauge draws 0 clutter below 75 %, warm at 75-84 %, urgent
   offSc.view.camera.target = [0, 250, 0]; offSc.view.camera.distance = 600;
   offSc.frame();
   assert.equal(gaugeStrokes(offSc, LOOKS.nexus.palette.state.needs).length, 0, 'culled off-screen high-context agent draws 0 gauge strokes');
+});
+
+test('resource differentiation: recency ordering, distinct file-type meshes within slot bounds, folder stripes/rails, and edit vs. read visuals', () => {
+  const model = M.create(), b = base('diff-0001');
+  model.apply({ ...b, t: 1000, ev: 'session.start' });
+  model.apply({ ...b, t: 1001, ev: 'tool.start', call: 'c1', tool: 'Read', class: 'read' });
+  model.apply({ ...b, t: 1002, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'src/app.js' });
+  model.apply({ ...b, t: 1003, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'test/app.test.js' });
+  model.apply({ ...b, t: 1004, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'package.json' });
+  model.apply({ ...b, t: 1005, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'docs/README.md' });
+  model.apply({ ...b, t: 1006, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'src/style.css' });
+  model.apply({ ...b, t: 1007, ev: 'resource.touch', call: 'c1', kind: 'file', op: 'read', path: 'assets/logo.png' });
+  model.apply({ ...b, t: 1008, ev: 'resource.touch', call: 'c1', kind: 'dir', op: 'search', path: 'src/' });
+  model.apply({ ...b, t: 1009, ev: 'tool.end', call: 'c1', ok: true });
+
+  // Most recent touch stands at slot 0; re-touching an older file promotes it to slot 0 deterministically.
+  const idOf = path => 'r:claude:diff-0001:file:' + path;
+  assert.equal(model.nodes.get(idOf('src/')).slot, 0, 'newest resource starts at slot 0');
+  model.apply({ ...b, t: 2000, ev: 'tool.start', call: 'c2', tool: 'Edit', class: 'edit' });
+  model.apply({ ...b, t: 2001, ev: 'resource.touch', call: 'c2', kind: 'file', op: 'write', path: 'src/app.js' });
+  model.apply({ ...b, t: 2002, ev: 'tool.end', call: 'c2', ok: true });
+  assert.equal(model.nodes.get(idOf('src/app.js')).slot, 0, 'edited file promotes to slot 0');
+  assert.equal(model.nodes.get(idOf('src/')).slot, 1, 'previous newest shifts to slot 1');
+  assert.equal(M.load(model.serialize()).nodes.get(idOf('src/app.js')).slot, 0, 'recency slot survives snapshot');
+
+  // All 7 file-type silhouettes are distinct and fit resource slot bounds (|x|,|z| <= 17, y in [0, 80]).
+  const { view } = scene(model);
+  const expectedTypes = [
+    ['src/app.js', 'code', 'edit', 'src'],
+    ['test/app.test.js', 'test', 'read', 'test'],
+    ['package.json', 'config', 'read', '.'],
+    ['docs/README.md', 'doc', 'read', 'docs'],
+    ['src/style.css', 'style', 'read', 'src'],
+    ['assets/logo.png', 'media', 'read', 'assets'],
+    ['src/', 'dir', 'search', 'src']
+  ];
+  const shapesSeen = new Set();
+  for (const [path, fileType, activity, folder] of expectedTypes) {
+    const n = model.nodes.get(idOf(path)), v = view.visual(n);
+    assert.equal(v.fileType, fileType, path + ' fileType');
+    assert.equal(v.mesh, 'file.' + fileType, path + ' mesh');
+    assert.equal(v.activity, activity, path + ' activity');
+    assert.equal(v.color, E.FILE_ACTIVITY[activity].color, path + ' activity colour');
+    assert.equal(v.folder, folder, path + ' folder');
+    assert.ok(E.FOLDER_COLORS.includes(v.folderColor), path + ' folderColor');
+    assert.equal(v.elevate, activity === 'edit' ? 5 : 0, path + ' edit elevation');
+    const mesh = view.meshFor(v.mesh);
+    assert.ok(mesh.vertices.length <= 120 && mesh.lines.length <= 120, fileType + ' complexity');
+    const xs = mesh.vertices.map(p => p[0]), ys = mesh.vertices.map(p => p[1]), zs = mesh.vertices.map(p => p[2]);
+    assert.ok(Math.min(...ys) >= 0 && Math.max(...ys) <= 80, fileType + ' height');
+    assert.ok(Math.max(...xs.map(Math.abs), ...zs.map(Math.abs)) <= 17, fileType + ' radius');
+    assert.ok(Math.abs(Math.min(...xs) + Math.max(...xs)) <= 12 && Math.abs(Math.min(...zs) + Math.max(...zs)) <= 12, fileType + ' centred');
+    shapesSeen.add(JSON.stringify(mesh.vertices));
+  }
+  assert.equal(shapesSeen.size, 7, 'all 7 file types have distinct silhouettes');
+  assert.equal(view.visual(model.nodes.get(idOf('src/app.js'))).folderColor, view.visual(model.nodes.get(idOf('src/style.css'))).folderColor, 'same folder shares folder colour');
+  assert.match(view.detailOf(model.nodes.get(idOf('src/app.js'))), /src · edited \(1w, 1r\)/);
+
+  // Sibling files in the same folder draw a folder-colored connecting rail on the resource floor.
+  const railSc = strokeScene(model);
+  const srcColor = E.folderColorOf('src');
+  assert.ok(railSc.strokes.some(s => s.color === srcColor && s.dash.length === 2), 'folder connecting rail strokes sibling files in src');
+});
+
+test('camera zoomToNode and zoomOut glide smoothly across floors, flat spaces and widen domes, stop with 0 idle frames, and cancel on manual input', () => {
+  const model = M.create();
+  session(model, 'zoom-0001');
+  const fileId = 'r:claude:zoom-0001:file:src/a.js';
+
+  for (const look of [LOOKS.nexus, require('../media/look-apiary.js'), require('../media/look-paper-dark.js')]) {
+    const { canvas } = fakeCanvas(), queue = [];
+    let clock = 0;
+    const view = new E.View(canvas, { model, look, env: { raf: fn => queue.push(fn), setTimeout: fn => { queue.push(fn); return 1; }, now: () => (clock += 100) } });
+    view.setSize(1280, 720, 1);
+    view.frame();
+    while (queue.length) queue.shift()();
+
+    const before = view.cameraPose();
+    assert.equal(view.zoomToNode(fileId, { duration: 250 }), true, look.id + ': zoomToNode starts');
+    assert.equal(view.inspected, fileId);
+    let ticks = 0;
+    while (queue.length && ticks < 20) { queue.shift()(); ticks++; }
+    assert.equal(view.cameraAnim, null, look.id + ': animation finished');
+    assert.equal(queue.length, 0, look.id + ': 0 idle frames after zoom-in');
+    if (look.space?.camera?.wheel === 'widen') {
+      assert.ok(view.camera.lens > (before.lens || 1), look.id + ': widen lens zoomed in');
+    } else {
+      assert.ok(view.camera.distance < before.distance, look.id + ': camera zoomed closer');
+    }
+
+    assert.equal(view.zoomOut({ duration: 200 }), true, look.id + ': zoomOut restores');
+    while (queue.length && ticks < 40) { queue.shift()(); ticks++; }
+    assert.equal(view.inspected, '');
+    assert.equal(queue.length, 0, look.id + ': 0 idle frames after zoom-out');
+    assert.ok(Math.abs(view.camera.distance - before.distance) < 1e-6, look.id + ': distance restored');
+    assert.ok(Math.abs(view.camera.yaw - before.yaw) < 1e-6, look.id + ': yaw restored');
+
+    // Manual camera input immediately cancels an in-flight zoom animation.
+    view.zoomToNode(fileId, { duration: 400 });
+    assert.ok(view.cameraAnim !== null);
+    view.orbit(.15, 0);
+    assert.equal(view.cameraAnim, null, look.id + ': manual orbit cancels zoom animation');
+  }
+});
+
+test('Combo 1 (Active Front Row + Collapsible Folder Drawers): compacts large file lists, expands shelves cleanly, routes links/search, and fits both floors and custom spaces', () => {
+  const Chips = require('../media/page-chips.js');
+  const Nav = require('../media/nav.js');
+  const model = M.create(), b = base('combo-0001');
+  model.apply({ ...b, t: 1000, ev: 'session.start' });
+  model.apply({ ...b, t: 1001, ev: 'tool.start', call: 'c1', tool: 'Edit', class: 'edit' });
+  let t = 1010;
+  // Touch 24 files across 4 folders (older first, newest last).
+  const paths = [
+    ...Array.from({ length: 6 }, (_, i) => ['docs/guide-' + i + '.md', 'read']),
+    ...Array.from({ length: 6 }, (_, i) => ['test/unit-' + i + '.test.js', i === 0 ? 'write' : 'read']),
+    ...Array.from({ length: 6 }, (_, i) => ['src/api/route-' + i + '.js', i < 2 ? 'write' : 'read']),
+    ...Array.from({ length: 6 }, (_, i) => ['src/ui/view-' + i + '.tsx', 'write'])
+  ];
+  for (const [p, op] of paths) {
+    model.apply({ ...b, t: t++, ev: 'resource.touch', call: 'c1', kind: 'file', op, path: p });
+  }
+  model.apply({ ...b, t: t++, ev: 'tool.end', call: 'c1', ok: true });
+  // Open call touching an archived file routes cleanly to its collapsed drawer.
+  model.apply({ ...b, t: t++, ev: 'tool.start', call: 'c-live', tool: 'Read', class: 'read' });
+  model.apply({ ...b, t: t++, ev: 'resource.touch', call: 'c-live', kind: 'file', op: 'read', path: 'docs/guide-0.md' });
+
+  // Small model (<= 8 files) is returned untouched.
+  const small = M.create();
+  session(small, 'small-0001');
+  assert.strictEqual(Chips.groupFileDrawers(small, new Set()), small, 'small job stays flat');
+
+  const grouped = Chips.groupFileDrawers(model, new Set());
+  assert.notStrictEqual(grouped, model);
+  assert.equal(model.standing().filter(n => n.cls === 'resource').length, 24, 'source model is never mutated');
+  assert.equal(grouped.classCounts().resource, 24, 'classCounts keeps true file count without double-counting drawers');
+
+  const standingRes = grouped.standing().filter(n => n.cls === 'resource');
+  const hotFiles = standingRes.filter(n => n.file && n.slot < 6);
+  const drawers = standingRes.filter(n => n.drawer);
+  assert.equal(hotFiles.length, 6, '6 hottest files stand in the Active Front Row');
+  assert.ok(hotFiles.some(n => n.label === 'docs/guide-0.md'), 'actively open file is promoted into Active Front Row');
+  assert.equal(drawers.length, 3, 'remaining 3 multi-file archive folders collapse into 3 drawers: ' + drawers.map(d => d.label).join(', '));
+  assert.equal(standingRes.length, 10, '24 sprawling files compacted into 10 standing nodes (6 hot + 1 src/ui singleton + 3 drawers)');
+
+  // Collapsed files remain searchable via Ctrl+F (Nav.find) and visibleId routes to their drawer.
+  const apiDrawer = drawers.find(d => d.folder === 'src/api');
+  assert.ok(apiDrawer && apiDrawer.count === 6 && apiDrawer.editedCount === 2, 'src/api drawer aggregates counts and edits');
+  const collapsedId = 'r:claude:combo-0001:file:src/api/route-0.js';
+  assert.equal(grouped.visibleId(collapsedId), apiDrawer.id, 'collapsed file visibleId resolves to its folder drawer');
+  const hits = Nav.find(grouped, 'route-0.js');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].id, collapsedId, 'Ctrl+F still finds collapsed files by name');
+
+  // Drawer meshes fit resource slot bounds and render cleanly on both floors and custom spaces.
+  for (const look of [LOOKS.nexus, require('../media/look-skyline.js')]) {
+    const sc = scene(grouped, look);
+    for (const key of ['file.drawer', 'file.drawer-open']) {
+      const mesh = sc.view.meshFor(key);
+      assert.ok(mesh.vertices.length <= 120 && mesh.lines.length <= 120, key + ' complexity');
+      const xs = mesh.vertices.map(p => p[0]), ys = mesh.vertices.map(p => p[1]), zs = mesh.vertices.map(p => p[2]);
+      assert.ok(Math.min(...ys) >= 0 && Math.max(...ys) <= 80 && Math.max(...xs.map(Math.abs), ...zs.map(Math.abs)) <= 17, key + ' bounds');
+    }
+    assert.ok(sc.view.hit.some(h => h.id === apiDrawer.id), look.id + ': collapsed drawer is pickable');
+    assert.ok(!sc.view.hit.some(h => h.id === collapsedId), look.id + ': collapsed file is hidden');
+  }
+
+  // Opening a drawer fans its files out into a clean folder shelf without mutating drawer slots.
+  const expanded = Chips.groupFileDrawers(model, new Set([apiDrawer.drawerKey]));
+  const openDrawer = expanded.nodes.get(apiDrawer.id);
+  assert.equal(openDrawer.drawerOpen, true);
+  assert.equal(openDrawer.slot, apiDrawer.slot, 'drawer header stays in the same slot when expanded');
+  const fanned = expanded.standing().filter(n => n.fromDrawerId === apiDrawer.id);
+  assert.equal(fanned.length, 6, 'all 6 archived src/api files fan out into the shelf');
+  const shelfSc = scene(expanded, LOOKS.nexus);
+  assert.ok(shelfSc.view.hit.some(h => h.id === collapsedId), 'expanded file is pickable in 3D');
+  assert.equal(shelfSc.drawn.rects.filter(r => r.w !== 1280 || r.h !== 720).length, 0, 'expanded shelf draws zero non-background fillRect plates');
+});
+
+test('visual acuity: lines thin cleanly with zoom and high-DPI ratio, glow fades when zoomed out, and resize tracks up to 3x DPR', () => {
+  // Hairline and zoom-aware stroke sizing helpers.
+  assert.ok(E.hairlineWidth(2) < E.hairlineWidth(1), '2x display allows a finer CSS hairline than 1x');
+  assert.ok(E.hairlineWidth(3) < E.hairlineWidth(2), '3x display allows a finer CSS hairline than 2x');
+  assert.ok(E.hairlineWidth(2) * 2 >= 1 && E.hairlineWidth(3) * 3 >= 1, 'HiDPI hairlines stay at least 1 physical pixel');
+  assert.equal(E.zoomLineWidth(1.15, 1.2, 2), 1.15, 'zoomed in keeps the look lineWidth');
+  assert.ok(E.zoomLineWidth(1.15, 0.25, 2) < 0.6, 'zoomed out thins edges on 2x displays');
+  assert.ok(E.zoomLineWidth(1.15, 0.25, 3) < E.zoomLineWidth(1.15, 0.25, 2), '3x renders thinner zoomed-out CSS lines than 2x');
+  assert.equal(E.glowStroke(0.55, 0.4), null, 'glow turns off when zoomed out to prevent color bleed');
+  const nearGlow = E.glowStroke(1.15, 1.1);
+  assert.ok(nearGlow && nearGlow.alpha > 0 && nearGlow.width > 1.15, 'glow remains present when zoomed in');
+
+  // Rendered scene: zooming out thins mesh edge strokes and drops glow halos; higher DPR produces even finer lines.
+  const model = M.create();
+  session(model, 'acuity-0001', { model: 'claude-opus-5-5', title: 'Acuity check' });
+  const sc = strokeScene(model, LOOKS.nexus);
+  const agentColor = LOOKS.nexus.palette.provider.claude;
+  const agentEdges = () => sc.strokes.filter(s => s.color === agentColor && s.alpha === 1 && s.lines >= 3);
+  const agentGlows = () => sc.strokes.filter(s => s.color === agentColor && s.alpha > 0 && s.alpha < .2 && s.lines >= 3);
+
+  sc.view.setSize(1280, 720, 2);
+  sc.view.camera.distance = 650;
+  sc.frame();
+  const nearW = agentEdges()[0].width;
+  assert.ok(sc.strokes.some(s => s.color === agentColor && s.lines === 12), 'zooming in reveals the octahedron wireframe');
+  assert.ok(agentGlows().length >= 1, 'zoomed-in NEXUS agent keeps its edge glow');
+
+  sc.view.camera.distance = 3600;
+  sc.frame();
+  const farW2x = agentEdges()[0].width;
+  assert.ok(agentEdges().every(s => s.lines < 12), 'the distant solid has no back edges');
+  assert.ok(farW2x < nearW * 0.6, 'zoomed-out agent edges thin sharply (' + farW2x + ' vs ' + nearW + ')');
+  assert.equal(agentGlows().length, 0, 'zoomed-out NEXUS drops glow halos so colors do not bleed');
+
+  sc.view.setSize(1280, 720, 3);
+  sc.frame();
+  const farW3x = agentEdges()[0].width;
+  assert.ok(farW3x < farW2x, '3x HiDPI renders thinner zoomed-out lines than 2x (' + farW3x + ' vs ' + farW2x + ')');
+
+  // resize() supports up to 3x native DPR instead of capping at 2x.
+  const prevDpr = globalThis.devicePixelRatio;
+  try {
+    globalThis.devicePixelRatio = 2.5;
+    sc.view.canvas.getBoundingClientRect = () => ({ width: 1000, height: 600 });
+    sc.view.resize();
+    assert.equal(sc.view.ratio, 2.5);
+    assert.equal(sc.view.canvas.width, 2500);
+    globalThis.devicePixelRatio = 4;
+    sc.view.resize();
+    assert.equal(sc.view.ratio, 3);
+  } finally {
+    if (prevDpr === undefined) delete globalThis.devicePixelRatio;
+    else globalThis.devicePixelRatio = prevDpr;
+  }
 });

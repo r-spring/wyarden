@@ -28,11 +28,18 @@ function step(label, fn) {
   process.stdout.write('PASS ' + label + ' (' + sec + 's)\n');
 }
 
+/** @param {string} arg */
+function quoteCmdArg(arg) {
+  const s = String(arg);
+  if (/[\r\n\0]/.test(s)) throw new Error('Argument contains control characters');
+  return !s || /[\s"&<>|^%!()]/.test(s) ? '"' + s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1').replace(/%/g, '%%') + '"' : s;
+}
+
 /** @param {string} cmd @param {string[]} args @param {import('node:child_process').SpawnSyncOptions} opts */
 function runOrThrow(cmd, args, opts) {
   const win = process.platform === 'win32' && /\.(cmd|bat)$/i.test(cmd);
   const res = win
-    ? spawnSync([cmd, ...args.map(a => (a.includes(' ') ? '"' + a + '"' : a))].join(' '), { ...opts, shell: true, stdio: 'inherit' })
+    ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', '"' + [quoteCmdArg(cmd), ...args.map(quoteCmdArg)].join(' ') + '"'], { ...opts, windowsVerbatimArguments: true, stdio: 'inherit' })
     : spawnSync(cmd, args, { ...opts, stdio: 'inherit' });
   if (res.error) throw res.error;
   if (res.status !== 0) throw new Error(cmd + ' exited with status ' + res.status);
@@ -52,6 +59,8 @@ function preflight() {
 }
 
 function main(argv) {
+  const unknown = argv.find(a => !['--e2e', '--full', '--fast', '--no-tsc', '--allow-untracked'].includes(a));
+  if (unknown) throw new Error('Unknown option: ' + unknown + '\nUsage: node tools/check-all.js [--e2e|--full|--fast] [--no-tsc] [--allow-untracked]');
   const e2e = (argv.includes('--e2e') || argv.includes('--full')) && !argv.includes('--fast');
   const noTsc = argv.includes('--no-tsc');
   const allowUntracked = argv.includes('--allow-untracked');
@@ -63,8 +72,10 @@ function main(argv) {
 
   if (!noTsc) {
     step('2. Pinned TypeScript type check (tsc ' + TS_VERSION + ')', () => {
-      const typesDir = path.join(os.tmpdir(), 'wyarden-types');
-      if (!fs.existsSync(path.join(typesDir, 'node_modules', '@types', 'node'))) {
+      const typesDir = path.join(os.tmpdir(), 'wyarden-types-' + NODE_TYPES_VERSION);
+      let hasExact = false;
+      try { hasExact = JSON.parse(fs.readFileSync(path.join(typesDir, 'node_modules', '@types', 'node', 'package.json'), 'utf8')).version === NODE_TYPES_VERSION; } catch {}
+      if (!hasExact) {
         runOrThrow(npmBin, ['install', '--no-save', '--no-audit', '--no-fund', '--ignore-scripts', '--prefix', typesDir, '@types/node@' + NODE_TYPES_VERSION], { cwd: ROOT });
       }
       runOrThrow(npxBin, ['--yes', '-p', 'typescript@' + TS_VERSION, 'tsc', '-p', path.join(ROOT, 'jsconfig.json'), '--typeRoots', path.join(typesDir, 'node_modules', '@types')], { cwd: ROOT });
