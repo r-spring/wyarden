@@ -69,6 +69,7 @@
   let model = M.create();
   let shownModel = model;
   let shownChanged = false;
+  let shownDirty = false;
   let isolatedKey = '';                      // the session key of the isolated column (setIsolated), so Isolate follows the session
   const feed = H.create(api);
   const ELSEWHERE = 'elsewhere';           // scope of sessions running outside tracked Entomatica boards
@@ -83,11 +84,17 @@
   /** The look `id` in its theme, with the page's variables read: what the view draws and the panels show. */
   const dressed = id => { const theme = themeOf(id); return T.apply(LOOKS[id], themes.get(theme), K.reader(document)); };      // themeOf first: it may add a theme
   let applied = dressed(state.look);
-  const view = new E.View(canvas, { model: shownModel, look: applied, onSelect: id => select(id, 'scene'), onFrame, onKey });
+  const view = new E.View(canvas, {
+    model: shownModel, look: applied,
+    onSelect: id => { flushShownModel(); select(id, 'scene'); },
+    onBeforeDraw: () => flushShownModel(),
+    onFrame, onKey
+  });
   const filterModel = window.MonitorPageChips.filterModel;
   const normalizeFilters = window.MonitorPageChips.normalizeFilters;
   const normalizePinned = window.MonitorPageChips.normalizePinned;
   const isFiltered = () => window.MonitorPageChips.activeFilterCount(state.filters) > 0;
+  const needsProjection = () => isFiltered() || (Array.isArray(state.pinned) && state.pinned.length > 0);
   function buildShownModel(source = model) {
     const next = filterModel(source, state.filters, state.pinned);
     if (next !== source) {
@@ -98,6 +105,7 @@
   function applyFilterView() {
     const iso = view.isolated, back = view.savedCamera;
     const wasFollowing = view.isolated == null && cameraKey() === framed.key;
+    shownDirty = false;
     shownModel = buildShownModel();
     view.setModel(shownModel);
     const col = iso != null && isolatedKey ? shownModel.columns.indexOf(isolatedKey) : -1;
@@ -147,6 +155,7 @@
     const iso = view.isolated, back = view.savedCamera;
     // The "needs you" memory is kept: a reconnect's snapshot must not announce every agent that was already waiting.
     model = next; state.scope = scope; state.snapshots++; state.memo = {};
+    shownDirty = false;
     shownModel = buildShownModel();
     view.setModel(shownModel);
     // A snapshot of the scope already shown keeps the camera, and the isolated session while it stands (by its key:
@@ -163,7 +172,10 @@
     countLegend(); renderEmpty(); renderChips(); renderStatus(); renderFilters(); refreshFind();
     save();
   };
-  function syncShownModel() {
+  /** Rebuild the projected model at most once per DATA_GAP render frame (or on user interaction). */
+  function flushShownModel() {
+    if (!shownDirty) return;
+    shownDirty = false;
     const prev = shownModel;
     shownModel = buildShownModel();
     if (shownModel !== prev) {
@@ -172,21 +184,29 @@
       view.spaceGeometry = null;
       shownChanged = true;
     }
+    keepIsolated();
+    followNew();
   }
   feed.subscribe((event, scope) => {
     if (!state.snapshots || scope !== state.scope) return;        // an event belongs to the model of its scope
     try { model.apply(event); } catch (error) { model.counts.rejected++; }
-    syncShownModel();
-    keepIsolated();
-    followNew();
+    if (shownModel !== model || needsProjection()) {
+      shownDirty = true;
+    } else {
+      keepIsolated();
+      followNew();
+    }
     view.dataChanged();
   });
   feed.onDrop = (key, why, scope) => {
     if (!state.snapshots || scope !== state.scope) return;
     model.drop(key);
-    syncShownModel();
-    keepIsolated();
-    followNew();
+    if (shownModel !== model || needsProjection()) {
+      shownDirty = true;
+    } else {
+      keepIsolated();
+      followNew();
+    }
     view.dataChanged();
   };
 
@@ -255,6 +275,7 @@
   /* ---------- selection ---------- */
 
   function select(id, from) {
+    flushShownModel();
     const n = id ? shownModel.nodes.get(id) : null, before = state.selected;
     state.selected = n ? id : '';
     // A click in the scene gives the whole readout at once.
@@ -284,6 +305,7 @@
   }
   /** A double-click, Ctrl+Enter, or explicit inspector button: opens a file/folder/URL or focuses the session in Entomatica. */
   function act(id, options) {
+    flushShownModel();
     const a = N.act(shownModel.nodes.get(id), shownModel);
     if (!a) return false;
     const message = { type: 'act', action: a.action, target: { class: a.class, id: a.id } };
@@ -292,6 +314,7 @@
     return true;
   }
   function inspect(id, from) {
+    flushShownModel();
     const node = shownModel.nodes.get(id);
     if (!node) return;
     select(id, from);
@@ -301,6 +324,7 @@
     if (node.cls === 'agent' || node.cls === 'subagent') act(id);
   }
   function onKey(e) {
+    flushShownModel();
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) { if (state.selected) act(state.selected); return true; }
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && e.shiftKey) return false;        // Shift and an arrow turn the camera
@@ -668,7 +692,7 @@
     save();
   });
   $('isolate').addEventListener('click', () => setIsolated(view.isolated == null));
-  $('tidy').addEventListener('click', () => { model.tidy(); syncShownModel(); keepIsolated(); view.dataChanged(); });
+  $('tidy').addEventListener('click', () => { model.tidy(); shownDirty = true; flushShownModel(); view.dataChanged(); });
 
   /* ---------- the divider: how much of the window the side panel has ---------- */
 

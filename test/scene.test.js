@@ -70,7 +70,9 @@ test('floor geometry follows live resource growth, camera changes and resizing w
   assert.deepEqual(drawn, fresh.drawn, 'the waiting agent draws the same marks and labels as a fresh view');
 
   view.setSpread(1.5);
+  view.frame();
   fresh.view.setSpread(1.5);
+  fresh.view.frame();
   frame(); fresh.frame();
   assert.notDeepEqual(hullOf(agent), firstAgent);
   assert.deepEqual(view.hit, fresh.view.hit);
@@ -570,7 +572,7 @@ test('viewport frustum culling skips off-screen nodes, edges, and captions in fl
     return sc;
   };
   const aFloor = setupTightFloor(mSmall), bFloor = setupTightFloor(mLarge);
-  assert.equal(bFloor.view.hit.length, standing(mLarge).length, 'every standing node preserves its hit area');
+  assert.equal(bFloor.view.hit.length, aFloor.view.hit.length, 'off-screen nodes are excluded from hit testing too');
   assert.equal(bFloor.view.stats.nodes, standing(mLarge).length);
   assert.equal(bFloor.view.stats.links, mLarge.links.size);
   assert.ok(bFloor.view.stats.offscreen >= 12, 'offscreen nodes counted: ' + bFloor.view.stats.offscreen);
@@ -596,7 +598,7 @@ test('viewport frustum culling skips off-screen nodes, edges, and captions in fl
   mSc.view.camera.target = [820, 530, 0];
   mSc.view.setSelected('a:claude:m-0');
   mSc.frame();
-  assert.equal(mSc.view.hit.length, 1, 'culled node keeps its hit area');
+  assert.equal(mSc.view.hit.length, 0, 'culled node is excluded from hit testing');
   assert.equal(mSc.view.selected, 'a:claude:m-0', 'culled node preserves selection');
   assert.ok(mSc.drawn.strokes < strokesInMargin, 'node inside 120px margin draws (' + strokesInMargin + '), beyond 120px skips (' + mSc.drawn.strokes + ')');
 
@@ -648,7 +650,7 @@ test('viewport frustum culling skips off-screen nodes, edges, and captions in fl
     sc.view.camera.target = [0, 100, 0]; sc.view.camera.distance = 800;
     sc.frame();
   }
-  assert.equal(spLarge.view.hit.length, standing(mLarge).length, 'space preserves all hit areas');
+  assert.equal(spLarge.view.hit.length, spSmall.view.hit.length, 'space excludes off-screen nodes from hit testing too');
   assert.equal(spLarge.drawn.strokes, spSmall.drawn.strokes, 'space off-screen nodes/routes add 0 strokes');
   assert.equal(spLarge.drawn.fills, spSmall.drawn.fills, 'space off-screen nodes add 0 fills');
   assert.equal(spLarge.drawn.texts.length, spSmall.drawn.texts.length, 'space off-screen nodes add 0 captions');
@@ -658,7 +660,7 @@ test('viewport frustum culling skips off-screen nodes, edges, and captions in fl
   const sky = recordedScene(mLarge, require('../media/look-skyline.js'));
   sky.view.camera.target = [0, 80, 0]; sky.view.camera.distance = 450;
   sky.frame();
-  assert.equal(sky.view.hit.length, standing(mLarge).length);
+  assert.ok(sky.view.hit.length > 0 && sky.view.hit.length < standing(mLarge).length, 'Skyline excludes off-screen nodes from hit testing');
   assert.ok(sky.view.stats.offscreen >= 10);
 
   // 5. Dense 12-session (~500-node) scene: panning so most columns are off-screen skips the majority of draw calls while keeping all hits.
@@ -668,7 +670,7 @@ test('viewport frustum culling skips off-screen nodes, edges, and captions in fl
   denseSc.view.camera.yaw = 0; denseSc.view.camera.pitch = 0;
   denseSc.view.camera.target = [-1150, 250, 0]; denseSc.view.camera.distance = 700;
   denseSc.frame();
-  assert.equal(denseSc.view.hit.length, standing(dense).length, '500-node scene preserves all hit areas when culled');
+  assert.ok(denseSc.view.hit.length > 0 && denseSc.view.hit.length < standing(dense).length * 0.4, '500-node scene excludes off-screen nodes from hit testing when culled');
   assert.ok(denseSc.view.stats.offscreen > 350, 'most of the 500 nodes are offscreen: ' + denseSc.view.stats.offscreen);
   assert.ok(denseSc.drawn.strokes < fullStrokes * 0.35, 'culling drops strokes from ' + fullStrokes + ' to ' + denseSc.drawn.strokes);
   assert.ok(denseSc.drawn.fills < fullFills * 0.35, 'culling drops fills from ' + fullFills + ' to ' + denseSc.drawn.fills);

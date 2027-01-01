@@ -203,9 +203,9 @@
       const quietDots = this.quietDots;
       this.hit = [];
       for (const item of order) {
-        const n = item.n, v = item.v;
-        this.hit.push({ id: n.id, hull: item.hull, x: item.c.x, y: item.c.y, depth: item.c.depth, base: item.base });
         if (!itemInView(item, w, h)) continue;
+        const n = item.n, v = item.v;
+        this.hit.push({ id: n.id, hull: item.hull, x: item.c.x, y: item.c.y, minX: item.minX, maxX: item.maxX, minY: item.minY, maxY: item.maxY, depth: item.c.depth, base: item.base });
         const chosen = n.id === this.selected, hovered = n.id === this.hover, lit = !!S && S.lit.has(n.id);   /* space: 8 */
         const opacity = Math.min(1, pal.fill * (chosen || hovered || lit ? 2 : 1));
         const faces = filled(item.mesh, item.pts, item.hull);

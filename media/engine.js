@@ -90,7 +90,7 @@
       this.canvas = canvas; this.ctx = canvas.getContext('2d');
       if (!this.ctx) throw new Error('A Canvas 2D context is required.');
       this.model = options.model; this.look = options.look;
-      this.onSelect = options.onSelect; this.onHover = options.onHover; this.onFrame = options.onFrame; this.onKey = options.onKey;
+      this.onSelect = options.onSelect; this.onHover = options.onHover; this.onBeforeDraw = options.onBeforeDraw; this.onFrame = options.onFrame; this.onKey = options.onKey;
       this.camera = { yaw: CAMERA.yaw, pitch: CAMERA.pitch, distance: CAMERA.distance, target: CAMERA.target.slice() };
       // A look with a space starts at its space's turn and tilt. What it was asked last, and how that went, is in spaceInfo.
       const space = spaceOf(options.look);

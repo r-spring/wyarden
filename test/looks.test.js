@@ -714,7 +714,11 @@ test('the camera\'s words: drag and zoom key actions, view limits, and selection
     const mid = view.spaced().nodes.get(agent).mid, now = view.camera;
     if (select === 'pivot' || select === 'aim') assert.deepEqual(now.target, mid, select + ': it looks at the node');
     if (select === 'aim') assert.ok(eyeOf(now).every((v, i) => Math.abs(v - from[i]) < 1e-6), 'aim: the eye stays where it is');
-    if (wanted) { frame(); assert.ok(view.hit.some(h => h.id === agent), select + ': the selected agent is in view'); }
+    if (wanted) {
+      frame();
+      if (select === 'behind') assert.ok(E.projectSpace(mid, view.camera, 1280, 720, false), 'behind: the selected agent is in front of the camera');
+      else assert.ok(view.hit.some(h => h.id === agent), select + ': the selected agent is in view');
+    }
   }
 });
 

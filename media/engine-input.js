@@ -14,9 +14,15 @@
     /* ----- picking: the node whose outline holds the pointer; ties go to the nearest centre, then the nearest in depth ----- */
     pick(x, y) {
       let best = null;
+      const minSq = MIN_HIT * MIN_HIT;
       for (const h of this.hit) {
-        const d = Math.hypot(h.x - x, h.y - y);
-        if (d > MIN_HIT && !inHull(h.hull, x, y)) continue;
+        const dx = h.x - x, dy = h.y - y;
+        const inRadius = dx * dx + dy * dy <= minSq;
+        if (!inRadius) {
+          if (h.minX !== undefined && (x < h.minX || x > h.maxX || y < h.minY || y > h.maxY)) continue;
+          if (!inHull(h.hull, x, y)) continue;
+        }
+        const d = Math.hypot(dx, dy);
         if (!best || d < best.d - .5 || (Math.abs(d - best.d) <= .5 && h.depth < best.depth)) best = { id: h.id, d, depth: h.depth };
       }
       return best ? best.id : null;

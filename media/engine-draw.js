@@ -26,6 +26,7 @@
      * without drawing the whole scene again for every display frame.
      */
     draw(reasons) {
+      if (this.onBeforeDraw) this.onBeforeDraw(reasons);
       const layers = this.motion ? this.motionLayers() : (this.layers = null);
       if (!layers) return this.drawScene(reasons);
       if (layers.fresh && reasons && reasons.size === 1 && reasons.has('motion')) return this.drawDots(reasons, layers);
