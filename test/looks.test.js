@@ -1106,6 +1106,7 @@ function coloursOf(look) {
   for (const key of TH.PAGE_COLOURS) add(look.page && look.page[key]);
   for (const kind of Object.values(E.TOOL_KINDS)) add(kind.color);
   for (const act of Object.values(E.FILE_ACTIVITY)) add(act.color);
+  add(E.IDLE_MARK);
   for (const c of E.FOLDER_COLORS) add(c);
   for (let i = 0; i < 12; i++) add(E.decor(look.palette, i));
   return out;
@@ -1113,6 +1114,18 @@ function coloursOf(look) {
 /** Colours drawn outside path fills, which can use a blended colour. */
 const drawnColours = drawn => [...drawn.strokes, ...drawn.texts, ...drawn.rects].map(d => d.color)
   .concat(drawn.gradients.flatMap(g => g.stops.map(stop => stop[1]))).filter(c => typeof c === 'string').map(c => c.toLowerCase());
+
+test('the idle mark is one readable green, in the scene as on the chips, for an idle parent agent alone', () => {
+  assert.ok(E.contrast(E.IDLE_MARK.ink, E.IDLE_MARK.back) >= 4.5);
+  const css = fs.readFileSync(path.join(__dirname, '..', 'media', 'style.css'), 'utf8');
+  assert.ok(css.includes('background: ' + E.IDLE_MARK.back + '; color: ' + E.IDLE_MARK.ink), 'the chips have the same two colours');
+  const marks = model => sceneIn(LOOKS.nexus, model).drawn.fills.filter(f => f.color === E.IDLE_MARK.back).length;
+  const idle = M.create(), event = { v: 1, agent: 'claude', session: 'idle-0001', ws: 'w1', grade: 'exact', src: 'hook:test' };
+  idle.apply({ ...event, t: 1, ev: 'session.start' });
+  assert.equal(marks(idle), 1);
+  idle.apply({ ...event, t: 2, ev: 'turn.start', turn: 't1' });
+  assert.equal(marks(idle), 0);
+});
 
 test('the themes: each look\'s own colours and the standalone themes, in the list\'s order, each named, light or dark, and all hex', () => {
   assert.equal(THEMES.size, 21, 'all 21 shipped themes are preserved');

@@ -287,6 +287,7 @@
     'drawer-open': () => shapes.merge(shapes.shift(shapes.box(22, 10, 10), 0, 0, 2), shapes.shift(shapes.box(20, 7, 8), 0, 0, -6), shapes.path([[-4, 4, -10.3], [4, 4, -10.3]]), shapes.shift(shapes.box(9, 4, 2, 10), -4.5, 0, 5))
   };
   const FILE_ACTIVITY = { edit: { name: 'Edited file', color: '#f28e2b' }, read: { name: 'Read file', color: '#4e79a7' }, search: { name: 'Searched file', color: '#76b7b2' } };
+  const IDLE_MARK = { back: '#5ee59c', ink: '#092c20' };      // the same green as the page's .chip-idle, in every theme
   const FOLDER_COLORS = ['#57a0d3', '#66bb6a', '#ab7fd6', '#e6b84c', '#4db6ac', '#e88d67', '#7986cb', '#a3b85b'];
   const CODE_EXT = new Set('js jsx ts tsx mjs cjs py pyi rs go java kt kts c cc cpp cxx h hh hpp cs rb php swift sh bash zsh ps1 psm1 bat cmd sql lua zig vue svelte dart ex exs r scala ml mli hs clj erl nim v sol'.split(' '));
   const CONFIG_EXT = new Set('json jsonc json5 yaml yml toml ini cfg conf env lock xml plist properties editorconfig gitignore gitattributes dockerignore npmrc nvmrc'.split(' '));
@@ -593,7 +594,7 @@
   const badgeDiscRadius = (shape, s) => (shape === 'dot' || shape === 'ring' ? s * .42 + clamp(s * .28, .9, 1.6) : s + clamp(s * .42, 1, 2.5));
   function drawBadge(ctx, shape, x, y, s, color, backdrop, idleParent = false) {
     if (!shape) return;
-    if (idleParent) { backdrop = '#5ee59c'; color = '#092c20'; }
+    if (idleParent) { backdrop = IDLE_MARK.back; color = IDLE_MARK.ink; }
     ctx.setLineDash(NO_DASH); ctx.globalAlpha = .92; ctx.fillStyle = backdrop;
     ctx.beginPath(); ctx.arc(x, y, badgeDiscRadius(shape, s), 0, TAU); ctx.fill();
     ctx.globalAlpha = 1; ctx.fillStyle = color; ctx.strokeStyle = color; ctx.lineWidth = Math.max(.75, s * .24);
@@ -2416,7 +2417,7 @@
     GROUND, groundProblem, paintGround, groundColors, CAPTION_FLOOR, CONTEXT_WARN, CONTEXT_URGENT,
     rgbOf, luminance, contrast, captionColor, nodeFill, badgeSize, badgeDiscRadius, BADGE_OUT, dotSprites,
     ICON, iconCamera, plinthRadiusOf, contextGauge, DATA_GAP, GLOW_MS, MIN_HIT, MAX_GROWTH, CAMERA,
-    PROVIDERS, agentMesh, TOOL_KINDS, FILE_TYPES, FILE_ACTIVITY, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf,
+    PROVIDERS, agentMesh, TOOL_KINDS, FILE_TYPES, FILE_ACTIVITY, IDLE_MARK, FOLDER_COLORS, fileExtOf, fileTypeOf, fileActivityOf, folderOf, folderColorOf,
     TITLE_SHOWN, ZOOMED, modelName, hairlineWidth, zoomLineWidth, glowStroke
   };
   if (inNode) module.exports = api; else root.MonitorEngine = api;
